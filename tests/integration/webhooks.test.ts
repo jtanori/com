@@ -55,7 +55,7 @@ describe("Integration: Live Webhook HTTP Route Handlers", () => {
       },
     });
 
-    const secret = "whsec_default_dev_secret";
+    const secret = process.env.STRIPE_WEBHOOK_SECRET ?? "whsec_default_dev_secret";
     const rawBody = JSON.stringify({
       id: `evt_route_stripe_${Date.now()}`,
       type: "payment_intent.succeeded",
