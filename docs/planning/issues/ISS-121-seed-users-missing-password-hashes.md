@@ -4,8 +4,7 @@
 - **Date found**: 2026-12-03 — first-ever Gate 6 (Playwright) run in CI: [run 47057686332](https://github.com/jtanori/com/actions/runs/47057686332) (PR #27 head `468b897`), surfaced by the ISS-120 fix un-skipping Gates 5-6
 - **Status**: Verification
 - **Epic**: Cross-cutting (test data / seed + E2E verifiability)
-- **GitHub**: TBD — file from this spec (`gh issue create` command provided 2026-12-03;
-  sandbox token is issue-write blocked)
+- **GitHub**: [#29](https://github.com/jtanori/com/issues/29)
 - **Fix**: PR #28 (branch `arena/7e8b82ae-com`), run
   [47060500549](https://github.com/jtanori/com/actions/runs/47060500549) — **all six gates ✓**
 
@@ -151,7 +150,7 @@ npx playwright test   # expect: 8 passed, 1 skipped
 - [ ] AC-2 (re-seed repair) and AC-4 (pre-fix test run) execution evidence outstanding —
       both require a Docker host; recorded in `VERIFICATION-DEBT.md`
 - [x] `VERIFICATION-DEBT.md` updated (AC-2 re-seed run + theme-override CI gap rows)
-- [ ] ISS-120 AC-4 cross-link completed; ISS-120 closable — in-repo links done both ways;
-      GitHub issue for this spec still needs filing/linking (user-side)
+- [x] ISS-120 AC-4 cross-link completed; ISS-120 closable — in-repo links done both ways;
+      GitHub issue filed as [#29](https://github.com/jtanori/com/issues/29) and cross-linked
 - [ ] Status → Done with evidence, or Blocked with the reason documented — currently
       **Verification**
