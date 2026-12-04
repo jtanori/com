@@ -3,21 +3,44 @@ import { eq } from "drizzle-orm";
 import { db } from "@/infrastructure/db/client";
 import { users, sessions } from "@/infrastructure/db/schema";
 import { hashPassword, verifyPassword } from "./password";
+import { type UserRole } from "@/modules/auth/permissions";
 
 export interface RegisterInput {
   email: string;
   password: string;
-  role?: "customer" | "admin";
+  /**
+   * ISS-124: deliberately excludes `owner`. Public registration always creates
+   * `customer` (registerCustomerAccount hard-codes it); only trusted
+   * seed/CLI code paths may create privileged roles, and owner is assigned
+   * exclusively through owner governance (claim flow / promote-owner.ts).
+   */
+  role?: "customer" | "collaborator" | "admin";
 }
 
 export interface UserDTO {
   id: string;
   email: string;
-  role: "customer" | "admin";
+  role: UserRole;
   isActive: boolean;
 }
 
+/**
+ * Roles `registerUser` accepts at runtime. `owner` is deliberately excluded
+ * (ISS-124 security invariant): owner is assigned exclusively through owner
+ * governance (claim flow / promote-owner.ts / owners:manage actions), never
+ * through a registration-shaped code path. The type already excludes it; this
+ * runtime allowlist also refuses forged values passed as `any`.
+ */
+const ALLOWED_REGISTER_ROLES: readonly string[] = ["customer", "collaborator", "admin"];
+
 export async function registerUser(input: RegisterInput): Promise<UserDTO> {
+  const requestedRole = input.role ?? "customer";
+  if (!ALLOWED_REGISTER_ROLES.includes(requestedRole)) {
+    throw new Error(
+      `registerUser does not accept role '${requestedRole}'; owner is assigned only through owner governance`
+    );
+  }
+
   const existing = await db.query.users.findFirst({
     where: eq(users.email, input.email.toLowerCase().trim()),
   });
@@ -33,7 +56,7 @@ export async function registerUser(input: RegisterInput): Promise<UserDTO> {
     .values({
       email: input.email.toLowerCase().trim(),
       passwordHash: hashedPassword,
-      role: input.role ?? "customer",
+      role: requestedRole,
     })
     .returning();
 
@@ -42,7 +65,7 @@ export async function registerUser(input: RegisterInput): Promise<UserDTO> {
   return {
     id: newUser.id,
     email: newUser.email,
-    role: newUser.role as "customer" | "admin",
+    role: newUser.role as UserRole,
     isActive: newUser.isActive,
   };
 }
@@ -77,7 +100,7 @@ export async function authenticateUser(
     user: {
       id: user.id,
       email: user.email,
-      role: user.role as "customer" | "admin",
+      role: user.role as UserRole,
       isActive: user.isActive,
     },
     sessionToken: token,
@@ -110,7 +133,7 @@ export async function validateSessionToken(token: string): Promise<UserDTO | nul
   return {
     id: session.user.id,
     email: session.user.email,
-    role: session.user.role as "customer" | "admin",
+    role: session.user.role as UserRole,
     isActive: session.user.isActive,
   };
 }

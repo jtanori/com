@@ -7,11 +7,19 @@ Evidence lives in the referenced modules and their tests; this document records 
 
 - scrypt password hashing (`scrypt:salt:key`, 16-byte salt, 64-byte key), timing-safe comparison,
   legacy 2-part hash compatibility in `identity/auth-session.ts`.
-- Session cookie `commerce_session_user`: `httpOnly`, `sameSite=lax`, 7-day expiry. `getCurrentUser()`
-  re-validates the user id against PostgreSQL and rejects inactive users.
-- **Known risk:** the admin layout trusts the role in the cookie JSON without a database re-check.
-  A forged cookie cannot pass `getCurrentUser`, but it can satisfy the layout guard. Mitigation to track:
-  sign the cookie (HMAC) or call `getCurrentUser()` in the admin layout.
+- Session cookie `commerce_session_user`: opaque, DB-backed session token — the cookie carries no
+  identity or role fields. `httpOnly`, `sameSite=lax`, 30-day expiry (`SESSION_TTL_MS` in
+  `modules/identity/service.ts`; `Secure` in production). `getCurrentUser()` re-resolves the token
+  through `sessions` + `users` on every request and rejects expired, missing, or inactive users.
+- **Auth authority invariant (ISS-124):** the actor's identity and role are always resolved
+  server-side from the authenticated session joined to `users` — never from a request body, form
+  field, cookie payload, header, JWT claim, `NEXT_PUBLIC_*` value, or client state. The only
+  role-like value accepted from a form is the *target* role in user management, validated against
+  an allowlist (`isUserRole`) and the actor's capabilities inside `changeUserRole`.
+  (Earlier revisions of this document described a cookie-JSON trusted-claim risk in the admin
+  layout; that model no longer exists — sessions are opaque tokens and the layout calls
+  `getCurrentUser()`, which re-checks the database. Static guard:
+  `tests/unit/role-source-static.test.ts`.)
 
 ## MFA
 
@@ -23,8 +31,40 @@ Evidence lives in the referenced modules and their tests; this document records 
 ## Authorization (RBAC)
 
 - Explicit capability matrix per role (`modules/auth/permissions.ts`); server actions call `assertCan`.
-- Collaborators receive **operational-only** data scoped to assigned orders/bookings; no financial totals.
-- Admin routes are guarded by `src/app/[locale]/admin/layout.tsx`.
+- Roles: `customer`, `collaborator`, `admin`, `owner`. `owner` is the admin superset plus
+  `legal:manage` and `owners:manage`; `isStaff`/`assertStaff` express "administrative staff"
+  (admin | owner) and replaced the former hard-coded `role === "admin"` checks. A
+  `users_role_check` database constraint rejects any role value outside the four.
+- Collaborators receive **operational-only** data scoped to assigned orders/bookings; no financial
+  totals. Financial visibility is keyed to `orders:view_all` (admin + owner) — never to `isStaff` —
+  so collaborator revenue opacity is preserved by construction.
+- Admin routes are guarded by `src/app/[locale]/admin/layout.tsx` (staff check) and re-checked in
+  every server action/route handler; UI hiding is convenience only.
+
+## Owner governance (ISS-124)
+
+- Only an actor with `owners:manage` may assign or revoke `owner`, or modify an owner row in any
+  way (role change, deactivation included). An admin with `users:manage` manages customers,
+  collaborators, and admins — never owner rows, through any action path.
+- The last **active** owner cannot be demoted or deactivated. Owner mutations run in a transaction
+  that locks `app_settings('owner_governance')` with `SELECT ... FOR UPDATE` and re-checks the
+  owner count **inside** the lock, so concurrent demotions cannot reach zero owners
+  (`tests/integration/admin-rbac.test.ts` proves one-succeeds-one-rejects under contention).
+- Every role/active change writes an append-only `admin_audit_log` row (actor, action, entity,
+  before/after, timestamp) in the same transaction; the application exposes no update/delete path.
+  CLI and break-glass operations record a system actor (`actor_user_id` NULL). Database-level
+  UPDATE/DELETE trigger hardening is a recorded follow-up.
+- **Bootstrap:** one-time in-app claim at `/{locale}/owner-setup` (noindex, outside the admin
+  guard) gated by `OWNER_SETUP_TOKEN` — compared as SHA-256 digests with `timingSafeEqual`, never
+  `===`, never logged — rate-limited per user id and IP (5 failures / 15 min), with optional
+  `OWNER_SETUP_EMAIL` case-insensitive allowlist. The zero-owner invariant is re-checked inside
+  the transaction lock, and the route 404s once any owner exists (token inert; operators remove
+  the env var and redeploy). The audited CLI `scripts/promote-owner.ts <email> --confirm` is the
+  secondary path (idempotent, refuses inactive/unknown targets, never accepts or creates a
+  password); break-glass SQL runbook: `docs/operations/OPERATIONS.md`.
+- Development seed only: `npm run db:seed` creates `owner@commerce.local` (dev credentials).
+  Both seeders refuse to run when `NODE_ENV=production` or `VERCEL=1` — production creates no
+  users via seed (`seed-policy.ts`, unit-tested).
 
 ## Input validation
 

@@ -10,6 +10,7 @@ import {
   unique,
   index,
   uniqueIndex,
+  check,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { relations, sql } from "drizzle-orm";
@@ -22,16 +23,28 @@ const timestamps = {
 // ---------------------------------------------------------------------------
 // 1. Identity & RBAC
 // ---------------------------------------------------------------------------
-export const users = pgTable("users", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  email: varchar("email", { length: 255 }).notNull().unique(),
-  passwordHash: varchar("password_hash", { length: 255 }),
-  role: varchar("role", { length: 50 }).notNull().default("customer"),
-  isActive: boolean("is_active").notNull().default(true),
-  mfaSecret: varchar("mfa_secret", { length: 255 }),
-  mfaEnabled: boolean("mfa_enabled").notNull().default(false),
-  ...timestamps,
-});
+export const users = pgTable(
+  "users",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    email: varchar("email", { length: 255 }).notNull().unique(),
+    passwordHash: varchar("password_hash", { length: 255 }),
+    role: varchar("role", { length: 50 }).notNull().default("customer"),
+    isActive: boolean("is_active").notNull().default(true),
+    mfaSecret: varchar("mfa_secret", { length: 255 }),
+    mfaEnabled: boolean("mfa_enabled").notNull().default(false),
+    ...timestamps,
+  },
+  // ISS-124 OWN-AC-10: the database itself rejects roles outside the four
+  // allowed values, so a forged or buggy write can never persist an unknown
+  // role even if an application-level guard is bypassed.
+  (table) => [
+    check(
+      "users_role_check",
+      sql`${table.role} IN ('customer', 'collaborator', 'admin', 'owner')`
+    ),
+  ]
+);
 
 export const sessions = pgTable(
   "sessions",
@@ -45,6 +58,48 @@ export const sessions = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [index("idx_sessions_token").on(table.token)]
+);
+
+// ---------------------------------------------------------------------------
+// Owner governance foundation (ISS-124 §C)
+// ---------------------------------------------------------------------------
+
+/**
+ * Single-row-per-key application settings. The `owner_governance` key is the
+ * advisory lock row: every owner mutation serializes on
+ * `SELECT ... FOR UPDATE` against it before re-checking the owner count, so
+ * concurrent demotions can never drive the active-owner count to zero.
+ * The migration seeds `owner_governance` = `{}` idempotently.
+ */
+export const appSettings = pgTable("app_settings", {
+  key: varchar("key", { length: 100 }).primaryKey(),
+  value: jsonb("value").$type<Record<string, unknown>>().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * Append-only audit trail for administrative mutations (ISS-124 §B.5-6).
+ * The application exposes no update/delete path; `actor_user_id` is nullable
+ * and set null on user deletion so the log survives user removal. CLI and
+ * break-glass operations record a system actor (NULL). Database trigger
+ * hardening (denying UPDATE/DELETE at the DB level) is a recorded follow-up.
+ */
+export const adminAuditLog = pgTable(
+  "admin_audit_log",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    actorUserId: uuid("actor_user_id").references(() => users.id, { onDelete: "set null" }),
+    action: varchar("action", { length: 100 }).notNull(),
+    entityType: varchar("entity_type", { length: 100 }).notNull(),
+    entityId: varchar("entity_id", { length: 255 }),
+    before: jsonb("before").$type<Record<string, unknown>>(),
+    after: jsonb("after").$type<Record<string, unknown>>(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_admin_audit_log_entity").on(table.entityType, table.entityId),
+    index("idx_admin_audit_log_created_at").on(table.createdAt),
+  ]
 );
 
 // ---------------------------------------------------------------------------

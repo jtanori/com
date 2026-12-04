@@ -4,6 +4,7 @@ import React, { useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { logoutAction } from "@/app/actions/auth";
+import { isStaff } from "@/modules/auth/permissions";
 
 export interface HeaderUser {
   id?: string;
@@ -77,7 +78,7 @@ export function AccountPopover({ user, locale }: AccountPopoverProps) {
             >
               {t("accountLink")}
             </Link>
-            {((user.role === "admin" || user.role === "collaborator") || user.role === "collaborator") && (
+            {(isStaff(user.role) || user.role === "collaborator") && (
               <Link
                 href={`/${locale}/admin`}
                 className="block px-4 py-2 text-sm font-medium text-emerald-700 hover:bg-emerald-50"

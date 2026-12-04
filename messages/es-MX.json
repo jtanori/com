@@ -158,6 +158,7 @@
     "usersSubtitle": "Promueve o cambia cuentas entre Cliente, Colaborador y Admin.",
     "role": "Rol",
     "updateRole": "Guardar Rol",
+    "ownerRowReadOnly": "Las cuentas de propietario solo pueden ser modificadas por un propietario.",
     "allBookings": "Todas las Reservas",
     "jobs": "Cola de Trabajos",
     "jobsSubtitle": "Inspecciona los trabajos en segundo plano y procesa las colas pendientes.",
@@ -520,5 +521,24 @@
     "noBookings": "Aún no hay reservas.",
     "joinVideoCall": "Unirse a Videollamada",
     "joinVoiceOnly": "Unirse Solo Audio"
+  },
+  "OwnerSetup": {
+    "title": "Configuración del propietario",
+    "subtitle": "Da de alta al primer propietario de la tienda. Esta página deja de funcionar en cuanto existe un propietario.",
+    "signInPrompt": "Inicia sesión con la cuenta que debe convertirse en propietario de la tienda y vuelve a esta página.",
+    "signIn": "Iniciar sesión",
+    "signedInAs": "Sesión iniciada como {email}.",
+    "emailNote": "Al reclamar, la cuenta con la que iniciaste sesión se convierte en propietario. Si este despliegue restringe el reclamo a un correo específico, las cuentas que no coincidan serán rechazadas.",
+    "tokenLabel": "Token de configuración",
+    "tokenHelp": "El valor OWNER_SETUP_TOKEN de tu entorno de despliegue. Se compara en el servidor en tiempo constante y nunca se almacena ni se registra.",
+    "submit": "Reclamar el rol de propietario",
+    "cliFallbackTitle": "No hay un token de configuración",
+    "cliFallbackBody": "Configura OWNER_SETUP_TOKEN (32 bytes aleatorios o más, p. ej. openssl rand -base64 32) en tu entorno y vuelve a desplegar, o promociona a un usuario activo existente desde una máquina con acceso directo a la base de datos: npx tsx scripts/promote-owner.ts <email> --confirm. Runbook completo: docs/operations/OPERATIONS.md.",
+    "errorInvalidToken": "El token enviado es incorrecto.",
+    "errorEmailMismatch": "El correo de esta cuenta no coincide con el correo de propietario configurado.",
+    "errorRateLimited": "Demasiados intentos. Espera 15 minutos e inténtalo de nuevo.",
+    "errorOwnerExists": "Ya existe un propietario; esta ruta de reclamo está inactiva.",
+    "errorNotConfigured": "La configuración del propietario no está habilitada en este despliegue.",
+    "errorUnauthenticated": "Tu sesión ya no es válida. Inicia sesión de nuevo e inténtalo otra vez."
   }
 }

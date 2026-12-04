@@ -3,6 +3,7 @@ import { getOrderForAdmin } from "@/modules/api/admin-orders";
 import { toOrderSummary } from "@/modules/api/projections";
 import { ApiError, handleApi, json } from "../../../../_lib/http";
 import { requireApiUser, requireCapability } from "../../../../_lib/auth";
+import { isStaff } from "@/modules/auth/permissions";
 
 export const POST = handleApi<{ orderNumber: string }>(async (request, context) => {
   const user = await requireApiUser(request);
@@ -16,5 +17,5 @@ export const POST = handleApi<{ orderNumber: string }>(async (request, context) 
 
   const updated = await collaboratorService.updateAssignedOrderStatus(user, order.id, "fulfilled");
 
-  return json({ data: toOrderSummary(updated, { includeMoney: user.role === "admin" }) });
+  return json({ data: toOrderSummary(updated, { includeMoney: isStaff(user.role) }) });
 });

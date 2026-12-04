@@ -6,7 +6,8 @@ import { users, bookings, orders, jobs } from "@/infrastructure/db/schema";
 import { eq } from "drizzle-orm";
 import { getCurrentUser } from "@/modules/auth/service";
 import { hashPassword } from "@/modules/identity/password";
-import { assertCan } from "@/modules/auth/permissions";
+import { assertCan, isStaff, isUserRole } from "@/modules/auth/permissions";
+import { changeUserRole } from "@/modules/authorization/owner-governance";
 import {
   validateBookingStatusTransition,
   type BookingStatus,
@@ -43,20 +44,28 @@ async function revalidateOrderSurfaces(orderId?: string): Promise<void> {
 export async function updateUserRoleAction(formData: FormData): Promise<void> {
   const actor = await getCurrentUser();
   assertCan(actor, "users:manage");
+  if (!actor) return;
 
   const targetUserId = String(formData.get("userId") || "");
-  const nextRole = String(formData.get("role") || "customer") as "customer" | "collaborator" | "admin";
+  // ISS-124 invariant: this is the ONLY role-like value read from a form. It
+  // is the *target* role — data validated against the allowlist below and the
+  // actor's capabilities inside changeUserRole. It never authorizes the actor.
+  const rawRole = String(formData.get("role") || "customer");
 
-  if (!targetUserId || !["customer", "collaborator", "admin"].includes(nextRole)) {
+  if (!targetUserId || !isUserRole(rawRole)) {
     return;
   }
 
-  await db
-    .update(users)
-    .set({ role: nextRole as any, updatedAt: new Date() })
-    .where(eq(users.id, targetUserId));
+  // Owner governance (ISS-124 §B): transactional, serialized on the
+  // app_settings('owner_governance') lock row, last-active-owner protected,
+  // audited. Admins attempting owner mutations get OwnerGovernanceError.
+  await changeUserRole({
+    actor: { id: actor.id, role: actor.role },
+    targetUserId,
+    nextRole: rawRole,
+  });
 
-  if (nextRole === "collaborator" || nextRole === "admin") {
+  if (rawRole === "collaborator" || rawRole === "admin") {
     await collaboratorService.ensureCollaboratorProfile(targetUserId);
   }
 
@@ -213,7 +222,7 @@ export async function updateBookingSessionStatusAction(formData: FormData): Prom
   const [booking] = await db.select().from(bookings).where(eq(bookings.id, bookingId)).limit(1);
   if (!booking) return;
 
-  if (actor.role !== "admin" && booking.collaboratorId !== actor.id) {
+  if (!isStaff(actor.role) && booking.collaboratorId !== actor.id) {
     throw new Error("Forbidden: session belongs to another collaborator");
   }
 

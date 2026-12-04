@@ -158,6 +158,7 @@
     "usersSubtitle": "Promote or demote accounts between Customer, Collaborator, and Admin.",
     "role": "Role",
     "updateRole": "Save Role",
+    "ownerRowReadOnly": "Owner accounts can only be changed by an owner.",
     "allBookings": "All Bookings",
     "jobs": "Jobs Queue",
     "jobsSubtitle": "Inspect durable PostgreSQL background jobs and drain pending queues.",
@@ -520,5 +521,24 @@
     "noBookings": "No bookings yet.",
     "joinVideoCall": "Join Video Call",
     "joinVoiceOnly": "Join Voice Only"
+  },
+  "OwnerSetup": {
+    "title": "Owner setup",
+    "subtitle": "Bootstrap the first store owner. This page stops working as soon as an owner exists.",
+    "signInPrompt": "Sign in with the account that should become the store owner, then return to this page.",
+    "signIn": "Sign in",
+    "signedInAs": "Signed in as {email}.",
+    "emailNote": "Claiming promotes the account you are signed in with. If this deployment restricts the claim to a specific email, non-matching accounts are rejected.",
+    "tokenLabel": "Setup token",
+    "tokenHelp": "The OWNER_SETUP_TOKEN value from your deployment environment. It is compared server-side in constant time and never stored or logged.",
+    "submit": "Claim owner role",
+    "cliFallbackTitle": "No setup token configured",
+    "cliFallbackBody": "Set OWNER_SETUP_TOKEN (32+ random bytes, e.g. openssl rand -base64 32) in your environment and redeploy, or promote an existing active user from a machine with direct database access: npx tsx scripts/promote-owner.ts <email> --confirm. Full runbook: docs/operations/OPERATIONS.md.",
+    "errorInvalidToken": "The submitted token is incorrect.",
+    "errorEmailMismatch": "This account email does not match the configured owner email.",
+    "errorRateLimited": "Too many attempts. Wait 15 minutes and try again.",
+    "errorOwnerExists": "An owner already exists; this claim route is now inert.",
+    "errorNotConfigured": "Owner setup is not configured on this deployment.",
+    "errorUnauthenticated": "Your session is no longer valid. Sign in again and retry."
   }
 }

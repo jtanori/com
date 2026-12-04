@@ -30,3 +30,32 @@ describe("Booking State Machine", () => {
     expect(res.allowed).toBe(true);
   });
 });
+
+// ISS-124: owner is staff — unrestricted transition authority, like admin.
+describe("Booking State Machine — owner role (ISS-124)", () => {
+  const pastStart = new Date(Date.now() - 60 * 60 * 1000);
+
+  it("permits owner to complete a confirmed session", () => {
+    const res = validateBookingStatusTransition("confirmed", "completed", {
+      role: "owner",
+      scheduledStartAt: pastStart,
+    });
+    expect(res.allowed).toBe(true);
+  });
+
+  it("permits owner to cancel a completed session (admin-level authority)", () => {
+    const res = validateBookingStatusTransition("completed", "cancelled", {
+      role: "owner",
+      scheduledStartAt: pastStart,
+    });
+    expect(res.allowed).toBe(true);
+  });
+
+  it("still denies collaborator-only transitions to non-staff roles", () => {
+    const res = validateBookingStatusTransition("confirmed", "cancelled", {
+      role: "collaborator",
+      scheduledStartAt: pastStart,
+    });
+    expect(res.allowed).toBe(false);
+  });
+});

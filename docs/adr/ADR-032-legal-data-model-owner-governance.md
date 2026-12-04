@@ -8,6 +8,12 @@
   static informational pages)
 - **Updates**: ADR-003 (Neon pooled/direct connections), ADR-005 (owner role and
   role-source-of-truth rule), ADR-029 (expand/contract migrations)
+- **Implementation status**: ISS-124 (owner role, governance, bootstrap) is implemented — see
+  `src/modules/authorization/owner-governance.ts`, `src/modules/authorization/owner-setup.ts`,
+  `scripts/promote-owner.ts`, and the `owner_governance` migration (`app_settings`,
+  `admin_audit_log`, `users_role_check`). ISS-125/ISS-126 (legal data model, compliance routes)
+  and ISS-127 (email/newsletter/contact) remain planned; this ADR's legal-table decisions land
+  with them.
 
 ## Context
 

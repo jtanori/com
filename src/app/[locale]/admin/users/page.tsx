@@ -19,6 +19,10 @@ export default async function AdminUsersPage({
   }
 
   const t = await getTranslations({ locale, namespace: "Admin" });
+  // ISS-124 §E.1: the owner option and owner-row editing are offered only to
+  // actors with owners:manage. Admins see owner rows as read-only. The server
+  // action enforces the same rules even if this UI is bypassed.
+  const canManageOwners = can(actor.role, "owners:manage");
   const allUsers = await db.select().from(users).orderBy(desc(users.createdAt));
 
   return (
@@ -37,37 +41,58 @@ export default async function AdminUsersPage({
             </tr>
           </thead>
           <tbody className="divide-y divide-zinc-100">
-            {allUsers.map((u) => (
-              <tr key={u.id}>
-                <td className="py-3 pr-4 font-medium text-zinc-900">{u.email}</td>
-                <td className="px-4 py-3">
-                  <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-semibold capitalize text-zinc-800">
-                    {u.role}
-                  </span>
-                </td>
-                <td className="px-4 py-3 text-xs text-zinc-500">{u.mfaEnabled ? "Enabled" : "Off"}</td>
-                <td className="py-3 pl-4">
-                  <form action={updateUserRoleAction} className="flex items-center gap-2">
-                    <input type="hidden" name="userId" value={u.id} />
-                    <select
-                      name="role"
-                      defaultValue={u.role}
-                      className="rounded border border-zinc-300 bg-white px-2.5 py-1 text-xs"
+            {allUsers.map((u) => {
+              const isOwnerRow = u.role === "owner";
+              const canEditRow = !isOwnerRow || canManageOwners;
+              return (
+                <tr key={u.id}>
+                  <td className="py-3 pr-4 font-medium text-zinc-900">{u.email}</td>
+                  <td className="px-4 py-3">
+                    <span
+                      className={
+                        isOwnerRow
+                          ? "rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold capitalize text-amber-900"
+                          : "rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-semibold capitalize text-zinc-800"
+                      }
+                      data-testid={isOwnerRow ? "owner-badge" : undefined}
                     >
-                      <option value="customer">customer</option>
-                      <option value="collaborator">collaborator</option>
-                      <option value="admin">admin</option>
-                    </select>
-                    <button
-                      type="submit"
-                      className="rounded bg-zinc-900 px-3 py-1 text-xs font-semibold text-white hover:bg-zinc-800"
-                    >
-                      {t("updateRole")}
-                    </button>
-                  </form>
-                </td>
-              </tr>
-            ))}
+                      {u.role}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 text-xs text-zinc-500">{u.mfaEnabled ? "Enabled" : "Off"}</td>
+                  <td className="py-3 pl-4">
+                    {canEditRow ? (
+                      <form action={updateUserRoleAction} className="flex items-center gap-2">
+                        <input type="hidden" name="userId" value={u.id} />
+                        <select
+                          name="role"
+                          defaultValue={u.role}
+                          className="rounded border border-zinc-300 bg-white px-2.5 py-1 text-xs"
+                        >
+                          <option value="customer">customer</option>
+                          <option value="collaborator">collaborator</option>
+                          <option value="admin">admin</option>
+                          {canManageOwners && <option value="owner">owner</option>}
+                        </select>
+                        <button
+                          type="submit"
+                          className="rounded bg-zinc-900 px-3 py-1 text-xs font-semibold text-white hover:bg-zinc-800"
+                        >
+                          {t("updateRole")}
+                        </button>
+                      </form>
+                    ) : (
+                      <span
+                        className="text-xs text-zinc-400"
+                        data-testid="owner-row-readonly"
+                      >
+                        {t("ownerRowReadOnly")}
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>

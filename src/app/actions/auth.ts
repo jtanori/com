@@ -9,6 +9,7 @@ import { authenticateUserCredentials, registerCustomerAccount } from "@/modules/
 import { verifyTOTPCode } from "@/modules/identity/totp";
 import { SESSION_COOKIE_NAME } from "@/modules/auth/service";
 import { createSessionToken, invalidateSession } from "@/modules/identity/service";
+import { isStaff } from "@/modules/auth/permissions";
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -50,7 +51,8 @@ export async function loginAction(formData: FormData): Promise<void> {
     secure: process.env.NODE_ENV === "production",
   });
 
-  if (user.role === "admin") {
+  // Owner lands in the admin surface too (ISS-124 §E.3): staff = admin | owner.
+  if (isStaff(user.role)) {
     redirect(`/${locale}/admin`);
   }
   redirect(`/${locale}`);

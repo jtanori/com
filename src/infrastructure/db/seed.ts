@@ -1,5 +1,6 @@
 import postgres from "postgres";
 import { hashPassword } from "../../modules/identity/password";
+import { assertDevelopmentSeedAllowed } from "./seed-policy";
 
 const connectionString =
   process.env.DATABASE_URL || "postgres://commerce:commerce@localhost:5433/commerce";
@@ -7,6 +8,7 @@ const connectionString =
 // Deterministic IDs so re-seeding is idempotent and tests can reference rows.
 const IDS = {
   admin: "11111111-1111-4111-8111-111111111111",
+  owner: "66666666-6666-4666-8666-666666666666",
   customer: "22222222-2222-4222-8222-222222222222",
   catApparel: "33333333-3333-4333-8333-333333333333",
   catDigital: "44444444-4444-4444-8444-444444444444",
@@ -17,18 +19,28 @@ const IDS = {
 } as const;
 
 export async function runSeeds(): Promise<void> {
+  // ISS-124 OWN-AC-12: development seed only — production refuses to run.
+  assertDevelopmentSeedAllowed();
+
   console.log("[db:seed] connecting to database...");
   const sql = postgres(connectionString, { max: 1, onnotice: () => {} });
 
   try {
     console.log("[db:seed] seeding initial users...");
     const adminPasswordHash = await hashPassword("AdminSecret123!");
+    const ownerPasswordHash = await hashPassword("OwnerSecret123!");
     const customerPasswordHash = await hashPassword("CustomerSecret123!");
 
+    // ISS-124 §F: the development seed also creates the store owner
+    // (owner@commerce.local / OwnerSecret123! — development-only credentials,
+    // documented in README and OPERATIONS). Idempotent via the upsert below.
+    // Production never runs this seeder; the production owner is created by
+    // the claim flow or scripts/promote-owner.ts.
     await sql`
       INSERT INTO users (id, email, password_hash, role, is_active)
       VALUES
         (${IDS.admin}, 'admin@commerce.local', ${adminPasswordHash}, 'admin', true),
+        (${IDS.owner}, 'owner@commerce.local', ${ownerPasswordHash}, 'owner', true),
         (${IDS.customer}, 'customer@commerce.local', ${customerPasswordHash}, 'customer', true)
       ON CONFLICT (email) DO UPDATE SET
         password_hash = EXCLUDED.password_hash,

@@ -9,9 +9,13 @@ import {
   bookingConfigs,
 } from "../src/infrastructure/db/schema";
 import { hashPassword } from "../src/modules/identity/password";
+import { assertDevelopmentSeedAllowed } from "../src/infrastructure/db/seed-policy";
 import { eq } from "drizzle-orm";
 
 async function seed() {
+  // ISS-124 OWN-AC-12: development seed only — production refuses to run.
+  assertDevelopmentSeedAllowed();
+
   console.log("[Seed] Starting idempotent database seed...");
 
   const isClean = process.argv.includes("--clean");

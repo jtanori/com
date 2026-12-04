@@ -61,13 +61,14 @@ npm run db:seed
 ### Two seeders, different fixtures
 
 ```bash
-npm run db:seed          # integration fixtures: admin@commerce.local, classic-hoodie
+npm run db:seed          # integration fixtures: admin@commerce.local, owner@commerce.local, classic-hoodie
 npx tsx scripts/seed.ts  # storefront/E2E fixtures: admin@example.com, customer/collaborator,
                          # booking + digital products
 ```
 
 Seeded baseline accounts:
 
+- **Owner (dev seed only)**: `owner@commerce.local` / `OwnerSecret123!` (from `npm run db:seed`; development credentials — production never runs the dev seed)
 - **Admin**: `admin@example.com` / `AdminPassword123!`
 - **Collaborator**: `collaborator@example.com` / `CollaboratorPassword123!` (Dr. Alex Rivera, Mon–Fri 09:00–17:00 UTC)
 - **Customer**: `customer@example.com` / `CustomerPassword123!`
@@ -76,6 +77,26 @@ Seeded baseline catalog:
 
 - **Physical Product**: `Minimalist Wool Hoodie` (`/en/products/minimalist-wool-hoodie`)
 - **Booking Product**: `1-on-1 Architecture Consultation` (`/en/products/1-on-1-architecture-consultation`)
+
+### Role model & owner bootstrap (ISS-124)
+
+Roles: `customer` → `collaborator` → `admin` → `owner`. `owner` is the admin superset plus
+`legal:manage` and `owners:manage` — the only role that may assign/revoke owners. The database
+enforces the four values with a `users_role_check` constraint, and every role change is audited in
+`admin_audit_log`. The last active owner cannot be demoted or deactivated.
+
+Production bootstrap (no terminal needed): set `OWNER_SETUP_TOKEN` (32+ random bytes —
+`openssl rand -base64 32`) and optionally `OWNER_SETUP_EMAIL`, sign in (or register) with the
+account that should become owner, then visit `/en/owner-setup` and submit the token. The route
+returns 404 once any owner exists; remove the env vars and redeploy afterwards. With direct DB
+access, use the audited CLI instead — it never accepts or creates a password:
+
+```bash
+npx tsx scripts/promote-owner.ts <email> --confirm
+```
+
+Runbook, break-glass SQL, and verification queries:
+[`docs/operations/OPERATIONS.md`](docs/operations/OPERATIONS.md).
 
 ### 4. Start Development Server
 

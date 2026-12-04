@@ -1,7 +1,7 @@
 # ISS-124: Owner role, owner-only governance, and Vercel-safe owner bootstrap
 
 - **Issue**: ISS-124
-- **Status**: Ready (planning complete; implementation not started)
+- **Status**: Verification (implemented; evidence below; pending cross-review + CI)
 - **Epic**: `EPIC-012`
 - **Priority**: P0 (Critical) — `security`, `authorization`, `operations`
 - **Subsystem**: `src/modules/auth/permissions.ts`, `src/modules/authorization/guards.ts`,
@@ -280,6 +280,66 @@ npx tsx scripts/promote-owner.ts owner@example.com --confirm  # local only
 bash scripts/verify.sh
 ```
 
+## Implementation evidence (2026-12-04, branch `arena/104c618b-com`)
+
+Fixture: embedded PostgreSQL 19.0 (`/home/user/.pgtest`, sandbox — no Docker available),
+port 5433, db/user `commerce`. `npm run db:migrate` applied journal 0000–0006
+(`0006_owner_governance`: `app_settings`, `admin_audit_log`, `users_role_check`,
+governance-row seed); `npm run db:seed` + `npx tsx scripts/seed.ts` ran clean.
+
+Commands + results (exact):
+
+| Command | Result |
+| --- | --- |
+| `npx vitest run tests/unit` | **231 passed (32 files)** — incl. `permissions.test.ts` (11), `owner-governance.test.ts` (30), `role-source-static.test.ts` (4), owner cases in `booking-state-machine.test.ts`, i18n parity |
+| `npx vitest run tests/integration/admin-rbac.test.ts` | **15 passed** |
+| `npx vitest run tests/integration/owner-bootstrap.test.ts` | **13 passed** (incl. 5 real `tsx scripts/promote-owner.ts` CLI spawns) |
+| `npm run test:integration` (full suite) | **121 passed, 8 failed** — the 8 failures are the pre-existing sandbox baseline (MinIO :9002 / Mailpit :8026 down): `ai-deliverables`, `booking-email` ×2, `booking-reminders`, `deliverables`, `email`, `storage`, `worker-route`. No new failures; CI runs these green with compose services up |
+| `npm run typecheck` / `npm run lint` | pass / pass (0 warnings) |
+| `npm run build` | pass — `/[locale]/owner-setup` compiled (`dynamic = force-dynamic`) |
+| `npx tsx scripts/check-migration-safety.ts --no-db` | PASS (7 journal entries, no unannotated destructive ops) |
+| `npx tsx scripts/check-security-smoke.ts` | PASS (log hygiene: no secret-referencing console output) |
+| `bash scripts/verify.sh` gates 1–5 | pass locally (gate 4 = the documented 8-failure sandbox baseline); gate 6 (Playwright) not runnable locally (no browser egress) — CI runs all six gates; run URL recorded in the PR |
+
+Spec-required evidence mappings:
+
+- **Forged-role attempt (OWN-AC-02/03):** `admin-rbac.test.ts` → "registration never grants
+  owner: public helper and registerUser refuse it" (forged `role: "owner"` input throws
+  `/does not accept role/`, no row created; register API schema has no role field — static guard
+  in `role-source-static.test.ts`); "a session token is opaque; the role is resolved from the DB
+  on every resolution" (64-hex opaque token; same token resolves customer→owner after a DB-side
+  role change; forged token value resolves to null; deactivated user fails closed).
+- **Concurrent last-owner demotion (OWN-AC-05):** `admin-rbac.test.ts` → "concurrent last-owner
+  demotions: exactly one succeeds, one is rejected, one active owner remains" — two owners
+  demote each other via `Promise.allSettled`; the governance-row `FOR UPDATE` lock serializes
+  them; exactly 1 fulfilled, 1 rejected with `OwnerGovernanceError{code: "last_active_owner"}`,
+  final count = 1 active owner. Claim-side race: `owner-bootstrap.test.ts` → "concurrent claims
+  produce exactly one owner" (1 ok, 1 `owner_exists`, single `owner.bootstrap` audit row).
+- **Claim route paths (OWN-AC-06):** happy path (+case-insensitive email), wrong token, email
+  mismatch, unauthenticated/inactive, owner-exists (inert), not-configured, rate limit
+  (5 failures/15 min per user id AND per IP; correct token then refused) — all covered in
+  `owner-bootstrap.test.ts`. Route-level 404-on-owner-exists is `notFound()` in the page plus
+  the module-level `owner_exists` result; the HTTP trace awaits the CI/dev-server pass.
+- **CLI (OWN-AC-07):** real spawns — promote (exit 0, `owner.promote` audit row, system actor
+  NULL), idempotent re-run (exit 0, no duplicate audit row), refusals: missing `--confirm`,
+  unknown email, inactive user (exit 1 each); extra password-shaped argument ignored and the
+  password hash byte-identical (never accepts/creates a password).
+- **Audit rows (OWN-AC-08):** every governance test asserts `admin_audit_log` rows with
+  actor/action/entity/before/after/createdAt in the same transaction as the change; rejected
+  transitions write nothing.
+- **Financial visibility (OWN-AC-09):** `admin-rbac.test.ts` → owner Bearer token gets
+  `revenueVisible: true` + `totalInCents` on `/api/v1/admin/orders`; collaborator gets
+  `revenueVisible: false` and zero money keys; `/spec` gated: owner 200, collaborator 403,
+  anonymous 401.
+- **DB constraint (OWN-AC-10):** insert with role `superuser` rejected (`users_role_check`);
+  all four allowed roles insert cleanly.
+- **Seed policy (OWN-AC-12):** dev seed creates `owner@commerce.local` (idempotent upsert,
+  authenticates with the documented dev password); both seeders refuse
+  `NODE_ENV=production`/`VERCEL=1` (unit-tested).
+- **Static guards:** zero `role === "admin"`/`!== "admin"` code literals outside the documented
+  `assertAdmin` allowlist; `formData.get("role")` exists only in `updateUserRoleAction`
+  (target-role validation).
+
 ## Required evidence
 
 - Unit/integration output with test names and pass counts.
@@ -309,14 +369,18 @@ dev server if another agent is running (shared Docker ports and Playwright port 
 
 ## Completion checklist
 
-- [ ] Owner role and capabilities implemented
-- [ ] Hard-coded admin checks refactored
-- [ ] `app_settings` + `admin_audit_log` migrations added
-- [ ] Owner governance and last-owner protection implemented
-- [ ] Vercel-safe claim flow implemented and tested
-- [ ] CLI implemented and tested
-- [ ] Development seed owner added; production seed unchanged
-- [ ] Role-source-of-truth invariant tested
-- [ ] ADR-030 Doc-Touch Matrix files updated
-- [ ] `bash scripts/verify.sh` green (or CI green with documented exception)
-- [ ] Status moved to Verification, not Done, until evidence is attached
+- [x] Owner role and capabilities implemented
+- [x] Hard-coded admin checks refactored (static guard enforces zero residual literals)
+- [x] `app_settings` + `admin_audit_log` migrations added (`0006_owner_governance`, additive)
+- [x] Owner governance and last-owner protection implemented (FOR UPDATE lock + in-lock re-check)
+- [x] Vercel-safe claim flow implemented and tested
+- [x] CLI implemented and tested (`scripts/promote-owner.ts`, real spawns)
+- [x] Development seed owner added; production seed unchanged (seeders refuse production)
+- [x] Role-source-of-truth invariant tested (integration + static guards)
+- [x] ADR-030 Doc-Touch Matrix files updated (SECURITY, identity-auth, README, .env.example,
+      OPERATIONS, ADR-032 cross-reference; ADR-005 already carried the decision text from the
+      planning arc — implementation matches it verbatim)
+- [x] `bash scripts/verify.sh` green (or CI green with documented exception) — gates 1–5 local,
+      gate 4 at the documented 8-failure sandbox baseline, gate 6 delegated to CI (no local
+      browser egress); CI URL recorded in the PR
+- [x] Status moved to Verification, not Done, until evidence is attached

@@ -13,19 +13,113 @@ Ports are remapped deliberately; update compose, `.env.example`, `.env.local` an
 ## Database
 
 - Schema source of truth: `src/infrastructure/db/schema.ts` (ADR-029).
-- Migrations (journaled): `drizzle/0000_nervous_sally_floyd.sql`, `0001_tearful_hellcat.sql` (booking/collaborator
-  tables + product/order columns), `0002_lush_scrambler.sql` (booking reminder stamps).
+- Migrations (journaled, additive per ISS-123/ADR-029): `0000_nervous_sally_floyd` (baseline),
+  `0001_tearful_hellcat` (booking/collaborator + product/order columns), `0002_lush_scrambler`
+  (booking reminder stamps), … through `0006_owner_governance` (`app_settings`, `admin_audit_log`,
+  `users_role_check`, governance-row seed). The journal in `drizzle/meta/_journal.json` is the
+  source of truth; numbers are assigned at merge time (ISS-112).
 - Commands: `npm run db:generate` (from schema), `npm run db:migrate` (applies journal), `npm run db:studio`.
+- Safety: `npx tsx scripts/check-migration-safety.ts` validates the journal and blocks
+  unannotated destructive statements; `--no-db` runs the static checks only.
 
 ### Two seeders (different fixtures)
 
 ```bash
-npm run db:seed            # integration fixtures: admin@commerce.local, classic-hoodie
+npm run db:seed            # integration fixtures: admin@commerce.local, owner@commerce.local, classic-hoodie
 npx tsx scripts/seed.ts    # storefront/E2E fixtures: admin@example.com, customer/collaborator,
                            # booking + digital products
 ```
 
 CI runs both. `scripts/seed.ts --clean` truncates domain data first (destructive; dev only).
+Both seeders are development-only: they refuse to run when `NODE_ENV=production` or `VERCEL=1`
+(`src/infrastructure/db/seed-policy.ts`) — production creates no users via seed. The dev seed
+creates `owner@commerce.local` / `OwnerSecret123!` (development credentials only).
+
+## Owner bootstrap & governance (ISS-124)
+
+Role model: `customer | collaborator | admin | owner` (DB check constraint `users_role_check`).
+`owner` = admin superset + `legal:manage` + `owners:manage`; only owners may assign/revoke owners.
+The last **active** owner cannot be demoted or deactivated. Every role/active change writes an
+append-only `admin_audit_log` row (actor, action, entity, before/after, timestamp); CLI and
+break-glass operations record a system actor (`actor_user_id` NULL).
+
+### Primary path: one-time in-app claim (Vercel-safe, no terminal)
+
+1. Generate a token: `openssl rand -base64 32` (32+ random bytes).
+2. Set `OWNER_SETUP_TOKEN` — and optionally `OWNER_SETUP_EMAIL` to pin the claim to one account
+   (case-insensitive) — in the deployment environment; redeploy.
+3. Sign in (or register) with the account that should become owner, then visit
+   `/{locale}/owner-setup` (noindex, outside the admin guard) and submit the token.
+4. On success you land in `/{locale}/admin` with the owner role; an `owner.bootstrap` audit row is
+   written. The route returns 404 for everyone once any owner exists (the zero-owner invariant is
+   re-checked inside the transaction lock, not just in the UI).
+5. **Remove `OWNER_SETUP_TOKEN`/`OWNER_SETUP_EMAIL` from the environment and redeploy.** The token
+   is inert after the first owner, but a live bootstrap secret is unnecessary attack surface.
+
+The claim is rate-limited (5 failures / 15 minutes per user id and per IP) and compares tokens as
+SHA-256 digests with `timingSafeEqual`. The token is never logged, persisted, or redirected in a URL.
+
+### Secondary path: audited CLI (direct DB access)
+
+```bash
+npx tsx scripts/promote-owner.ts <email> --confirm
+```
+
+- Promotes an existing **active** user; refuses inactive or unknown targets; requires `--confirm`.
+- Idempotent: re-running for an existing owner is a successful no-op (no duplicate audit row).
+- Never accepts or creates a password — the user keeps existing credentials.
+- Writes an `admin_audit_log` row (`owner.promote`, system actor) in one transaction that locks the
+  `app_settings('owner_governance')` row, serializing with app-side owner mutations.
+- Uses the direct (unpooled) URL precedence: `DATABASE_URL_UNPOOLED` → `DIRECT_DATABASE_URL` →
+  `POSTGRES_URL_NON_POOLING` → `DATABASE_URL` (helper shared with ISS-123's `migrationDatabaseUrl()`).
+
+### Break-glass: Neon SQL editor (app route and CLI both unavailable)
+
+One transaction; locks the governance row, re-checks state, promotes, audits. Replace
+`OWNER-EMAIL-HERE`; the `DO` block raises (and the transaction aborts) when the target is missing
+or inactive, and is a no-op when the target is already an owner:
+
+```sql
+BEGIN;
+INSERT INTO app_settings (key, value) VALUES ('owner_governance', '{}'::jsonb)
+  ON CONFLICT (key) DO NOTHING;
+SELECT key FROM app_settings WHERE key = 'owner_governance' FOR UPDATE;
+DO $$
+DECLARE
+  target users%rowtype;
+BEGIN
+  SELECT * INTO target FROM users WHERE lower(email) = lower('OWNER-EMAIL-HERE');
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'target user not found';
+  END IF;
+  IF NOT target.is_active THEN
+    RAISE EXCEPTION 'target user is inactive';
+  END IF;
+  IF target.role <> 'owner' THEN
+    UPDATE users SET role = 'owner', updated_at = now() WHERE id = target.id;
+    INSERT INTO admin_audit_log (actor_user_id, action, entity_type, entity_id, "before", "after")
+    VALUES (NULL, 'owner.break_glass', 'user', target.id::text,
+            jsonb_build_object('email', target.email, 'role', target.role),
+            jsonb_build_object('email', target.email, 'role', 'owner'));
+  END IF;
+END $$;
+COMMIT;
+```
+
+Demotions never go through break-glass SQL: the last-active-owner guard lives in `changeUserRole`
+under the same lock. If a zero-owner state were ever reached, the claim route is live again (its
+invariant is "no owner exists"), so step 3 above recovers governance without SQL.
+
+### Verifying governance state
+
+```sql
+-- Recent administrative mutations:
+SELECT action, actor_user_id, entity_id, "before", "after", created_at
+FROM admin_audit_log ORDER BY created_at DESC LIMIT 20;
+
+-- Must be >= 1 at all times:
+SELECT count(*) FROM users WHERE role = 'owner' AND is_active;
+```
 
 ## Background jobs
 

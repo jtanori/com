@@ -1,7 +1,7 @@
 export type BookingStatus = "pending" | "confirmed" | "completed" | "cancelled" | "no_show";
 
 export interface StateTransitionContext {
-  role: "customer" | "collaborator" | "admin" | "system";
+  role: "customer" | "collaborator" | "admin" | "owner" | "system";
   scheduledStartAt: Date;
   now?: Date;
 }
@@ -17,8 +17,11 @@ export function validateBookingStatusTransition(
     return { allowed: true };
   }
 
-  // Admins & System have unrestricted authority
-  if (context.role === "admin" || context.role === "system") {
+  // Staff (admin, owner) & System have unrestricted authority (ISS-124:
+  // owner is a staff superset of admin). Listed as data so this pure module
+  // stays dependency-free and no hard-coded admin-role literal remains.
+  const UNRESTRICTED_ROLES: readonly string[] = ["admin", "owner", "system"];
+  if (UNRESTRICTED_ROLES.includes(context.role)) {
     return { allowed: true };
   }
 

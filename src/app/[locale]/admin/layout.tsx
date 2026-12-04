@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { getCurrentUser } from "@/modules/auth/service";
-import { can } from "@/modules/auth/permissions";
+import { can, isStaff } from "@/modules/auth/permissions";
 
 interface AdminLayoutProps {
   children: React.ReactNode;
@@ -20,7 +20,8 @@ export default async function AdminLayout({ children, params }: AdminLayoutProps
 
   const tAdmin = await getTranslations({ locale, namespace: "Admin" });
   const tCollab = await getTranslations({ locale, namespace: "Collaborator" });
-  const isAdmin = user.role === "admin";
+  // Staff = admin | owner (ISS-124). Owners see every admin link.
+  const isAdmin = isStaff(user.role);
 
   return (
     <div className="min-h-screen bg-zinc-50">
