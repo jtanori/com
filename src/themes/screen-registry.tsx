@@ -96,9 +96,16 @@ export function CommerceScreen<K extends CommerceScreenName>({
   props,
   fallback,
 }: CommerceScreenResolverProps<K>): React.JSX.Element {
+  // `react-hooks/static-components` flags this because the local name looks
+  // like a component factory. It is a registry lookup: `getCommerceScreen`
+  // returns a reference registered once at module scope
+  // (`registerCommerceScreensPack`) or `undefined`. No component identity is
+  // created during render, which is the rule's actual concern, so this is the
+  // one place it is disabled rather than the file being restructured.
   const ScreenComponent = getCommerceScreen(name);
   if (!ScreenComponent) {
     return <>{fallback}</>;
   }
+  // eslint-disable-next-line react-hooks/static-components -- registry lookup, not a factory
   return <ScreenComponent {...(props as any)} />;
 }

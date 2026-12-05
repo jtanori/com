@@ -1,19 +1,27 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { useTranslations } from "next-intl";
 import { useCookieConsent } from "@/providers/cookie-consent-provider";
 
 export function CookiePreferencesModal() {
   const t = useTranslations("Consent");
   const { isPreferencesOpen, closePreferences, preferences, savePreferences } = useCookieConsent();
+  // React's documented pattern for "adjust state when a prop changes": do it
+  // during render, guarded by the previous value, instead of in an effect.
+  // The effect version rendered the stale draft once and then corrected it,
+  // and could clobber a toggle if the context updated mid-edit.
   const [analytics, setAnalytics] = useState(preferences.analytics);
   const [marketing, setMarketing] = useState(preferences.marketing);
+  const [wasOpen, setWasOpen] = useState(isPreferencesOpen);
 
-  useEffect(() => {
-    setAnalytics(preferences.analytics);
-    setMarketing(preferences.marketing);
-  }, [preferences]);
+  if (wasOpen !== isPreferencesOpen) {
+    setWasOpen(isPreferencesOpen);
+    if (isPreferencesOpen) {
+      setAnalytics(preferences.analytics);
+      setMarketing(preferences.marketing);
+    }
+  }
 
   if (!isPreferencesOpen) return null;
 

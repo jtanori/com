@@ -1,5 +1,8 @@
 import { defineConfig } from "vitest/config";
 import path from "node:path";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
 
 export default defineConfig({
   test: {
@@ -29,9 +32,23 @@ export default defineConfig({
       },
     },
   },
+  // next-intl's ESM build imports `next/server` without an extension. Next 16
+  // ships no exports map, so Node's ESM resolver rejects it — the Next bundler
+  // is happy, vitest is not.
+  // `ssr.noExternal` is what actually does the work: it makes Vite *transform*
+  // next-intl instead of externalising it. Inlining alone was not enough,
+  // because the module still got handed to Node's resolver. Once transformed,
+  // the `next/server` alias below applies. Production is unaffected — the Next
+  // build resolves this itself; only the test environment needs the repair.
+  ssr: {
+    noExternal: ["next-intl"],
+  },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
+      /** Explicit extension, because Node's ESM resolver requires one when a
+       * package declares no `exports` map. Project code is unaffected. */
+      "next/server": require.resolve("next/server.js"),
     },
   },
 });

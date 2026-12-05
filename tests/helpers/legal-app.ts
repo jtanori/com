@@ -48,6 +48,8 @@ export const test = base.extend<
 >({
   legalSettingsUnavailable: [false, { scope: "worker", option: true }],
   legalApp: [
+    // (Playwright's fixture parameter is named `use`; the react-hooks rule is
+    // scoped off for tests/ in eslint.config.mjs rather than here.)
     async ({ browserName, legalSettingsUnavailable }, use) => {
       const root = process.cwd();
       const fixture = await createDisposableDatabase();

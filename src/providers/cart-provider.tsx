@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useState, useCallback, useEffect } from "react";
+import React, { createContext, useContext, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { addToCartAction, updateCartItemAction, removeCartItemAction } from "@/app/actions/commerce";
 import { stableSelectionsKey } from "@/modules/catalog/customizations";
@@ -62,18 +62,18 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [isCartDrawerOpen, setIsCartDrawerOpen] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
-  const [items, setItems] = useState<CartItem[]>([]);
-
-  useEffect(() => {
+  // Same reasoning as the theme provider: hydrate from storage in the
+  // initialiser rather than rendering an empty cart and re-rendering with the
+  // real one. `sessionStorage` is available because this is a client component.
+  const [items, setItems] = useState<CartItem[]>(() => {
     try {
       const saved = sessionStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        setItems(JSON.parse(saved));
-      }
+      if (saved) return JSON.parse(saved) as CartItem[];
     } catch {
       // Ignore storage errors
     }
-  }, []);
+    return [];
+  });
 
   const persistItems = (next: CartItem[]) => {
     setItems(next);

@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath, revalidateTag } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { z } from "zod";
 import { getCurrentUser, type CurrentUser } from "@/modules/auth/service";
 import { assertCan } from "@/modules/auth/permissions";
@@ -44,7 +44,12 @@ async function mutate(
     // Never expose DB URLs, SQL, identity values or unpublished content.
     return { status: "error", code: "unavailable" };
   }
-  revalidateTag("legal");
+  // Next 16: `revalidateTag(tag)` requires a cacheLife profile and only
+  // expires the tag. This is a Server Action that just wrote the row, and the
+  // editor re-reads it on the same response — that is read-your-own-writes,
+  // which is `updateTag`. Using revalidateTag("max") here would leave the
+  // editor showing stale content after a successful save.
+  updateTag("legal");
   revalidatePath("/[locale]/admin/settings/legal", "page");
   revalidatePath("/[locale]/admin/compliance", "page");
   return { status: "success", code: "saved" };

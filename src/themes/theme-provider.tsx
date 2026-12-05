@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect } from "react";
+import React, { createContext, useContext, useState } from "react";
 import type { ThemeId, ThemePreset } from "./types";
 import { THEME_PRESETS, getThemePreset, generateThemeCssVariables } from "./presets";
 
@@ -24,18 +24,21 @@ export function ThemeProvider({
   preset?: ThemePreset;
   children: React.ReactNode;
 }) {
-  const [themeId, setThemeIdState] = useState<ThemeId>(defaultThemeId);
-
-  useEffect(() => {
+  // Read the persisted theme during the first render instead of in an effect.
+  // The effect version rendered the default theme first and then immediately
+  // re-rendered with the saved one — a cascading render on every load, and a
+  // visible flash for anyone not on the default. This component is client-only
+  // ("use client"), so `window` exists here and hydration matches the server
+  // because the server never rendered a theme-dependent value.
+  const [themeId, setThemeIdState] = useState<ThemeId>(() => {
     try {
       const saved = localStorage.getItem(THEME_STORAGE_KEY);
-      if (saved && saved in THEME_PRESETS) {
-        setThemeIdState(saved as ThemeId);
-      }
+      if (saved && saved in THEME_PRESETS) return saved as ThemeId;
     } catch {
       // Ignore storage access errors
     }
-  }, []);
+    return defaultThemeId;
+  });
 
   const setThemeId = (id: ThemeId) => {
     setThemeIdState(id);

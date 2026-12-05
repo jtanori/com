@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect } from "react";
+import React, { createContext, useContext, useState } from "react";
 
 type ConsentState = "pending" | "essential" | "all";
 
@@ -24,32 +24,38 @@ interface CookieConsentContextType {
 const CookieConsentContext = createContext<CookieConsentContextType | undefined>(undefined);
 const CONSENT_COOKIE_NAME = "commerce_cookie_consent";
 
-export function CookieConsentProvider({ children }: { children: React.ReactNode }) {
-  const [consentState, setConsentState] = useState<ConsentState>("pending");
-  const [preferences, setPreferences] = useState<CookiePreferences>({ analytics: false, marketing: false });
-  const [isBannerVisible, setIsBannerVisible] = useState(false);
-  const [isPreferencesOpen, setIsPreferencesOpen] = useState(false);
-
-  useEffect(() => {
+/** Read the consent cookie once, during the first render. */
+function readStoredConsent(): { state: ConsentState; prefs: CookiePreferences } | null {
+  try {
     const match = document.cookie.match(new RegExp(`(^| )${CONSENT_COOKIE_NAME}=([^;]+)`));
     const rawValue = match?.[2];
-    if (rawValue) {
-      try {
-        const parsed = JSON.parse(decodeURIComponent(rawValue));
-        setConsentState(parsed.state || "essential");
-        if (parsed.prefs) {
-          setPreferences({
-            analytics: Boolean(parsed.prefs.analytics),
-            marketing: Boolean(parsed.prefs.marketing),
-          });
-        }
-      } catch {
-        setIsBannerVisible(true);
-      }
-    } else {
-      setIsBannerVisible(true);
-    }
-  }, []);
+    if (!rawValue) return null;
+    const parsed = JSON.parse(decodeURIComponent(rawValue));
+    return {
+      state: (parsed.state as ConsentState) || "essential",
+      prefs: {
+        analytics: Boolean(parsed.prefs?.analytics),
+        marketing: Boolean(parsed.prefs?.marketing),
+      },
+    };
+  } catch {
+    // Malformed cookie: fall through and treat the visitor as undecided.
+    return null;
+  }
+}
+
+export function CookieConsentProvider({ children }: { children: React.ReactNode }) {
+  // Read during the initialiser rather than in an effect. The effect version
+  // set up to four pieces of state in a row after mount, which means every
+  // visitor saw the banner frame rendered once with "pending" defaults before
+  // being corrected. This is a client component, so `document` is available.
+  const [stored] = useState(readStoredConsent);
+  const [consentState, setConsentState] = useState<ConsentState>(stored?.state ?? "pending");
+  const [preferences, setPreferences] = useState<CookiePreferences>(
+    stored?.prefs ?? { analytics: false, marketing: false },
+  );
+  const [isBannerVisible, setIsBannerVisible] = useState(() => stored === null);
+  const [isPreferencesOpen, setIsPreferencesOpen] = useState(false);
 
   const setConsentCookie = (state: ConsentState, prefs: CookiePreferences) => {
     const value = encodeURIComponent(JSON.stringify({ state, prefs, timestamp: new Date().toISOString() }));

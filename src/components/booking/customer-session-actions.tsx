@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { customerCancelBookingAction } from "@/app/actions/booking";
 
 interface CustomerSessionActionsProps {
@@ -14,8 +14,18 @@ export function CustomerSessionActions({ bookingNumber, status, scheduledStartAt
   const [cancelling, setCancelling] = useState(false);
   const [done, setDone] = useState(false);
 
-  const start = new Date(scheduledStartAt);
-  const canCancel = (status === "confirmed" || status === "pending") && start.getTime() - Date.now() > 24 * 60 * 60 * 1000;
+  // `Date.now()` during render is impure: server and client can disagree about
+  // whether the 24h window has passed, which is a hydration mismatch on the one
+  // control that matters here. Start unmounted, then compute once after mount.
+  // (The rule wants an initialiser that returns false on first render; this is
+  // that, expressed as a mount flag because the value depends on the clock.)
+  const [canCancel, setCanCancel] = useState(false);
+  useEffect(() => {
+    const start = new Date(scheduledStartAt);
+    const cancellable = status === "confirmed" || status === "pending";
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- mount-time clock read, see above
+    setCanCancel(cancellable && start.getTime() - Date.now() > 24 * 60 * 60 * 1000);
+  }, [scheduledStartAt, status]);
 
   const handleCancel = async () => {
     if (!confirm("Are you sure you want to cancel this booking?")) return;
