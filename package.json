@@ -50,9 +50,9 @@
     "issues:state:apply": "npx tsx scripts/sync-issue-state.ts --apply"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1182.0",
-    "@aws-sdk/s3-request-presigner": "^3.1182.0",
-    "drizzle-orm": "^0.39.1",
+    "@aws-sdk/client-s3": "^3.1184.0",
+    "@aws-sdk/s3-request-presigner": "^3.1184.0",
+    "drizzle-orm": "^0.45.4",
     "next": "^15.1.6",
     "next-intl": "^3.26.3",
     "postgres": "^3.4.5",
