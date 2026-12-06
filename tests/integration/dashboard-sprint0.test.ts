@@ -200,11 +200,20 @@ describe("ISS-170 C-02a: dashboard product creation produces sellable stock", ()
     // And the consequence that made it a P0: checkout can reserve it. This is
     // the half that matters — asserting available_stock alone would pass on a
     // column write that checkout never consults.
+    //
+    // reserveStock returns void, so assert the movement it causes, not a return
+    // value. (First draft of this test asserted `resolves.toBeDefined()` and
+    // failed on undefined — the reservation had in fact succeeded.)
     const cartId = await cartService.getOrCreateGuestCart(`sprint0-${stamp}`);
     await cartService.addItem(cartId, { variantId: variant!.id, quantity: 2 });
-    await expect(
-      inventoryService.reserveStock([{ variantId: variant!.id, quantity: 2 }]),
-    ).resolves.toBeDefined();
+    await inventoryService.reserveStock([{ variantId: variant!.id, quantity: 2 }]);
+
+    const [afterReserve] = await db
+      .select()
+      .from(inventoryLevels)
+      .where(eq(inventoryLevels.variantId, variant!.id));
+    expect(afterReserve!.reservedStock).toBe(2);
+    expect(afterReserve!.availableStock).toBe(8);
 
     // Cleanup the created product.
     await db.delete(inventoryLevels).where(eq(inventoryLevels.variantId, variant!.id));
