@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/modules/auth/service";
 import { can } from "@/modules/auth/permissions";
 import { catalogService } from "@/modules/catalog/service";
+import { isUniqueViolation } from "@/modules/catalog/errors";
 import {
   CreateProductSchema,
   type UpdateProductInput,
@@ -97,8 +98,10 @@ export async function createProductAction(formData: FormData): Promise<void> {
   } catch (error) {
     // Postgres unique violation (slug or SKU). The old code let this escape as
     // a 500; updateProductAction already mapped it to a friendly redirect.
-    const caught = error as { code?: string; cause?: { code?: string } };
-    if ((caught?.code ?? caught?.cause?.code) === "23505") {
+    // `isUniqueViolation` unwraps DrizzleQueryError — reading `.code` directly
+    // finds undefined under drizzle 0.45 and the friendly redirect would never
+    // fire, which is a bug that only appears on the duplicate path.
+    if (isUniqueViolation(error)) {
       redirect(back("duplicate_slug"));
     }
     throw error;
