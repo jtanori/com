@@ -99,7 +99,7 @@ deleted.** Retirement follows closure, not a calendar.
 
 Plan written, issue filed, nothing deleted. Ships with PR #128.
 
-### Phase 1 — stop creating new specs  ✅ done
+### Phase 1 — stop creating new specs ✅ done
 
 From the moment this is accepted:
 
@@ -112,7 +112,7 @@ From the moment this is accepted:
 
 Cost: one habit. Nothing is deleted, so nothing can break.
 
-### Phase 2 — retire the tooling  ✅ done
+### Phase 2 — retire the tooling ✅ done
 
 Delete:
 
@@ -204,12 +204,31 @@ Small, and they replace the machinery:
 ## 9. Open questions for the owner
 
 1. **Archive or delete the 41?** This plan says archive. `ISS-128`'s release
-   reasoning is ADR-grade; most of the other 40 are not.
+   reasoning is ADR-grade; most of the other 40 are not. **Still open** — phase 3
+   does not start until this is answered.
 2. **Do `ISS-214`/`ISS-215` get closed as won't-fix** at phase 2, or left to age?
-   This plan recommends closing them: both describe defects in code that phase 2
-   deletes.
+   **Answered: close them.** Both describe defects in code that phase 2 deletes.
+   Blocked on the owner because issue writes are 403 here — see §9a.
 3. **Phase 4 (evidence tree) now or never?** It is independent; the cheapest answer
-   may be "never, until it hurts."
+   may be "never, until it hurts." **Deferred** — not in scope until it hurts.
+
+## 9a. Blocked on the owner: issue writes
+
+The token this environment uses can **create** an issue but returns
+`403 Resource not accessible by integration` on any write to an existing one —
+`gh issue close`, `gh issue edit`, `gh issue comment`, and the REST/GraphQL
+equivalents. Reads work; PR create/edit works.
+
+Consequence: two things this plan recommends cannot be executed from a sandbox
+session and need an owner run:
+
+```bash
+gh issue close 129 --reason "not planned" -c "Resolved by removal: scripts/sync-issue-state.ts and sync-issue-plans.ts were deleted in #132 (ADR-037). Nothing remains to reconcile."
+gh issue close 130 --reason "not planned" -c "Resolved by removal: sync-issue-plans.ts was deleted in #132 (ADR-037). The closed-issue defect is moot because there is no longer a body to sync."
+```
+
+Both describe defects in code that no longer exists, which is the cleanest
+won't-fix available: the fix was deletion.
 
 ## 10. Sequence
 
