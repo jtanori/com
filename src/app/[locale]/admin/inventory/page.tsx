@@ -27,10 +27,6 @@ async function AdminInventoryPage({
   const query = await searchParams;
   const { error } = query;
   const page = pageNumber(query.page);
-  const user = await getCurrentUser();
-  if (!user || !can(user.role, "inventory:manage")) {
-    redirect(`/${locale}/login`);
-  }
   const t = await getTranslations("Admin");
 
   const result = await db.query.productVariants.findMany({
@@ -123,4 +119,13 @@ async function AdminInventoryPage({
   );
 }
 
-export default withListBoundary(AdminInventoryPage);
+const AuthorizedList = withListBoundary(AdminInventoryPage);
+
+export default async function AuthorizedAdminInventoryPage(
+  props: Parameters<typeof AdminInventoryPage>[0],
+) {
+  const { locale } = await props.params;
+  const actor = await getCurrentUser();
+  if (!actor || !can(actor.role, "inventory:manage")) redirect(`/${locale}/login`);
+  return <AuthorizedList {...props} />;
+}

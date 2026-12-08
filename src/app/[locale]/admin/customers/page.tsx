@@ -33,11 +33,6 @@ async function AdminCustomersPage({ params, searchParams }: AdminCustomersPagePr
   const { q = "" } = query;
   const page = pageNumber(query.page);
 
-  const actor = await getCurrentUser();
-  if (!actor || !can(actor.role, "users:manage")) {
-    redirect(`/${locale}/admin`);
-  }
-
   const t = await getTranslations({ locale, namespace: "Admin" });
   const needle = q.trim();
 
@@ -136,4 +131,13 @@ async function AdminCustomersPage({ params, searchParams }: AdminCustomersPagePr
   );
 }
 
-export default withListBoundary(AdminCustomersPage);
+const AuthorizedList = withListBoundary(AdminCustomersPage);
+
+export default async function AuthorizedAdminCustomersPage(
+  props: Parameters<typeof AdminCustomersPage>[0],
+) {
+  const { locale } = await props.params;
+  const actor = await getCurrentUser();
+  if (!actor || !can(actor.role, "users:manage")) redirect(`/${locale}/admin`);
+  return <AuthorizedList {...props} />;
+}

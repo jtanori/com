@@ -261,10 +261,10 @@ afterAll(async () => {
   vi.resetModules();
 });
 
-// The Users route authorizes before returning its async list boundary.
+// Capability-gated routes authorize before returning async list boundaries.
 async function resolveRoute(route: typeof Users, props: Parameters<typeof Users>[0]) {
   const result = await route(props);
-  return route === Users ? await result.type(result.props) : result;
+  return await result.type(result.props);
 }
 
 function visibleLabels(html: string, kind: string) {
@@ -315,10 +315,16 @@ describe("AC-02 actual route pagination on PostgreSQL", () => {
     "associates each independent pager with its own collection",
     async (route) => {
       const first = renderToStaticMarkup(
-        await route({ params, searchParams: Promise.resolve({ page: "1", failedPage: "2" }) }),
+        await resolveRoute(route, {
+          params,
+          searchParams: Promise.resolve({ page: "1", failedPage: "2" }),
+        }),
       );
       const second = renderToStaticMarkup(
-        await route({ params, searchParams: Promise.resolve({ page: "2", failedPage: "1" }) }),
+        await resolveRoute(route, {
+          params,
+          searchParams: Promise.resolve({ page: "2", failedPage: "1" }),
+        }),
       );
       const collection = (html: string, failed: boolean) => {
         if (route === Deliverables && failed) return html.match(/<ul\b[\s\S]*?<\/ul>/)?.[0] ?? "";
@@ -345,10 +351,10 @@ describe("AC-02 actual route pagination on PostgreSQL", () => {
 
   it("inventory windows variants with their product relation, not joined duplicate rows", async () => {
     const first = renderToStaticMarkup(
-      await Inventory({ params, searchParams: Promise.resolve({ page: "1" }) }),
+      await resolveRoute(Inventory, { params, searchParams: Promise.resolve({ page: "1" }) }),
     );
     const second = renderToStaticMarkup(
-      await Inventory({ params, searchParams: Promise.resolve({ page: "2" }) }),
+      await resolveRoute(Inventory, { params, searchParams: Promise.resolve({ page: "2" }) }),
     );
     expect(new Set(visibleLabels(first, "sku")).size).toBe(25);
     expect(new Set(visibleLabels(second, "sku")).size).toBe(2);
@@ -356,19 +362,25 @@ describe("AC-02 actual route pagination on PostgreSQL", () => {
 
   it("keeps filters on actual product next links and supports empty and out-of-range recovery", async () => {
     const html = renderToStaticMarkup(
-      await Products({
+      await resolveRoute(Products, {
         params,
         searchParams: Promise.resolve({ q: prefix, type: "digital", archived: "0" }),
       }),
     );
     expect(html).toContain(`q=${prefix}&amp;type=digital&amp;archived=0&amp;page=2`);
     const empty = renderToStaticMarkup(
-      await Products({ params, searchParams: Promise.resolve({ q: `${prefix}-absent` }) }),
+      await resolveRoute(Products, {
+        params,
+        searchParams: Promise.resolve({ q: `${prefix}-absent` }),
+      }),
     );
     expect(empty).toContain('data-state="empty"');
     expect(empty).not.toContain('rel="next"');
     const beyond = renderToStaticMarkup(
-      await Products({ params, searchParams: Promise.resolve({ q: prefix, page: "3" }) }),
+      await resolveRoute(Products, {
+        params,
+        searchParams: Promise.resolve({ q: prefix, page: "3" }),
+      }),
     );
     expect(beyond).toContain('data-state="empty"');
     expect(beyond).toContain('rel="prev"');
@@ -433,7 +445,7 @@ describe("AC-02 actual route pagination on PostgreSQL", () => {
 
   it("literal product searches do not treat percent as a wildcard", async () => {
     const html = renderToStaticMarkup(
-      await Products({ params, searchParams: Promise.resolve({ q: `${prefix}%` }) }),
+      await resolveRoute(Products, { params, searchParams: Promise.resolve({ q: `${prefix}%` }) }),
     );
     expect(html).toContain('data-state="empty"');
   });
@@ -452,10 +464,10 @@ describe("AC-02 actual route pagination on PostgreSQL", () => {
       .returning();
     messageIds.push(spam!.id);
     const all = renderToStaticMarkup(
-      await Contact({ params, searchParams: Promise.resolve({ status: "all" }) }),
+      await resolveRoute(Contact, { params, searchParams: Promise.resolve({ status: "all" }) }),
     );
     const open = renderToStaticMarkup(
-      await Contact({ params, searchParams: Promise.resolve({ status: "open" }) }),
+      await resolveRoute(Contact, { params, searchParams: Promise.resolve({ status: "open" }) }),
     );
     expect(all).toContain(`${prefix}-spam`);
     expect(open).not.toContain(`${prefix}-spam`);

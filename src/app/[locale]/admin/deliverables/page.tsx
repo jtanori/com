@@ -34,17 +34,15 @@ interface AdminDeliverablesPageProps {
  * `orders:view_all`; the re-enqueue button only renders for actors that also
  * hold `jobs:manage`.
  */
-async function AdminDeliverablesPage({ params, searchParams }: AdminDeliverablesPageProps) {
+async function AdminDeliverablesPage({
+  params,
+  searchParams,
+  canRetry,
+}: AdminDeliverablesPageProps & { canRetry: boolean }) {
   const { locale } = await params;
   const query = await searchParams;
   const page = pageNumber(query.page);
   const failedPage = pageNumber(query.failedPage);
-
-  const actor = await getCurrentUser();
-  if (!actor || !can(actor.role, "orders:view_all")) {
-    redirect(`/${locale}/admin`);
-  }
-  const canRetry = can(actor.role, "jobs:manage");
 
   const t = await getTranslations({ locale, namespace: "Admin" });
 
@@ -232,4 +230,11 @@ async function AdminDeliverablesPage({ params, searchParams }: AdminDeliverables
   );
 }
 
-export default withListBoundary(AdminDeliverablesPage);
+const AuthorizedList = withListBoundary(AdminDeliverablesPage);
+
+export default async function AuthorizedAdminDeliverablesPage(props: AdminDeliverablesPageProps) {
+  const { locale } = await props.params;
+  const actor = await getCurrentUser();
+  if (!actor || !can(actor.role, "orders:view_all")) redirect(`/${locale}/admin`);
+  return <AuthorizedList {...props} canRetry={can(actor.role, "jobs:manage")} />;
+}

@@ -367,3 +367,9 @@ resets the boundary in a transition, without exposing SQL or private data.
 
 The Users route likewise resolves `users:manage` before returning its list boundary;
 it has no inherited loading fallback, so collaborator denial retains HTTP 307.
+
+The same pre-stream capability rule applies to products, orders, customers,
+inventory, jobs, newsletter, deliverables, sessions, contact and LLM costs. Their
+route guard resolves before the page-local loading boundary; segment loading
+must not wrap denial. Preserve existing redirect destinations (inventory: login;
+other capability denials: admin), data queries, scoped pagination and frozen props.

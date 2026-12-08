@@ -717,3 +717,9 @@ a substitute for full release verification. Deep-offset cost remains unmeasured 
 PR #141 final review: Users capability denial moved before the list boundary and
 route loading removed. Isolated production-browser negative control returned 200;
 corrected build returns 307 to admin for a collaborator. No surface API changed.
+
+The same pre-stream capability rule applies to products, orders, customers,
+inventory, jobs, newsletter, deliverables, sessions, contact and LLM costs. Their
+route guard resolves before the page-local loading boundary; segment loading
+must not wrap denial. Preserve existing redirect destinations (inventory: login;
+other capability denials: admin), data queries, scoped pagination and frozen props.

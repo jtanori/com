@@ -1256,3 +1256,9 @@ Existence checks precede streaming detail fallbacks so missing records stay 404.
 
 The Users list supplies only the authorized `canManageOwners` presentation flag
 to its data subtree; its route capability denial precedes Suspense and HTTP headers.
+
+The same pre-stream capability rule applies to products, orders, customers,
+inventory, jobs, newsletter, deliverables, sessions, contact and LLM costs. Their
+route guard resolves before the page-local loading boundary; segment loading
+must not wrap denial. Preserve existing redirect destinations (inventory: login;
+other capability denials: admin), data queries, scoped pagination and frozen props.

@@ -36,11 +36,6 @@ async function AdminJobsPage({ params, searchParams }: AdminJobsPageProps) {
   const page = pageNumber(query.page);
   const failedPage = pageNumber(query.failedPage);
 
-  const actor = await getCurrentUser();
-  if (!actor || !can(actor.role, "jobs:manage")) {
-    redirect(`/${locale}/admin`);
-  }
-
   const t = await getTranslations({ locale, namespace: "Admin" });
 
   const [queueCounts, failedResult, recentResult] = await Promise.all([
@@ -202,4 +197,11 @@ async function AdminJobsPage({ params, searchParams }: AdminJobsPageProps) {
   );
 }
 
-export default withListBoundary(AdminJobsPage);
+const AuthorizedList = withListBoundary(AdminJobsPage);
+
+export default async function AuthorizedAdminJobsPage(props: Parameters<typeof AdminJobsPage>[0]) {
+  const { locale } = await props.params;
+  const actor = await getCurrentUser();
+  if (!actor || !can(actor.role, "jobs:manage")) redirect(`/${locale}/admin`);
+  return <AuthorizedList {...props} />;
+}

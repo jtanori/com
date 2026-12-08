@@ -31,11 +31,6 @@ async function AdminNewsletterPage({ params, searchParams }: AdminNewsletterPage
   const query = await searchParams;
   const page = pageNumber(query.page);
 
-  const actor = await getCurrentUser();
-  if (!actor || !can(actor.role, "users:manage")) {
-    redirect(`/${locale}/admin`);
-  }
-
   const t = await getTranslations({ locale, namespace: "Admin" });
 
   const [result, totals] = await Promise.all([
@@ -107,4 +102,13 @@ async function AdminNewsletterPage({ params, searchParams }: AdminNewsletterPage
   );
 }
 
-export default withListBoundary(AdminNewsletterPage);
+const AuthorizedList = withListBoundary(AdminNewsletterPage);
+
+export default async function AuthorizedAdminNewsletterPage(
+  props: Parameters<typeof AdminNewsletterPage>[0],
+) {
+  const { locale } = await props.params;
+  const actor = await getCurrentUser();
+  if (!actor || !can(actor.role, "users:manage")) redirect(`/${locale}/admin`);
+  return <AuthorizedList {...props} />;
+}

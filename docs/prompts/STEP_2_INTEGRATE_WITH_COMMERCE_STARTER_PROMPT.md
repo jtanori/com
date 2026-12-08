@@ -61,3 +61,9 @@ replay a failed payload. Preserve complete weekly editors and bounded previews.
 
 Resolve Users capability denial before rendering the list Suspense subtree; do
 not reintroduce route loading that changes its HTTP redirect into streamed 200.
+
+The same pre-stream capability rule applies to products, orders, customers,
+inventory, jobs, newsletter, deliverables, sessions, contact and LLM costs. Their
+route guard resolves before the page-local loading boundary; segment loading
+must not wrap denial. Preserve existing redirect destinations (inventory: login;
+other capability denials: admin), data queries, scoped pagination and frozen props.

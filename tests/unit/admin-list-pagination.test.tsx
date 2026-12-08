@@ -73,10 +73,10 @@ beforeEach(() => {
   mocks.execute.mockReset().mockResolvedValue({ rows: [] });
 });
 
-// Resolve the post-authorization async list component in this non-RSC renderer.
+// Resolve post-authorization async list components in this non-RSC renderer.
 async function resolveRoute(route: typeof Users, props: Parameters<typeof Users>[0]) {
   const result = await route(props);
-  return route === Users ? await result.type(result.props) : result;
+  return await result.type(result.props);
 }
 
 function callsFor(table: string) {
@@ -117,7 +117,7 @@ describe("admin list routes execute SQL windows (real Drizzle query builder)", (
   );
 
   it("products filters run inside SQL, not after pagination", async () => {
-    await Products({
+    await resolveRoute(Products, {
       params,
       searchParams: Promise.resolve({ page: "2", q: "needle", type: "digital", archived: "0" }),
     });
@@ -127,7 +127,7 @@ describe("admin list routes execute SQL windows (real Drizzle query builder)", (
   });
 
   it("orders applies status and customer/guest/order search in SQL", async () => {
-    await Orders({
+    await resolveRoute(Orders, {
       params,
       searchParams: Promise.resolve({ page: "2", q: "buyer", status: "paid" }),
     });
@@ -139,14 +139,17 @@ describe("admin list routes execute SQL windows (real Drizzle query builder)", (
   });
 
   it("customers keeps customer-only search in the paged SQL query", async () => {
-    await Customers({ params, searchParams: Promise.resolve({ page: "2", q: "buyer" }) });
+    await resolveRoute(Customers, {
+      params,
+      searchParams: Promise.resolve({ page: "2", q: "buyer" }),
+    });
     const [sql, args] = callsFor("users")[0]!;
     expect(sql).toMatch(/where.*role.*email.*order by.*limit.*offset/);
     expect(args).toEqual(expect.arrayContaining(["customer", "%buyer%", 26, 25]));
   });
 
   it("sessions preserves all SQL predicates", async () => {
-    await Sessions({
+    await resolveRoute(Sessions, {
       params,
       searchParams: Promise.resolve({
         page: "2",
@@ -165,7 +168,10 @@ describe("admin list routes execute SQL windows (real Drizzle query builder)", (
   });
 
   it.each([Jobs, Deliverables])("keeps two lists' offsets independent", async (route) => {
-    await route({ params, searchParams: Promise.resolve({ page: "2", failedPage: "4" }) });
+    await resolveRoute(route, {
+      params,
+      searchParams: Promise.resolve({ page: "2", failedPage: "4" }),
+    });
     const windows = mocks.execute.mock.calls.filter(([, args]) => (args as unknown[]).includes(26));
     const failed = windows.find(
       ([sql, args]) =>

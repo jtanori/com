@@ -240,3 +240,9 @@ These changes add no theme token, screen slot, or frozen surface prop.
 
 Users-list packs must preserve the pre-stream route capability check and may not
 wrap that decision in a loading boundary; denied requests retain HTTP redirects.
+
+The same pre-stream capability rule applies to products, orders, customers,
+inventory, jobs, newsletter, deliverables, sessions, contact and LLM costs. Their
+route guard resolves before the page-local loading boundary; segment loading
+must not wrap denial. Preserve existing redirect destinations (inventory: login;
+other capability denials: admin), data queries, scoped pagination and frozen props.

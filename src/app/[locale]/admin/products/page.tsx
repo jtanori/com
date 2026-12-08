@@ -37,10 +37,6 @@ async function AdminProductsPage({ params, searchParams }: AdminProductsPageProp
   const query = await searchParams;
   const { q = "", type = "", archived = "" } = query;
   const page = pageNumber(query.page);
-  const actor = await getCurrentUser();
-  if (!actor || !can(actor.role, "catalog:manage")) {
-    redirect(`/${locale}/admin`);
-  }
 
   const t = await getTranslations({ locale, namespace: "Admin" });
   const threshold = storeConfig.inventory.lowStockThreshold;
@@ -191,4 +187,13 @@ async function AdminProductsPage({ params, searchParams }: AdminProductsPageProp
   );
 }
 
-export default withListBoundary(AdminProductsPage);
+const AuthorizedList = withListBoundary(AdminProductsPage);
+
+export default async function AuthorizedAdminProductsPage(
+  props: Parameters<typeof AdminProductsPage>[0],
+) {
+  const { locale } = await props.params;
+  const actor = await getCurrentUser();
+  if (!actor || !can(actor.role, "catalog:manage")) redirect(`/${locale}/admin`);
+  return <AuthorizedList {...props} />;
+}

@@ -39,11 +39,6 @@ async function AdminContactPage({ params, searchParams }: AdminContactPageProps)
   const page = pageNumber(query.page);
   const { status: statusParam, updated, error } = query;
 
-  const actor = await getCurrentUser();
-  if (!actor || !can(actor.role, "contact:manage")) {
-    redirect(`/${locale}/admin`);
-  }
-
   const t = await getTranslations({ locale, namespace: "Admin" });
 
   const isStatusFilter = (value: string | undefined): value is ContactStatus =>
@@ -233,4 +228,13 @@ async function AdminContactPage({ params, searchParams }: AdminContactPageProps)
   );
 }
 
-export default withListBoundary(AdminContactPage);
+const AuthorizedList = withListBoundary(AdminContactPage);
+
+export default async function AuthorizedAdminContactPage(
+  props: Parameters<typeof AdminContactPage>[0],
+) {
+  const { locale } = await props.params;
+  const actor = await getCurrentUser();
+  if (!actor || !can(actor.role, "contact:manage")) redirect(`/${locale}/admin`);
+  return <AuthorizedList {...props} />;
+}

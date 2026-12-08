@@ -1210,7 +1210,7 @@ export const componentManifest: ComponentManifestEntry[] = [
     file: "src/components/surfaces/admin/admin-state.tsx",
     purpose: "Ready/loading/empty/error/unauthorized region with a recovery slot.",
     whenToUse:
-      "Present route-owned loading, empty, error or forbidden states; routes own access, pre-stream existence checks and fresh-data recovery.",
+      "Present route-owned loading, empty, error or forbidden states; routes own pre-stream capability/existence checks and fresh-data recovery.",
     whenNotToUse: "Deciding authorization; the route decides and passes the state.",
     status: "stable",
     ownerSurface: ["admin"],

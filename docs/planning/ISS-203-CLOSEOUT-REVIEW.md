@@ -197,3 +197,14 @@ redirect following, asserting HTTP 307 and Location `/en/admin`. Pre-fix test
 failed with 200; corrected production build passes all four recovery/status tests.
 Focused unit/surface/real-DB integration: 152 passed. Full current-head CI remains
 required before the user-authorized squash merge. #109 is not auto-closed.
+
+### Same-root-cause follow-up across capability-gated lists
+
+CodeRabbit's subsequent review identified Jobs/LLM Costs using the same pattern.
+A production negative-control GET for Jobs reproduced HTTP 200. Applied the Users
+pattern to all newly wrapped capability-gated browse lists and kept LLM Costs
+loading local after its guard. Extended the real isolated collaborator-session
+test across all eleven routes: users, jobs, llm-costs, products, orders, customers,
+inventory, newsletter, deliverables, sessions and contact. All return HTTP 307
+with original destinations. Authorized SQL queries/filters/windows and recovery
+remain inside local data boundaries; authorization still belongs to each route.

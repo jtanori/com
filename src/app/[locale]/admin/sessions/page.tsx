@@ -43,11 +43,6 @@ async function AdminSessionsPage({ params, searchParams }: AdminSessionsPageProp
   const page = pageNumber(query.page);
   const { when: whenRaw, collaborator = "", status = "", from = "", to = "" } = query;
 
-  const actor = await getCurrentUser();
-  if (!actor || !can(actor.role, "bookings:manage_all")) {
-    redirect(`/${locale}/admin`);
-  }
-
   const t = await getTranslations({ locale, namespace: "Admin" });
   const when: WhenFilter = whenRaw === "past" || whenRaw === "all" ? whenRaw : "upcoming";
 
@@ -194,4 +189,13 @@ async function AdminSessionsPage({ params, searchParams }: AdminSessionsPageProp
   );
 }
 
-export default withListBoundary(AdminSessionsPage);
+const AuthorizedList = withListBoundary(AdminSessionsPage);
+
+export default async function AuthorizedAdminSessionsPage(
+  props: Parameters<typeof AdminSessionsPage>[0],
+) {
+  const { locale } = await props.params;
+  const actor = await getCurrentUser();
+  if (!actor || !can(actor.role, "bookings:manage_all")) redirect(`/${locale}/admin`);
+  return <AuthorizedList {...props} />;
+}

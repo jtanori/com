@@ -38,10 +38,6 @@ async function AdminOrdersPage({ params, searchParams }: AdminOrdersPageProps) {
   const query = await searchParams;
   const { q = "", status = "" } = query;
   const page = pageNumber(query.page);
-  const actor = await getCurrentUser();
-  if (!actor || !can(actor.role, "orders:view_all")) {
-    redirect(`/${locale}/admin`);
-  }
 
   const t = await getTranslations({ locale, namespace: "Admin" });
   const tCommon = await getTranslations({ locale, namespace: "common" });
@@ -206,4 +202,13 @@ async function AdminOrdersPage({ params, searchParams }: AdminOrdersPageProps) {
   );
 }
 
-export default withListBoundary(AdminOrdersPage);
+const AuthorizedList = withListBoundary(AdminOrdersPage);
+
+export default async function AuthorizedAdminOrdersPage(
+  props: Parameters<typeof AdminOrdersPage>[0],
+) {
+  const { locale } = await props.params;
+  const actor = await getCurrentUser();
+  if (!actor || !can(actor.role, "orders:view_all")) redirect(`/${locale}/admin`);
+  return <AuthorizedList {...props} />;
+}

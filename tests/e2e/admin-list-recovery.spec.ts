@@ -108,7 +108,7 @@ test("retry re-runs the real server query and recovers after the database fault 
   }
 });
 
-test("users denial is an HTTP redirect before list loading can stream", async ({
+test("capability denials are HTTP redirects before list loading can stream", async ({
   page,
   legalApp,
 }) => {
@@ -128,8 +128,24 @@ test("users denial is an HTTP redirect before list loading can stream", async ({
   await page
     .context()
     .addCookies([{ name: "commerce_session_user", value: token, url: legalApp.url }]);
-  const response = await page.request.get("/en/admin/users", { maxRedirects: 0 });
-  expect(response.status()).toBe(307);
-  expect(new URL(response.headers().location!, legalApp.url).pathname).toBe("/en/admin");
-  expect(await response.text()).not.toContain('data-slot="admin-data-table"');
+  for (const route of [
+    "users",
+    "jobs",
+    "llm-costs",
+    "products",
+    "orders",
+    "customers",
+    "inventory",
+    "newsletter",
+    "deliverables",
+    "sessions",
+    "contact",
+  ]) {
+    const response = await page.request.get(`/en/admin/${route}`, { maxRedirects: 0 });
+    expect(response.status(), route).toBe(307);
+    expect(new URL(response.headers().location!, legalApp.url).pathname).toBe(
+      route === "inventory" ? "/en/login" : "/en/admin",
+    );
+    expect(await response.text()).not.toContain('data-slot="admin-data-table"');
+  }
 });
