@@ -1,3 +1,5 @@
+import { withListBoundary } from "../_list-boundary";
+import { PAGE_SIZE, pageNumber, paginationFooter, searchPattern } from "../_pagination";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import Link from "next/link";
@@ -17,7 +19,7 @@ export const dynamic = "force-dynamic";
 
 interface AdminCustomersPageProps {
   params: Promise<{ locale: string }>;
-  searchParams: Promise<{ q?: string }>;
+  searchParams: Promise<{ q?: string; page?: string }>;
 }
 
 /**
@@ -25,12 +27,11 @@ interface AdminCustomersPageProps {
  * support detail view. Deliberately free of analytics — lookup only.
  * Admin-only (`users:manage`).
  */
-export default async function AdminCustomersPage({
-  params,
-  searchParams,
-}: AdminCustomersPageProps) {
+async function AdminCustomersPage({ params, searchParams }: AdminCustomersPageProps) {
   const { locale } = await params;
-  const { q = "" } = await searchParams;
+  const query = await searchParams;
+  const { q = "" } = query;
+  const page = pageNumber(query.page);
 
   const actor = await getCurrentUser();
   if (!actor || !can(actor.role, "users:manage")) {
@@ -40,7 +41,7 @@ export default async function AdminCustomersPage({
   const t = await getTranslations({ locale, namespace: "Admin" });
   const needle = q.trim();
 
-  const customers = await db
+  const result = await db
     .select({
       id: users.id,
       email: users.email,
@@ -53,12 +54,21 @@ export default async function AdminCustomersPage({
       needle
         ? and(
             eq(users.role, "customer"),
-            sql`lower(${users.email}) like lower(${"%" + needle + "%"})`,
+            sql`lower(${users.email}) like lower(${searchPattern(needle)})`,
           )
         : eq(users.role, "customer"),
     )
-    .orderBy(desc(users.createdAt))
-    .limit(100);
+    .orderBy(desc(users.createdAt), desc(users.id))
+    .limit(PAGE_SIZE + 1)
+    .offset((page - 1) * PAGE_SIZE);
+  const customers = result.slice(0, PAGE_SIZE);
+  const footer = await paginationFooter(
+    locale,
+    `/${locale}/admin/customers`,
+    query,
+    page,
+    result.length > PAGE_SIZE,
+  );
 
   return (
     <AdminTemplate
@@ -91,6 +101,7 @@ export default async function AdminCustomersPage({
           { id: "actions", header: t("actions"), align: "end" },
         ]}
         rows={customers}
+        footer={footer}
         rowKey={(customer) => customer.id}
         emptyTitle={t("noCustomersFound")}
         renderRow={(customer) => (
@@ -124,3 +135,5 @@ export default async function AdminCustomersPage({
     </AdminTemplate>
   );
 }
+
+export default withListBoundary(AdminCustomersPage);

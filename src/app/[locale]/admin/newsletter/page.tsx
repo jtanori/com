@@ -1,3 +1,5 @@
+import { withListBoundary } from "../_list-boundary";
+import { PAGE_SIZE, pageNumber, paginationFooter, type ListQuery } from "../_pagination";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { db } from "@/infrastructure/db/client";
@@ -14,6 +16,7 @@ export const dynamic = "force-dynamic";
 
 interface AdminNewsletterPageProps {
   params: Promise<{ locale: string }>;
+  searchParams: Promise<ListQuery>;
 }
 
 /**
@@ -23,8 +26,10 @@ interface AdminNewsletterPageProps {
  * PII; no email is ever logged). One-click unsubscribe remains out of scope
  * for v1 (see PAGES_SPEC §6.4).
  */
-export default async function AdminNewsletterPage({ params }: AdminNewsletterPageProps) {
+async function AdminNewsletterPage({ params, searchParams }: AdminNewsletterPageProps) {
   const { locale } = await params;
+  const query = await searchParams;
+  const page = pageNumber(query.page);
 
   const actor = await getCurrentUser();
   if (!actor || !can(actor.role, "users:manage")) {
@@ -33,7 +38,7 @@ export default async function AdminNewsletterPage({ params }: AdminNewsletterPag
 
   const t = await getTranslations({ locale, namespace: "Admin" });
 
-  const [subscribers, totals] = await Promise.all([
+  const [result, totals] = await Promise.all([
     db
       .select({
         id: newsletterSubscribers.id,
@@ -42,13 +47,23 @@ export default async function AdminNewsletterPage({ params }: AdminNewsletterPag
         createdAt: newsletterSubscribers.createdAt,
       })
       .from(newsletterSubscribers)
-      .orderBy(desc(newsletterSubscribers.createdAt))
-      .limit(200),
+      .orderBy(desc(newsletterSubscribers.createdAt), desc(newsletterSubscribers.id))
+      .limit(PAGE_SIZE + 1)
+      .offset((page - 1) * PAGE_SIZE),
     db
       .select({ count: sql<number>`count(*)::int` })
       .from(newsletterSubscribers)
       .then((rows) => rows[0]?.count ?? 0),
   ]);
+
+  const subscribers = result.slice(0, PAGE_SIZE);
+  const footer = await paginationFooter(
+    locale,
+    `/${locale}/admin/newsletter`,
+    query,
+    page,
+    result.length > PAGE_SIZE,
+  );
 
   return (
     <AdminTemplate
@@ -75,6 +90,7 @@ export default async function AdminNewsletterPage({ params }: AdminNewsletterPag
           { id: "subscribedAt", header: t("subscribedAt") },
         ]}
         rows={subscribers}
+        footer={footer}
         rowKey={(subscriber) => subscriber.id}
         emptyTitle={t("noSubscribers")}
         renderRow={(subscriber) => (
@@ -90,3 +106,5 @@ export default async function AdminNewsletterPage({ params }: AdminNewsletterPag
     </AdminTemplate>
   );
 }
+
+export default withListBoundary(AdminNewsletterPage);

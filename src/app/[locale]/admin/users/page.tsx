@@ -1,3 +1,5 @@
+import { withListBoundary } from "../_list-boundary";
+import { PAGE_SIZE, pageNumber, paginationFooter, type ListQuery } from "../_pagination";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { db } from "@/infrastructure/db/client";
@@ -28,7 +30,13 @@ import { TableCell, TableRow } from "@/components/ui/table";
  * `formData.get("role")` in the action, and no `role === "..."` comparison is
  * added here).
  */
-export default async function AdminUsersPage({ params }: { params: Promise<{ locale: string }> }) {
+async function AdminUsersPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ locale: string }>;
+  searchParams: Promise<ListQuery>;
+}) {
   const { locale } = await params;
   const actor = await getCurrentUser();
   if (!actor || !can(actor.role, "users:manage")) {
@@ -36,7 +44,22 @@ export default async function AdminUsersPage({ params }: { params: Promise<{ loc
   }
 
   const t = await getTranslations({ locale, namespace: "Admin" });
-  const allUsers = await db.select().from(users).orderBy(desc(users.createdAt));
+  const query = await searchParams;
+  const page = pageNumber(query.page);
+  const result = await db
+    .select()
+    .from(users)
+    .orderBy(desc(users.createdAt), desc(users.id))
+    .limit(PAGE_SIZE + 1)
+    .offset((page - 1) * PAGE_SIZE);
+  const allUsers = result.slice(0, PAGE_SIZE);
+  const footer = await paginationFooter(
+    locale,
+    `/${locale}/admin/users`,
+    query,
+    page,
+    result.length > PAGE_SIZE,
+  );
   const canManageOwners = can(actor.role, "owners:manage");
 
   const columns = [
@@ -47,18 +70,13 @@ export default async function AdminUsersPage({ params }: { params: Promise<{ loc
   ];
 
   return (
-    <AdminTemplate
-      title={t("users")}
-      description={t("usersSubtitle")}
-      state={allUsers.length === 0 ? "empty" : "ready"}
-      stateLabels={{ empty: t("usersSubtitle") }}
-      data-testid="admin-users"
-    >
+    <AdminTemplate title={t("users")} description={t("usersSubtitle")} data-testid="admin-users">
       <AdminFormSection flush>
         <AdminDataTable
           caption={t("users")}
           columns={columns}
           rows={allUsers}
+          footer={footer}
           rowKey={(row) => row.id}
           emptyTitle={t("users")}
           emptyDescription={t("usersSubtitle")}
@@ -107,3 +125,5 @@ export default async function AdminUsersPage({ params }: { params: Promise<{ loc
     </AdminTemplate>
   );
 }
+
+export default withListBoundary(AdminUsersPage);

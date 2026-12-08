@@ -1,8 +1,10 @@
 # ISS-203 — Stream B contract (admin + account surfaces)
 
-**Status:** Stream B complete, awaiting review. Contract frozen 2026-12-06;
-migration + tests landed on `arena/16aaee3d-com` (`b5f63cd`), rebased onto
-`main` @ `8f13a66`.
+**Status:** Merged in PR #134; Stream A integrated by PR #138. Combined review
+2026-12-08: AC-06 passes; AC-02 follow-up now passes local SQL/browser verification,
+with current-branch CI and closeout review pending. The stream-era counts and handoff
+notes below are historical, not the current closeout status. See
+[combined review and AC matrix](./ISS-203-CLOSEOUT-REVIEW.md).
 **Issue:** [`ISS-203-admin-surface-contracts.md`](./issues/ISS-203-admin-surface-contracts.md) (GitHub #109)
 **Standard:** [`DESIGN-SYSTEM-SPEC.md`](../specs/DESIGN-SYSTEM_SPEC.md) §5.2, §5.3, §5.4, §5.6
 **Sibling streams:** `ISS-202` (Stream A: `login`, `register`, `admin/setup`,

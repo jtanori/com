@@ -1,3 +1,5 @@
+import { withListBoundary } from "../../_list-boundary";
+import { PAGE_SIZE, pageNumber, paginationFooter, type ListQuery } from "../../_pagination";
 import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import Link from "next/link";
@@ -18,6 +20,7 @@ export const dynamic = "force-dynamic";
 
 interface AdminCustomerDetailPageProps {
   params: Promise<{ locale: string; id: string }>;
+  searchParams: Promise<ListQuery>;
 }
 
 /**
@@ -29,8 +32,12 @@ interface AdminCustomerDetailPageProps {
  * the guard and the collaborator surfaces never select money columns
  * (DASH-P23-AC-04).
  */
-export default async function AdminCustomerDetailPage({ params }: AdminCustomerDetailPageProps) {
+async function AdminCustomerDetailPage({ params, searchParams }: AdminCustomerDetailPageProps) {
   const { locale, id } = await params;
+  const query = await searchParams;
+  const ordersPage = pageNumber(query.ordersPage);
+  const sessionsPage = pageNumber(query.sessionsPage);
+  const filesPage = pageNumber(query.filesPage);
 
   const actor = await getCurrentUser();
   if (!actor || !can(actor.role, "users:manage")) {
@@ -42,26 +49,61 @@ export default async function AdminCustomerDetailPage({ params }: AdminCustomerD
 
   const t = await getTranslations({ locale, namespace: "Admin" });
 
-  const [customerOrders, customerBookings, customerDeliverables] = await Promise.all([
+  const [ordersResult, bookingsResult, deliverablesResult] = await Promise.all([
     db
       .select()
       .from(orders)
       .where(eq(orders.userId, customer.id))
-      .orderBy(desc(orders.createdAt))
-      .limit(50),
+      .orderBy(desc(orders.createdAt), desc(orders.id))
+      .limit(PAGE_SIZE + 1)
+      .offset((ordersPage - 1) * PAGE_SIZE),
     db
       .select()
       .from(bookings)
       .where(or(eq(bookings.userId, customer.id), eq(bookings.customerEmail, customer.email)))
-      .orderBy(desc(bookings.scheduledStartAt))
-      .limit(50),
+      .orderBy(desc(bookings.scheduledStartAt), desc(bookings.id))
+      .limit(PAGE_SIZE + 1)
+      .offset((sessionsPage - 1) * PAGE_SIZE),
     db
       .select()
       .from(deliverables)
       .where(eq(deliverables.userId, customer.id))
-      .orderBy(desc(deliverables.createdAt))
-      .limit(50),
+      .orderBy(desc(deliverables.createdAt), desc(deliverables.id))
+      .limit(PAGE_SIZE + 1)
+      .offset((filesPage - 1) * PAGE_SIZE),
   ]);
+
+  const customerOrders = ordersResult.slice(0, PAGE_SIZE);
+  const customerBookings = bookingsResult.slice(0, PAGE_SIZE);
+  const customerDeliverables = deliverablesResult.slice(0, PAGE_SIZE);
+  const path = `/${locale}/admin/customers/${id}`;
+  const ordersFooter = await paginationFooter(
+    locale,
+    path,
+    query,
+    ordersPage,
+    ordersResult.length > PAGE_SIZE,
+    "ordersPage",
+    t("orders"),
+  );
+  const sessionsFooter = await paginationFooter(
+    locale,
+    path,
+    query,
+    sessionsPage,
+    bookingsResult.length > PAGE_SIZE,
+    "sessionsPage",
+    t("sessions"),
+  );
+  const filesFooter = await paginationFooter(
+    locale,
+    path,
+    query,
+    filesPage,
+    deliverablesResult.length > PAGE_SIZE,
+    "filesPage",
+    t("deliverables"),
+  );
 
   return (
     <AdminTemplate
@@ -108,6 +150,7 @@ export default async function AdminCustomerDetailPage({ params }: AdminCustomerD
             { id: "total", header: t("total"), align: "end" },
           ]}
           rows={customerOrders}
+          footer={ordersFooter}
           rowKey={(order) => order.id}
           emptyTitle={t("noOrdersYet")}
           renderRow={(order) => (
@@ -144,6 +187,7 @@ export default async function AdminCustomerDetailPage({ params }: AdminCustomerD
             { id: "status", header: t("status") },
           ]}
           rows={customerBookings}
+          footer={sessionsFooter}
           rowKey={(booking) => booking.id}
           emptyTitle={t("noSessionsYet")}
           renderRow={(booking) => (
@@ -170,6 +214,7 @@ export default async function AdminCustomerDetailPage({ params }: AdminCustomerD
             { id: "placedOn", header: t("placedOn") },
           ]}
           rows={customerDeliverables}
+          footer={filesFooter}
           rowKey={(deliverable) => deliverable.id}
           emptyTitle={t("noDeliverablesYet")}
           renderRow={(deliverable) => (
@@ -188,3 +233,5 @@ export default async function AdminCustomerDetailPage({ params }: AdminCustomerD
     </AdminTemplate>
   );
 }
+
+export default withListBoundary(AdminCustomerDetailPage);
