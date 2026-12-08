@@ -63,6 +63,8 @@
 | **ISS-214** ([#129](https://github.com/jtanori/com/issues/129)) | EPC-13  | `format:check` is red on 386 files and never runs in CI                                | `.prettierignore` for the four generate/append-only blockers; ~343 files reformatted; prettier pinned; gate wired into `verify.sh` + CI in the PR that makes it green; generated paths byte-identical; no test weakened | Static + CI                  |
 | **ISS-215** ([#130](https://github.com/jtanori/com/issues/130)) | EPC-13  | Body sync reports permanent drift on closed issues                                     | Closed issues excluded from `sync-issue-plans`; drift guard unchanged for open issues; `gh`-unavailable path proven not to assume "closed"; one genuine drift line (#125) remains                                       | Unit + Manual                |
 | **ISS-216**                                                     | EPC-11  | Admin shell lost the incomplete-setup reminder in the surface migration                | `AdminShell` takes the state as presentation data and renders a non-colour-only marker on `nav-setup`; `data-incomplete` restored; contract §8.3 updated; owner-only restriction unchanged                              | Unit + E2E                   |
+| **ISS-217** ([#144](https://github.com/jtanori/com/issues/144)) | EPC-013 | Admin pagination: measure and bound deep-offset query work                            | Query-plan evidence; cursor/keyset or approved bounded policy; indexes only with measured justification; deterministic order, filters, independent pagers                                                               | Query Plan + Unit + Integration + E2E |
+| **ISS-218** ([#145](https://github.com/jtanori/com/issues/145)) | EPC-03  | Contain already-authorized session revocation actions                                  | Auth-containment lock + in-transaction session/current-role/active/expiry revalidation; deterministic global and per-user race tests; audit atomicity; documented limits                                                  | Integration + Concurrency + CI |
 
 > **Audit-derived issue numbering (final, re-planned 2026-12-05).**
 > `ISS-131` is taken by the legal-mode guard (PR #72), `ISS-156`…`ISS-167` are
@@ -76,7 +78,7 @@
 > | Account remediation    | **`ISS-180`…`ISS-189`** | `ACCOUNT-AUDIT.md` §10                                 |
 > | Storefront remediation | **`ISS-190`…`ISS-199`** | `STOREFRONT-AUDIT.md` §7                               |
 > | Design system          | **`ISS-200`…`ISS-210`** | `DESIGN-SYSTEM-AUDIT.md` §6                            |
-> | Unallocated            | `ISS-217+`              | new findings (`ISS-214`–`ISS-216` taken 2026-12-06/07) |
+> | Unallocated            | `ISS-219+`              | new findings (`ISS-214`–`ISS-218` taken 2026-12-06/08) |
 >
 > **Tooling findings filed 2026-12-06 (while landing ISS-166 / PR #128):**
 > `ISS-214` (format gate that never ran) and `ISS-215` (body sync blocking on
@@ -101,3 +103,7 @@
 > `ISS-205` [#111](https://github.com/jtanori/com/issues/111), `ISS-206` [#112](https://github.com/jtanori/com/issues/112),
 > `ISS-207` [#113](https://github.com/jtanori/com/issues/113), `ISS-208` [#114](https://github.com/jtanori/com/issues/114),
 > `ISS-210` [#115](https://github.com/jtanori/com/issues/115). `ISS-209` remains unallocated (visual regression).
+>
+> **Pagination and auth follow-ups (filed 2026-12-08):** `ISS-217` [#144](https://github.com/jtanori/com/issues/144)
+> — [plan](issues/ISS-217-admin-pagination-deep-offset.md); `ISS-218` [#145](https://github.com/jtanori/com/issues/145)
+> — [plan](issues/ISS-218-session-revocation-containment-race.md).
