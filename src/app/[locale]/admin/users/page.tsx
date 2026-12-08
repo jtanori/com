@@ -35,19 +35,17 @@ import { TableCell, TableRow } from "@/components/ui/table";
  * `formData.get("role")` in the action, and no `role === "..."` comparison is
  * added here).
  */
-async function AdminUsersPage({
-  params,
-  searchParams,
-}: {
+interface UsersPageProps {
   params: Promise<{ locale: string }>;
   searchParams: Promise<ListQuery>;
-}) {
-  const { locale } = await params;
-  const actor = await getCurrentUser();
-  if (!actor || !can(actor.role, "users:manage")) {
-    redirect(`/${locale}/admin`);
-  }
+}
 
+async function UsersContent({
+  params,
+  searchParams,
+  canManageOwners,
+}: UsersPageProps & { canManageOwners: boolean }) {
+  const { locale } = await params;
   const t = await getTranslations({ locale, namespace: "Admin" });
   const query = await searchParams;
   const page = pageNumber(query.page);
@@ -65,7 +63,6 @@ async function AdminUsersPage({
     page,
     result.length > PAGE_SIZE,
   );
-  const canManageOwners = can(actor.role, "owners:manage");
 
   const columns = [
     { id: "email", header: t("email") },
@@ -145,4 +142,12 @@ async function AdminUsersPage({
   );
 }
 
-export default withListBoundary(AdminUsersPage);
+const UsersList = withListBoundary(UsersContent);
+
+// Resolve capability denial before a loading fallback can commit HTTP headers.
+export default async function AdminUsersPage(props: UsersPageProps) {
+  const { locale } = await props.params;
+  const actor = await getCurrentUser();
+  if (!actor || !can(actor.role, "users:manage")) redirect(`/${locale}/admin`);
+  return <UsersList {...props} canManageOwners={can(actor.role, "owners:manage")} />;
+}

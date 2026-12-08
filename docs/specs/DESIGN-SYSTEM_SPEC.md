@@ -1253,3 +1253,6 @@ it does not fetch or infer paging. `AdminStateRegion` presents supplied states,
 not access policy. Retry must request fresh server data, not merely reset the same
 failed payload. Preserve all frozen surface props and accessible state semantics.
 Existence checks precede streaming detail fallbacks so missing records stay 404.
+
+The Users list supplies only the authorized `canManageOwners` presentation flag
+to its data subtree; its route capability denial precedes Suspense and HTTP headers.

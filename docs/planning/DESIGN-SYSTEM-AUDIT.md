@@ -713,3 +713,7 @@ existence resolves before history streams. Focused production browser verificati
 passes six tests covering paging, client loading, generic errors, transient recovery,
 missing-detail HTTP 404 and existing-detail HTTP 200. This is focused evidence, not
 a substitute for full release verification. Deep-offset cost remains unmeasured (#144).
+
+PR #141 final review: Users capability denial moved before the list boundary and
+route loading removed. Isolated production-browser negative control returned 200;
+corrected build returns 307 to admin for a collaborator. No surface API changed.

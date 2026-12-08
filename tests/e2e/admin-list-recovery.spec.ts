@@ -107,3 +107,29 @@ test("retry re-runs the real server query and recovers after the database fault 
       );
   }
 });
+
+test("users denial is an HTTP redirect before list loading can stream", async ({
+  page,
+  legalApp,
+}) => {
+  const [collaborator] = await legalApp.database
+    .insert(users)
+    .values({
+      email: `collaborator-${randomUUID()}@example.test`,
+      role: "collaborator",
+    })
+    .returning();
+  const token = randomBytes(32).toString("hex");
+  await legalApp.database.insert(sessions).values({
+    userId: collaborator!.id,
+    token,
+    expiresAt: new Date(Date.now() + 600000),
+  });
+  await page
+    .context()
+    .addCookies([{ name: "commerce_session_user", value: token, url: legalApp.url }]);
+  const response = await page.request.get("/en/admin/users", { maxRedirects: 0 });
+  expect(response.status()).toBe(307);
+  expect(new URL(response.headers().location!, legalApp.url).pathname).toBe("/en/admin");
+  expect(await response.text()).not.toContain('data-slot="admin-data-table"');
+});

@@ -73,6 +73,12 @@ beforeEach(() => {
   mocks.execute.mockReset().mockResolvedValue({ rows: [] });
 });
 
+// Resolve the post-authorization async list component in this non-RSC renderer.
+async function resolveRoute(route: typeof Users, props: Parameters<typeof Users>[0]) {
+  const result = await route(props);
+  return route === Users ? await result.type(result.props) : result;
+}
+
 function callsFor(table: string) {
   return mocks.execute.mock.calls.filter(([sql]) => (sql as string).includes(`from "${table}"`));
 }
@@ -92,7 +98,7 @@ describe("admin list routes execute SQL windows (real Drizzle query builder)", (
     "%s requests 25 rows + lookahead, with offset and deterministic order",
     async (_name, route) => {
       const html = renderToStaticMarkup(
-        await route({ params, searchParams: Promise.resolve({ page: "3" }) }),
+        await resolveRoute(route, { params, searchParams: Promise.resolve({ page: "3" }) }),
       );
       const windows = mocks.execute.mock.calls.filter(
         ([sql, args]) => (sql as string).includes("limit") && (args as unknown[]).includes(26),
@@ -188,7 +194,9 @@ describe("admin list routes execute SQL windows (real Drizzle query builder)", (
     "propagates failed queries rather than claiming an empty result",
     async (route) => {
       mocks.execute.mockRejectedValue(new Error("private database error"));
-      await expect(route({ params, searchParams: Promise.resolve({}) })).rejects.toThrow();
+      await expect(
+        resolveRoute(route, { params, searchParams: Promise.resolve({}) }),
+      ).rejects.toThrow();
     },
   );
 });

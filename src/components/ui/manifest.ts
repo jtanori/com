@@ -1137,7 +1137,7 @@ export const componentManifest: ComponentManifestEntry[] = [
     file: "src/components/surfaces/admin/admin-data-table.tsx",
     purpose: "Stable table contract: columns, rows, empty state, pagination footer.",
     whenToUse:
-      "Tabular admin lists with route-owned rows and pagination footer. Routes own filtering, query windows and loading/error boundaries; the table owns ready/empty semantics.",
+      "Tabular admin lists with route-owned rows and pagination footer. Routes own pre-stream authorization, filtering, query windows and loading/error boundaries; the table owns ready/empty semantics.",
     whenNotToUse: "Detail views, dashboards, or anything that is not tabular.",
     status: "stable",
     ownerSurface: ["admin"],

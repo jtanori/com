@@ -237,3 +237,6 @@ filter parsing, paging queries, or detail existence checks into a pack. Keep the
 route-owned table footer and loading/error/empty contracts intact. Loading is a
 list-local boundary, not an ancestor fallback that streams before a detail 404.
 These changes add no theme token, screen slot, or frozen surface prop.
+
+Users-list packs must preserve the pre-stream route capability check and may not
+wrap that decision in a loading boundary; denied requests retain HTTP redirects.

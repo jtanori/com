@@ -364,3 +364,6 @@ customer, order or product detail lookups. Authorization and existence checks mu
 finish before streaming to preserve HTTP 404. Customer history streams only after
 the customer lookup. Generic translated error recovery refreshes server data and
 resets the boundary in a transition, without exposing SQL or private data.
+
+The Users route likewise resolves `users:manage` before returning its list boundary;
+it has no inherited loading fallback, so collaborator denial retains HTTP 307.

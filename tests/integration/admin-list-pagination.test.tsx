@@ -261,6 +261,12 @@ afterAll(async () => {
   vi.resetModules();
 });
 
+// The Users route authorizes before returning its async list boundary.
+async function resolveRoute(route: typeof Users, props: Parameters<typeof Users>[0]) {
+  const result = await route(props);
+  return route === Users ? await result.type(result.props) : result;
+}
+
 function visibleLabels(html: string, kind: string) {
   return [...html.matchAll(new RegExp(`${prefix}-${kind}-(\\d+)(?!\\d)`, "g"))].map((m) =>
     Number(m[1]),
@@ -281,13 +287,13 @@ describe("AC-02 actual route pagination on PostgreSQL", () => {
     "%s browse moves from first 25 to remaining records",
     async (kind, route, filters) => {
       const first = renderToStaticMarkup(
-        await route({
+        await resolveRoute(route, {
           params,
           searchParams: Promise.resolve({ ...filters, page: "1", failedPage: "1" }),
         }),
       );
       const second = renderToStaticMarkup(
-        await route({
+        await resolveRoute(route, {
           params,
           searchParams: Promise.resolve({ ...filters, page: "2", failedPage: "2" }),
         }),

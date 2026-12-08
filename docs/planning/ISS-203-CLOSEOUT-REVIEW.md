@@ -185,3 +185,15 @@ A hoisted module reset binds its own auth/navigation doubles in the shared pool;
 the full 242-test rerun passes without skipping tests or changing production code.
 New-head CI is required separately; historical CI on `9ebce9f` is not this result.
 No issue closed and no review discussion resolved by this evidence update.
+
+## Final trivial finding — Users redirect status
+
+Verified after CodeRabbit approval on `e3099c9`: collaborator GET `/en/admin/users`
+returned HTTP 200, not 307. Moved `users:manage` authorization outside the list
+boundary and removed Users route loading; the authorized subtree receives only
+`canManageOwners` for presentation. Queries and revocation actions are unchanged.
+Production browser test uses a real isolated collaborator session and disables
+redirect following, asserting HTTP 307 and Location `/en/admin`. Pre-fix test
+failed with 200; corrected production build passes all four recovery/status tests.
+Focused unit/surface/real-DB integration: 152 passed. Full current-head CI remains
+required before the user-authorized squash merge. #109 is not auto-closed.

@@ -63,7 +63,7 @@ Report Verified / Implemented (unverified) / Failed / Blocked with the command o
 tests/types/lint; do not mark Done without evidence.
 ~~~
 
-### Admin list integration constraint (ISS-203)
+## Admin list integration constraint (ISS-203)
 
 Keep authorization, filters, server query windows and pagination footers in routes.
 AdminDataTable and AdminStateRegion are presentation-only frozen surfaces. Keep
