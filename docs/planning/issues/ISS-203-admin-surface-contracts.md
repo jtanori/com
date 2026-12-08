@@ -3,7 +3,7 @@
 - **Epic:** EPIC-014
 - **Source:** DS-M02, DS-H02, DS-M01 (page-local components)
 - **GitHub**: #109
-- **Status**: In progress — AC-02 follow-up implemented and locally verified 2026-12-08; all ACs pass locally with explicit browse/preview/editor scope. Current-branch CI and closeout review pending; keep #109 open. See [per-route evidence](../ISS-203-CLOSEOUT-REVIEW.md).
+- **Status**: In progress — PR #141 review reproduced AC-02 retry and missing-detail HTTP-status regressions despite green existing tests/CI. See [verified fix plan](../ISS-203-PR-141-REVIEW-PLAN.md); implementation fixes and closeout pending. Keep #109 open.
 
 ## Problem
 
