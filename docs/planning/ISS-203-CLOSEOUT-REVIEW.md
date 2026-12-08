@@ -2,14 +2,12 @@
 
 ## Current disposition
 
-**Review regressions reproduced; AC-02 needs corrections before closeout.**
-The original implementation passed local suites and current-head CI, but PR #141
-review exposed retry without fresh server work and streamed HTTP 200 responses
-for missing customer/order/product-detail records. Test/documentation gaps are
-also confirmed. See the [verified triage and ordered fix plan](./ISS-203-PR-141-REVIEW-PLAN.md).
-No implementation fix has been made in this planning pass. Keep #109 open.
-Deep-offset performance investigation is separately owned by
-[#144](https://github.com/jtanori/com/issues/144).
+**Corrections implemented; local verification passes; new-head CI and closeout review pending.**
+Merged `origin/main` at `6c67d45` (session revocation) via `6f8f09a`, preserving
+both revocation controls and paginated users. The six scoped findings in the
+[verified review plan](./ISS-203-PR-141-REVIEW-PLAN.md) are implemented below.
+Keep #109 open until new-head CI and closeout review. Deep-offset cost remains
+unmeasured and separately owned by [#144](https://github.com/jtanori/com/issues/144).
 
 The initial review of merged PRs #134/#138 found AC-02 incomplete despite passing
 component tests. The implementation evidence below is retained as historical
@@ -22,15 +20,15 @@ old merged CI exercised the new code.
 
 ## Acceptance matrix
 
-| Criterion                                            | Result                    | Evidence / qualification                                                                                                                                                                                                                                                 |
-| ---------------------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| AC-01 — one shell, prop-supplied role-aware nav      | PASS                      | Existing layout/shell unchanged. Routes keep authorization; static surface import-boundary and shell fixture tests pass.                                                                                                                                                 |
-| AC-02 — list states, pagination, stable table        | FAIL — review regressions | Pagination behavior passed existing SQL/browser tests, but retry sends no new request and missing customer/order/product-edit records return HTTP 200 with not-found UI. See the verified fix plan; green current-head CI lacks these assertions.                        |
-| AC-03 — collaborators never receive totals/subtotals | PASS                      | Collaborator operational DTO mapping and route guards preserved. New paginated DTO tests assert assignment scope and absence of `totalInCents`/`subtotalInCents`; existing collaborator integration and ops browser tests pass. Slots alone would not establish opacity. |
-| AC-04 — global compact density                       | PASS                      | Existing provider/root attribute/token path unchanged; surface and browser theme-token tests pass.                                                                                                                                                                       |
-| AC-05 — fixture/slot tests                           | PASS                      | Surface suite: 65 admin/account contract tests, 18 static/integration-contract checks, 5 setup badge tests; 88 total.                                                                                                                                                    |
-| AC-06 — zero palette utilities across combined scope | PASS                      | Combined gate includes all admin TSX, login/register, account and supporting components without Stream A exclusions. New boundary/pager/queue-health files are included; palette, hex and dark-variant checks pass.                                                      |
-| AC-07 — page size/extraction                         | PASS                      | Every checked page remains within 250 lines. Queue-health markup extracted to a route-adjacent presentation organism rather than weakening the gate.                                                                                                                     |
+| Criterion                                            | Result                  | Evidence / qualification                                                                                                                                                                                                                                                 |
+| ---------------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| AC-01 — one shell, prop-supplied role-aware nav      | PASS                    | Existing layout/shell unchanged. Routes keep authorization; static surface import-boundary and shell fixture tests pass.                                                                                                                                                 |
+| AC-02 — list states, pagination, stable table        | LOCAL PASS — CI pending | Actual pager loading, query-specific independent offsets, transient retry recovery and missing-detail HTTP 404 now pass. See follow-up verification below; historical green CI is not new-head evidence.                                                                 |
+| AC-03 — collaborators never receive totals/subtotals | PASS                    | Collaborator operational DTO mapping and route guards preserved. New paginated DTO tests assert assignment scope and absence of `totalInCents`/`subtotalInCents`; existing collaborator integration and ops browser tests pass. Slots alone would not establish opacity. |
+| AC-04 — global compact density                       | PASS                    | Existing provider/root attribute/token path unchanged; surface and browser theme-token tests pass.                                                                                                                                                                       |
+| AC-05 — fixture/slot tests                           | PASS                    | Surface suite: 65 admin/account contract tests, 18 static/integration-contract checks, 5 setup badge tests; 88 total.                                                                                                                                                    |
+| AC-06 — zero palette utilities across combined scope | PASS                    | Combined gate includes all admin TSX, login/register, account and supporting components without Stream A exclusions. New boundary/pager/queue-health files are included; palette, hex and dark-variant checks pass.                                                      |
+| AC-07 — page size/extraction                         | PASS                    | Every checked page remains within 250 lines. Queue-health markup extracted to a route-adjacent presentation organism rather than weakening the gate.                                                                                                                     |
 
 ## Implementation decisions
 
@@ -145,3 +143,45 @@ Do not close #109 from historical merged CI. Current-branch CI and review of the
 explicit preview/editor exceptions remain required. No GitHub issue state has
 been changed. Overall completion/doc-touch checklist remains open until that
 closeout review is performed.
+
+## Follow-up verification after main merge — 2026-12-08 UTC
+
+Runner: this sandbox on `arena/54afbce6-com`, working-tree correction over
+`6f8f09a`; the implementation commit records these changes. Services and fidelity
+limits are as described above (PostgreSQL 19, S3/mail stubs, Chromium 158).
+
+| Command / check                                                              | Result (exit 0 unless noted)                       |
+| ---------------------------------------------------------------------------- | -------------------------------------------------- |
+| `npm run typecheck`, `npm run lint`                                          | PASS                                               |
+| `npx vitest run tests/unit`                                                  | PASS: 1,262 tests / 92 files                       |
+| `npx vitest run tests/integration`                                           | PASS: 242 tests / 48 files                         |
+| `npm run build`                                                              | PASS, standard production build                    |
+| `npx playwright test --config=playwright.local.config.ts`                    | PASS: 64 passed, 1 expected no-pack theme skip     |
+| `THEME_PACKS=atelier-sample npm run build` then themed override browser test | PASS: separate build and 1 browser test            |
+| `catalog:check`, `theme:check`, `evidence:check`, `audit:settings`           | PASS; existing provenance/settings warnings remain |
+
+Per-route correction evidence:
+
+- Products pager: mounted-list Link click under real DB lock displays loading;
+  prefetch disabled and no page-2 request before click; release yields page 2 rows.
+- Products retry: isolated migrated DB table is reversibly renamed; retry after
+  restoration sends a fresh RSC request and renders products. No production fault hook.
+- Customer/order/product-edit details: isolated production browser asserts missing
+  records HTTP 404 and existing records HTTP 200. Customer existence is checked
+  before the query-keyed history boundary; ancestor list loading files removed.
+- Jobs/deliverables: real SQL fixtures with distinct failed/nonfailed records assert
+  each collection at page=1/failedPage=2 and the reverse, plus both pager URLs.
+  Unit assertions associate offsets with predicates/tables. Temporarily swapping
+  Jobs offsets produced exactly one failing test (exit 1); source restored and
+  full unit suite passed. Pre-fix recovery/status tests failed 2/3 as expected.
+- Users: merged global/per-user session revocation remains reachable, including
+  empty-table states; existing admin browser and integration checks pass.
+- UI/domain doc-touch files, applicable component/integration prompts, manifest
+  metadata and generated catalog updated; frozen surface API unchanged.
+
+The first full integration run exposed cached action imports in
+`dashboard-sprint0.test.ts`: four tests failed together but all eight passed alone.
+A hoisted module reset binds its own auth/navigation doubles in the shared pool;
+the full 242-test rerun passes without skipping tests or changing production code.
+New-head CI is required separately; historical CI on `9ebce9f` is not this result.
+No issue closed and no review discussion resolved by this evidence update.

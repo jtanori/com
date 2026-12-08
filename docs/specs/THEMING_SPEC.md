@@ -229,3 +229,11 @@ explicitly not reviewed live consent. Mandatory acceptance/order validation also
 runs on replay, but current readiness/version resolution is only for a new order;
 settled/pending replays keep original consent even after legal becomes unready.
 Update keyboard and visual tests when replacing checkout.
+
+## Admin pagination/state boundaries (ISS-203)
+
+Theme and screen packs remain presentation-only: do not move authorization,
+filter parsing, paging queries, or detail existence checks into a pack. Keep the
+route-owned table footer and loading/error/empty contracts intact. Loading is a
+list-local boundary, not an ancestor fallback that streams before a detail 404.
+These changes add no theme token, screen slot, or frozen surface prop.

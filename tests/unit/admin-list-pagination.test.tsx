@@ -5,7 +5,7 @@ vi.mock("@/app/[locale]/admin/_list-boundary", () => ({
   withListBoundary: (page: unknown) => page,
 }));
 
-const mocks = vi.hoisted(() => ({ execute: vi.fn(), user: vi.fn() }));
+const mocks = vi.hoisted(() => ({ execute: vi.fn(), user: vi.fn(), refresh: vi.fn() }));
 vi.mock("@/infrastructure/db/client", async () => {
   const { drizzle } = await import("drizzle-orm/pg-proxy");
   const schema = await import("@/infrastructure/db/schema");
@@ -18,6 +18,7 @@ vi.mock("next-intl/server", () => ({
 }));
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
 vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: mocks.refresh }),
   redirect: (url: string) => {
     throw new Error(`REDIRECT:${url}`);
   },
@@ -26,6 +27,8 @@ vi.mock("@/app/actions/portal", () => ({
   assignOrderAction: vi.fn(),
   updateOrderStatusAction: vi.fn(),
   updateUserRoleAction: vi.fn(),
+  revokeUserSessionsAction: vi.fn(),
+  revokeAllSessionsAction: vi.fn(),
   drainJobsAction: vi.fn(),
   retryJobAction: vi.fn(),
   assignBookingAction: vi.fn(),
@@ -65,6 +68,7 @@ const routes = [
   Sessions,
 ];
 beforeEach(() => {
+  mocks.refresh.mockClear();
   mocks.user.mockResolvedValue({ id: "admin", role: "admin" });
   mocks.execute.mockReset().mockResolvedValue({ rows: [] });
 });
@@ -157,8 +161,21 @@ describe("admin list routes execute SQL windows (real Drizzle query builder)", (
   it.each([Jobs, Deliverables])("keeps two lists' offsets independent", async (route) => {
     await route({ params, searchParams: Promise.resolve({ page: "2", failedPage: "4" }) });
     const windows = mocks.execute.mock.calls.filter(([, args]) => (args as unknown[]).includes(26));
-    expect(windows.some(([, args]) => (args as unknown[]).includes(25))).toBe(true);
-    expect(windows.some(([, args]) => (args as unknown[]).includes(75))).toBe(true);
+    const failed = windows.find(
+      ([sql, args]) =>
+        (sql as string).includes('from "jobs"') && (args as unknown[]).includes("failed"),
+    );
+    const browse = windows.find(([sql, args]) =>
+      route === Jobs
+        ? (sql as string).includes('from "jobs"') && !(args as unknown[]).includes("failed")
+        : (sql as string).includes('from "deliverables"'),
+    );
+    expect(failed, "failed predicate must use failedPage").toBeDefined();
+    expect(failed![1]).toEqual(expect.arrayContaining([26, 75]));
+    expect(failed![1]).not.toContain(25);
+    expect(browse, "browse query must use page").toBeDefined();
+    expect(browse![1]).toEqual(expect.arrayContaining([26, 25]));
+    expect(browse![1]).not.toContain(75);
   });
 
   it.each(routes)("rejects collaborators before any browse query", async (route) => {
@@ -236,5 +253,9 @@ describe("route-owned pager and failure/loading boundary", () => {
     expect(html).not.toContain("SECRET_SQL");
     element.props.action.props.onClick();
     expect(reset).toHaveBeenCalledOnce();
+    expect(mocks.refresh).toHaveBeenCalledOnce();
+    expect(mocks.refresh.mock.invocationCallOrder[0]).toBeLessThan(
+      reset.mock.invocationCallOrder[0]!,
+    );
   });
 });

@@ -1244,3 +1244,12 @@ discover what is already built before adding anything.
 - IBM Carbon token tiers (core vs component): <https://carbondesignsystem.com/elements/color/tokens/>
 - W3C Design Tokens Community Group format (types, aliases, groups, `$description`, `$deprecated`): <https://tr.designtokens.org/format/>
 - Atomic Design methodology: <https://atomicdesign.bradfrost.com/chapter-2/>
+
+## Admin list ownership clarification (ISS-203)
+
+Routes own authorization, filters, query windows, Suspense/error placement and
+pagination controls. `AdminDataTable` receives ready rows and a route-owned footer;
+it does not fetch or infer paging. `AdminStateRegion` presents supplied states,
+not access policy. Retry must request fresh server data, not merely reset the same
+failed payload. Preserve all frozen surface props and accessible state semantics.
+Existence checks precede streaming detail fallbacks so missing records stay 404.

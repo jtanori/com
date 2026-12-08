@@ -1,5 +1,7 @@
 "use client";
 
+import { useRouter } from "next/navigation";
+import { startTransition } from "react";
 import { useTranslations } from "next-intl";
 import { AdminStateRegion } from "@/components/surfaces/admin/admin-state";
 import { Button } from "@/components/ui/button";
@@ -13,11 +15,23 @@ export default function AdminError({
   reset: () => void;
 }) {
   const t = useTranslations("Admin");
+  const router = useRouter();
   return (
     <AdminStateRegion
       state="error"
       labels={{ error: t("listError") }}
-      action={<Button onClick={reset}>{t("listRetry")}</Button>}
+      action={
+        <Button
+          onClick={() =>
+            startTransition(() => {
+              router.refresh();
+              reset();
+            })
+          }
+        >
+          {t("listRetry")}
+        </Button>
+      }
     />
   );
 }

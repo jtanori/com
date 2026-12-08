@@ -1,7 +1,8 @@
 # PR #141 — verified review triage and fix plan
 
 Date: 2026-12-08 UTC. Reviewed head: `9ebce9f84e0d6f2d90db3a08715753c01ed96125`.
-Scope: verify CodeRabbit's findings and plan corrections, **not implement them**.
+Original scope: verify findings and plan corrections. User subsequently authorized
+implementation after updating main; see execution status below.
 Owner for the six in-scope items: ISS-203 [#109](https://github.com/jtanori/com/issues/109), PR [#141](https://github.com/jtanori/com/pull/141).
 
 ## Verification / disposition
@@ -146,3 +147,12 @@ functional contracts; no matching independent performance issue existed.
 #144 owns benchmarks, query-work budget, keyset/index/policy decision, preserved
 history reachability, and evidence. No speculative severity or production
 incident claim, and no silent reduction of accessible history in PR #141.
+
+## Execution status — 2026-12-08 UTC
+
+Main merged at `6c67d45`; six scoped fixes implemented. Full local static, unit,
+real-DB integration, standard build/browser and separate themed build/browser
+checks pass. Negative-control swapped Jobs offsets fails as required and was
+restored. See [closeout evidence](./ISS-203-CLOSEOUT-REVIEW.md#follow-up-verification-after-main-merge--2026-12-08-utc)
+for counts, route evidence, failures resolved, and sandbox fidelity limits.
+New-head CI/review still required; #109 stays open and #144 remains deferred.

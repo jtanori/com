@@ -39,6 +39,8 @@ vi.mock("@/app/actions/portal", () => ({
   assignOrderAction: vi.fn(),
   updateOrderStatusAction: vi.fn(),
   updateUserRoleAction: vi.fn(),
+  revokeUserSessionsAction: vi.fn(),
+  revokeAllSessionsAction: vi.fn(),
   drainJobsAction: vi.fn(),
   retryJobAction: vi.fn(),
   assignBookingAction: vi.fn(),
@@ -171,7 +173,19 @@ beforeAll(async () => {
       })),
     )
     .returning();
-  jobIds = queued.map((j) => j.id);
+  const ready = await db
+    .insert(jobs)
+    .values(
+      indices.map((n) => ({
+        queue: "other",
+        name: `${prefix}-readyjob-${n}`,
+        status: "completed",
+        payload: {},
+        createdAt: stamp(100 + n),
+      })),
+    )
+    .returning();
+  jobIds = [...queued, ...ready].map((j) => j.id);
   const subscribers = await db
     .insert(newsletterSubscribers)
     .values(
@@ -259,7 +273,6 @@ describe("AC-02 actual route pagination on PostgreSQL", () => {
     ["order", Orders, { q: prefix, status: "paid" }],
     ["customer", Customers, { q: prefix }],
     ["customer", Users, {}],
-    ["job", Jobs, {}],
     ["subscriber", Newsletter, {}],
     ["session", Sessions, { when: "all", status: "confirmed" }],
     ["file", Deliverables, {}],
@@ -289,6 +302,38 @@ describe("AC-02 actual route pagination on PostgreSQL", () => {
       expect(second).toContain('rel="prev"');
       expect(first).not.toContain(`${prefix}-archived-noise`);
       expect(first).not.toContain(`${prefix}-unpaid-noise`);
+    },
+  );
+
+  it.each([Jobs, Deliverables])(
+    "associates each independent pager with its own collection",
+    async (route) => {
+      const first = renderToStaticMarkup(
+        await route({ params, searchParams: Promise.resolve({ page: "1", failedPage: "2" }) }),
+      );
+      const second = renderToStaticMarkup(
+        await route({ params, searchParams: Promise.resolve({ page: "2", failedPage: "1" }) }),
+      );
+      const collection = (html: string, failed: boolean) => {
+        if (route === Deliverables && failed) return html.match(/<ul\b[\s\S]*?<\/ul>/)?.[0] ?? "";
+        const caption =
+          route === Jobs ? (failed ? "failedJobsList" : "jobs") : "generatedDeliverables";
+        return (
+          [...html.matchAll(/<table\b[\s\S]*?<\/table>/g)].find(([table]) =>
+            table.includes(`aria-label="${caption}"`),
+          )?.[0] ?? ""
+        );
+      };
+      const kind = route === Jobs ? "readyjob" : "file";
+      expect(new Set(visibleLabels(collection(first, false), kind)).size).toBe(25);
+      expect(new Set(visibleLabels(collection(second, false), kind)).size).toBe(2);
+      expect(new Set(visibleLabels(collection(first, true), "job")).size).toBe(2);
+      expect(new Set(visibleLabels(collection(second, true), "job")).size).toBe(25);
+      expect(collection(first, true)).not.toContain(`${prefix}-readyjob-`);
+      expect(first).toContain("page=2&amp;failedPage=2");
+      expect(first).toContain("page=1&amp;failedPage=1");
+      expect(second).toContain("page=1&amp;failedPage=1");
+      expect(second).toContain("page=2&amp;failedPage=2");
     },
   );
 
@@ -324,12 +369,13 @@ describe("AC-02 actual route pagination on PostgreSQL", () => {
   });
 
   it("customer histories page independently", async () => {
-    const html = renderToStaticMarkup(
-      await CustomerDetail({
-        params: Promise.resolve({ locale: "en", id: customerId }),
-        searchParams: Promise.resolve({ ordersPage: "2", sessionsPage: "1", filesPage: "2" }),
-      }),
-    );
+    const detail = await CustomerDetail({
+      params: Promise.resolve({ locale: "en", id: customerId }),
+      searchParams: Promise.resolve({ ordersPage: "2", sessionsPage: "1", filesPage: "2" }),
+    });
+    // Resolve the post-lookup server history component; only Suspense itself is
+    // bypassed by the boundary double. Both route stages use real PostgreSQL.
+    const html = renderToStaticMarkup(await detail.type(detail.props));
     expect(new Set(visibleLabels(html, "order")).size).toBe(2);
     expect(new Set(visibleLabels(html, "session")).size).toBe(25);
     expect(new Set(visibleLabels(html, "file")).size).toBe(2);

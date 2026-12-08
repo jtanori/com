@@ -32,20 +32,16 @@ interface AdminCustomerDetailPageProps {
  * the guard and the collaborator surfaces never select money columns
  * (DASH-P23-AC-04).
  */
-async function AdminCustomerDetailPage({ params, searchParams }: AdminCustomerDetailPageProps) {
+async function CustomerDetailContent({
+  params,
+  searchParams,
+  customer,
+}: AdminCustomerDetailPageProps & { customer: typeof users.$inferSelect }) {
   const { locale, id } = await params;
   const query = await searchParams;
   const ordersPage = pageNumber(query.ordersPage);
   const sessionsPage = pageNumber(query.sessionsPage);
   const filesPage = pageNumber(query.filesPage);
-
-  const actor = await getCurrentUser();
-  if (!actor || !can(actor.role, "users:manage")) {
-    redirect(`/${locale}/admin`);
-  }
-
-  const [customer] = await db.select().from(users).where(eq(users.id, id)).limit(1);
-  if (!customer) notFound();
 
   const t = await getTranslations({ locale, namespace: "Admin" });
 
@@ -234,4 +230,14 @@ async function AdminCustomerDetailPage({ params, searchParams }: AdminCustomerDe
   );
 }
 
-export default withListBoundary(AdminCustomerDetailPage);
+const CustomerHistory = withListBoundary(CustomerDetailContent);
+
+// Establish authorization and existence BEFORE any history fallback emits headers.
+export default async function AdminCustomerDetailPage(props: AdminCustomerDetailPageProps) {
+  const { locale, id } = await props.params;
+  const actor = await getCurrentUser();
+  if (!actor || !can(actor.role, "users:manage")) redirect(`/${locale}/admin`);
+  const [customer] = await db.select().from(users).where(eq(users.id, id)).limit(1);
+  if (!customer) notFound();
+  return <CustomerHistory {...props} customer={customer} />;
+}

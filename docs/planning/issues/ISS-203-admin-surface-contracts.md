@@ -84,3 +84,12 @@ npm run lint
 - [ ] No tests, types, or lint weakened to pass
 - [ ] Doc-Touch Matrix rows updated in the same commit
 - [ ] Issue state updated only after evidence is attached
+
+### PR #141 correction status (2026-12-08)
+
+Merged main session-revocation changes; six verified in-scope review findings
+implemented. Full local checks pass (1,262 unit, 242 integration, 64 standard
+browser plus 1 separate themed browser). See
+[closeout evidence](../ISS-203-CLOSEOUT-REVIEW.md) for per-route proof and sandbox
+fidelity limits. New-head CI and closeout review remain pending: keep #109 open.
+Deep-offset performance remains unmeasured in #144; history is not truncated.

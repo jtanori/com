@@ -50,3 +50,11 @@ VERIFY (paste results)
 Then state status explicitly as Verified / Implemented (unverified) / Failed / Blocked. Do not mark
 Done without captured evidence. Do not weaken tests/types/lint to pass.
 ~~~
+
+### Admin list integration constraint (ISS-203)
+
+Keep authorization, filters, server query windows and pagination footers in routes.
+AdminDataTable and AdminStateRegion are presentation-only frozen surfaces. Keep
+list loading local; detail authorization/existence must precede streaming for HTTP
+404 correctness. Recovery must refresh server data and reset the boundary, not
+replay a failed payload. Preserve complete weekly editors and bounded previews.

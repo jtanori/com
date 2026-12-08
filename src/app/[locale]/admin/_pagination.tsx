@@ -41,7 +41,7 @@ export async function paginationFooter(
     >
       {page > 1 && (
         <Button asChild variant="outline" size="sm">
-          <Link href={pageHref(path, query, page - 1, key)} rel="prev">
+          <Link prefetch={false} href={pageHref(path, query, page - 1, key)} rel="prev">
             {t("previousPage")}
           </Link>
         </Button>
@@ -49,7 +49,7 @@ export async function paginationFooter(
       <span className="text-xs text-fg-muted">{t("pageNumber", { page })}</span>
       {hasNext && (
         <Button asChild variant="outline" size="sm">
-          <Link href={pageHref(path, query, page + 1, key)} rel="next">
+          <Link prefetch={false} href={pageHref(path, query, page + 1, key)} rel="next">
             {t("nextPage")}
           </Link>
         </Button>

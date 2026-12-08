@@ -59,7 +59,14 @@ test("products and orders page real filtered rows; a changed filter resets the p
     const table = page.locator('[data-slot="admin-data-table"]');
     await expect(table.locator("tbody tr")).toHaveCount(25);
     await page.locator('[data-testid="pagination-page"] a[rel="next"]').click();
-    await expect(page).toHaveURL(new RegExp(`${query}.*page=2`));
+    await expect(page).toHaveURL(
+      (url) =>
+        url.pathname === `/en/admin/${route}` &&
+        url.searchParams.get("page") === "2" &&
+        [...new URLSearchParams(query)].every(
+          ([key, value]) => url.searchParams.get(key) === value,
+        ),
+    );
     await expect(table.locator("tbody tr")).toHaveCount(2);
     await expect(page.locator('a[rel="next"]')).toHaveCount(0);
     await page.locator('input[name="q"]').fill(`${prefix}-absent`);
@@ -73,23 +80,36 @@ test("products and orders page real filtered rows; a changed filter resets the p
 test("pending list query streams the loading contract on page/filter navigation", async ({
   page,
 }) => {
+  const nextRequests: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (
+      url.pathname === "/en/admin/products" &&
+      url.searchParams.get("q") === prefix &&
+      url.searchParams.get("page") === "2"
+    )
+      nextRequests.push(request.url());
+  });
   await page.goto(`/en/admin/products?q=${prefix}`);
+  await waitForStreamedContent(page);
+  await page.waitForLoadState("networkidle");
+  expect(nextRequests).toHaveLength(0); // route-owned pager explicitly disables prefetch
   const connection = await sql.reserve();
-  let navigation: ReturnType<typeof page.goto> | undefined;
   try {
     await connection`begin`;
     await connection`lock table products in access exclusive mode`;
-    // A changed query must re-key Suspense, not leave stale ready rows visible.
-    navigation = page.goto(`/en/admin/products?q=${prefix}&page=2`, {
-      waitUntil: "domcontentloaded",
-    });
-    await expect(page.locator('[data-state="loading"]').first()).toBeVisible();
-    await expect(page.locator('[aria-busy="true"]').first()).toBeVisible();
+    await page.locator('[data-testid="pagination-page"] a[rel="next"]').click();
+    await expect(page.locator('[data-state="loading"]')).toBeVisible();
+    await expect(page.locator('[aria-busy="true"]')).toBeVisible();
+    expect(nextRequests.length).toBeGreaterThan(0);
   } finally {
     await connection`rollback`;
     connection.release();
-    await navigation;
   }
+  await waitForStreamedContent(page);
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.get("page") === "2" && url.searchParams.get("q") === prefix,
+  );
   await expect(page.locator('[data-slot="admin-data-table"] tbody tr')).toHaveCount(2);
 });
 
