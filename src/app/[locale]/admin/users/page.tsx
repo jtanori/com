@@ -7,7 +7,8 @@ import { users } from "@/infrastructure/db/schema";
 import { desc } from "drizzle-orm";
 import { getCurrentUser } from "@/modules/auth/service";
 import { can } from "@/modules/auth/permissions";
-import { updateUserRoleAction } from "@/app/actions/portal";
+import { updateUserRoleAction, revokeUserSessionsAction, revokeAllSessionsAction } from "@/app/actions/portal";
+import { RevokeSessionsForm } from "@/components/admin/revoke-sessions-form";
 import { AdminTemplate } from "@/components/surfaces/admin/admin-template";
 import { AdminDataTable } from "@/components/surfaces/admin/admin-data-table";
 import { AdminFormSection } from "@/components/surfaces/admin/admin-form-section";
@@ -71,6 +72,10 @@ async function AdminUsersPage({
 
   return (
     <AdminTemplate title={t("users")} description={t("usersSubtitle")} data-testid="admin-users">
+      <AdminFormSection title={t("sessionsTitle")}>
+        <p className="text-sm text-fg-muted">{t("revokeAllDescription")}</p>
+        <RevokeSessionsForm action={revokeAllSessionsAction} label={t("revokeAllSessions")} confirmation={t("revokeAllConfirm")} />
+      </AdminFormSection>
       <AdminFormSection flush>
         <AdminDataTable
           caption={t("users")}
@@ -113,6 +118,7 @@ async function AdminUsersPage({
                     </Button>
                   </form>
                 )}
+                <RevokeSessionsForm action={revokeUserSessionsAction} userId={row.id} label={t("revokeUserSessions")} confirmation={t("revokeUserConfirm", { email: row.email })} />
               </TableCell>
             </TableRow>
           )}
