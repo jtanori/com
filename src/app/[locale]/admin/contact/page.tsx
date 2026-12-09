@@ -179,12 +179,7 @@ async function AdminContactPage({ params, searchParams }: AdminContactPageProps)
                       attemptId={message.notificationAttemptId}
                       acknowledgmentStatus={message.acknowledgmentStatus}
                       legacyAcknowledgment={!message.consentVersion && !message.privacyAcceptedAt}
-                      labels={{
-                        pending: t("contactDeliveryPendingShort"),
-                        failed: t("contactNotificationFailed"),
-                        status: t("contactNotificationStatus"),
-                        acknowledgment: t("contactAcknowledgment"),
-                      }}
+                      locale={locale}
                     />
                   </div>
                 </div>

@@ -1067,3 +1067,8 @@ access:
 Still outstanding: E2E, production build, N-1/migration rehearsal, the
 production release audit, GitHub Action results on the new head, and the #54
 tracker update.
+
+The first CI run on `e30ec96` failed Gate 3: the contact page reached the
+250-line admin ceiling after the legacy-label condition was added. The delivery
+labels now live in `contact-delivery-status.tsx`; the page is 245 lines and
+`tests/unit/surfaces/palette-gate.test.ts` passes. A fresh CI run is pending.

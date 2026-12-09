@@ -1,18 +1,26 @@
+import { getTranslations } from "next-intl/server";
 import { AdminStatusBadge } from "@/components/surfaces/admin/admin-status-badge";
 
-export function ContactDeliveryStatus({
+export async function ContactDeliveryStatus({
   status,
   attemptId,
   acknowledgmentStatus,
   legacyAcknowledgment = false,
-  labels,
+  locale,
 }: {
   status: string;
   attemptId: string | null;
   acknowledgmentStatus: string;
   legacyAcknowledgment?: boolean;
-  labels: { pending: string; failed: string; status: string; acknowledgment: string };
+  locale: string;
 }) {
+  const t = await getTranslations({ locale, namespace: "Admin" });
+  const labels = {
+    pending: t("contactDeliveryPendingShort"),
+    failed: t("contactNotificationFailed"),
+    status: t("contactNotificationStatus"),
+    acknowledgment: t("contactAcknowledgment"),
+  };
   return (
     <>
       {attemptId || status === "pending" ? (
