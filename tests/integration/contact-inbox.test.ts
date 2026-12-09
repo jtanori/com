@@ -205,6 +205,24 @@ describe("Integration: contact inbox persistence (ISS-167)", () => {
     expect(audit.some((row) => row.action === "contact.message.delete")).toBe(true);
   });
 
+  it("allows deletion of a legacy row with the migration-default pending acknowledgement", async () => {
+    const created = await submitContactMessage(
+      { ...base, email: `legacy-delete-${stamp}@${domain}` },
+      submissionOptions(),
+    );
+    await db
+      .update(contactMessages)
+      .set({
+        notificationStatus: "notified",
+        acknowledgmentStatus: "pending",
+        consentVersion: null,
+        privacyAcceptedAt: null,
+      })
+      .where(eq(contactMessages.id, created.id!));
+    await deleteContactMessage({ id: created.id!, actorUserId: await staffUserId() });
+    expect(await getContactMessage(created.id!)).toBeNull();
+  });
+
   it("rejects an invalid submission before writing anything", async () => {
     const before = (await rowsForThisSuite()).length;
     const result = await submitContactMessage(

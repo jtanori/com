@@ -399,7 +399,7 @@
     "contactStatusReplied": "Respondido",
     "contactStatusSpam": "Spam",
     "contactNotificationFailed": "Falló la notificación — el mensaje está guardado",
-    "contactDeliveryPending": "La entrega sigue en curso. Espera antes de eliminar o reintentar.",
+    "contactDeliveryPending": "La entrega puede seguir en curso. Espera; si el estado persiste, contacta a un administrador.",
     "contactRetry": "Reintentar notificación",
     "contactDelete": "Eliminar",
     "contactDeleteConfirm": "¿Eliminar este mensaje permanentemente?",

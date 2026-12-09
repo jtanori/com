@@ -1001,3 +1001,9 @@ Running 7 tests using 1 worker
 - The IP bucket is consumed before the email bucket; a test checks that an already-limited IP cannot consume a victim email bucket. This does **not** prevent a distributed actor from exhausting an unauthenticated email's bucket.
 - Focused PostgreSQL 16/stub integration plus manifest unit tests: 63 passed; all unit tests: 1519 passed. Typecheck, lint, design-system audit and evidence hygiene passed.
 - **Unresolved delivery guarantee:** a provider can accept mail before a database commit fails or the process crashes. A later retry can duplicate a notification. A database row lock does not make provider delivery atomic; provider idempotency and durable uncertain-outcome reconciliation remain needed. Interrupted initial sends can leave a pending row requiring operational reconciliation. Do not claim exactly-once delivery.
+
+## Subsequent review follow-up — 2026-12-09
+
+- Preflight now retains the Mailpit exception warning in its checks; a unit test covers warning and ordinary pass cases.
+- A legacy pre-consent row with the migration-default pending acknowledgment can be deleted when its notification is terminal; an integration test covers that shape. Active new submissions remain guarded. Admin copy now advises escalation for persistent pending state.
+- PostgreSQL 16 / email-stub focused tests: 52 passed. These changes do not provide a durable delivery claim, a crash reconciliation procedure, or remote Vercel/GitHub configuration parity verification. The review remains actionable and the PR must not merge until those are addressed.

@@ -594,13 +594,22 @@ export async function deleteContactMessage(input: {
         status: contactMessages.status,
         notificationStatus: contactMessages.notificationStatus,
         acknowledgmentStatus: contactMessages.acknowledgmentStatus,
+        privacyAcceptedAt: contactMessages.privacyAcceptedAt,
+        consentVersion: contactMessages.consentVersion,
       })
       .from(contactMessages)
       .where(eq(contactMessages.id, input.id))
       .for("update")
       .limit(1);
     if (!row) throw new ContactError("not_found", "contact message not found");
-    if (row.notificationStatus === "pending" || row.acknowledgmentStatus === "pending") {
+    // Pre-consent rows received the pending default in migration 0012, but no
+    // acknowledgement was ever started for them. New submissions always carry
+    // both consent fields, so only this legacy shape is exempt from the guard.
+    const legacyAcknowledgment = !row.consentVersion && !row.privacyAcceptedAt;
+    if (
+      row.notificationStatus === "pending" ||
+      (row.acknowledgmentStatus === "pending" && !legacyAcknowledgment)
+    ) {
       throw new ContactError("delivery_pending", "contact delivery is still pending");
     }
     await tx.delete(contactMessages).where(eq(contactMessages.id, input.id));
