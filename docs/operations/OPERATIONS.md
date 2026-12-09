@@ -563,6 +563,30 @@ statuses only, never message content. A stale timestamp is not proof that no
 send occurred: if provider investigation is inconclusive, leave the claim in
 place and keep it pending.
 
+### Rollback and the delivery freeze
+
+The guarded rollback (`scripts/deploy/rollback.ts`) refuses while any retained
+delivery claim exists. For a real promotion it takes an exclusive advisory lock
+that blocks new claim transactions, sets
+`app_settings.configuration["contact.deliveryFreeze"] = true`, promotes the
+previous deployment, and keeps the freeze after a successful promotion. A
+failed or aborted promotion clears it. The direct
+`scripts/deploy/vercel.ts --rollback` path is disabled; use the guarded script.
+
+While frozen, a new contact submission is stored with
+`notification_status = 'pending'`, `notification_error = 'delivery frozen during
+rollback'`, no attempt ids, and the acknowledgment disabled. The inbox shows
+pending/unknown with no Retry, and retries are refused. This prevents a queued
+submission from creating a claim the promoted pre-claim build would ignore.
+Clear the freeze only after a claim-aware build is live:
+
+```sql
+update app_settings
+set value = value || '{"contact.deliveryFreeze": false}'::jsonb,
+    updated_at = now()
+where key = 'configuration';
+```
+
 ### "Someone wants to unsubscribe but has no link"
 
 Re-send a welcome email by having them sign up again (a re-subscribe also clears

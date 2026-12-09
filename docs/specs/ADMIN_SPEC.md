@@ -121,7 +121,9 @@ database. Regression guard: `tests/integration/admin-actions.test.ts`.
   is audited without the message content. Capability: `contact:manage`.
   A retained notification or acknowledgment claim suppresses **Retry** and blocks
   delete; only a terminal failure offers Retry, and retained claims are resolved
-  through the audited reconciliation command.
+  through the audited reconciliation command. During a guarded rollback,
+  submissions are stored as pending/unknown with no Retry until the delivery
+  freeze is cleared.
 - **ARCO inbox** (`/admin/arco`, ISS-163 / ADR-043): records offline/email
   access, rectification, cancellation, and opposition requests; lists the active
   work with status tabs, type filter, per-status counts, and overdue highlighting.

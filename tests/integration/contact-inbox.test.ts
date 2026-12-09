@@ -421,6 +421,45 @@ describe("Integration: contact inbox persistence (ISS-167)", () => {
     expect(second?.acknowledgmentAttemptId).toBeNull();
   });
 
+  it("stores a submission without claims while the rollback freeze is active", async () => {
+    const send = vi
+      .spyOn(emailService, "send")
+      .mockResolvedValue({ success: true, id: "test-id", provider: "mailpit" });
+    await db.execute(sql`
+      insert into app_settings (key, value)
+      values ('configuration', ${JSON.stringify({ "contact.deliveryFreeze": true })}::jsonb)
+      on conflict (key) do update
+      set value = app_settings.value || ${JSON.stringify({ "contact.deliveryFreeze": true })}::jsonb
+    `);
+    try {
+      const result = await submitContactMessage(
+        { ...base, email: `frozen-${stamp}@${domain}` },
+        submissionOptions(),
+      );
+      expect(result.status).toBe("stored_notification_failed");
+      if (result.status !== "stored_notification_failed") throw new Error("expected frozen result");
+      const id = result.id;
+      if (!id) throw new Error("expected a stored contact id");
+      const row = await getContactMessage(id);
+      expect(row?.notificationStatus).toBe("pending");
+      expect(row?.notificationError).toContain("frozen");
+      expect(row?.notificationAttemptId).toBeNull();
+      expect(row?.acknowledgmentStatus).toBe("disabled");
+      expect(row?.acknowledgmentAttemptId).toBeNull();
+      expect(send).not.toHaveBeenCalled();
+      await expect(
+        retryContactNotification({ id, actorUserId: await staffUserId() }),
+      ).rejects.toMatchObject({ code: "delivery_pending" });
+    } finally {
+      await db.execute(sql`
+        insert into app_settings (key, value)
+        values ('configuration', ${JSON.stringify({ "contact.deliveryFreeze": false })}::jsonb)
+        on conflict (key) do update
+        set value = app_settings.value || ${JSON.stringify({ "contact.deliveryFreeze": false })}::jsonb
+      `);
+    }
+  });
+
   it("rejects deletion while delivery is pending and rolls back deletion if audit fails", async () => {
     const created = await submitContactMessage(
       { ...base, email: `delete-${stamp}@${domain}` },

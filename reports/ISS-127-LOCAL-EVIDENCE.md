@@ -1123,3 +1123,20 @@ The final head still requires a green CI run and a fresh substantive review.
   typecheck, lint, and the palette gate pass.
 
 This round still needs a green CI run and a fresh review.
+
+## CodeRabbit fourth review — 2026-12-09
+
+- Retention now excludes claimed rows **before** the batch limit and rechecks
+  both attempt columns in the DELETE predicate, closing the retry-commits-after-
+  SELECT window; claimed expired rows are still reported in `due`/`skipped`.
+- `scripts/deploy/vercel.ts --rollback` is disabled; the guarded
+  `scripts/deploy/rollback.ts` is the only promotion path.
+- A real rollback sets a persistent `contact.deliveryFreeze` in the stored
+  settings before promotion. Frozen submissions are stored as pending/unknown
+  with no claims and no acknowledgment, Retry is refused, and the freeze is
+  cleared only when a failed promotion leaves the current build serving. An
+  integration test covers the stored-without-claims shape and the retry refusal.
+- Contact integration: **18 passed**; retention integration: **4 passed**;
+  affected units: **23 passed**; typecheck and lint pass.
+
+This round still needs a green CI run and a fresh review.

@@ -7,3 +7,10 @@
  * pre-claim build is being promoted.
  */
 export const CONTACT_DELIVERY_LOCK_KEY = 734001;
+
+/**
+ * Stored in `app_settings.configuration`. Rollback sets this before promotion
+ * and leaves it set until a claim-aware build is live, so a queued submission
+ * cannot create a claim that the promoted pre-claim build would ignore.
+ */
+export const CONTACT_DELIVERY_FREEZE_KEY = "contact.deliveryFreeze";

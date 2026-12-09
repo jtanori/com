@@ -3,12 +3,17 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/infrastructure/db/client";
-import { adminAuditLog, contactMessages } from "@/infrastructure/db/schema";
+import { adminAuditLog, appSettings, contactMessages } from "@/infrastructure/db/schema";
 import { emailService } from "@/modules/email/service";
 import { brandConfig } from "@/config/brand";
 import { consumeRateLimit } from "@/modules/rate-limit/service";
+import { CONFIGURATION_KEY } from "@/modules/settings/registry";
 import { contactFingerprint } from "./rate-limit";
-import { CONTACT_DELIVERY_LOCK_KEY } from "./delivery-lock";
+import { CONTACT_DELIVERY_FREEZE_KEY, CONTACT_DELIVERY_LOCK_KEY } from "./delivery-lock";
+
+function deliveryFrozen(configuration: Record<string, unknown> | undefined): boolean {
+  return configuration?.[CONTACT_DELIVERY_FREEZE_KEY] === true;
+}
 
 /**
  * Contact inbox (ISS-167, extended by ISS-127 Phase C/D).
@@ -262,11 +267,17 @@ export async function submitContactMessage(
   const acknowledgmentAttemptId = acknowledgmentEnabled(options) ? randomUUID() : null;
   const attemptStartedAt = new Date();
   // 5. Persist. This is the point of no return: the enquiry now exists.
-  const [row] = await db.transaction(async (tx) => {
+  const inserted = await db.transaction(async (tx) => {
     // A rollback guard holds this key exclusively across its claim check and
     // promotion, so a claim cannot appear during that handoff.
     await tx.execute(sql`select pg_advisory_xact_lock_shared(${CONTACT_DELIVERY_LOCK_KEY})`);
-    return tx
+    const [configuration] = await tx
+      .select({ value: appSettings.value })
+      .from(appSettings)
+      .where(eq(appSettings.key, CONFIGURATION_KEY))
+      .limit(1);
+    const frozen = deliveryFrozen(configuration?.value);
+    const [row] = await tx
       .insert(contactMessages)
       .values({
         name: input.name,
@@ -276,22 +287,31 @@ export async function submitContactMessage(
         body: input.message,
         status: "open",
         notificationStatus: "pending",
-        notificationAttemptId,
-        notificationAttemptStartedAt: attemptStartedAt,
-        acknowledgmentAttemptId,
-        acknowledgmentAttemptStartedAt: acknowledgmentAttemptId ? attemptStartedAt : null,
-        acknowledgmentStatus: acknowledgmentEnabled(options) ? "pending" : "disabled",
+        notificationError: frozen ? "delivery frozen during rollback" : null,
+        notificationAttemptId: frozen ? null : notificationAttemptId,
+        notificationAttemptStartedAt: frozen ? null : attemptStartedAt,
+        acknowledgmentAttemptId: frozen ? null : acknowledgmentAttemptId,
+        acknowledgmentAttemptStartedAt:
+          frozen || !acknowledgmentAttemptId ? null : attemptStartedAt,
+        acknowledgmentStatus: frozen
+          ? "disabled"
+          : acknowledgmentEnabled(options)
+            ? "pending"
+            : "disabled",
         consentVersion,
         privacyAcceptedAt: new Date(),
       })
       .returning({ id: contactMessages.id });
+    return { row, frozen };
   });
+  const { row, frozen } = inserted;
 
   if (!row) {
     // A missing RETURNING row means the insert did not commit; surfacing the
     // failure is the only honest option.
     throw new Error("contact message insert returned no row");
   }
+  if (frozen) return { status: "stored_notification_failed", id: row.id };
 
   // 6. Notify the store, best-effort, with the outcome recorded on the row.
   let notified = false;
@@ -576,6 +596,14 @@ export async function retryContactNotification(input: {
   const attemptId = randomUUID();
   const claim = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock_shared(${CONTACT_DELIVERY_LOCK_KEY})`);
+    const [configuration] = await tx
+      .select({ value: appSettings.value })
+      .from(appSettings)
+      .where(eq(appSettings.key, CONFIGURATION_KEY))
+      .limit(1);
+    if (deliveryFrozen(configuration?.value)) {
+      throw new ContactError("delivery_pending", "delivery is frozen during rollback");
+    }
     const [row] = await tx
       .select()
       .from(contactMessages)

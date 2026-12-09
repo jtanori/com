@@ -14,10 +14,15 @@ import { readState, updateState } from "./state";
 import { buildRollbackRequest } from "./vercel";
 import postgres from "postgres";
 import { postgresJsConnectionString } from "../../src/infrastructure/db/urls";
-import { CONTACT_DELIVERY_LOCK_KEY } from "../../src/modules/contact/delivery-lock";
+import { CONFIGURATION_KEY } from "../../src/modules/settings/registry";
+import {
+  CONTACT_DELIVERY_FREEZE_KEY,
+  CONTACT_DELIVERY_LOCK_KEY,
+} from "../../src/modules/contact/delivery-lock";
 
 interface ClaimFence {
   count: number;
+  setFreeze: (frozen: boolean) => Promise<void>;
   release: () => Promise<void>;
 }
 
@@ -53,16 +58,26 @@ async function openDeliveryClaimFence(): Promise<ClaimFence> {
       await sql.end();
     }
   };
+  const setFreeze = async (frozen: boolean) => {
+    const payload = JSON.stringify({ [CONTACT_DELIVERY_FREEZE_KEY]: frozen });
+    await sql`
+      insert into app_settings (key, value, updated_at)
+      values (${CONFIGURATION_KEY}, ${payload}::jsonb, now())
+      on conflict (key) do update
+      set value = app_settings.value || ${payload}::jsonb,
+          updated_at = now()
+    `;
+  };
   try {
     const [row] = await sql<{ count: number }[]>`
       select count(*)::int as count from contact_messages
       where notification_attempt_id is not null or acknowledgment_attempt_id is not null
     `;
-    return { count: row?.count ?? 0, release };
+    return { count: row?.count ?? 0, setFreeze, release };
   } catch (error) {
     // A database from before the expand migration has no claims to protect.
     if (error && typeof error === "object" && (error as { code?: string }).code === "42703") {
-      return { count: 0, release };
+      return { count: 0, setFreeze, release };
     }
     await release();
     throw error;
@@ -126,6 +141,8 @@ async function main(): Promise<void> {
   }
 
   const fence = await openDeliveryClaimFence();
+  let freezeSet = false;
+  let promoted = false;
   try {
     const claimProblem = deliveryClaimRollbackProblem(fence.count);
     if (claimProblem) {
@@ -147,6 +164,11 @@ async function main(): Promise<void> {
       throw new Error("VERCEL_TOKEN and VERCEL_PROJECT_ID are required");
     }
 
+    // Freeze new claims on the still-serving build before promotion. The lock
+    // makes queued claim transactions wait; they read the freeze on release.
+    await fence.setFreeze(true);
+    freezeSet = true;
+
     const request = buildRollbackRequest(projectId, targetId, teamId);
     const response = await fetch(request.url, {
       method: request.method,
@@ -160,11 +182,19 @@ async function main(): Promise<void> {
       throw new Error(`Vercel rollback failed (${response.status})`);
     }
 
+    promoted = true;
     updateState(tag, sha, {
       rollback: { attempted: true, status: "promoted", target: targetId },
     });
-    console.log(`[release:rollback] promoted ${targetId}; run smoke again`);
+    console.log(
+      `[release:rollback] promoted ${targetId}; delivery claims are frozen until a claim-aware build is live; run smoke again`,
+    );
   } finally {
+    // A failed or aborted rollback leaves the current build serving, so thaw it.
+    // A successful promotion keeps the freeze: the target ignores claims.
+    if (freezeSet && !promoted) {
+      await fence.setFreeze(false).catch(() => {});
+    }
     await fence.release();
   }
 }
