@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { eq, inArray, like, sql } from "drizzle-orm";
+import { and, eq, inArray, like, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
+import { EmailDeliveryError } from "@/modules/email/errors";
 import { db } from "@/infrastructure/db/client";
 import {
   adminAuditLog,
@@ -460,55 +461,94 @@ describe("Integration: contact inbox persistence (ISS-167)", () => {
     }
   });
 
-  it("rejects deletion while delivery is pending and rolls back deletion if audit fails", async () => {
-    const created = await submitContactMessage(
-      { ...base, email: `delete-${stamp}@${domain}` },
-      submissionOptions(),
+  it("clears the claim on a confirmed pre-send retry rejection", async () => {
+    const [created] = await db
+      .insert(contactMessages)
+      .values({
+        name: "Retry Fixture",
+        email: `retry-confirmed-${stamp}@${domain}`,
+        body: "fixture",
+        status: "open",
+        notificationStatus: "failed",
+        acknowledgmentStatus: "disabled",
+        consentVersion: CONTACT_CONSENT_VERSION,
+        privacyAcceptedAt: new Date(),
+      })
+      .returning({ id: contactMessages.id });
+    const id = created!.id;
+    vi.spyOn(emailService, "send").mockRejectedValue(
+      new EmailDeliveryError("provider rejected", { confirmed: true }),
     );
+    expect(await retryContactNotification({ id, actorUserId: await staffUserId() })).toBe("failed");
+    const row = await getContactMessage(id);
+    expect(row?.notificationStatus).toBe("failed");
+    expect(row?.notificationAttemptId).toBeNull();
+    expect(row?.notificationError).toContain("rejected before delivery");
+    const audit = await db
+      .select()
+      .from(adminAuditLog)
+      .where(
+        and(
+          eq(adminAuditLog.entityId, id),
+          eq(adminAuditLog.action, "contact.message.notification_retry_failed"),
+        ),
+      );
+    expect(audit).toHaveLength(1);
+  });
+
+  it("rejects deletion while delivery is pending and rolls back deletion if audit fails", async () => {
+    const [created] = await db
+      .insert(contactMessages)
+      .values({
+        name: "Delete Fixture",
+        email: `delete-${stamp}@${domain}`,
+        body: "fixture",
+        status: "open",
+        notificationStatus: "failed",
+        acknowledgmentStatus: "pending",
+        consentVersion: CONTACT_CONSENT_VERSION,
+        privacyAcceptedAt: new Date(),
+      })
+      .returning({ id: contactMessages.id });
+    const id = created!.id;
     const actorUserId = await staffUserId();
-    await db
-      .update(contactMessages)
-      .set({ acknowledgmentStatus: "pending" })
-      .where(eq(contactMessages.id, created.id!));
-    await expect(deleteContactMessage({ id: created.id!, actorUserId })).rejects.toMatchObject({
+    await expect(deleteContactMessage({ id, actorUserId })).rejects.toMatchObject({
       code: "delivery_pending",
     });
     await db
       .update(contactMessages)
       .set({ acknowledgmentStatus: "disabled" })
-      .where(eq(contactMessages.id, created.id!));
+      .where(eq(contactMessages.id, id));
     await expect(
       deleteContactMessage({
-        id: created.id!,
+        id,
         actorUserId: "00000000-0000-4000-8000-000000000001",
       }),
     ).rejects.toThrow();
-    expect(await getContactMessage(created.id!)).toBeTruthy();
-    await deleteContactMessage({ id: created.id!, actorUserId });
-    expect(await getContactMessage(created.id!)).toBeNull();
-    const audit = await db
-      .select()
-      .from(adminAuditLog)
-      .where(eq(adminAuditLog.entityId, created.id!));
+    expect(await getContactMessage(id)).toBeTruthy();
+    await deleteContactMessage({ id, actorUserId });
+    expect(await getContactMessage(id)).toBeNull();
+    const audit = await db.select().from(adminAuditLog).where(eq(adminAuditLog.entityId, id));
     expect(audit.some((row) => row.action === "contact.message.delete")).toBe(true);
   });
 
   it("allows deletion of a legacy row with the migration-default pending acknowledgement", async () => {
-    const created = await submitContactMessage(
-      { ...base, email: `legacy-delete-${stamp}@${domain}` },
-      submissionOptions(),
-    );
-    await db
-      .update(contactMessages)
-      .set({
+    const [created] = await db
+      .insert(contactMessages)
+      .values({
+        name: "Legacy Delete Fixture",
+        email: `legacy-delete-${stamp}@${domain}`,
+        body: "fixture",
+        status: "open",
         notificationStatus: "notified",
         acknowledgmentStatus: "pending",
         consentVersion: null,
         privacyAcceptedAt: null,
       })
-      .where(eq(contactMessages.id, created.id!));
-    await deleteContactMessage({ id: created.id!, actorUserId: await staffUserId() });
-    expect(await getContactMessage(created.id!)).toBeNull();
+      .returning({ id: contactMessages.id });
+    const id = created!.id;
+    await deleteContactMessage({ id, actorUserId: await staffUserId() });
+    expect(await getContactMessage(id)).toBeNull();
   });
 
   it("rejects an invalid submission before writing anything", async () => {

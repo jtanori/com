@@ -123,7 +123,8 @@ database. Regression guard: `tests/integration/admin-actions.test.ts`.
   delete; only a terminal failure offers Retry, and retained claims are resolved
   through the audited reconciliation command. During a guarded rollback,
   submissions are stored as pending/unknown with no Retry until the delivery
-  freeze is cleared.
+  freeze is cleared; clearing the freeze alone does not make them retryable, so
+  reconcile each frozen row to `failed` first.
 - **ARCO inbox** (`/admin/arco`, ISS-163 / ADR-043): records offline/email
   access, rectification, cancellation, and opposition requests; lists the active
   work with status tabs, type filter, per-status counts, and overdue highlighting.

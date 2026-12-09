@@ -589,6 +589,11 @@ set value = value || '{"contact.deliveryFreeze": false}'::jsonb,
 where key = 'configuration';
 ```
 
+Clearing the freeze alone does not make frozen submissions retryable: they are
+pending with no attempt id. After the 30-minute cutoff, reconcile each one with
+`--notification not_delivered --acknowledgment unchanged`; it becomes `failed`
+and Retry is available (or delete it).
+
 ### "Someone wants to unsubscribe but has no link"
 
 Re-send a welcome email by having them sign up again (a re-subscribe also clears

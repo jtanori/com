@@ -5,6 +5,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/infrastructure/db/client";
 import { adminAuditLog, appSettings, contactMessages } from "@/infrastructure/db/schema";
 import { emailService } from "@/modules/email/service";
+import { EmailDeliveryError } from "@/modules/email/errors";
 import { brandConfig } from "@/config/brand";
 import { consumeRateLimit } from "@/modules/rate-limit/service";
 import { CONFIGURATION_KEY } from "@/modules/settings/registry";
@@ -13,6 +14,15 @@ import { CONTACT_DELIVERY_FREEZE_KEY, CONTACT_DELIVERY_LOCK_KEY } from "./delive
 
 function deliveryFrozen(configuration: Record<string, unknown> | undefined): boolean {
   return configuration?.[CONTACT_DELIVERY_FREEZE_KEY] === true;
+}
+
+/** UUIDs compare case-insensitively; null stays distinct from every UUID. */
+function normalizeAttemptId(id: string | null): string | null {
+  return id?.toLowerCase() ?? null;
+}
+
+function isConfirmedPreSend(error: unknown): error is EmailDeliveryError {
+  return error instanceof EmailDeliveryError && error.confirmed;
 }
 
 /**
@@ -337,8 +347,27 @@ export async function submitContactMessage(
       )
       .returning({ id: contactMessages.id });
     notified = updated.length === 1;
-  } catch {
-    // Provider acceptance is unknown. Leave pending for manual reconciliation.
+  } catch (error) {
+    if (isConfirmedPreSend(error)) {
+      // The provider rejected the request before accepting it. Clear only the
+      // matching claim and record a terminal failure so staff can retry.
+      await db
+        .update(contactMessages)
+        .set({
+          notificationStatus: "failed",
+          notificationError: "notification was rejected before delivery",
+          notificationAttemptId: null,
+          notificationAttemptStartedAt: null,
+        })
+        .where(
+          and(
+            eq(contactMessages.id, row.id),
+            eq(contactMessages.notificationAttemptId, notificationAttemptId),
+          ),
+        )
+        .catch(() => {});
+    }
+    // Any other error leaves the claim for explicit reconciliation.
   }
 
   // 7. Acknowledge to the visitor (independent of the store notification).
@@ -592,7 +621,7 @@ export async function updateContactMessageStatus(input: {
 export async function retryContactNotification(input: {
   id: string;
   actorUserId: string;
-}): Promise<"sent" | "already_notified" | "uncertain"> {
+}): Promise<"sent" | "already_notified" | "uncertain" | "failed"> {
   const attemptId = randomUUID();
   const claim = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock_shared(${CONTACT_DELIVERY_LOCK_KEY})`);
@@ -645,7 +674,44 @@ export async function retryContactNotification(input: {
       ...contactNotificationPayload(claim),
       idempotencyKey: `contact-retry/${attemptId}`,
     });
-  } catch {
+  } catch (error) {
+    if (isConfirmedPreSend(error)) {
+      // A definite pre-send rejection is retryable: clear only the matching
+      // claim, record a terminal failure, and audit the manual retry.
+      let finalized = false;
+      try {
+        finalized = await db.transaction(async (tx) => {
+          const [updated] = await tx
+            .update(contactMessages)
+            .set({
+              notificationStatus: "failed",
+              notificationError: "notification was rejected before delivery",
+              notificationAttemptId: null,
+              notificationAttemptStartedAt: null,
+            })
+            .where(
+              and(
+                eq(contactMessages.id, input.id),
+                eq(contactMessages.notificationAttemptId, attemptId),
+              ),
+            )
+            .returning({ id: contactMessages.id });
+          if (!updated) return false;
+          await tx.insert(adminAuditLog).values({
+            actorUserId: input.actorUserId,
+            action: "contact.message.notification_retry_failed",
+            entityType: "contact_message",
+            entityId: input.id,
+            before: { attemptId },
+            after: { notificationStatus: "failed" },
+          });
+          return true;
+        });
+      } catch {
+        return "uncertain";
+      }
+      return finalized ? "failed" : "uncertain";
+    }
     // The provider may have accepted the request before the error. Keep the
     // durable claim for explicit operator reconciliation, never auto-retry.
     return "uncertain";
@@ -711,9 +777,12 @@ export async function reconcileContactDelivery(input: {
       .for("update")
       .limit(1);
     if (!row) throw new ContactError("not_found");
-    if (row.notificationAttemptId !== input.attemptId)
+    if (normalizeAttemptId(row.notificationAttemptId) !== normalizeAttemptId(input.attemptId))
       throw new ContactError("delivery_pending", "attempt changed; reload");
-    if (row.acknowledgmentAttemptId !== input.acknowledgmentAttemptId)
+    if (
+      normalizeAttemptId(row.acknowledgmentAttemptId) !==
+      normalizeAttemptId(input.acknowledgmentAttemptId)
+    )
       throw new ContactError("delivery_pending", "acknowledgment attempt changed; reload");
     const notificationPending = !!row.notificationAttemptId || row.notificationStatus === "pending";
     // Pre-consent rows received the pending acknowledgment default in the

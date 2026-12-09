@@ -1141,3 +1141,25 @@ This round still needs a green CI run and a fresh review.
   affected units: **23 passed**; typecheck and lint pass.
 
 This round still needs a green CI run and a fresh review.
+
+## CodeRabbit fifth review — 2026-12-09
+
+- Rate-limit keys hash the full normalized email before deriving the stored key,
+  so long addresses cannot collide after truncation.
+- Reconciliation compares UUID attempt IDs case-insensitively.
+- Rollback prefers `DATABASE_URL_UNPOOLED`, `DIRECT_DATABASE_URL`, and
+  `POSTGRES_URL_NON_POOLING` (failing on a pooled-only URL), records unknown
+  promotion outcomes, keeps the freeze on a timeout/5xx, and restores the
+  previous freeze value after a definite 4xx rejection.
+- The release workflow rejects candidates that predate the claim fence and the
+  public-launch guard before creating a production deployment.
+- Deletion integration fixtures now insert rows directly, so they no longer
+  depend on live Mailpit delivery.
+- Confirmed pre-send rejections use `EmailDeliveryError`; the initial send and
+  manual retry clear only the matching claim, record a terminal failure, and the
+  retry writes `contact.message.notification_retry_failed`. Unknown outcomes keep
+  the claim.
+- Contact integration: **19 passed**; retention: **4 passed**; units: **73
+  passed**; typecheck and lint pass.
+
+This round still needs a green CI run and a fresh review.

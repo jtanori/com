@@ -155,7 +155,9 @@ reconciled. Delete requires explicit confirmation and is audited without the
 message content. Retained claims are resolved per delivery through the
 documented reconciliation command, never by retrying an uncertain send. During a
 guarded rollback, submissions are stored as pending/unknown with the
-acknowledgment disabled and no Retry until the delivery freeze is cleared.
+acknowledgment disabled and no Retry until the delivery freeze is cleared; after
+clearing it, reconcile each frozen row to `failed` before Retry becomes
+available.
 
 **Inbox empty states (state 1 — inbox zero):** the empty region resolves through
 `classifyContactInboxEmpty` (`src/app/[locale]/admin/contact/contact-inbox-empty.tsx`):

@@ -1,4 +1,5 @@
 import { EmailSendResult, SendEmailOptions } from "./types";
+import { EmailDeliveryError } from "./errors";
 
 export async function sendResendEmail(
   options: SendEmailOptions,
@@ -28,7 +29,10 @@ export async function sendResendEmail(
 
   if (!response.ok) {
     const errorText = await response.text();
-    throw new Error(`Resend API error (${response.status}): ${errorText}`);
+    // A 4xx is a definite rejection; a 5xx or timeout may have been accepted.
+    throw new EmailDeliveryError(`Resend API error (${response.status}): ${errorText}`, {
+      confirmed: response.status >= 400 && response.status < 500,
+    });
   }
 
   const data = (await response.json()) as { id: string };

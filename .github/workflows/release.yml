@@ -117,6 +117,21 @@ jobs:
           ref: ${{ steps.target.outputs.sha }}
           fetch-depth: 0
 
+      - name: Require a claim-aware release candidate
+        run: |
+          missing=""
+          for file in src/modules/contact/delivery-lock.ts scripts/reconcile-contact-delivery-args.ts; do
+            if [ ! -f "$file" ]; then missing="$missing $file"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "Release candidate predates the contact delivery-claim fence:$missing" >&2
+            exit 1
+          fi
+          if ! grep -q "email-public-launch" scripts/check-env-contract.ts; then
+            echo "Release candidate predates the public-launch Mailpit guard." >&2
+            exit 1
+          fi
+
       - name: Install Dependencies
         run: npm ci
 
