@@ -676,45 +676,51 @@ export async function reconcileContactDelivery(input: {
       throw new ContactError("delivery_pending", "attempt changed; reload");
     if (row.acknowledgmentAttemptId !== input.acknowledgmentAttemptId)
       throw new ContactError("delivery_pending", "acknowledgment attempt changed; reload");
-    const pendingNotification = !!row.notificationAttemptId || row.notificationStatus === "pending";
+    const notificationPending = !!row.notificationAttemptId || row.notificationStatus === "pending";
     // Pre-consent rows received the pending acknowledgment default in the
     // migration but no acknowledgment was ever started, so it is not a retained
     // delivery claim. Still require an explicit outcome for a real pending one.
     const legacyAcknowledgment = !row.consentVersion && !row.privacyAcceptedAt;
-    const pendingAck = row.acknowledgmentStatus === "pending" && !legacyAcknowledgment;
-    if (
-      (!pendingNotification && input.notification !== "unchanged") ||
-      (!pendingAck && input.acknowledgment !== "unchanged") ||
-      (pendingNotification && input.notification === "unchanged") ||
-      (pendingAck && input.acknowledgment === "unchanged")
-    )
-      throw new ContactError("invalid_status", "select outcomes for all pending deliveries");
-    if (!pendingNotification && !pendingAck)
-      throw new ContactError("invalid_status", "nothing to reconcile");
+    const acknowledgmentPending = row.acknowledgmentStatus === "pending" && !legacyAcknowledgment;
+
+    // Resolve one delivery at a time: `unchanged` leaves that claim fenced.
+    const resolveNotification = input.notification !== "unchanged";
+    const resolveAcknowledgment = input.acknowledgment !== "unchanged";
+    if (!resolveNotification && !resolveAcknowledgment)
+      throw new ContactError("invalid_status", "select at least one outcome");
+    if (resolveNotification && !notificationPending)
+      throw new ContactError("invalid_status", "notification is not pending");
+    if (resolveAcknowledgment && !acknowledgmentPending)
+      throw new ContactError("invalid_status", "acknowledgment is not pending");
+
     const cutoff = Date.now() - 30 * 60 * 1000;
     if (
-      (pendingNotification &&
+      (resolveNotification &&
         (row.notificationAttemptStartedAt ?? row.createdAt).getTime() > cutoff) ||
-      (pendingAck && (row.acknowledgmentAttemptStartedAt ?? row.createdAt).getTime() > cutoff)
+      (resolveAcknowledgment &&
+        (row.acknowledgmentAttemptStartedAt ?? row.createdAt).getTime() > cutoff)
     )
       throw new ContactError("delivery_pending", "delivery is not stale");
-    const notificationStatus =
-      input.notification === "delivered"
+
+    const notificationStatus = resolveNotification
+      ? input.notification === "delivered"
         ? "notified"
-        : input.notification === "not_delivered"
-          ? "failed"
-          : row.notificationStatus;
-    const acknowledgmentStatus =
-      input.acknowledgment === "unchanged" ? row.acknowledgmentStatus : input.acknowledgment;
+        : "failed"
+      : row.notificationStatus;
+    const acknowledgmentStatus = resolveAcknowledgment
+      ? input.acknowledgment
+      : row.acknowledgmentStatus;
     await tx
       .update(contactMessages)
       .set({
         notificationStatus,
         acknowledgmentStatus,
-        notificationAttemptId: null,
-        notificationAttemptStartedAt: null,
-        acknowledgmentAttemptId: null,
-        acknowledgmentAttemptStartedAt: null,
+        notificationAttemptId: resolveNotification ? null : row.notificationAttemptId,
+        notificationAttemptStartedAt: resolveNotification ? null : row.notificationAttemptStartedAt,
+        acknowledgmentAttemptId: resolveAcknowledgment ? null : row.acknowledgmentAttemptId,
+        acknowledgmentAttemptStartedAt: resolveAcknowledgment
+          ? null
+          : row.acknowledgmentAttemptStartedAt,
         notifiedAt: input.notification === "delivered" ? new Date() : row.notifiedAt,
         acknowledgmentSentAt:
           input.acknowledgment === "sent" ? new Date() : row.acknowledgmentSentAt,
@@ -732,7 +738,12 @@ export async function reconcileContactDelivery(input: {
         attemptId: row.notificationAttemptId,
         acknowledgmentAttemptId: row.acknowledgmentAttemptId,
       },
-      after: { notificationStatus, acknowledgmentStatus },
+      after: {
+        notificationStatus,
+        acknowledgmentStatus,
+        notificationResolved: resolveNotification,
+        acknowledgmentResolved: resolveAcknowledgment,
+      },
     });
   });
 }

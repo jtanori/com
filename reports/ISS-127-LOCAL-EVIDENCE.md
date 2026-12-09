@@ -1078,4 +1078,27 @@ tracker update.
 The first CI run on `e30ec96` failed Gate 3: the contact page reached the
 250-line admin ceiling after the legacy-label condition was added. The delivery
 labels now live in `contact-delivery-status.tsx`; the page is 245 lines and
-`tests/unit/surfaces/palette-gate.test.ts` passes. A fresh CI run is pending.
+`tests/unit/surfaces/palette-gate.test.ts` passes. A later CI run
+(48402500152) passed every GitHub Actions gate on `18a043b`; Vercel remains
+rate-limited by Vercel ("retry in 24 hours").
+
+## CodeRabbit second review — 2026-12-09
+
+- Reconciliation resolves one delivery at a time. `unchanged` leaves that
+  delivery's claim and attempt timestamp in place, and the other delivery can be
+  resolved independently. An integration test leaves the acknowledgment claim
+  fenced and proves deletion remains blocked.
+- The CLI parser rejects a missing or malformed attempt-id flag before any
+  database access, refuses a localhost `DATABASE_URL` without `--allow-local`,
+  and keeps the npm script's `react-server` condition (8 unit tests).
+- Rollback now blocks while any retained delivery claim exists;
+  `deliveryClaimRollbackProblem` is unit-tested and the release rollback step
+  receives `DATABASE_URL_UNPOOLED`.
+- Synced `OPERATIONS.md` (terminal failure vs uncertain claim, read-only attempt
+  lookup, production DB selection), `PAGES_SPEC.md`, `ADMIN_SPEC.md`,
+  `.env.example`, `README.md`, and `scripts/doctor.sh` (apply-time guard vs
+  `env:check`).
+- Affected unit suites: 85 passed; typecheck, lint, and the palette gate pass.
+  Contact integration: 17 passed on the disposable PostgreSQL/Mailpit stack.
+
+The final head still requires a green CI run and a fresh substantive review.

@@ -499,28 +499,37 @@ Companion references: [email providers](../guides/EMAIL-PROVIDERS.md) ·
 2. `RESEND_API_KEY` present, and `EMAIL_FROM` (admin setting `email.fromAddress`,
    seeded from `EMAIL_FROM`) is a **verified** sender on the Resend domain.
    An unverified sender is rejected or silently filtered.
-3. Check Resend's own delivery log for the message id; the application records a
-   failure on the row (`contact_messages.notification_status = 'failed'` and the
-   error) rather than only in logs, which is where to look for contact mail.
+3. Check Resend's own delivery log for the message id. A terminal provider
+   failure records `contact_messages.notification_status = 'failed'` with the
+   error. An ambiguous failure (timeout, crash, or an unrecorded provider error)
+   leaves `pending` with a retained claim and no recorded error; the inbox shows
+   the pending/unknown badge and **no Retry control**. Reconcile a retained
+   claim instead of retrying it.
 
 ### "A contact enquiry was stored but staff never saw it"
 
-The row is safe. `/admin/contact` shows `Notified: failed` with the recorded
-error and a **Retry** control. Retrying a message that was already notified is a
-no-op by design (no double notification). The visitor may already have received
-the acknowledgement — the two emails have independent delivery state. Retry uses
-a database row lock to serialize concurrent retries and deletion, but email
-delivery and database commits are not atomic: a provider may accept a message
-before a timeout or process failure. Verify provider delivery before retrying an
-uncertain attempt; duplicate notifications remain possible. Deletion is rejected
-while initial notification or acknowledgement is pending. A process crash can
-leave a row pending; use the audited reconciliation command after provider
-investigation and worker quiescence before clearing the state.
+The row is safe. `/admin/contact` shows either `Notified: failed` with the
+recorded error and a **Retry** control (terminal failure, no retained claim), or
+a pending/unknown badge with no **Retry** control (the provider may have
+accepted the send, so the claim is retained). Retry only the terminal failed
+state; retrying a message that was already notified is a no-op by design (no
+double notification). The visitor may already have received the acknowledgement
+— the two emails have independent delivery state. Retry uses a database row lock
+to serialize concurrent retries and deletion, but email delivery and database
+commits are not atomic: a provider may accept a message before a timeout or
+process failure. Verify provider delivery before retrying an uncertain attempt;
+duplicate notifications remain possible. Deletion is rejected while initial
+notification or acknowledgement is pending or a claim is retained. A process
+crash or provider timeout can leave a row pending/unknown; use the audited
+reconciliation command after provider investigation and worker quiescence before
+clearing the state.
 
-For a retained claim (the provider may have accepted a send), do not use
-**Retry**. After checking the provider and stopping stale workers, run:
+For a retained claim, do not use **Retry**. Load the intended production
+settings, verify the selected database without printing credentials, and run:
 
 ```bash
+set -a; source .env.production; set +a
+node -e 'const u = new URL(process.env.DATABASE_URL); console.log(u.host, u.pathname)'
 npm run reconcile:contact-delivery -- \
   --id <contact-message-id> --actor-id <active-staff-user-id> \
   --notification <delivered|not_delivered|unchanged> \
@@ -529,11 +538,26 @@ npm run reconcile:contact-delivery -- \
   --confirm-provider-checked --confirm-workers-stopped
 ```
 
+The command refuses a localhost `DATABASE_URL` unless `--allow-local` is passed;
+use that only for a verified disposable database. It requires both confirmation
+flags, an active `contact:manage` actor, and at least one non-`unchanged`
+outcome. Use `unchanged` for the delivery you are leaving fenced. Omit an
+attempt-id flag only when the corresponding column is null.
+
+Look up the retained ids without selecting message content:
+
+```sql
+select notification_status, notification_attempt_id, notification_attempt_started_at,
+       acknowledgment_status, acknowledgment_attempt_id, acknowledgment_attempt_started_at
+from contact_messages where id = '<contact-message-id>';
+```
+
 The command locks the row, requires the supplied attempt ids to match the
-retained claims, requires the attempt to be at least 30 minutes old, and writes
-one `admin_audit_log` row. It records ids and statuses only, never message
-content. A stale timestamp is not proof that no send occurred: if provider
-investigation is inconclusive, leave the claim in place and keep it pending.
+retained claims, checks the age of the delivery being resolved, clears only that
+delivery's claim, and writes one `admin_audit_log` row. It records ids and
+statuses only, never message content. A stale timestamp is not proof that no
+send occurred: if provider investigation is inconclusive, leave the claim in
+place and keep it pending.
 
 ### "Someone wants to unsubscribe but has no link"
 

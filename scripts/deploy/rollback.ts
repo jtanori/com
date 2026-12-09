@@ -5,9 +5,44 @@
  * Auto rollback is limited to schema-compatible smoke failures. Contract
  * releases and database outages are refused; those recover from the backup.
  */
-import { canAutoRollback, canManualRollback } from "./rollback-policy";
+import {
+  canAutoRollback,
+  canManualRollback,
+  deliveryClaimRollbackProblem,
+} from "./rollback-policy";
 import { readState, updateState } from "./state";
 import { buildRollbackRequest } from "./vercel";
+import postgres from "postgres";
+import { postgresJsConnectionString } from "../../src/infrastructure/db/urls";
+
+async function activeDeliveryClaims(): Promise<number> {
+  const url = process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL;
+  if (!url) {
+    throw new Error(
+      "DATABASE_URL_UNPOOLED or DATABASE_URL is required to check delivery claims before rollback",
+    );
+  }
+  const sql = postgres(postgresJsConnectionString(url), {
+    max: 1,
+    connect_timeout: 10,
+    onnotice: () => {},
+  });
+  try {
+    const [row] = await sql<{ count: number }[]>`
+      select count(*)::int as count from contact_messages
+      where notification_attempt_id is not null or acknowledgment_attempt_id is not null
+    `;
+    return row?.count ?? 0;
+  } catch (error) {
+    // A database from before the expand migration has no claims to protect.
+    if (error && typeof error === "object" && (error as { code?: string }).code === "42703") {
+      return 0;
+    }
+    throw error;
+  } finally {
+    await sql.end();
+  }
+}
 
 function argValue(name: string): string | undefined {
   const index = process.argv.indexOf(name);
@@ -62,6 +97,15 @@ async function main(): Promise<void> {
       rollback: { attempted: false, status: "blocked", reason: "no previous deployment" },
     });
     console.error("[release:rollback] no previous READY deployment recorded");
+    process.exit(1);
+  }
+
+  const claimProblem = deliveryClaimRollbackProblem(await activeDeliveryClaims());
+  if (claimProblem) {
+    updateState(tag, sha, {
+      rollback: { attempted: false, status: "blocked", reason: claimProblem },
+    });
+    console.error(`[release:rollback] blocked: ${claimProblem}`);
     process.exit(1);
   }
 

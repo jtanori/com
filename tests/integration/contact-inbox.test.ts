@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq, inArray, like, sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
 import { db } from "@/infrastructure/db/client";
 import {
   adminAuditLog,
@@ -364,6 +365,57 @@ describe("Integration: contact inbox persistence (ISS-167)", () => {
     expect(audit.some((entry) => entry.action === "contact.message.delivery_reconciled")).toBe(
       true,
     );
+  });
+
+  it("reconciles one delivery at a time and leaves the other claim fenced", async () => {
+    const created = await submitContactMessage(
+      { ...base, email: `one-at-a-time-${stamp}@${domain}` },
+      submissionOptions(),
+    );
+    const actorUserId = await staffUserId();
+    const notificationAttemptId = randomUUID();
+    const acknowledgmentAttemptId = randomUUID();
+    const old = new Date(Date.now() - 31 * 60 * 1000);
+    await db
+      .update(contactMessages)
+      .set({
+        notificationStatus: "pending",
+        notificationAttemptId,
+        notificationAttemptStartedAt: old,
+        acknowledgmentStatus: "pending",
+        acknowledgmentAttemptId,
+        acknowledgmentAttemptStartedAt: old,
+      })
+      .where(eq(contactMessages.id, created.id!));
+
+    await reconcileContactDelivery({
+      id: created.id!,
+      actorUserId,
+      attemptId: notificationAttemptId,
+      acknowledgmentAttemptId,
+      notification: "not_delivered",
+      acknowledgment: "unchanged",
+    });
+    const first = await getContactMessage(created.id!);
+    expect(first?.notificationStatus).toBe("failed");
+    expect(first?.notificationAttemptId).toBeNull();
+    expect(first?.acknowledgmentStatus).toBe("pending");
+    expect(first?.acknowledgmentAttemptId).toBe(acknowledgmentAttemptId);
+    await expect(deleteContactMessage({ id: created.id!, actorUserId })).rejects.toMatchObject({
+      code: "delivery_pending",
+    });
+
+    await reconcileContactDelivery({
+      id: created.id!,
+      actorUserId,
+      attemptId: null,
+      acknowledgmentAttemptId,
+      notification: "unchanged",
+      acknowledgment: "failed",
+    });
+    const second = await getContactMessage(created.id!);
+    expect(second?.acknowledgmentStatus).toBe("failed");
+    expect(second?.acknowledgmentAttemptId).toBeNull();
   });
 
   it("rejects deletion while delivery is pending and rolls back deletion if audit fails", async () => {

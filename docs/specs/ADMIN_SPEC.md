@@ -119,6 +119,9 @@ database. Regression guard: `tests/integration/admin-actions.test.ts`.
   (this is why the row is written before the mail), and **delete** behind an
   explicit confirmation. Every mutation writes one `admin_audit_log` row; delete
   is audited without the message content. Capability: `contact:manage`.
+  A retained notification or acknowledgment claim suppresses **Retry** and blocks
+  delete; only a terminal failure offers Retry, and retained claims are resolved
+  through the audited reconciliation command.
 - **ARCO inbox** (`/admin/arco`, ISS-163 / ADR-043): records offline/email
   access, rectification, cancellation, and opposition requests; lists the active
   work with status tabs, type filter, per-status counts, and overdue highlighting.

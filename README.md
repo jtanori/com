@@ -180,8 +180,11 @@ npm run env:push:all     -- --file .env.production --apply
 
 `npm run env:push:*` writes the runtime values to Vercel and the release/audit
 copies to the GitHub `production` environment; it is dry-run by default and never
-prints a value. Full Neon/Vercel/GitHub setup, the environment matrix, preview
-isolation, and the verification checklist are in
+prints a value. `env:check` validates names and shape only. The apply-time
+promotion guard (`env:push:* --apply`) requires an explicit
+`EMAIL_ALLOW_MAILPIT_IN_PRODUCTION` value: `false` for a real storefront, `true`
+only for authorized staging capture. Full Neon/Vercel/GitHub setup, the
+environment matrix, preview isolation, and the verification checklist are in
 [`docs/operations/DEPLOYMENT.md`](docs/operations/DEPLOYMENT.md).
 
 ### Roles and owner bootstrap (ISS-124)
