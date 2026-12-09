@@ -12,6 +12,7 @@ import {
 } from "@/modules/contact/service";
 import { updateContactStatusAction } from "@/app/actions/contact";
 import { ContactRecoveryActions } from "./contact-recovery-actions";
+import { ContactDeliveryStatus } from "./contact-delivery-status";
 import { AdminTemplate } from "@/components/surfaces/admin/admin-template";
 import { AdminFormSection } from "@/components/surfaces/admin/admin-form-section";
 import { AdminStatusBadge } from "@/components/surfaces/admin/admin-status-badge";
@@ -19,6 +20,7 @@ import { AdminTabNav } from "@/components/surfaces/admin/admin-tab-nav";
 import { ContactInboxEmpty } from "./contact-inbox-empty";
 import {
   contactErrorMessage,
+  contactResultMessage,
   contactStatusLabel,
   contactTransitions,
 } from "./contact-inbox-labels";
@@ -124,15 +126,7 @@ async function AdminContactPage({ params, searchParams }: AdminContactPageProps)
           tone={retried === "failed" || retried === "uncertain" ? "danger" : "success"}
           data-testid="contact-result"
         >
-          {deleted
-            ? t("contactDeleted")
-            : retried === "uncertain"
-              ? t("contactRetryUncertain")
-              : retried === "failed"
-                ? t("contactRetryFailed")
-                : retried === "sent"
-                  ? t("contactRetrySent")
-                  : t("contactAlreadyNotified")}
+          {contactResultMessage(deleted, retried, t)}
         </Alert>
       )}
       {errorMessage && (
@@ -180,18 +174,17 @@ async function AdminContactPage({ params, searchParams }: AdminContactPageProps)
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <AdminStatusBadge status={message.status} label={statusLabel(message.status)} />
-                    {message.notificationStatus === "failed" ? (
-                      <AdminStatusBadge
-                        status="notification_failed"
-                        tone="warning"
-                        label={t("contactNotificationFailed")}
-                        data-testid="contact-notification-failed"
-                      />
-                    ) : (
-                      <span className="text-2xs text-fg-subtle">
-                        {t("contactNotificationStatus")}: {message.notificationStatus}
-                      </span>
-                    )}
+                    <ContactDeliveryStatus
+                      status={message.notificationStatus}
+                      attemptId={message.notificationAttemptId}
+                      acknowledgmentStatus={message.acknowledgmentStatus}
+                      labels={{
+                        pending: t("contactDeliveryPendingShort"),
+                        failed: t("contactNotificationFailed"),
+                        status: t("contactNotificationStatus"),
+                        acknowledgment: t("contactAcknowledgment"),
+                      }}
+                    />
                   </div>
                 </div>
 

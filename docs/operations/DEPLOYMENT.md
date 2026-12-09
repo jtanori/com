@@ -313,3 +313,20 @@ gh variable set RELEASE_GATE_ENABLED --body false
 `vercel env pull` writes a local file only. `vercel deploy --prod` is **not** the
 release path. Bulk writes belong to `npm run env:push:*`; the release workflow
 performs the actual production deploy.
+
+### Environment promotion safety (ISS-127 work in progress)
+
+For a promotion that selects `EMAIL_ALLOW_MAILPIT_IN_PRODUCTION`, supply an
+explicit `false` (or `true` for an authorized staging capture deployment).
+A blank value can leave a stale remote override and is refused on apply.
+All-target promotion also refuses to skip existing destinations: review the
+plan and use `--force` only when intentionally overwriting them. Targeted
+promotions, omitted keys, and writes made outside this tool are not proof of
+parity. GitHub and Vercel writes are not atomic; if any write fails, stop the
+release, inspect each destination and repeat the authorized promotion after
+correcting the error. Encrypted values cannot be independently compared by
+this tool. Separately verify the effective database-backed `email.fromAddress`
+and the sender domain: `EMAIL_FROM` seeds the setting but does not override it.
+
+The checks above do not yet constitute an automatic release parity gate; see
+ISS-127's implementation plan before relying on this for production readiness.

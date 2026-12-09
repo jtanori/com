@@ -845,6 +845,10 @@ export const contactMessages = pgTable(
     acknowledgmentStatus: varchar("acknowledgment_status", { length: 20 })
       .notNull()
       .default("pending"),
+    acknowledgmentAttemptId: uuid("acknowledgment_attempt_id"),
+    acknowledgmentAttemptStartedAt: timestamp("acknowledgment_attempt_started_at", {
+      withTimezone: true,
+    }),
     acknowledgmentSentAt: timestamp("acknowledgment_sent_at", { withTimezone: true }),
     handledByUserId: uuid("handled_by_user_id").references(() => users.id, {
       onDelete: "set null",

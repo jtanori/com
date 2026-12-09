@@ -1007,3 +1007,25 @@ Running 7 tests using 1 worker
 - Preflight now retains the Mailpit exception warning in its checks; a unit test covers warning and ordinary pass cases.
 - A legacy pre-consent row with the migration-default pending acknowledgment can be deleted when its notification is terminal; an integration test covers that shape. Active new submissions remain guarded. Admin copy now advises escalation for persistent pending state.
 - PostgreSQL 16 / email-stub focused tests: 52 passed. These changes do not provide a durable delivery claim, a crash reconciliation procedure, or remote Vercel/GitHub configuration parity verification. The review remains actionable and the PR must not merge until those are addressed.
+
+## Delivery claim work in progress — 2026-12-09
+
+Not release evidence: PR #177 is not ready to merge. Local uncommitted migration
+0018 was applied only to verified disposable PostgreSQL 16 `iss127_test` on
+127.0.0.1:5433. The HTTP capture service was the sandbox stub, not real Mailpit.
+`VERCEL=1 npx vitest run tests/integration/contact-inbox.test.ts` passed 14/14,
+including blocked provider and fenced late-finalization behavior using the
+single-connection runtime pool. `npx vitest run tests/unit/push-env.test.ts
+tests/unit/deploy-preflight.test.ts` passed 41/41; the storefront surface suite
+passed 34/34; typecheck passed. An earlier broad integration invocation failed
+10 tests: two delivery expectations were subsequently updated, the surface line
+budget was subsequently fixed, and remaining failures included absent S3 service
+and the intentionally different disposable DB name. No full suite rerun is
+claimed. Reconciliation CLI remains disabled and rollout, release parity gate,
+full verification, and real Resend smoke remain outstanding.
+
+Subsequently `npm run test:unit` passed 124 files / 1,522 tests; `npm run
+lint`, `npm run typecheck`, and `git diff --check` passed. The pending/unknown
+inbox label was added for both locales and the page line-budget test passed.
+These results still do not enable the reconciliation command or establish
+production environment parity.

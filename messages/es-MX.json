@@ -399,6 +399,8 @@
     "contactStatusReplied": "Respondido",
     "contactStatusSpam": "Spam",
     "contactNotificationFailed": "Falló la notificación — el mensaje está guardado",
+    "contactDeliveryPendingShort": "Entrega pendiente o desconocida",
+    "contactAcknowledgment": "Confirmación",
     "contactDeliveryPending": "La entrega puede seguir en curso. Espera; si el estado persiste, contacta a un administrador.",
     "contactRetry": "Reintentar notificación",
     "contactDelete": "Eliminar",

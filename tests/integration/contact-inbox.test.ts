@@ -13,6 +13,7 @@ import {
   deleteContactMessage,
   getContactMessage,
   listContactMessages,
+  reconcileContactDelivery,
   retryContactNotification,
   submitContactMessage,
   updateContactMessageStatus,
@@ -105,8 +106,7 @@ describe("Integration: contact inbox persistence (ISS-167)", () => {
     const message = `${base.message} (mail outage ${stamp} marker)`;
     const result = await submitContactMessage({ ...base, message }, submissionOptions());
 
-    // Mailpit is not running in this sandbox; the notification therefore fails
-    // and the result must say so rather than claiming success.
+    // Capture availability varies; both outcomes must preserve the enquiry.
     expect(["stored", "stored_notification_failed"]).toContain(result.status);
     expect(result.id).toBeTruthy();
 
@@ -115,11 +115,9 @@ describe("Integration: contact inbox persistence (ISS-167)", () => {
     expect(stored!.body).toBe(message);
     expect(stored!.email).toBe(base.email);
     expect(stored!.status).toBe("open");
-    expect(stored!.notificationStatus).toBe(result.status === "stored" ? "notified" : "failed");
-    if (result.status === "stored_notification_failed") {
-      // A failed send is diagnosable, not silent.
-      expect(stored!.notificationError).toBeTruthy();
-    }
+    expect(stored!.notificationStatus).toBe(result.status === "stored" ? "notified" : "pending");
+    if (result.status === "stored_notification_failed")
+      expect(stored!.notificationAttemptId).toBeTruthy();
   });
 
   it("retries a persisted failed notification and audits the outcome", async () => {
@@ -132,7 +130,24 @@ describe("Integration: contact inbox persistence (ISS-167)", () => {
         submissionOptions(),
       );
       expect(created.status).toBe("stored_notification_failed");
-      expect((await getContactMessage(created.id!))?.notificationStatus).toBe("failed");
+      const uncertain = await getContactMessage(created.id!);
+      expect(uncertain?.notificationStatus).toBe("pending");
+      const actorUserId = await staffUserId();
+      await expect(
+        retryContactNotification({ id: created.id!, actorUserId }),
+      ).rejects.toMatchObject({ code: "delivery_pending" });
+      await db
+        .update(contactMessages)
+        .set({ notificationAttemptStartedAt: new Date(Date.now() - 31 * 60 * 1000) })
+        .where(eq(contactMessages.id, created.id!));
+      await reconcileContactDelivery({
+        id: created.id!,
+        actorUserId,
+        attemptId: uncertain!.notificationAttemptId,
+        acknowledgmentAttemptId: uncertain!.acknowledgmentAttemptId,
+        notification: "not_delivered",
+        acknowledgment: "unchanged",
+      });
       expect(
         await retryContactNotification({ id: created.id!, actorUserId: await staffUserId() }),
       ).toBe("sent");
@@ -164,12 +179,80 @@ describe("Integration: contact inbox persistence (ISS-167)", () => {
       .where(eq(contactMessages.id, created.id!));
     send.mockClear();
     const actorUserId = await staffUserId();
-    const result = await Promise.all([
+    const result = await Promise.allSettled([
       retryContactNotification({ id: created.id!, actorUserId }),
       retryContactNotification({ id: created.id!, actorUserId }),
     ]);
-    expect(result.sort()).toEqual(["already_notified", "sent"]);
+    expect(result.filter((r) => r.status === "fulfilled" && r.value === "sent")).toHaveLength(1);
+    expect(
+      result.some(
+        (r) =>
+          (r.status === "rejected" && r.reason.code === "delivery_pending") ||
+          (r.status === "fulfilled" && r.value === "already_notified"),
+      ),
+    ).toBe(true);
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("releases the database while sending and fences a late retry finalization", async () => {
+    const send = vi
+      .spyOn(emailService, "send")
+      .mockResolvedValue({ success: true, id: "test-id", provider: "mailpit" });
+    const created = await submitContactMessage(
+      { ...base, email: `late-${stamp}@${domain}` },
+      submissionOptions(),
+    );
+    await db
+      .update(contactMessages)
+      .set({ notificationStatus: "failed" })
+      .where(eq(contactMessages.id, created.id!));
+    let release!: () => void;
+    let started!: () => void;
+    const startedPromise = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    send.mockImplementation(async () => {
+      started();
+      await gate;
+      return { success: true, id: "late-id", provider: "mailpit" };
+    });
+    const actorUserId = await staffUserId();
+    const retry = retryContactNotification({ id: created.id!, actorUserId });
+    try {
+      await startedPromise;
+      // A second DB operation must complete before the provider is released.
+      await db
+        .update(contactMessages)
+        .set({ notificationAttemptStartedAt: new Date(Date.now() - 31 * 60 * 1000) })
+        .where(eq(contactMessages.id, created.id!));
+      const claimed = await getContactMessage(created.id!);
+      expect(claimed?.notificationAttemptId).toBeTruthy();
+      await expect(
+        reconcileContactDelivery({
+          id: created.id!,
+          actorUserId,
+          attemptId: null,
+          acknowledgmentAttemptId: null,
+          notification: "not_delivered",
+          acknowledgment: "unchanged",
+        }),
+      ).rejects.toMatchObject({ code: "delivery_pending" });
+      await reconcileContactDelivery({
+        id: created.id!,
+        actorUserId,
+        attemptId: claimed!.notificationAttemptId,
+        acknowledgmentAttemptId: claimed!.acknowledgmentAttemptId,
+        notification: "not_delivered",
+        acknowledgment: "unchanged",
+      });
+    } finally {
+      release();
+    }
+    expect(await retry).toBe("uncertain");
+    expect((await getContactMessage(created.id!))?.notificationStatus).toBe("failed");
   });
 
   it("rejects deletion while delivery is pending and rolls back deletion if audit fails", async () => {

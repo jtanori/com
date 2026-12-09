@@ -256,6 +256,10 @@ export async function submitContactMessage(
     }
   }
 
+  // Both claims are durable before either provider call.
+  const notificationAttemptId = randomUUID();
+  const acknowledgmentAttemptId = acknowledgmentEnabled(options) ? randomUUID() : null;
+  const attemptStartedAt = new Date();
   // 5. Persist. This is the point of no return: the enquiry now exists.
   const [row] = await db
     .insert(contactMessages)
@@ -267,6 +271,10 @@ export async function submitContactMessage(
       body: input.message,
       status: "open",
       notificationStatus: "pending",
+      notificationAttemptId,
+      notificationAttemptStartedAt: attemptStartedAt,
+      acknowledgmentAttemptId,
+      acknowledgmentAttemptStartedAt: acknowledgmentAttemptId ? attemptStartedAt : null,
       acknowledgmentStatus: acknowledgmentEnabled(options) ? "pending" : "disabled",
       consentVersion,
       privacyAcceptedAt: new Date(),
@@ -282,20 +290,34 @@ export async function submitContactMessage(
   // 6. Notify the store, best-effort, with the outcome recorded on the row.
   let notified = false;
   try {
-    await emailService.send(contactNotificationPayload(input));
-    await db
+    await emailService.send({
+      ...contactNotificationPayload(input),
+      idempotencyKey: `contact-notification/${notificationAttemptId}`,
+    });
+    const updated = await db
       .update(contactMessages)
-      .set({ notificationStatus: "notified", notifiedAt: new Date(), notificationError: null })
+      .set({
+        notificationStatus: "notified",
+        notifiedAt: new Date(),
+        notificationError: null,
+        notificationAttemptId: null,
+        notificationAttemptStartedAt: null,
+      })
       .where(
-        and(eq(contactMessages.id, row.id), eq(contactMessages.notificationStatus, "pending")),
-      );
-    notified = true;
+        and(
+          eq(contactMessages.id, row.id),
+          eq(contactMessages.notificationAttemptId, notificationAttemptId),
+        ),
+      )
+      .returning({ id: contactMessages.id });
+    notified = updated.length === 1;
   } catch {
     // Provider acceptance is unknown. Leave pending for manual reconciliation.
   }
 
   // 7. Acknowledge to the visitor (independent of the store notification).
-  await sendContactAcknowledgment(row.id, input, { enabled: acknowledgmentEnabled(options) });
+  if (acknowledgmentAttemptId)
+    await sendContactAcknowledgment(row.id, input, acknowledgmentAttemptId);
 
   return notified
     ? { status: "stored", id: row.id }
@@ -310,25 +332,26 @@ export async function submitContactMessage(
 async function sendContactAcknowledgment(
   id: string,
   input: ContactMessageInput,
-  options: { enabled?: boolean } = {},
-): Promise<"sent" | "failed" | "disabled"> {
-  if (options.enabled === false) {
-    await db
-      .update(contactMessages)
-      .set({ acknowledgmentStatus: "disabled" })
-      .where(eq(contactMessages.id, id));
-    return "disabled";
-  }
+  attemptId: string,
+): Promise<void> {
   try {
-    await emailService.send(contactAcknowledgmentPayload(input));
+    await emailService.send({
+      ...contactAcknowledgmentPayload(input),
+      idempotencyKey: `contact-acknowledgment/${attemptId}`,
+    });
     await db
       .update(contactMessages)
-      .set({ acknowledgmentStatus: "sent", acknowledgmentSentAt: new Date() })
-      .where(and(eq(contactMessages.id, id), eq(contactMessages.acknowledgmentStatus, "pending")));
-    return "sent";
+      .set({
+        acknowledgmentStatus: "sent",
+        acknowledgmentSentAt: new Date(),
+        acknowledgmentAttemptId: null,
+        acknowledgmentAttemptStartedAt: null,
+      })
+      .where(
+        and(eq(contactMessages.id, id), eq(contactMessages.acknowledgmentAttemptId, attemptId)),
+      );
   } catch {
-    // An ambiguous provider outcome must remain pending for manual review.
-    return "failed";
+    // An ambiguous provider or database outcome must remain pending for review.
   }
 }
 
@@ -375,6 +398,8 @@ export interface ContactMessageSummary {
   notificationAttemptId: string | null;
   notificationAttemptStartedAt: Date | null;
   acknowledgmentStatus: string;
+  acknowledgmentAttemptId: string | null;
+  acknowledgmentAttemptStartedAt: Date | null;
   consentVersion: string | null;
   createdAt: Date;
 }
@@ -399,6 +424,8 @@ const summaryColumns = {
   notificationAttemptId: contactMessages.notificationAttemptId,
   notificationAttemptStartedAt: contactMessages.notificationAttemptStartedAt,
   acknowledgmentStatus: contactMessages.acknowledgmentStatus,
+  acknowledgmentAttemptId: contactMessages.acknowledgmentAttemptId,
+  acknowledgmentAttemptStartedAt: contactMessages.acknowledgmentAttemptStartedAt,
   consentVersion: contactMessages.consentVersion,
   createdAt: contactMessages.createdAt,
 };
@@ -438,6 +465,8 @@ export async function getContactMessage(id: string): Promise<ContactMessageDetai
     notificationAttemptId: row.notificationAttemptId,
     notificationAttemptStartedAt: row.notificationAttemptStartedAt,
     acknowledgmentStatus: row.acknowledgmentStatus,
+    acknowledgmentAttemptId: row.acknowledgmentAttemptId,
+    acknowledgmentAttemptStartedAt: row.acknowledgmentAttemptStartedAt,
     consentVersion: row.consentVersion,
     notificationError: row.notificationError,
     notifiedAt: row.notifiedAt,
@@ -613,6 +642,7 @@ export async function reconcileContactDelivery(input: {
   id: string;
   actorUserId: string;
   attemptId: string | null;
+  acknowledgmentAttemptId: string | null;
   notification: "delivered" | "not_delivered" | "unchanged";
   acknowledgment: "sent" | "failed" | "disabled" | "unchanged";
 }): Promise<void> {
@@ -631,9 +661,8 @@ export async function reconcileContactDelivery(input: {
     if (!row) throw new ContactError("not_found");
     if (row.notificationAttemptId !== input.attemptId)
       throw new ContactError("delivery_pending", "attempt changed; reload");
-    const started = row.notificationAttemptStartedAt ?? row.createdAt;
-    if (Date.now() - started.getTime() < 30 * 60 * 1000)
-      throw new ContactError("delivery_pending", "delivery is not stale");
+    if (row.acknowledgmentAttemptId !== input.acknowledgmentAttemptId)
+      throw new ContactError("delivery_pending", "acknowledgment attempt changed; reload");
     const pendingNotification = !!row.notificationAttemptId || row.notificationStatus === "pending";
     const pendingAck = row.acknowledgmentStatus === "pending";
     if (
@@ -645,6 +674,13 @@ export async function reconcileContactDelivery(input: {
       throw new ContactError("invalid_status", "select outcomes for all pending deliveries");
     if (!pendingNotification && !pendingAck)
       throw new ContactError("invalid_status", "nothing to reconcile");
+    const cutoff = Date.now() - 30 * 60 * 1000;
+    if (
+      (pendingNotification &&
+        (row.notificationAttemptStartedAt ?? row.createdAt).getTime() > cutoff) ||
+      (pendingAck && (row.acknowledgmentAttemptStartedAt ?? row.createdAt).getTime() > cutoff)
+    )
+      throw new ContactError("delivery_pending", "delivery is not stale");
     const notificationStatus =
       input.notification === "delivered"
         ? "notified"
@@ -660,6 +696,8 @@ export async function reconcileContactDelivery(input: {
         acknowledgmentStatus,
         notificationAttemptId: null,
         notificationAttemptStartedAt: null,
+        acknowledgmentAttemptId: null,
+        acknowledgmentAttemptStartedAt: null,
         notifiedAt: input.notification === "delivered" ? new Date() : row.notifiedAt,
         acknowledgmentSentAt:
           input.acknowledgment === "sent" ? new Date() : row.acknowledgmentSentAt,
@@ -675,6 +713,7 @@ export async function reconcileContactDelivery(input: {
         notificationStatus: row.notificationStatus,
         acknowledgmentStatus: row.acknowledgmentStatus,
         attemptId: row.notificationAttemptId,
+        acknowledgmentAttemptId: row.acknowledgmentAttemptId,
       },
       after: { notificationStatus, acknowledgmentStatus },
     });

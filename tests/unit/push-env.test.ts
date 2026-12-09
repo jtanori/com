@@ -17,6 +17,7 @@ import {
   parseArgs,
   parseEnvFile,
   planPush,
+  promotionSafetyProblems,
   validateInputs,
 } from "../../scripts/deploy/push-env";
 
@@ -418,5 +419,29 @@ describe("parseArgs", () => {
   it("rejects --check with --apply and unknown targets", () => {
     expect(() => parseArgs(["--check", "--apply"])).toThrow(/mutually exclusive/);
     expect(() => parseArgs(["--target", "staging"])).toThrow(/vercel, github, or all/);
+  });
+});
+
+describe("promotion safety", () => {
+  it("rejects a blank selected Mailpit override without printing values", () => {
+    const options = { target: "all" as const };
+    const values = { ...BASE_VALUES, RESEND_API_KEY: "secret-do-not-print" };
+    const problems = promotionSafetyProblems(values, options, planPush(values, options));
+    expect(problems.join(" ")).toContain("explicitly");
+    expect(problems.join(" ")).not.toContain("secret-do-not-print");
+  });
+  it("rejects skipped existing keys in all-target promotion unless explicitly forced", () => {
+    const values = { ...BASE_VALUES, EMAIL_ALLOW_MAILPIT_IN_PRODUCTION: "false" };
+    const existing = {
+      vercel: new Set(["EMAIL_FROM"]),
+      githubSecrets: new Set<string>(),
+      githubVariables: new Set<string>(),
+    };
+    const options = { target: "all" as const, existing };
+    expect(promotionSafetyProblems(values, options, planPush(values, options)).join(" ")).toContain(
+      "--force",
+    );
+    const force = { ...options, force: true };
+    expect(promotionSafetyProblems(values, force, planPush(values, force))).toEqual([]);
   });
 });
