@@ -965,6 +965,13 @@ export const privacyRequests = pgTable(
       onDelete: "set null",
     }),
     closedAt: timestamp("closed_at", { withTimezone: true }),
+    // Rectification audit link (ISS-163). The request row is retained for 5
+    // years; the admin audit log is only kept for 2. Store the corrected target
+    // and the field keys here — never the email, name, or address values.
+    rectificationTargetType: varchar("rectification_target_type", { length: 20 }),
+    rectificationTargetId: uuid("rectification_target_id"),
+    rectificationFields: jsonb("rectification_fields").$type<string[]>(),
+    rectifiedAt: timestamp("rectified_at", { withTimezone: true }),
     ...timestamps,
   },
   (table) => [
@@ -977,6 +984,10 @@ export const privacyRequests = pgTable(
       sql`${table.status} in ('received', 'in_review', 'awaiting_subject', 'resolved', 'rejected', 'cancelled')`,
     ),
     check("privacy_requests_channel_check", sql`${table.channel} in ('account', 'email', 'admin')`),
+    check(
+      "privacy_requests_rectification_target_check",
+      sql`${table.rectificationTargetType} in ('order', 'booking') or ${table.rectificationTargetType} is null`,
+    ),
     // Inbox work list: active statuses by due date, plus the browse suffix.
     index("idx_privacy_requests_status_due").on(table.status, table.responseDueAt),
     index("idx_privacy_requests_user_created").on(table.userId, table.createdAt),

@@ -1,6 +1,6 @@
 {
-  "id": "946a567b-9a2b-4c0f-a2b5-544c68ad17ab",
-  "prevId": "17dcdb5d-f563-47fe-8dae-69136738b368",
+  "id": "17751973-dec2-4438-af2f-ca28a7f4aa7e",
+  "prevId": "9532c04a-c6f4-4ae7-9ca7-b8c89b7d7304",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3600,6 +3600,30 @@
           "primaryKey": false,
           "notNull": false
         },
+        "rectification_target_type": {
+          "name": "rectification_target_type",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "rectification_target_id": {
+          "name": "rectification_target_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "rectification_fields": {
+          "name": "rectification_fields",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "rectified_at": {
+          "name": "rectified_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -3723,6 +3747,10 @@
         "privacy_requests_channel_check": {
           "name": "privacy_requests_channel_check",
           "value": "\"privacy_requests\".\"channel\" in ('account', 'email', 'admin')"
+        },
+        "privacy_requests_rectification_target_check": {
+          "name": "privacy_requests_rectification_target_check",
+          "value": "\"privacy_requests\".\"rectification_target_type\" in ('order', 'booking') or \"privacy_requests\".\"rectification_target_type\" is null"
         }
       },
       "isRLSEnabled": false

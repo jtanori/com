@@ -124,15 +124,15 @@
     {
       "idx": 17,
       "version": "7",
-      "when": 1796842742191,
-      "tag": "0017_contact_delivery_claim",
+      "when": 1796837634616,
+      "tag": "0017_privacy_rectification",
       "breakpoints": true
     },
     {
       "idx": 18,
       "version": "7",
-      "when": 1796843718886,
-      "tag": "0018_contact_acknowledgment_claim",
+      "when": 1796846761174,
+      "tag": "0018_contact_delivery_claim",
       "breakpoints": true
     }
   ]

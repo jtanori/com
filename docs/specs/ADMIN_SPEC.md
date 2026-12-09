@@ -111,7 +111,9 @@ database. Regression guard: `tests/integration/admin-actions.test.ts`.
   ISS-127): the persisted enquiries, with status tabs (open / read / replied /
   spam, spam excluded from the default view), per-status counts, and an empty-
   state classifier that distinguishes "no mail" from "no mail *in this filter*".
-  Each row exposes the notification state (`pending` / `notified` / `failed`). Acknowledgment and consent details are stored but not displayed in the list.
+  Each row exposes the notification state (`pending` / `notified` / `failed` +
+  the recorded error), the visitor-acknowledgment state (`pending` / `sent` /
+  `failed` / `disabled`), and the consent version with its acceptance timestamp.
   Actions: status transitions through the state machine (`open → read → replied`,
   `spam` reachable and recoverable), **retry** of a failed store notification
   (this is why the row is written before the mail), and **delete** behind an
