@@ -1035,7 +1035,8 @@ production environment parity.
 Disposable database `commerce_iss127_test` on the local Docker PostgreSQL 16
 (port 5433), real Mailpit on 8026, real MinIO on 9002. Migrations were applied
 from an empty database through the generated expand migration
-`0018_contact_delivery_claim`; `drizzle-kit generate` reported no drift.
+`0019_contact_delivery_claim` (renumbered after main's
+`0018_rls_role_and_helpers`); `drizzle-kit generate` reported no drift.
 
 - `npx vitest run tests/integration/contact-inbox.test.ts`: **16 passed**,
   including post-send finalization failure → `uncertain` with the claim
