@@ -399,6 +399,7 @@
     "contactStatusReplied": "Replied",
     "contactStatusSpam": "Spam",
     "contactNotificationFailed": "Notification failed — the message is stored",
+    "contactDeliveryPending": "Delivery is still in progress. Please wait before deleting or retrying.",
     "contactRetry": "Retry notification",
     "contactDelete": "Delete",
     "contactDeleteConfirm": "Permanently delete this message?",

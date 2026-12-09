@@ -108,8 +108,9 @@ export async function subscribeToNewsletter(
   if (input.enforceRateLimit !== false) {
     // Imported lazily so pure unit tests never load the database client.
     const { consumeRateLimit } = await import("@/modules/rate-limit/service");
-    const fingerprints = [`email:${email}`];
+    const fingerprints: string[] = [];
     if (input.fingerprint?.trim()) fingerprints.push(`ip:${input.fingerprint.trim()}`);
+    fingerprints.push(`email:${email}`);
     for (const fingerprint of fingerprints) {
       const decision = await consumeRateLimit("newsletter", fingerprint);
       // A limiter outage must not block an opt-in that carries consent.

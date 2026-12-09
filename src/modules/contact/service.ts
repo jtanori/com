@@ -245,8 +245,9 @@ export async function submitContactMessage(
   // 4. Rate limit before writing so a flood cannot grow the table. The counter
   //    is shared across instances; a limiter outage fails open because a spam
   //    control must not take the contact form down.
-  const fingerprints = [contactFingerprint({ email: input.email })];
+  const fingerprints: string[] = [];
   if (options.ip?.trim()) fingerprints.push(contactFingerprint({ ip: options.ip }));
+  fingerprints.push(contactFingerprint({ email: input.email }));
   for (const fingerprint of fingerprints) {
     const limit = await consumeRateLimit("contact", fingerprint);
     if (limit && !limit.allowed) {
@@ -303,10 +304,10 @@ export async function submitContactMessage(
 
 /**
  * Sends (or re-sends) the visitor acknowledgment and records the outcome.
- * Exported so the admin detail view can retry it after a mail outage; never
- * throws, because the caller's action (the message) is already safe.
+ * Internal to submission: the pending acknowledgment prevents deletion until
+ * this attempt completes.
  */
-export async function sendContactAcknowledgment(
+async function sendContactAcknowledgment(
   id: string,
   input: ContactMessageInput,
   options: { enabled?: boolean } = {},
@@ -356,7 +357,8 @@ export function canTransitionContactStatus(from: ContactStatus, to: ContactStatu
 }
 
 export class ContactError extends Error {
-  readonly code: "not_found" | "invalid_transition" | "invalid_status" | "forbidden";
+  readonly code:
+    "not_found" | "invalid_transition" | "invalid_status" | "forbidden" | "delivery_pending";
   constructor(code: ContactError["code"], message?: string) {
     super(message ?? code);
     this.name = "ContactError";
@@ -531,56 +533,48 @@ export async function retryContactNotification(input: {
   id: string;
   actorUserId: string;
 }): Promise<"sent" | "already_notified" | "failed"> {
-  const [row] = await db
-    .select()
-    .from(contactMessages)
-    .where(eq(contactMessages.id, input.id))
-    .limit(1);
-  if (!row) throw new ContactError("not_found", "contact message not found");
-
-  if (row.notificationStatus === "notified") {
-    return "already_notified";
-  }
-
-  const messageInput: ContactMessageInput = {
-    name: row.name,
-    email: row.email,
-    subject: row.subject ?? undefined,
-    orderNumber: row.orderNumber ?? undefined,
-    message: row.body,
-  };
-
-  try {
-    await emailService.send(contactNotificationPayload(messageInput));
-  } catch {
-    await db
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select()
+      .from(contactMessages)
+      .where(eq(contactMessages.id, input.id))
+      .for("update")
+      .limit(1);
+    if (!row) throw new ContactError("not_found", "contact message not found");
+    if (row.notificationStatus === "notified") return "already_notified";
+    if (row.notificationStatus !== "failed")
+      throw new ContactError("delivery_pending", "notification is not ready for retry");
+    const messageInput: ContactMessageInput = {
+      name: row.name,
+      email: row.email,
+      subject: row.subject ?? undefined,
+      orderNumber: row.orderNumber ?? undefined,
+      message: row.body,
+    };
+    let outcome: "notified" | "failed" = "notified";
+    try {
+      await emailService.send(contactNotificationPayload(messageInput));
+    } catch {
+      outcome = "failed";
+    }
+    await tx
       .update(contactMessages)
-      .set({ notificationStatus: "failed", notificationError: "Notification delivery failed" })
+      .set({
+        notificationStatus: outcome,
+        notifiedAt: outcome === "notified" ? new Date() : null,
+        notificationError: outcome === "failed" ? "Notification delivery failed" : null,
+      })
       .where(eq(contactMessages.id, input.id));
-    await db.insert(adminAuditLog).values({
+    await tx.insert(adminAuditLog).values({
       actorUserId: input.actorUserId,
       action: "contact.message.notification_retry",
       entityType: "contact_message",
       entityId: input.id,
       before: { notificationStatus: row.notificationStatus },
-      after: { notificationStatus: "failed" },
+      after: { notificationStatus: outcome },
     });
-    return "failed";
-  }
-
-  await db
-    .update(contactMessages)
-    .set({ notificationStatus: "notified", notifiedAt: new Date(), notificationError: null })
-    .where(eq(contactMessages.id, input.id));
-  await db.insert(adminAuditLog).values({
-    actorUserId: input.actorUserId,
-    action: "contact.message.notification_retry",
-    entityType: "contact_message",
-    entityId: input.id,
-    before: { notificationStatus: row.notificationStatus },
-    after: { notificationStatus: "notified" },
+    return outcome === "notified" ? "sent" : "failed";
   });
-  return "sent";
 }
 
 /**
@@ -593,20 +587,30 @@ export async function deleteContactMessage(input: {
   id: string;
   actorUserId: string;
 }): Promise<void> {
-  const [row] = await db
-    .select({ id: contactMessages.id, status: contactMessages.status })
-    .from(contactMessages)
-    .where(eq(contactMessages.id, input.id))
-    .limit(1);
-  if (!row) throw new ContactError("not_found", "contact message not found");
-
-  await db.delete(contactMessages).where(eq(contactMessages.id, input.id));
-  await db.insert(adminAuditLog).values({
-    actorUserId: input.actorUserId,
-    action: "contact.message.delete",
-    entityType: "contact_message",
-    entityId: input.id,
-    before: { status: row.status },
-    after: null,
+  await db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({
+        id: contactMessages.id,
+        status: contactMessages.status,
+        notificationStatus: contactMessages.notificationStatus,
+        acknowledgmentStatus: contactMessages.acknowledgmentStatus,
+      })
+      .from(contactMessages)
+      .where(eq(contactMessages.id, input.id))
+      .for("update")
+      .limit(1);
+    if (!row) throw new ContactError("not_found", "contact message not found");
+    if (row.notificationStatus === "pending" || row.acknowledgmentStatus === "pending") {
+      throw new ContactError("delivery_pending", "contact delivery is still pending");
+    }
+    await tx.delete(contactMessages).where(eq(contactMessages.id, input.id));
+    await tx.insert(adminAuditLog).values({
+      actorUserId: input.actorUserId,
+      action: "contact.message.delete",
+      entityType: "contact_message",
+      entityId: input.id,
+      before: { status: row.status },
+      after: null,
+    });
   });
 }

@@ -1,5 +1,5 @@
 import { deleteContactMessageAction, retryContactNotificationAction } from "@/app/actions/contact";
-import { Button } from "@/components/ui/button";
+import { ContactPendingButton } from "./contact-pending-button";
 import { NativeHiddenInput } from "@/components/ui/hidden-input";
 
 export function ContactRecoveryActions({
@@ -19,9 +19,7 @@ export function ContactRecoveryActions({
         <form action={retryContactNotificationAction}>
           <NativeHiddenInput name="locale" value={locale} />
           <NativeHiddenInput name="id" value={id} />
-          <Button type="submit" variant="outline" size="sm">
-            {labels.retry}
-          </Button>
+          <ContactPendingButton>{labels.retry}</ContactPendingButton>
         </form>
       )}
       <details>
@@ -31,9 +29,7 @@ export function ContactRecoveryActions({
           <NativeHiddenInput name="locale" value={locale} />
           <NativeHiddenInput name="id" value={id} />
           <NativeHiddenInput name="confirm" value="1" />
-          <Button type="submit" variant="outline" size="sm">
-            {labels.confirmButton}
-          </Button>
+          <ContactPendingButton>{labels.confirmButton}</ContactPendingButton>
         </form>
       </details>
     </>

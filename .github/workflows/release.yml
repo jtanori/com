@@ -171,6 +171,7 @@ jobs:
           # ISS-127: production email contract (Resend + verified sender +
           # contact destination + unsubscribe signing).
           PROD_EMAIL_PROVIDER: ${{ secrets.PROD_EMAIL_PROVIDER }}
+          PROD_EMAIL_ALLOW_MAILPIT_IN_PRODUCTION: ${{ secrets.PROD_EMAIL_ALLOW_MAILPIT_IN_PRODUCTION }}
           PROD_RESEND_API_KEY: ${{ secrets.PROD_RESEND_API_KEY }}
           PROD_EMAIL_FROM: ${{ secrets.PROD_EMAIL_FROM }}
           PROD_EMAIL_REPLY_TO: ${{ secrets.PROD_EMAIL_REPLY_TO }}

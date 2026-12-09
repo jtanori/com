@@ -508,7 +508,13 @@ Companion references: [email providers](../guides/EMAIL-PROVIDERS.md) ·
 The row is safe. `/admin/contact` shows a failed-notification badge; use **Retry** on that row after fixing the mail configuration. Retrying a
 message that was already notified is a no-op by design (no double notification).
 The visitor may already have received the acknowledgement — the two emails have
-independent delivery state.
+independent delivery state. Retry uses a database row lock to serialize concurrent
+retries and deletion, but email delivery and database commits are not atomic: a
+provider may accept a message before a timeout or process failure. Verify provider
+delivery before retrying an uncertain attempt; duplicate notifications remain possible.
+Deletion is rejected while initial notification or acknowledgement is pending. A
+process crash can leave a row pending; reconcile provider delivery and investigate
+through an audited operational procedure before clearing the state.
 
 ### "Someone wants to unsubscribe but has no link"
 

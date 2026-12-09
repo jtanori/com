@@ -121,6 +121,21 @@ describe("manifest", () => {
     expect(githubNames(runtime!)).toEqual(["PROD_DATABASE_URL"]);
   });
 
+  it("copies production email configuration to release preflight", () => {
+    for (const source of [
+      "EMAIL_PROVIDER",
+      "EMAIL_FROM",
+      "RESEND_API_KEY",
+      "CONTACT_EMAIL",
+      "UNSUBSCRIBE_SECRET",
+      "EMAIL_REPLY_TO",
+    ]) {
+      const entry = ENV_MANIFEST.find((item) => item.source === source)!;
+      expect(entry.targets).toBe("both");
+      expect(githubNames(entry)).toEqual([`PROD_${source}`]);
+    }
+  });
+
   it("keeps deploy credentials GitHub-only and unprefixed", () => {
     for (const source of [
       "VERCEL_TOKEN",

@@ -441,10 +441,8 @@ runs. Both processes stop with Ctrl-C.
 The Mailpit stub implements only `POST /api/v1/send`, `GET /api/v1/messages`,
 `GET /api/v1/message/:id`, and a basic health response. It does **not** provide
 SMTP. The app's non-production email service uses the Mailpit HTTP API; setting
-`SMTP_HOST`/`SMTP_PORT` is not needed for these tests. The stub currently drops
-`ReplyTo` from stored messages, so the Reply-To assertion in
-`tests/integration/email.test.ts` fails against it. Do not treat a stub run as
-proof of actual Mailpit header delivery; run that assertion against real Mailpit.
+`SMTP_HOST`/`SMTP_PORT` is not needed for these tests. The stub preserves `ReplyTo` for the exercised API path, but does not prove
+actual Mailpit header delivery; run that assertion against real Mailpit.
 
 The S3 stub is `s3rver`, not MinIO. Its default test credentials are `S3RVER` /
 `S3RVER`; the storage integration test verified bucket creation, object

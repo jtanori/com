@@ -992,3 +992,12 @@ Running 7 tests using 1 worker
 ## CI verification of bf4a2f1 — 2026-12-09
 
 [CI run 48369759494](https://github.com/jtanori/com/actions/runs/48369759494) passed typecheck, lint, settings/catalog/design audits, unit tests, **live integration with real PostgreSQL 16, MinIO and Mailpit**, production build, and Playwright E2E. This includes the real-Mailpit Reply-To integration assertion. The run then failed Gate 7 because this evidence file contained ANSI escape sequences; those sequences have been removed. Gate 6b did not run. The amended commit must pass CI before merge. A real Resend smoke remains BLOCKED without a key.
+
+## CodeRabbit follow-up — 2026-12-09
+
+- Production email environment entries now include GitHub `PROD_*` copies; mapping is covered by a manifest unit test.
+- Retry and delete forms show pending state. The Mailpit HTTP stub now retains Reply-To; a stub pass remains distinct from real Mailpit evidence.
+- Contact retry takes a row lock, serializing overlapping retries and delete; deletion and audit insert share one transaction. Deletion rejects initial notification/acknowledgment while pending. Integration tests cover concurrent retry, pending-delete rejection and audit-insert rollback.
+- The IP bucket is consumed before the email bucket; a test checks that an already-limited IP cannot consume a victim email bucket. This does **not** prevent a distributed actor from exhausting an unauthenticated email's bucket.
+- Focused PostgreSQL 16/stub integration plus manifest unit tests: 63 passed; all unit tests: 1519 passed. Typecheck, lint, design-system audit and evidence hygiene passed.
+- **Unresolved delivery guarantee:** a provider can accept mail before a database commit fails or the process crashes. A later retry can duplicate a notification. A database row lock does not make provider delivery atomic; provider idempotency and durable uncertain-outcome reconciliation remain needed. Interrupted initial sends can leave a pending row requiring operational reconciliation. Do not claim exactly-once delivery.

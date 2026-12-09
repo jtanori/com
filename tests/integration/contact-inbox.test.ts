@@ -18,6 +18,7 @@ import {
   updateContactMessageStatus,
 } from "@/modules/contact/service";
 import { emailService } from "@/modules/email/service";
+import { rateLimitKey } from "@/modules/rate-limit/buckets";
 import { CONTACT_CONSENT_VERSION } from "@/modules/contact/consent-version";
 
 // Server actions need a Next request context; preserve other header APIs for shared suites.
@@ -149,6 +150,61 @@ describe("Integration: contact inbox persistence (ISS-167)", () => {
     }
   });
 
+  it("serializes concurrent retries and records one successful send", async () => {
+    const send = vi
+      .spyOn(emailService, "send")
+      .mockResolvedValue({ success: true, id: "test-id", provider: "mailpit" });
+    const created = await submitContactMessage(
+      { ...base, email: `concurrent-${stamp}@${domain}` },
+      submissionOptions(),
+    );
+    await db
+      .update(contactMessages)
+      .set({ notificationStatus: "failed" })
+      .where(eq(contactMessages.id, created.id!));
+    send.mockClear();
+    const actorUserId = await staffUserId();
+    const result = await Promise.all([
+      retryContactNotification({ id: created.id!, actorUserId }),
+      retryContactNotification({ id: created.id!, actorUserId }),
+    ]);
+    expect(result.sort()).toEqual(["already_notified", "sent"]);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects deletion while delivery is pending and rolls back deletion if audit fails", async () => {
+    const created = await submitContactMessage(
+      { ...base, email: `delete-${stamp}@${domain}` },
+      submissionOptions(),
+    );
+    const actorUserId = await staffUserId();
+    await db
+      .update(contactMessages)
+      .set({ acknowledgmentStatus: "pending" })
+      .where(eq(contactMessages.id, created.id!));
+    await expect(deleteContactMessage({ id: created.id!, actorUserId })).rejects.toMatchObject({
+      code: "delivery_pending",
+    });
+    await db
+      .update(contactMessages)
+      .set({ acknowledgmentStatus: "disabled" })
+      .where(eq(contactMessages.id, created.id!));
+    await expect(
+      deleteContactMessage({
+        id: created.id!,
+        actorUserId: "00000000-0000-4000-8000-000000000001",
+      }),
+    ).rejects.toThrow();
+    expect(await getContactMessage(created.id!)).toBeTruthy();
+    await deleteContactMessage({ id: created.id!, actorUserId });
+    expect(await getContactMessage(created.id!)).toBeNull();
+    const audit = await db
+      .select()
+      .from(adminAuditLog)
+      .where(eq(adminAuditLog.entityId, created.id!));
+    expect(audit.some((row) => row.action === "contact.message.delete")).toBe(true);
+  });
+
   it("rejects an invalid submission before writing anything", async () => {
     const before = (await rowsForThisSuite()).length;
     const result = await submitContactMessage(
@@ -232,6 +288,29 @@ describe("Integration: contact inbox persistence (ISS-167)", () => {
     } finally {
       send.mockRestore();
     }
+  });
+
+  it("does not consume an email bucket when the IP is already limited", async () => {
+    for (let n = 0; n < 5; n++) {
+      await submitContactMessage(
+        { ...base, email: `ip-limit-${n}-${stamp}@${domain}` },
+        { ip: "203.0.113.98", consent: "on", consentVersion: CONTACT_CONSENT_VERSION },
+      );
+    }
+    const victim = `victim-${stamp}@${domain}`;
+    expect(
+      (
+        await submitContactMessage(
+          { ...base, email: victim },
+          { ip: "203.0.113.98", consent: "on", consentVersion: CONTACT_CONSENT_VERSION },
+        )
+      ).status,
+    ).toBe("dropped");
+    const rows = await db
+      .select()
+      .from(rateLimitBuckets)
+      .where(eq(rateLimitBuckets.key, rateLimitKey("contact", `email:${victim}`)));
+    expect(rows).toHaveLength(0);
   });
 
   it("keeps spam out of the default list and counts it separately", async () => {
