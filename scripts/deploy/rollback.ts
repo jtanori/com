@@ -12,10 +12,13 @@ import {
 } from "./rollback-policy";
 import { readState, updateState } from "./state";
 import { buildRollbackRequest } from "./vercel";
+import { directDatabaseUrl } from "./database-url";
 import postgres from "postgres";
-import { isPooledDatabaseUrl, postgresJsConnectionString } from "../../src/infrastructure/db/urls";
+import { randomUUID } from "node:crypto";
+import { postgresJsConnectionString } from "../../src/infrastructure/db/urls";
 import { CONFIGURATION_KEY } from "../../src/modules/settings/registry";
 import {
+  CONTACT_DELIVERY_FREEZE_GENERATION_KEY,
   CONTACT_DELIVERY_FREEZE_KEY,
   CONTACT_DELIVERY_LOCK_KEY,
 } from "../../src/modules/contact/delivery-lock";
@@ -23,7 +26,8 @@ import {
 interface ClaimFence {
   count: number;
   wasFrozen: boolean;
-  setFreeze: (frozen: boolean) => Promise<void>;
+  wasGeneration: string | null;
+  setFreeze: (frozen: boolean, generation: string | null) => Promise<void>;
   release: () => Promise<void>;
 }
 
@@ -32,22 +36,7 @@ interface ClaimFence {
  * a contact submission or retry cannot acquire a claim during the handoff.
  */
 async function openDeliveryClaimFence(): Promise<ClaimFence> {
-  const direct =
-    process.env.DATABASE_URL_UNPOOLED ||
-    process.env.DIRECT_DATABASE_URL ||
-    process.env.POSTGRES_URL_NON_POOLING;
-  const fallback = process.env.DATABASE_URL;
-  const url = direct || fallback;
-  if (!url) {
-    throw new Error(
-      "A direct database URL is required to check delivery claims before rollback (DATABASE_URL_UNPOOLED, DIRECT_DATABASE_URL, or POSTGRES_URL_NON_POOLING)",
-    );
-  }
-  if (!direct && isPooledDatabaseUrl(fallback!)) {
-    throw new Error(
-      "DATABASE_URL is pooled; set DATABASE_URL_UNPOOLED, DIRECT_DATABASE_URL, or POSTGRES_URL_NON_POOLING before rollback",
-    );
-  }
+  const url = directDatabaseUrl();
   const sql = postgres(postgresJsConnectionString(url), {
     max: 1,
     connect_timeout: 10,
@@ -69,13 +58,29 @@ async function openDeliveryClaimFence(): Promise<ClaimFence> {
       await sql.end();
     }
   };
-  const setFreeze = async (frozen: boolean) => {
-    const payload = JSON.stringify({ [CONTACT_DELIVERY_FREEZE_KEY]: frozen });
+  const setFreeze = async (frozen: boolean, generation: string | null) => {
     await sql`
       insert into app_settings (key, value, updated_at)
-      values (${CONFIGURATION_KEY}, ${payload}::jsonb, now())
+      values (
+        ${CONFIGURATION_KEY},
+        jsonb_build_object(
+          ${CONTACT_DELIVERY_FREEZE_KEY}::text, ${frozen}::boolean,
+          ${CONTACT_DELIVERY_FREEZE_GENERATION_KEY}::text, ${generation}::text
+        ),
+        now()
+      )
       on conflict (key) do update
-      set value = app_settings.value || ${payload}::jsonb,
+      set value = case
+            when jsonb_typeof(app_settings.value) = 'object'
+              then app_settings.value || jsonb_build_object(
+                ${CONTACT_DELIVERY_FREEZE_KEY}::text, ${frozen}::boolean,
+                ${CONTACT_DELIVERY_FREEZE_GENERATION_KEY}::text, ${generation}::text
+              )
+            else jsonb_build_object(
+              ${CONTACT_DELIVERY_FREEZE_KEY}::text, ${frozen}::boolean,
+              ${CONTACT_DELIVERY_FREEZE_GENERATION_KEY}::text, ${generation}::text
+            )
+          end,
           updated_at = now()
     `;
   };
@@ -84,15 +89,24 @@ async function openDeliveryClaimFence(): Promise<ClaimFence> {
       select value from app_settings where key = ${CONFIGURATION_KEY} limit 1
     `;
     const wasFrozen = configuration?.value?.[CONTACT_DELIVERY_FREEZE_KEY] === true;
+    const rawGeneration = configuration?.value?.[CONTACT_DELIVERY_FREEZE_GENERATION_KEY];
+    const wasGeneration =
+      typeof rawGeneration === "string" && rawGeneration.length > 0 ? rawGeneration : null;
     const [row] = await sql<{ count: number }[]>`
       select count(*)::int as count from contact_messages
       where notification_attempt_id is not null or acknowledgment_attempt_id is not null
     `;
-    return { count: row?.count ?? 0, wasFrozen, setFreeze, release };
+    return { count: row?.count ?? 0, wasFrozen, wasGeneration, setFreeze, release };
   } catch (error) {
     // A database from before the expand migration has no claims to protect.
     if (error && typeof error === "object" && (error as { code?: string }).code === "42703") {
-      return { count: 0, wasFrozen: false, setFreeze, release };
+      return {
+        count: 0,
+        wasFrozen: false,
+        wasGeneration: null,
+        setFreeze,
+        release,
+      };
     }
     await release();
     throw error;
@@ -181,8 +195,14 @@ async function main(): Promise<void> {
 
     // Freeze new claims on the still-serving build before promotion. The lock
     // makes queued claim transactions wait; they read the freeze on release.
-    await fence.setFreeze(true);
+    const generation = randomUUID();
+    await fence.setFreeze(true, generation);
     freezeTouched = true;
+    // Record the intended target before the request; a hard interruption must
+    // still leave an unknown outcome the operator can reconcile.
+    updateState(tag, sha, {
+      rollback: { attempted: true, status: "unknown", target: targetId, generation },
+    });
 
     const request = buildRollbackRequest(projectId, targetId, teamId);
     let response: Response;
@@ -194,10 +214,7 @@ async function main(): Promise<void> {
       });
     } catch (error) {
       // A timeout or lost response does not prove Vercel rejected the
-      // promotion. Keep the freeze and record that the outcome is unknown.
-      updateState(tag, sha, {
-        rollback: { attempted: true, status: "unknown", target: targetId },
-      });
+      // promotion. Keep the freeze and the recorded unknown state.
       throw error;
     }
     if (!response.ok) {
@@ -207,6 +224,7 @@ async function main(): Promise<void> {
           attempted: true,
           status: definiteRejection ? "failed" : "unknown",
           target: targetId,
+          generation,
         },
       });
       if (definiteRejection) restoreFreeze = true;
@@ -214,17 +232,17 @@ async function main(): Promise<void> {
     }
 
     updateState(tag, sha, {
-      rollback: { attempted: true, status: "promoted", target: targetId },
+      rollback: { attempted: true, status: "promoted", target: targetId, generation },
     });
     console.log(
-      `[release:rollback] promoted ${targetId}; delivery claims are frozen until a claim-aware build is live; run smoke again`,
+      `[release:rollback] promoted ${targetId}; delivery claims are frozen (generation ${generation}) until a claim-aware build is live; run smoke again`,
     );
   } finally {
     // A definite rejection did not change production: restore the previous
     // freeze (thaw only a build that was initially unfrozen). An unknown
     // outcome keeps the freeze; a successful promotion keeps it as well.
     if (freezeTouched && restoreFreeze) {
-      await fence.setFreeze(fence.wasFrozen).catch(() => {});
+      await fence.setFreeze(fence.wasFrozen, fence.wasGeneration).catch(() => {});
     }
     await fence.release();
   }

@@ -580,14 +580,17 @@ While frozen, a new contact submission is stored with
 rollback'`, no attempt ids, and the acknowledgment disabled. The inbox shows
 pending/unknown with no Retry, and retries are refused. This prevents a queued
 submission from creating a claim the promoted pre-claim build would ignore.
-Clear the freeze only after a claim-aware build is live:
+Clear the freeze only after a claim-aware build is live, using the generation
+printed by the rollback (also recorded as `rollback.generation` in the release
+state):
 
-```sql
-update app_settings
-set value = value || '{"contact.deliveryFreeze": false}'::jsonb,
-    updated_at = now()
-where key = 'configuration';
+```bash
+npm run thaw:contact-delivery -- --generation <generation>
 ```
+
+The thaw takes the same exclusive advisory lock as rollback, so it serializes
+with a new promotion, and it refuses if the stored generation changed; a stale
+thaw cannot clear a newer rollback's freeze.
 
 Clearing the freeze alone does not make frozen submissions retryable: they are
 pending with no attempt id. After the 30-minute cutoff, reconcile each one with

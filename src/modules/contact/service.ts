@@ -405,7 +405,20 @@ async function sendContactAcknowledgment(
       .where(
         and(eq(contactMessages.id, id), eq(contactMessages.acknowledgmentAttemptId, attemptId)),
       );
-  } catch {
+  } catch (error) {
+    if (isConfirmedPreSend(error)) {
+      await db
+        .update(contactMessages)
+        .set({
+          acknowledgmentStatus: "failed",
+          acknowledgmentAttemptId: null,
+          acknowledgmentAttemptStartedAt: null,
+        })
+        .where(
+          and(eq(contactMessages.id, id), eq(contactMessages.acknowledgmentAttemptId, attemptId)),
+        )
+        .catch(() => {});
+    }
     // An ambiguous provider or database outcome must remain pending for review.
   }
 }

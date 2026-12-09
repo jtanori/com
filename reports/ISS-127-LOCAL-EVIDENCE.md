@@ -1163,3 +1163,26 @@ This round still needs a green CI run and a fresh review.
   passed**; typecheck and lint pass.
 
 This round still needs a green CI run and a fresh review.
+
+## CodeRabbit sixth review — 2026-12-09
+
+- Confirmed pre-send acknowledgment rejections now mark the acknowledgment
+  failed and clear only the matching attempt; ambiguous outcomes stay pending.
+- Resend error classification survives a body-read failure: the status still
+  decides 4xx/5xx, and the read error is preserved as the cause.
+- Rollback records `rollback.status = "unknown"`, the target, and a freeze
+  generation **before** sending the promotion request, so a hard interruption
+  leaves durable evidence.
+- The thaw is a generation-guarded CLI (`npm run thaw:contact-delivery --
+  --generation <g>`); it takes the same exclusive advisory lock and refuses when
+  a newer rollback changed the generation.
+- The freeze writes now use `jsonb_build_object` instead of double-encoded
+  JSON strings, so the settings row stays an object (the earlier form could
+  turn it into an array).
+- Verified the thaw end to end against the disposable database: a stale
+  generation is refused, the matching generation clears, and the row remains
+  `object|false|null`.
+- Contact integration: **19 passed**; affected units: **84 passed**; typecheck,
+  lint, and the palette gate pass.
+
+This round still needs a green CI run and a fresh review.

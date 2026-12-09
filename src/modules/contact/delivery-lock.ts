@@ -14,3 +14,6 @@ export const CONTACT_DELIVERY_LOCK_KEY = 734001;
  * cannot create a claim that the promoted pre-claim build would ignore.
  */
 export const CONTACT_DELIVERY_FREEZE_KEY = "contact.deliveryFreeze";
+
+/** Identifies the rollback that set the freeze; a stale thaw must not clear a newer one. */
+export const CONTACT_DELIVERY_FREEZE_GENERATION_KEY = "contact.deliveryFreezeGeneration";

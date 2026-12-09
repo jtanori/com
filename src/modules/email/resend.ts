@@ -28,11 +28,20 @@ export async function sendResendEmail(
   });
 
   if (!response.ok) {
-    const errorText = await response.text();
-    // A 4xx is a definite rejection; a 5xx or timeout may have been accepted.
-    throw new EmailDeliveryError(`Resend API error (${response.status}): ${errorText}`, {
-      confirmed: response.status >= 400 && response.status < 500,
-    });
+    const confirmed = response.status >= 400 && response.status < 500;
+    let errorText = "";
+    let readError: unknown;
+    try {
+      errorText = await response.text();
+    } catch (error) {
+      // A body-read failure must not turn a definite 4xx into an unknown
+      // outcome; keep the status classification and preserve the read error.
+      readError = error;
+    }
+    throw new EmailDeliveryError(
+      `Resend API error (${response.status})${errorText ? `: ${errorText}` : ""}`,
+      { confirmed, cause: readError },
+    );
   }
 
   const data = (await response.json()) as { id: string };

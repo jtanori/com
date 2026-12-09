@@ -428,9 +428,13 @@ describe("Integration: contact inbox persistence (ISS-167)", () => {
       .mockResolvedValue({ success: true, id: "test-id", provider: "mailpit" });
     await db.execute(sql`
       insert into app_settings (key, value)
-      values ('configuration', ${JSON.stringify({ "contact.deliveryFreeze": true })}::jsonb)
+      values ('configuration', jsonb_build_object('contact.deliveryFreeze', true))
       on conflict (key) do update
-      set value = app_settings.value || ${JSON.stringify({ "contact.deliveryFreeze": true })}::jsonb
+      set value = case
+        when jsonb_typeof(app_settings.value) = 'object'
+          then app_settings.value || jsonb_build_object('contact.deliveryFreeze', true)
+        else jsonb_build_object('contact.deliveryFreeze', true)
+      end
     `);
     try {
       const result = await submitContactMessage(
@@ -454,9 +458,13 @@ describe("Integration: contact inbox persistence (ISS-167)", () => {
     } finally {
       await db.execute(sql`
         insert into app_settings (key, value)
-        values ('configuration', ${JSON.stringify({ "contact.deliveryFreeze": false })}::jsonb)
+        values ('configuration', jsonb_build_object('contact.deliveryFreeze', false))
         on conflict (key) do update
-        set value = app_settings.value || ${JSON.stringify({ "contact.deliveryFreeze": false })}::jsonb
+        set value = case
+          when jsonb_typeof(app_settings.value) = 'object'
+            then app_settings.value || jsonb_build_object('contact.deliveryFreeze', false)
+          else jsonb_build_object('contact.deliveryFreeze', false)
+        end
       `);
     }
   });
