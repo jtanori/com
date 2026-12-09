@@ -179,7 +179,7 @@ async function AdminContactPage({ params, searchParams }: AdminContactPageProps)
                       attemptId={message.notificationAttemptId}
                       acknowledgmentStatus={message.acknowledgmentStatus}
                       legacyAcknowledgment={!message.consentVersion && !message.privacyAcceptedAt}
-                      locale={locale}
+                      t={t}
                     />
                   </div>
                 </div>

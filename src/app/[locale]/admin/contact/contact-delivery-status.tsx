@@ -1,20 +1,21 @@
-import { getTranslations } from "next-intl/server";
+import type { getTranslations } from "next-intl/server";
 import { AdminStatusBadge } from "@/components/surfaces/admin/admin-status-badge";
 
-export async function ContactDeliveryStatus({
+type Translator = Awaited<ReturnType<typeof getTranslations>>;
+
+export function ContactDeliveryStatus({
   status,
   attemptId,
   acknowledgmentStatus,
   legacyAcknowledgment = false,
-  locale,
+  t,
 }: {
   status: string;
   attemptId: string | null;
   acknowledgmentStatus: string;
   legacyAcknowledgment?: boolean;
-  locale: string;
+  t: Translator;
 }) {
-  const t = await getTranslations({ locale, namespace: "Admin" });
   const labels = {
     pending: t("contactDeliveryPendingShort"),
     failed: t("contactNotificationFailed"),
