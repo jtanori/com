@@ -405,6 +405,7 @@
     "contactDeleteConfirm": "¿Eliminar este mensaje permanentemente?",
     "contactDeleteConfirmButton": "Confirmar eliminación",
     "contactDeleted": "Mensaje eliminado.",
+    "contactRetryUncertain": "Se desconoce el resultado de la entrega. No reintentes; contacta a un administrador para revisarlo.",
     "contactRetryFailed": "Falló el reintento; el mensaje permanece guardado.",
     "contactRetrySent": "Notificación enviada.",
     "contactAlreadyNotified": "La notificación ya se envió.",

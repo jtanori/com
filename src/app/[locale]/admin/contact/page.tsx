@@ -120,14 +120,19 @@ async function AdminContactPage({ params, searchParams }: AdminContactPageProps)
         </Alert>
       )}
       {(retried || deleted) && (
-        <Alert tone={retried === "failed" ? "danger" : "success"} data-testid="contact-result">
+        <Alert
+          tone={retried === "failed" || retried === "uncertain" ? "danger" : "success"}
+          data-testid="contact-result"
+        >
           {deleted
             ? t("contactDeleted")
-            : retried === "failed"
-              ? t("contactRetryFailed")
-              : retried === "sent"
-                ? t("contactRetrySent")
-                : t("contactAlreadyNotified")}
+            : retried === "uncertain"
+              ? t("contactRetryUncertain")
+              : retried === "failed"
+                ? t("contactRetryFailed")
+                : retried === "sent"
+                  ? t("contactRetrySent")
+                  : t("contactAlreadyNotified")}
         </Alert>
       )}
       {errorMessage && (
@@ -201,7 +206,9 @@ async function AdminContactPage({ params, searchParams }: AdminContactPageProps)
                   <ContactRecoveryActions
                     locale={locale}
                     id={message.id}
-                    failed={message.notificationStatus === "failed"}
+                    failed={
+                      message.notificationStatus === "failed" && !message.notificationAttemptId
+                    }
                     labels={{
                       retry: t("contactRetry"),
                       delete: t("contactDelete"),

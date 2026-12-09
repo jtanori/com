@@ -828,6 +828,11 @@ export const contactMessages = pgTable(
     // notified | failed | skipped (spam / honeypot never notify).
     notificationStatus: varchar("notification_status", { length: 20 }).notNull().default("pending"),
     notificationError: text("notification_error"),
+    // Retry claim stays set when delivery is uncertain; an operator must reconcile it.
+    notificationAttemptId: uuid("notification_attempt_id"),
+    notificationAttemptStartedAt: timestamp("notification_attempt_started_at", {
+      withTimezone: true,
+    }),
     notifiedAt: timestamp("notified_at", { withTimezone: true }),
     // ISS-127 Phase D: which legal privacy version the visitor accepted and
     // when. Nullable only for rows stored before consent was required; the
@@ -967,10 +972,7 @@ export const privacyRequests = pgTable(
       "privacy_requests_status_check",
       sql`${table.status} in ('received', 'in_review', 'awaiting_subject', 'resolved', 'rejected', 'cancelled')`,
     ),
-    check(
-      "privacy_requests_channel_check",
-      sql`${table.channel} in ('account', 'email', 'admin')`,
-    ),
+    check("privacy_requests_channel_check", sql`${table.channel} in ('account', 'email', 'admin')`),
     // Inbox work list: active statuses by due date, plus the browse suffix.
     index("idx_privacy_requests_status_due").on(table.status, table.responseDueAt),
     index("idx_privacy_requests_user_created").on(table.userId, table.createdAt),
@@ -1031,7 +1033,6 @@ export const privacyLegalHolds = pgTable(
     index("idx_privacy_legal_holds_active").on(table.releasedAt),
   ],
 );
-
 
 // Single-use email verification/change tokens (ISS-163 / ADR-043). Only a
 // SHA-256 hash is stored; the raw token exists in the email link and is never

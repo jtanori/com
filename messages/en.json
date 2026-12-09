@@ -405,6 +405,7 @@
     "contactDeleteConfirm": "Permanently delete this message?",
     "contactDeleteConfirmButton": "Confirm deletion",
     "contactDeleted": "Message deleted.",
+    "contactRetryUncertain": "Delivery outcome is unknown. Do not retry; contact an administrator to reconcile it.",
     "contactRetryFailed": "Notification retry failed; the message remains stored.",
     "contactRetrySent": "Notification sent.",
     "contactAlreadyNotified": "Notification was already sent.",
