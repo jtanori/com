@@ -722,16 +722,16 @@ exit 1; contact page exceeded the 250-line ceiling; corrected by extracting reco
 AssertionError: extract a surface/organism instead of growing the file:
 src/app/[locale]/admin/contact/page.tsx: 267 lines: expected [ { …(2) } ] to deeply equal []
 
-[32m- Expected[39m
-[31m+ Received[39m
+- Expected
++ Received
 
-[32m- [][39m
-[31m+ [[39m
-[31m+   {[39m
-[31m+     "file": "src/app/[locale]/admin/contact/page.tsx",[39m
-[31m+     "lines": 267,[39m
-[31m+   },[39m
-[31m+ ][39m
+- []
++ [
++   {
++     "file": "src/app/[locale]/admin/contact/page.tsx",
++     "lines": 267,
++   },
++ ]
 
  ❯ tests/unit/surfaces/palette-gate.test.ts:122:7
     120|         .map((entry) => `${entry.file}: ${entry.lines} lines`)
@@ -951,10 +951,10 @@ The initial focused integration run had two failures: an invalid ESM spy in the 
 - Real Mailpit Reply-To, real Resend smoke, production release audit and GitHub issue #54 body sync remain outstanding. The stub and Chromium fallback are not CI-parity evidence.
 
 ```text
-[32m- Expected:[39m
+- Expected:
 "reply-to@example.test"
 
-[31m+ Received:[39m
++ Received:
 undefined
 
  ❯ tests/integration/email.test.ts:32:41
@@ -988,3 +988,7 @@ Running 7 tests using 1 worker
 
   7 passed (6.8s)
 ```
+
+## CI verification of bf4a2f1 — 2026-12-09
+
+[CI run 48369759494](https://github.com/jtanori/com/actions/runs/48369759494) passed typecheck, lint, settings/catalog/design audits, unit tests, **live integration with real PostgreSQL 16, MinIO and Mailpit**, production build, and Playwright E2E. This includes the real-Mailpit Reply-To integration assertion. The run then failed Gate 7 because this evidence file contained ANSI escape sequences; those sequences have been removed. Gate 6b did not run. The amended commit must pass CI before merge. A real Resend smoke remains BLOCKED without a key.
