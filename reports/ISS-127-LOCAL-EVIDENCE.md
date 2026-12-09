@@ -1064,6 +1064,13 @@ access:
   `UNSUBSCRIBE_SECRET`; the production contract blocks both.
 - No message was sent and no secret value was printed.
 
+The reconciliation CLI was exercised end-to-end against the disposable
+database through the npm script: a legacy pending row was reconciled to
+`notification_status=failed` with the acknowledgment left `pending`, and one
+`contact.message.delivery_reconciled` audit row was written. The script sets
+`NODE_OPTIONS=--conditions=react-server` so the `server-only` marker imported
+by the contact service resolves to its empty shim under `tsx`.
+
 Still outstanding: E2E, production build, N-1/migration rehearsal, the
 production release audit, GitHub Action results on the new head, and the #54
 tracker update.
