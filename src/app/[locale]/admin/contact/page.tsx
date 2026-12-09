@@ -196,7 +196,9 @@ async function AdminContactPage({ params, searchParams }: AdminContactPageProps)
                     locale={locale}
                     id={message.id}
                     failed={
-                      message.notificationStatus === "failed" && !message.notificationAttemptId
+                      message.notificationStatus === "failed" &&
+                      !message.notificationAttemptId &&
+                      !message.acknowledgmentAttemptId
                     }
                     labels={{
                       retry: t("contactRetry"),

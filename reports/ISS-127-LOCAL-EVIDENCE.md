@@ -1102,3 +1102,24 @@ rate-limited by Vercel ("retry in 24 hours").
   Contact integration: 17 passed on the disposable PostgreSQL/Mailpit stack.
 
 The final head still requires a green CI run and a fresh substantive review.
+
+## CodeRabbit third review — 2026-12-09
+
+- Retry now refuses while *either* claim is retained, and the inbox hides Retry
+  when an acknowledgment claim remains. The one-at-a-time integration test
+  asserts the refusal.
+- Claim creation takes a shared advisory lock; rollback takes the same key
+  exclusively across the claim check and the Vercel promotion, so no new claim
+  can start during the handoff. Both manual rollback steps and the auto step
+  receive `DATABASE_URL_UNPOOLED`.
+- Retention excludes expired contact rows with a retained notification or
+  acknowledgment claim. The retention integration test seeds a claimed expired
+  row and proves it survives enforcement while the unheld expired row is
+  deleted.
+- OPERATIONS uses Node's `--env-file` loader for production reconciliation and
+  verification, preserving unquoted ampersands. Verified with a test file
+  containing `a&b=c`.
+- Contact + retention integration: **21 passed**; affected units: **19 passed**;
+  typecheck, lint, and the palette gate pass.
+
+This round still needs a green CI run and a fresh review.

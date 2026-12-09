@@ -14,8 +14,18 @@ import { readState, updateState } from "./state";
 import { buildRollbackRequest } from "./vercel";
 import postgres from "postgres";
 import { postgresJsConnectionString } from "../../src/infrastructure/db/urls";
+import { CONTACT_DELIVERY_LOCK_KEY } from "../../src/modules/contact/delivery-lock";
 
-async function activeDeliveryClaims(): Promise<number> {
+interface ClaimFence {
+  count: number;
+  release: () => Promise<void>;
+}
+
+/**
+ * Hold the exclusive claim lock across the check and the Vercel promotion, so
+ * a contact submission or retry cannot acquire a claim during the handoff.
+ */
+async function openDeliveryClaimFence(): Promise<ClaimFence> {
   const url = process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL;
   if (!url) {
     throw new Error(
@@ -28,19 +38,34 @@ async function activeDeliveryClaims(): Promise<number> {
     onnotice: () => {},
   });
   try {
+    await sql`select pg_advisory_lock(${CONTACT_DELIVERY_LOCK_KEY})`;
+  } catch (error) {
+    await sql.end();
+    throw error;
+  }
+  let released = false;
+  const release = async () => {
+    if (released) return;
+    released = true;
+    try {
+      await sql`select pg_advisory_unlock(${CONTACT_DELIVERY_LOCK_KEY})`;
+    } finally {
+      await sql.end();
+    }
+  };
+  try {
     const [row] = await sql<{ count: number }[]>`
       select count(*)::int as count from contact_messages
       where notification_attempt_id is not null or acknowledgment_attempt_id is not null
     `;
-    return row?.count ?? 0;
+    return { count: row?.count ?? 0, release };
   } catch (error) {
     // A database from before the expand migration has no claims to protect.
     if (error && typeof error === "object" && (error as { code?: string }).code === "42703") {
-      return 0;
+      return { count: 0, release };
     }
+    await release();
     throw error;
-  } finally {
-    await sql.end();
   }
 }
 
@@ -100,45 +125,48 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const claimProblem = deliveryClaimRollbackProblem(await activeDeliveryClaims());
-  if (claimProblem) {
-    updateState(tag, sha, {
-      rollback: { attempted: false, status: "blocked", reason: claimProblem },
+  const fence = await openDeliveryClaimFence();
+  try {
+    const claimProblem = deliveryClaimRollbackProblem(fence.count);
+    if (claimProblem) {
+      updateState(tag, sha, {
+        rollback: { attempted: false, status: "blocked", reason: claimProblem },
+      });
+      throw new Error(claimProblem);
+    }
+
+    if (dryRun) {
+      console.log(`[release:rollback] dry-run: would promote ${targetId}`);
+      return;
+    }
+
+    const token = process.env.VERCEL_TOKEN;
+    const projectId = process.env.VERCEL_PROJECT_ID;
+    const teamId = process.env.VERCEL_ORG_ID ?? "";
+    if (!token || !projectId) {
+      throw new Error("VERCEL_TOKEN and VERCEL_PROJECT_ID are required");
+    }
+
+    const request = buildRollbackRequest(projectId, targetId, teamId);
+    const response = await fetch(request.url, {
+      method: request.method,
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(30_000),
     });
-    console.error(`[release:rollback] blocked: ${claimProblem}`);
-    process.exit(1);
-  }
+    if (!response.ok) {
+      updateState(tag, sha, {
+        rollback: { attempted: true, status: "failed", target: targetId },
+      });
+      throw new Error(`Vercel rollback failed (${response.status})`);
+    }
 
-  if (dryRun) {
-    console.log(`[release:rollback] dry-run: would promote ${targetId}`);
-    return;
-  }
-
-  const token = process.env.VERCEL_TOKEN;
-  const projectId = process.env.VERCEL_PROJECT_ID;
-  const teamId = process.env.VERCEL_ORG_ID ?? "";
-  if (!token || !projectId) {
-    console.error("[release:rollback] VERCEL_TOKEN and VERCEL_PROJECT_ID are required");
-    process.exit(1);
-  }
-
-  const request = buildRollbackRequest(projectId, targetId, teamId);
-  const response = await fetch(request.url, {
-    method: request.method,
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-  });
-  if (!response.ok) {
     updateState(tag, sha, {
-      rollback: { attempted: true, status: "failed", target: targetId },
+      rollback: { attempted: true, status: "promoted", target: targetId },
     });
-    console.error(`[release:rollback] Vercel rollback failed (${response.status})`);
-    process.exit(1);
+    console.log(`[release:rollback] promoted ${targetId}; run smoke again`);
+  } finally {
+    await fence.release();
   }
-
-  updateState(tag, sha, {
-    rollback: { attempted: true, status: "promoted", target: targetId },
-  });
-  console.log(`[release:rollback] promoted ${targetId}; run smoke again`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

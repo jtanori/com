@@ -8,6 +8,7 @@ import { emailService } from "@/modules/email/service";
 import { brandConfig } from "@/config/brand";
 import { consumeRateLimit } from "@/modules/rate-limit/service";
 import { contactFingerprint } from "./rate-limit";
+import { CONTACT_DELIVERY_LOCK_KEY } from "./delivery-lock";
 
 /**
  * Contact inbox (ISS-167, extended by ISS-127 Phase C/D).
@@ -261,25 +262,30 @@ export async function submitContactMessage(
   const acknowledgmentAttemptId = acknowledgmentEnabled(options) ? randomUUID() : null;
   const attemptStartedAt = new Date();
   // 5. Persist. This is the point of no return: the enquiry now exists.
-  const [row] = await db
-    .insert(contactMessages)
-    .values({
-      name: input.name,
-      email: input.email,
-      subject: input.subject ?? null,
-      orderNumber: input.orderNumber ?? null,
-      body: input.message,
-      status: "open",
-      notificationStatus: "pending",
-      notificationAttemptId,
-      notificationAttemptStartedAt: attemptStartedAt,
-      acknowledgmentAttemptId,
-      acknowledgmentAttemptStartedAt: acknowledgmentAttemptId ? attemptStartedAt : null,
-      acknowledgmentStatus: acknowledgmentEnabled(options) ? "pending" : "disabled",
-      consentVersion,
-      privacyAcceptedAt: new Date(),
-    })
-    .returning({ id: contactMessages.id });
+  const [row] = await db.transaction(async (tx) => {
+    // A rollback guard holds this key exclusively across its claim check and
+    // promotion, so a claim cannot appear during that handoff.
+    await tx.execute(sql`select pg_advisory_xact_lock_shared(${CONTACT_DELIVERY_LOCK_KEY})`);
+    return tx
+      .insert(contactMessages)
+      .values({
+        name: input.name,
+        email: input.email,
+        subject: input.subject ?? null,
+        orderNumber: input.orderNumber ?? null,
+        body: input.message,
+        status: "open",
+        notificationStatus: "pending",
+        notificationAttemptId,
+        notificationAttemptStartedAt: attemptStartedAt,
+        acknowledgmentAttemptId,
+        acknowledgmentAttemptStartedAt: acknowledgmentAttemptId ? attemptStartedAt : null,
+        acknowledgmentStatus: acknowledgmentEnabled(options) ? "pending" : "disabled",
+        consentVersion,
+        privacyAcceptedAt: new Date(),
+      })
+      .returning({ id: contactMessages.id });
+  });
 
   if (!row) {
     // A missing RETURNING row means the insert did not commit; surfacing the
@@ -569,6 +575,7 @@ export async function retryContactNotification(input: {
 }): Promise<"sent" | "already_notified" | "uncertain"> {
   const attemptId = randomUUID();
   const claim = await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock_shared(${CONTACT_DELIVERY_LOCK_KEY})`);
     const [row] = await tx
       .select()
       .from(contactMessages)
@@ -577,7 +584,11 @@ export async function retryContactNotification(input: {
       .limit(1);
     if (!row) throw new ContactError("not_found", "contact message not found");
     if (row.notificationStatus === "notified") return null;
-    if (row.notificationStatus !== "failed" || row.notificationAttemptId) {
+    if (
+      row.notificationStatus !== "failed" ||
+      row.notificationAttemptId ||
+      row.acknowledgmentAttemptId
+    ) {
       throw new ContactError("delivery_pending", "notification is not ready for retry");
     }
     await tx

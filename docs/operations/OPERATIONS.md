@@ -528,9 +528,11 @@ For a retained claim, do not use **Retry**. Load the intended production
 settings, verify the selected database without printing credentials, and run:
 
 ```bash
-set -a; source .env.production; set +a
-node -e 'const u = new URL(process.env.DATABASE_URL); console.log(u.host, u.pathname)'
-npm run reconcile:contact-delivery -- \
+# Node's env-file parser does not expand shell syntax, so unquoted ampersands
+# in valid URLs are preserved.
+node --env-file=.env.production -e 'const u = new URL(process.env.DATABASE_URL); console.log(u.host, u.pathname)'
+node --env-file=.env.production --conditions=react-server --import tsx \
+  scripts/reconcile-contact-delivery.ts \
   --id <contact-message-id> --actor-id <active-staff-user-id> \
   --notification <delivered|not_delivered|unchanged> \
   --acknowledgment <sent|failed|disabled|unchanged> \
@@ -538,11 +540,13 @@ npm run reconcile:contact-delivery -- \
   --confirm-provider-checked --confirm-workers-stopped
 ```
 
-The command refuses a localhost `DATABASE_URL` unless `--allow-local` is passed;
-use that only for a verified disposable database. It requires both confirmation
-flags, an active `contact:manage` actor, and at least one non-`unchanged`
-outcome. Use `unchanged` for the delivery you are leaving fenced. Omit an
-attempt-id flag only when the corresponding column is null.
+Do not source the production file with `.`/`source`: the shell interprets
+unquoted `&` and other metacharacters. The command refuses a localhost
+`DATABASE_URL` unless `--allow-local` is passed; use that only for a verified
+disposable database. It requires both confirmation flags, an active
+`contact:manage` actor, and at least one non-`unchanged` outcome. Use
+`unchanged` for the delivery you are leaving fenced. Omit an attempt-id flag
+only when the corresponding column is null.
 
 Look up the retained ids without selecting message content:
 

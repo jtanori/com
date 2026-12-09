@@ -401,6 +401,9 @@ describe("Integration: contact inbox persistence (ISS-167)", () => {
     expect(first?.notificationAttemptId).toBeNull();
     expect(first?.acknowledgmentStatus).toBe("pending");
     expect(first?.acknowledgmentAttemptId).toBe(acknowledgmentAttemptId);
+    await expect(retryContactNotification({ id: created.id!, actorUserId })).rejects.toMatchObject({
+      code: "delivery_pending",
+    });
     await expect(deleteContactMessage({ id: created.id!, actorUserId })).rejects.toMatchObject({
       code: "delivery_pending",
     });

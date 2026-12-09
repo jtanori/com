@@ -280,12 +280,24 @@ export async function runRetention(input: RunRetentionInput = {}): Promise<Reten
 
   const contactCutoff = daysAgo(now, RETENTION_POLICY.contactMessages);
   const contactRows = await database
-    .select({ id: contactMessages.id })
+    .select({
+      id: contactMessages.id,
+      notificationAttemptId: contactMessages.notificationAttemptId,
+      acknowledgmentAttemptId: contactMessages.acknowledgmentAttemptId,
+    })
     .from(contactMessages)
     .where(lt(contactMessages.createdAt, contactCutoff))
     .limit(batchSize);
+  // A retained delivery claim is the only recovery record for a send whose
+  // outcome is unknown. Deleting it would strand that outcome; staff reconcile
+  // the claim, and a later retention run can delete the expired row.
   const contactIds = contactRows
-    .filter((row) => !isHeld("contact_message", row.id))
+    .filter(
+      (row) =>
+        !isHeld("contact_message", row.id) &&
+        !row.notificationAttemptId &&
+        !row.acknowledgmentAttemptId,
+    )
     .map((row) => row.id);
   result.tables.contactMessages = {
     due: contactRows.length,
