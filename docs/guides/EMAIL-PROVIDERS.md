@@ -58,7 +58,7 @@ there is only one implementation.
 | `UNSUBSCRIBE_SECRET` | secret | production | Signs unsubscribe links. Required in production; ≥16 characters. |
 
 The release gate (`scripts/check-env-contract.ts`) blocks a production deploy
-without a delivering transport, `EMAIL_FROM` (seeded default present),
+without a delivering transport, a nonblank `EMAIL_FROM` (presence only, not sender verification),
 `CONTACT_EMAIL`, or `UNSUBSCRIBE_SECRET`. All of them are carried by
 `scripts/deploy/env-manifest.ts`, `.env.production.example`, the preflight
 `PROD_*` map, and the CI/release fixtures, so a deploy cannot satisfy the gate
@@ -138,3 +138,7 @@ Recorded here so the omissions are decisions, not accidents (ISS-127):
 - [Security](../security/SECURITY.md) — PII, rate limits, the unsubscribe
   secret.
 - [Operations](../operations/OPERATIONS.md) — runbooks for a mail outage.
+
+## Submission rate-limit proxy requirement
+
+Contact and newsletter submissions use separate normalized-email and IP buckets when an address is available, including server actions. Like the API routes, the actions read the first `X-Forwarded-For` value, falling back to `X-Real-IP`. The ingress must strip client-supplied forwarding headers and supply trusted values; otherwise IP limits can be spoofed. When neither header is present only the email bucket applies. The limiter fails open on database errors and is not an abuse-prevention guarantee.

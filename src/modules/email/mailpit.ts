@@ -80,6 +80,7 @@ export async function getMailpitMessage(id: string) {
   return (await res.json()) as {
     ID: string;
     Subject: string;
+    ReplyTo?: Array<{ Address: string }>;
     Text?: string;
     HTML?: string;
   };

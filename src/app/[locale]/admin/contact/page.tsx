@@ -1,6 +1,5 @@
 import { withListBoundary } from "../_list-boundary";
 import { PAGE_SIZE, pageNumber, paginationFooter } from "../_pagination";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { getCurrentUser } from "@/modules/auth/service";
@@ -12,6 +11,7 @@ import {
   type ContactStatus,
 } from "@/modules/contact/service";
 import { updateContactStatusAction } from "@/app/actions/contact";
+import { ContactRecoveryActions } from "./contact-recovery-actions";
 import { AdminTemplate } from "@/components/surfaces/admin/admin-template";
 import { AdminFormSection } from "@/components/surfaces/admin/admin-form-section";
 import { AdminStatusBadge } from "@/components/surfaces/admin/admin-status-badge";
@@ -29,7 +29,14 @@ export const dynamic = "force-dynamic";
 
 interface AdminContactPageProps {
   params: Promise<{ locale: string }>;
-  searchParams: Promise<{ page?: string; status?: string; updated?: string; error?: string }>;
+  searchParams: Promise<{
+    page?: string;
+    status?: string;
+    updated?: string;
+    error?: string;
+    retried?: string;
+    deleted?: string;
+  }>;
 }
 
 /**
@@ -42,7 +49,7 @@ async function AdminContactPage({ params, searchParams }: AdminContactPageProps)
   const { locale } = await params;
   const query = await searchParams;
   const page = pageNumber(query.page);
-  const { status: statusParam, updated, error } = query;
+  const { status: statusParam, updated, error, retried, deleted } = query;
 
   const t = await getTranslations({ locale, namespace: "Admin" });
 
@@ -69,7 +76,6 @@ async function AdminContactPage({ params, searchParams }: AdminContactPageProps)
   const statusLabel = (status: string) => contactStatusLabel(status, t);
 
   const errorMessage = contactErrorMessage(error, t);
-
   const transitionsFor = (status: string) => contactTransitions(status, t);
 
   return (
@@ -111,6 +117,17 @@ async function AdminContactPage({ params, searchParams }: AdminContactPageProps)
       {updated && (
         <Alert tone="success" data-testid="contact-updated">
           {t("contactUpdated")}
+        </Alert>
+      )}
+      {(retried || deleted) && (
+        <Alert tone={retried === "failed" ? "danger" : "success"} data-testid="contact-result">
+          {deleted
+            ? t("contactDeleted")
+            : retried === "failed"
+              ? t("contactRetryFailed")
+              : retried === "sent"
+                ? t("contactRetrySent")
+                : t("contactAlreadyNotified")}
         </Alert>
       )}
       {errorMessage && (
@@ -181,6 +198,17 @@ async function AdminContactPage({ params, searchParams }: AdminContactPageProps)
                 </p>
 
                 <div className="flex flex-wrap gap-2">
+                  <ContactRecoveryActions
+                    locale={locale}
+                    id={message.id}
+                    failed={message.notificationStatus === "failed"}
+                    labels={{
+                      retry: t("contactRetry"),
+                      delete: t("contactDelete"),
+                      confirm: t("contactDeleteConfirm"),
+                      confirmButton: t("contactDeleteConfirmButton"),
+                    }}
+                  />
                   {transitionsFor(message.status).map((transition) => (
                     <form key={transition.value} action={updateContactStatusAction}>
                       <input type="hidden" name="locale" value={locale} />

@@ -703,3 +703,288 @@ Secret scan (gitleaks)	pass	14s	https://github.com/jtanori/com/actions/runs/4824
 Vercel	pass	0	https://vercel.com/jaime-tanoris-projects/commerce-starter/HRqfohvquh7WV9BaGmmEc6NWbj2j
 Vercel Preview Comments	pass	0	https://vercel.com/github
 ```
+
+
+## Scope split verification attempt — 2026-12-09 (current branch off 84e4107)
+
+The prior CI and local results above predate this change and do not verify it. Full helpdesk deferred to #175; #54 remains open. Real Resend smoke remains **BLOCKED**: no production key. Integration and E2E evidence below is **not green**; no PostgreSQL/Mailpit stack or production build is configured in this checkout. `X-Forwarded-For` must be sanitized by the ingress (see EMAIL-PROVIDERS).
+
+### `npm run test:unit (initial, before extraction)`
+
+exit 1; contact page exceeded the 250-line ceiling; corrected by extracting recovery controls
+
+```text
+ ✓ tests/unit/smoke.test.ts (1 test) 0ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/unit/surfaces/palette-gate.test.ts > AC-07 — no admin page over 250 lines without extraction > keeps every owned admin/account page under the ceiling
+AssertionError: extract a surface/organism instead of growing the file:
+src/app/[locale]/admin/contact/page.tsx: 267 lines: expected [ { …(2) } ] to deeply equal []
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- [][39m
+[31m+ [[39m
+[31m+   {[39m
+[31m+     "file": "src/app/[locale]/admin/contact/page.tsx",[39m
+[31m+     "lines": 267,[39m
+[31m+   },[39m
+[31m+ ][39m
+
+ ❯ tests/unit/surfaces/palette-gate.test.ts:122:7
+    120|         .map((entry) => `${entry.file}: ${entry.lines} lines`)
+    121|         .join("\n")}`,
+    122|     ).toEqual([]);
+       |       ^
+    123|   });
+    124| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 123 passed (124)
+      Tests  1 failed | 1517 passed (1518)
+   Start at  17:48:59
+   Duration  7.41s (transform 2.17s, setup 144ms, collect 4.36s, tests 1.67s, environment 3ms, prepare 204ms)
+
+```
+
+### `npm run test:unit (after extraction)`
+
+exit 0
+
+```text
+ ✓ tests/unit/postgres-js-url.test.ts (3 tests) 1ms
+ ✓ tests/unit/db-client-options.test.ts (3 tests) 1ms
+ ✓ tests/unit/privacy-retention-policy.test.ts (2 tests) 1ms
+ ✓ tests/unit/storage.test.ts (1 test) 2ms
+ ✓ tests/unit/smoke.test.ts (1 test) 0ms
+ ✓ tests/unit/jobs.test.ts (1 test) 0ms
+
+ Test Files  124 passed (124)
+      Tests  1518 passed (1518)
+   Start at  17:49:40
+   Duration  8.01s (transform 2.42s, setup 152ms, collect 3.94s, tests 2.60s, environment 4ms, prepare 220ms)
+
+```
+
+### `npm run typecheck`
+
+exit 0
+
+```text
+
+> commerce-starter@0.1.0 typecheck
+> tsc --noEmit
+
+```
+
+### `npm run lint`
+
+exit 0 (before final test-only additions)
+
+```text
+
+> commerce-starter@0.1.0 lint
+> bash scripts/lint.sh
+
+```
+
+### `npx vitest run tests/integration/newsletter-lifecycle.test.ts tests/integration/contact-inbox.test.ts tests/integration/contact-rate-limit.test.ts tests/integration/email.test.ts`
+
+timed out after 180s; interrupted: database queries failed and Mailpit unavailable; no valid integration result
+
+```text
+   × Integration: unsubscribe flow (ISS-127 AC-06) > reports not_found for an address that was never subscribed, as a success 206ms
+     → expected 'error' to be 'not_found' // Object.is equality
+   × Integration: unsubscribe flow (ISS-127 AC-06) > rejects a tampered or expired token without touching any row 2063ms
+     → Failed query: select "id", "email", "source", "status", "consent_version", "subscribed_at", "unsubscribed_at", "created_at", "updated_at" from "newsletter_subscribers" where "newsletter_subscribers"."email" = $1
+params: tamper-1796838324470-s73mfk@lifecycle-1796838324470-s73mfk.test
+   × Integration: welcome email (ISS-127 AC-06/AC-08) > renders a visible, working unsubscribe link and sends no List-Unsubscribe header 4740ms
+     → expected 'failed' to be 'sent' // Object.is equality
+   × Integration: welcome email (ISS-127 AC-06/AC-08) > renders Spanish copy for es-MX, with the locale in the link 6711ms
+     → expected 'failed' to be 'sent' // Object.is equality
+   ✓ Integration: welcome email (ISS-127 AC-06/AC-08) > refuses to build a link when the deployment cannot sign one (production fail-closed) 1ms
+   × Integration: admin list and export read the lifecycle (ISS-127 AC-07) > lists both statuses with timestamps and consent versions 6597ms
+     → Failed query: select "id", "email", "source", "status", "consent_version", "subscribed_at", "unsubscribed_at", "created_at", "updated_at" from "newsletter_subscribers" where ("newsletter_subscribers"."status" = $1 and lower("newsletter_subscribers"."email") like $2) order by "newsletter_subscribers"."created_at" desc, "newsletter_subscribers"."id" desc limit $3
+params: subscribed,%1796838324470-s73mfk%,500
+   × Integration: admin list and export read the lifecycle (ISS-127 AC-07) > exports the same rows the list shows, in the seven-column audit shape 8570ms
+     → Failed query: select "id", "email", "source", "status", "consent_version", "subscribed_at", "unsubscribed_at", "created_at", "updated_at" from "newsletter_subscribers" where ("newsletter_subscribers"."status" = $1 and lower("newsletter_subscribers"."email") like $2) order by "newsletter_subscribers"."created_at" desc, "newsletter_subscribers"."id" desc
+params: subscribed,%export-1796838324470-s73mfk@lifecycle-1796838324470-s73mfk.test%
+   × Integration: admin list and export read the lifecycle (ISS-127 AC-07) > excludes spam-shaped rows from the CSV when filtering by status 6063ms
+     → Failed query: select "id", "email", "source", "status", "consent_version", "subscribed_at", "unsubscribed_at", "created_at", "updated_at" from "newsletter_subscribers" where ("newsletter_subscribers"."status" = $1 and lower("newsletter_subscribers"."email") like $2) order by "newsletter_subscribers"."created_at" desc, "newsletter_subscribers"."id" desc
+params: unsubscribed,%1796838324470-s73mfk%
+   × Integration: admin list and export read the lifecycle (ISS-127 AC-07) > counts per status for the filter bar 4ms
+     → Failed query: select "status", count(*)::int from "newsletter_subscribers" group by "newsletter_subscribers"."status"
+params:
+   × Integration: the limiter applies to the newsletter too (ISS-127 AC-12) > rate limits repeated signups sharing a fingerprint 20009ms
+     → Test timed out in 20000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/integration/contact-inbox.test.ts (8 tests | 8 failed) 44776ms
+   × Integration: contact inbox persistence (ISS-167) > persists the message first and records a failed notification without losing it 3812ms
+     → Failed query: delete from "rate_limit_buckets" where "rate_limit_buckets"."key" like $1
+params: contact:%
+   × Integration: contact inbox persistence (ISS-167) > retries a persisted failed notification and audits the outcome 5014ms
+     → Failed query: delete from "rate_limit_buckets" where "rate_limit_buckets"."key" like $1
+params: contact:%
+   × Integration: contact inbox persistence (ISS-167) > rejects an invalid submission before writing anything 6559ms
+     → Failed query: delete from "rate_limit_buckets" where "rate_limit_buckets"."key" like $1
+params: contact:%
+   × Integration: contact inbox persistence (ISS-167) > drops honeypot submissions without writing a row 496ms
+     → Failed query: delete from "rate_limit_buckets" where "rate_limit_buckets"."key" like $1
+params: contact:%
+   × Integration: contact inbox persistence (ISS-167) > rate limits a flood so spam cannot reach the admin list 7132ms
+     → Failed query: delete from "rate_limit_buckets" where "rate_limit_buckets"."key" like $1
+params: contact:%
+   × Integration: contact inbox persistence (ISS-167) > keeps spam out of the default list and counts it separately 11431ms
+     → Failed query: delete from "rate_limit_buckets" where "rate_limit_buckets"."key" like $1
+params: contact:%
+   × Integration: contact inbox persistence (ISS-167) > enforces the state machine, writes an audit row, and refuses illegal jumps 557ms
+     → Failed query: delete from "rate_limit_buckets" where "rate_limit_buckets"."key" like $1
+params: contact:%
+   × Integration: contact inbox persistence (ISS-167) > is reachable through the server action and reports the real outcome (not always success) 5809ms
+     → Failed query: delete from "rate_limit_buckets" where "rate_limit_buckets"."key" like $1
+params: contact:%
+```
+
+### `npx playwright test tests/e2e/contact-admin.spec.ts tests/e2e/newsletter-unsubscribe.spec.ts`
+
+exit 1: production build absent; browser tests did not start
+
+```text
+[WebServer] Error: Could not find a production build in the '.next' directory. Try building your app with 'next build' before starting the production server. https://nextjs.org/docs/messages/production-start-no-build-id
+[WebServer]     at setupFsCheck (/home/user/com/node_modules/next/dist/server/lib/router-utils/filesystem.js:264:19)
+[WebServer]     at async initialize (/home/user/com/node_modules/next/dist/server/lib/router-server.js:152:23)
+[WebServer]     at async Server.<anonymous> (/home/user/com/node_modules/next/dist/server/lib/start-server.js:436:36)
+Error: Process from config.webServer was not able to start. Exit code: 1
+
+```
+
+### `RELEASE_AUDIT_SKIP_VERIFY=1 bash scripts/release-audit.sh`
+
+exit 1: production environment and database absent
+
+```text
+== Release audit: Environment contract ==
+[FAIL] database-url (block): DATABASE_URL is missing
+[FAIL] database-verified-tls (block): Both database URLs must use hostname TLS with sslmode=verify-full and sslrootcert=system; insecure overrides are not allowed
+[FAIL] database-role-separation (block): Distinct explicitly configured runtime and migration database usernames are required
+[FAIL] database-direct-endpoint (block): A direct, non-pooled migration endpoint is required
+[FAIL] public-app-url (block): NEXT_PUBLIC_APP_URL (or APP_URL) is missing
+[SKIP] stripe-webhook-secret (block): Stripe is not enabled (STRIPE_SECRET_KEY unset)
+[SKIP] conekta-webhook-secret (block): Conekta is not enabled (CONEKTA_PRIVATE_KEY unset)
+[FAIL] cron-secret (block): CRON_SECRET is missing
+[PASS] maintenance-mode (warn): MAINTENANCE_MODE is off (default)
+[FAIL] s3-credentials (block): S3_ACCESS_KEY_ID/S3_SECRET_ACCESS_KEY are missing
+[FAIL] email-transport (block): EMAIL_PROVIDER unset and RESEND_API_KEY empty: production has no way to deliver email
+[FAIL] email-from (block): EMAIL_FROM is required in production
+[FAIL] contact-email (block): CONTACT_EMAIL is required in production: contact-form notifications and the acknowledgement's Reply-To have no destination without it
+[FAIL] unsubscribe-secret (block): UNSUBSCRIBE_SECRET is required in production: without it no signed unsubscribe link can be issued (ISS-127 AC-06)
+[WARN] llm-config (warn): LLM_API_KEY is unset; AI deliverables fall back to deterministic output
+[WARN] analytics (warn): No analytics/monitoring key is configured (optional)
+Environment contract: FAILED
+== Release audit: Security smoke ==
+[PASS] log-hygiene (block): No console output references secrets
+[PASS] openai-boundary (block): OPENAI_* env access stays in llm-config.ts
+[PASS] committed-credentials (block): No credential files are tracked
+[PASS] localhost-config (block): No localhost service URLs in src/config
+Security smoke: passed
+== Release audit: Migration safety ==
+[PASS] migration-journal (block): 17 journal entries match their SQL + snapshot files
+[PASS] migration-phase (block): Every non-legacy migration declares expand or contract
+[PASS] migration-destructive-ops (block): No unphased destructive/blocking statements
+[FAIL] migration-applied (block): DATABASE_URL_UNPOOLED (or DATABASE_URL) is required to verify applied migrations
+Migration safety: FAILED
+== Release audit: Verification debt ==
+[PASS] verification-debt (block): No open verification-debt rows
+Verification debt: passed
+== Release audit: Legal compliance ==
+[FAIL] legal-database-url (block): Explicit direct database URL required (DATABASE_URL_UNPOOLED preferred)
+Legal compliance: FAILED
+Release audit FAILED; see reports/release-audit.md
+```
+
+### `npx tsx scripts/sync-issue-plans.ts ISS-127 --dry-run`
+
+exit 1: script does not exist in this checkout; direct GitHub issue update also failed with HTTP 403 (Resource not accessible by integration); issue #54 remains unamended on GitHub
+
+```text
+    at #cachedDefaultResolve (node:internal/modules/esm/loader:747:20)
+    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:783:38)
+    at nextStep (node:internal/modules/customization_hooks:189:26)
+    at resolveBaseSync (file:///home/user/com/node_modules/tsx/dist/register-nyXW-TH3.mjs:2:11092)
+    at resolveDirectorySync (file:///home/user/com/node_modules/tsx/dist/register-nyXW-TH3.mjs:2:12398)
+    at resolveTsPathsSync (file:///home/user/com/node_modules/tsx/dist/register-nyXW-TH3.mjs:2:13605)
+    at resolve (file:///home/user/com/node_modules/tsx/dist/register-nyXW-TH3.mjs:2:16832) {
+  code: 'ERR_MODULE_NOT_FOUND',
+  url: 'file:///home/user/com/scripts/sync-issue-plans.ts'
+}
+
+Node.js v22.22.3
+```
+
+
+### GitHub tracker update
+
+`gh issue create` succeeded: https://github.com/jtanori/com/issues/175. Both `gh issue edit 54 --body-file ...` and a REST PATCH failed with `Resource not accessible by integration` (HTTP 403); commenting on #54 failed as well. The spec on this branch is amended, but #54 itself is **not** yet synced. Do not close it until its body is amended and remaining evidence is green.
+
+### Additional verification after fixes
+
+- `bash scripts/verify.sh` first stopped at the design-system gate due to a new raw-input finding. The inputs were replaced with `NativeHiddenInput`; `npm run audit:design-system -- --error` then passed (0 new errors, 1 existing warning).
+- The second `bash scripts/verify.sh` attempt timed out after 120 seconds during integration tests, which reported database query failures. It is not a pass. Typecheck, lint, catalog, design-system and unit gates had run before integration; full verification requires a configured stack.
+- Final `npm run test:unit`: 124 files, 1518 tests passed. Final `npm run typecheck`: passed.
+
+## Sandbox toolchain verification — 2026-12-09
+
+Using `docs/guides/SANDBOX-TOOLCHAINS.md`: disposable PostgreSQL **16.16** from `@embedded-postgres/linux-x64@16.16.0-beta.19`, UTF-8, loopback port 5433; all 17 migrations and the application/demo/legal seeds applied. Two databases (`iss127_test` and `commerce`) were created in this disposable cluster; the latter matches the full suite's DB-name assertion. Mailpit HTTP and S3 are the documented local **stubs**, not real Mailpit/MinIO; Chromium 158.0.8127.0 is the npm fallback. Production build uses CI-style test-only fixtures and the Mailpit production override. No real production services or provider secrets were used.
+
+The initial focused integration run had two failures: an invalid ESM spy in the action test (fixed by mocking request headers), and Reply-To absent from the Mailpit stub. The first full integration run also found missing mocks for newly rendered actions and newsletter tests without request headers; those harnesses were fixed. Its DB-name failure was due to the disposable database name, corrected by creating the expected local database.
+
+- Focused integration (`newsletter-lifecycle`, `contact-inbox`, `contact-rate-limit`): **34 passed** on PostgreSQL 16.16 and the email stub, including forced notification failure then successful retry.
+- Full integration (`npm run test:integration`): **360 passed, 1 failed**. `tests/integration/email.test.ts` failed its ReplyTo assertion because the stub drops the field. This is not a real Mailpit run and does not satisfy AC-02.
+- `npm run build`: passed with sandbox test fixtures.
+- `LD_LIBRARY_PATH=/tmp/iss127-libs/lib npx playwright test --config=playwright.local.config.ts tests/e2e/contact-admin.spec.ts tests/e2e/newsletter-unsubscribe.spec.ts`: **7 passed**, using the production build and stubs. Confirmed-delete was exercised; retry UI was conditional and not exercised on this successful-email run.
+- `npm run typecheck`, `npm run lint`: passed; `npm run test:unit`: **1518 passed**.
+- `RELEASE_AUDIT_SKIP_VERIFY=1 bash scripts/release-audit.sh` with sandbox fixtures: **exit 1**, correctly rejecting localhost database/app URL and missing production TLS/role separation; migration checks passed. Legal seed is placeholder data, not live legal compliance evidence.
+- Real Mailpit Reply-To, real Resend smoke, production release audit and GitHub issue #54 body sync remain outstanding. The stub and Chromium fallback are not CI-parity evidence.
+
+```text
+[32m- Expected:[39m
+"reply-to@example.test"
+
+[31m+ Received:[39m
+undefined
+
+ ❯ tests/integration/email.test.ts:32:41
+     30|     expect(received.To[0].Address).toBe(testRecipient);
+     31|     const full = await getMailpitMessage(received.ID);
+     32|     expect(full?.ReplyTo?.[0]?.Address).toBe("reply-to@example.test");
+       |                                         ^
+     33|   });
+     34| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 62 passed (63)
+      Tests  1 failed | 360 passed (361)
+   Start at  18:00:09
+   Duration  26.45s (transform 2.04s, setup 87ms, collect 3.72s, tests 21.84s, environment 2ms, prepare 232ms)
+
+```
+
+```text
+Running 7 tests using 1 worker
+
+  ✓  1 [chromium] › tests/e2e/contact-admin.spec.ts:24:3 › Contact inbox (ISS-167) › submitting the contact form persists the enquiry and it reaches the admin inbox (2.5s)
+  ✓  2 [chromium] › tests/e2e/contact-admin.spec.ts:81:3 › Contact inbox (ISS-167) › honeypot submissions are dropped silently and never stored (1.4s)
+  ✓  3 [chromium] › tests/e2e/newsletter-unsubscribe.spec.ts:29:3 › Newsletter unsubscribe (ISS-127) › GET shows a masked confirmation without mutating; POST is idempotent (1.1s)
+  ✓  4 [chromium] › tests/e2e/newsletter-unsubscribe.spec.ts:80:3 › Newsletter unsubscribe (ISS-127) › reports an address that was never subscribed as nothing to do (435ms)
+  ✓  5 [chromium] › tests/e2e/newsletter-unsubscribe.spec.ts:91:3 › Newsletter unsubscribe (ISS-127) › rejects a tampered token with its own explanation (254ms)
+  ✓  6 [chromium] › tests/e2e/newsletter-unsubscribe.spec.ts:103:3 › Newsletter unsubscribe (ISS-127) › explains an expired link instead of failing silently (262ms)
+  ✓  7 [chromium] › tests/e2e/newsletter-unsubscribe.spec.ts:119:3 › Newsletter unsubscribe (ISS-127) › is not indexable (64ms)
+
+  7 passed (6.8s)
+```

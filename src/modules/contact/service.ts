@@ -245,12 +245,13 @@ export async function submitContactMessage(
   // 4. Rate limit before writing so a flood cannot grow the table. The counter
   //    is shared across instances; a limiter outage fails open because a spam
   //    control must not take the contact form down.
-  const limit = await consumeRateLimit(
-    "contact",
-    contactFingerprint({ ip: options.ip, email: input.email }),
-  );
-  if (limit && !limit.allowed) {
-    return { status: "dropped", retryAfterMs: limit.retryAfterMs };
+  const fingerprints = [contactFingerprint({ email: input.email })];
+  if (options.ip?.trim()) fingerprints.push(contactFingerprint({ ip: options.ip }));
+  for (const fingerprint of fingerprints) {
+    const limit = await consumeRateLimit("contact", fingerprint);
+    if (limit && !limit.allowed) {
+      return { status: "dropped", retryAfterMs: limit.retryAfterMs };
+    }
   }
 
   // 5. Persist. This is the point of no return: the enquiry now exists.

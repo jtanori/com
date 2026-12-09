@@ -333,7 +333,17 @@ export function checkEnvContract(env: EnvMap = process.env): AuditCheck[] {
   // for contact enquiries. These are blocks, not warnings: a production deploy
   // whose contact form has nowhere to send (or whose sender is unverified) is
   // exactly the silent failure this issue exists to remove. `EMAIL_FROM` is
-  // checked by `REQUIRED_VARS` above; the other two are new here.
+  // checked here alongside the contact destination.
+  checks.push(
+    check(
+      "email-from",
+      "block",
+      present(env, "EMAIL_FROM") ? "pass" : "fail",
+      present(env, "EMAIL_FROM")
+        ? "EMAIL_FROM is set (sender verification must be checked separately)"
+        : "EMAIL_FROM is required in production",
+    ),
+  );
   if (!present(env, "CONTACT_EMAIL")) {
     checks.push(
       check(

@@ -63,7 +63,7 @@
 - **Verification Strategy:** Real PostgreSQL integration for legal/owner/contact flows, Mailpit
   integration for email, Neon branch smoke for runtime/migrations, release-audit fixtures, and
   CI six-gate runs.
-- **Tracker:** [EPIC-012](epics/EPIC-012-legal-compliance-and-communications.md)
+- **Tracker:** EPIC-012 (tracked here; no separate epic file)
 - **ADR:** [ADR-032](../adr/ADR-032-legal-data-model-owner-governance.md) (Proposed)
 
 - **ISS-125 status:** Verification — migration 0007, DB-backed legal reads/base
@@ -71,16 +71,7 @@
   locally; [PR #68](https://github.com/jtanori/com/pull/68) CI run 47465290149
   passes all gates/browser checks; review/merge pending. Evidence:
   [`reports/ISS-125-VERIFICATION.md`](../../reports/ISS-125-VERIFICATION.md).
-- **ISS-127 status:** Verification — Resend/Mailpit provider contract, newsletter
-  lifecycle (migration 0012 expand + backfill), signed stateless unsubscribe
-  links, contact consent + acknowledgment, and the DB-backed rate limiter are
-  implemented and covered by unit, integration, and E2E tests; the release gate
-  now requires `RESEND_API_KEY`, `EMAIL_FROM`, `CONTACT_EMAIL`, and
-  `UNSUBSCRIBE_SECRET` in production. A live Resend send is **BLOCKED** in the
-  sandbox (no production key); everything else is verified locally. Evidence:
-  [`reports/ISS-127-LOCAL-EVIDENCE.md`](../../reports/ISS-127-LOCAL-EVIDENCE.md).
-  Phase D (consent audit across every collection point) stays blocked on the
-  ISS-131 policy decisions.
+- **ISS-127 status:** In progress — provider selection, newsletter lifecycle, contact/newsletter consent, and persist-first inbox core are implemented. The full helpdesk originally specified in AC-09/10 is deferred to [#175](https://github.com/jtanori/com/issues/175). Remaining gaps and verification are tracked in [ISS-127](issues/ISS-127-resend-email-newsletter-and-contact-inbox.md); real Resend smoke remains blocked without a key.
 - ISS-126 remains implementation work; this is not a claim that EPIC-012 is Done.
 
 ## EPIC-013: Operational Maturity & Hardening (audit-derived)

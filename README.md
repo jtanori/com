@@ -267,7 +267,7 @@ acceptance even if legal readiness later fails; only a new order (including a
 cancelled retry) resolves current readiness. Mandatory acceptance/input validation
 still runs first. Policy links are separate from checkbox labels.
 Demo IDs carry `demo:` and are not live consent.
-Contact/newsletter communications and their consent remain ISS-127.
+Contact/newsletter consent and the persist-first inbox core are implemented under ISS-127; the full helpdesk is deferred to #175.
 
 ```bash
 npx tsx scripts/check-legal-compliance.ts --report reports/legal-compliance.md
@@ -410,7 +410,7 @@ Metadata contract details: `docs/specs/PAGES_SPEC.md` §6.
 
 Local ports are deliberately offset from defaults (`5433`, `1026/8026`, `9002/9003`) so this project can coexist with other local Docker stacks. If you change them, update `docker-compose.yml`, `.env.example` (and `.env.local`), and `scripts/doctor.sh` together.
 
-Emails sent locally are captured by Mailpit — nothing leaves your machine. In production the transport is Resend and the release gate refuses to deploy without a delivering provider, a verified sender, `CONTACT_EMAIL`, and `UNSUBSCRIBE_SECRET` (ISS-127, ADR-036;
+Emails sent locally are captured by Mailpit — nothing leaves your machine. In production the transport is Resend and the release gate refuses to deploy without a delivering provider, a nonblank `EMAIL_FROM`, `CONTACT_EMAIL`, and `UNSUBSCRIBE_SECRET`; sender verification must be checked separately (ISS-127, ADR-036;
 
 see [docs/guides/EMAIL-PROVIDERS.md](docs/guides/EMAIL-PROVIDERS.md)).
 

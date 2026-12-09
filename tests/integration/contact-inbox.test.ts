@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq, inArray, like } from "drizzle-orm";
 import { db } from "@/infrastructure/db/client";
 import {
@@ -13,10 +13,18 @@ import {
   deleteContactMessage,
   getContactMessage,
   listContactMessages,
+  retryContactNotification,
   submitContactMessage,
   updateContactMessageStatus,
 } from "@/modules/contact/service";
+import { emailService } from "@/modules/email/service";
 import { CONTACT_CONSENT_VERSION } from "@/modules/contact/consent-version";
+
+// Server actions need a Next request context; preserve other header APIs for shared suites.
+vi.mock("next/headers", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/headers")>()),
+  headers: async () => new Headers({ "x-real-ip": "198.51.100.99" }),
+}));
 
 /**
  * ISS-167 integration slice, against the real PostgreSQL stack (embedded
@@ -78,6 +86,8 @@ describe("Integration: contact inbox persistence (ISS-167)", () => {
     consentVersion: CONTACT_CONSENT_VERSION,
   });
 
+  afterEach(() => vi.restoreAllMocks());
+
   beforeEach(async () => {
     submission = 0;
     // Clear the buckets this suite created (keys are hashed, so the scope
@@ -108,6 +118,34 @@ describe("Integration: contact inbox persistence (ISS-167)", () => {
     if (result.status === "stored_notification_failed") {
       // A failed send is diagnosable, not silent.
       expect(stored!.notificationError).toBeTruthy();
+    }
+  });
+
+  it("retries a persisted failed notification and audits the outcome", async () => {
+    const send = vi.spyOn(emailService, "send");
+    try {
+      send.mockRejectedValueOnce(new Error("simulated outage"));
+      send.mockResolvedValue({ success: true, id: "test-id", provider: "mailpit" });
+      const created = await submitContactMessage(
+        { ...base, email: `retry-${stamp}@${domain}` },
+        submissionOptions(),
+      );
+      expect(created.status).toBe("stored_notification_failed");
+      expect((await getContactMessage(created.id!))?.notificationStatus).toBe("failed");
+      expect(
+        await retryContactNotification({ id: created.id!, actorUserId: await staffUserId() }),
+      ).toBe("sent");
+      expect((await getContactMessage(created.id!))?.notificationStatus).toBe("notified");
+      const audit = await db
+        .select()
+        .from(adminAuditLog)
+        .where(eq(adminAuditLog.entityId, created.id!));
+      expect(audit.some((row) => row.action === "contact.message.notification_retry")).toBe(true);
+      expect(
+        await retryContactNotification({ id: created.id!, actorUserId: await staffUserId() }),
+      ).toBe("already_notified");
+    } finally {
+      send.mockRestore();
     }
   });
 
@@ -154,6 +192,46 @@ describe("Integration: contact inbox persistence (ISS-167)", () => {
       .from(contactMessages)
       .where(eq(contactMessages.email, flooder));
     expect(written).toHaveLength(5);
+  });
+
+  it("limits independently by IP and normalized email", async () => {
+    const send = vi
+      .spyOn(emailService, "send")
+      .mockResolvedValue({ success: true, id: "test-id", provider: "mailpit" });
+    try {
+      for (let n = 0; n < 5; n++) {
+        const result = await submitContactMessage(
+          { ...base, email: `case-${stamp}@${domain}` },
+          { ...submissionOptions(), ip: `198.51.100.${n + 20}` },
+        );
+        expect(result.status).toBe("stored");
+      }
+      expect(
+        (
+          await submitContactMessage(
+            { ...base, email: `CASE-${stamp}@${domain}` },
+            { ...submissionOptions(), ip: "198.51.100.99" },
+          )
+        ).status,
+      ).toBe("dropped");
+      for (let n = 0; n < 5; n++) {
+        const result = await submitContactMessage(
+          { ...base, email: `unique-${n}-${stamp}@${domain}` },
+          { ...submissionOptions(), ip: "203.0.113.3" },
+        );
+        expect(result.status).toBe("stored");
+      }
+      expect(
+        (
+          await submitContactMessage(
+            { ...base, email: `extra-${stamp}@${domain}` },
+            { ...submissionOptions(), ip: "203.0.113.3" },
+          )
+        ).status,
+      ).toBe("dropped");
+    } finally {
+      send.mockRestore();
+    }
   });
 
   it("keeps spam out of the default list and counts it separately", async () => {
