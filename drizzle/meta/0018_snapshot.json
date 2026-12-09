@@ -1,5 +1,5 @@
 {
-  "id": "17751973-dec2-4438-af2f-ca28a7f4aa7e",
+  "id": "a62ba7c1-f475-4ee8-8e96-4eaad5575be6",
   "prevId": "9532c04a-c6f4-4ae7-9ca7-b8c89b7d7304",
   "version": "7",
   "dialect": "postgresql",
@@ -1521,18 +1521,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "notification_attempt_id": {
-          "name": "notification_attempt_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "notification_attempt_started_at": {
-          "name": "notification_attempt_started_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "notified_at": {
           "name": "notified_at",
           "type": "timestamp with time zone",
@@ -1557,18 +1545,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'pending'"
-        },
-        "acknowledgment_attempt_id": {
-          "name": "acknowledgment_attempt_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "acknowledgment_attempt_started_at": {
-          "name": "acknowledgment_attempt_started_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
         },
         "acknowledgment_sent_at": {
           "name": "acknowledgment_sent_at",
