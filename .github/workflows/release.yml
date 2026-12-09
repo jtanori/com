@@ -101,6 +101,14 @@ jobs:
             echo "RELEASE_TAG=$TAG"
             echo "RELEASE_SHA=$SHA"
             echo "RELEASE_PRERELEASE=$PRE"
+            # A published non-prerelease release (or a manual production
+            # dispatch) is a public launch. The env contract then refuses a
+            # Mailpit override that captures customer mail.
+            if [ "$PRE" = "true" ]; then
+              echo "PUBLIC_LAUNCH=false"
+            else
+              echo "PUBLIC_LAUNCH=true"
+            fi
           } >> "$GITHUB_ENV"
 
       - name: Checkout exact release SHA

@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { eq, inArray, like } from "drizzle-orm";
+import { eq, inArray, like, sql } from "drizzle-orm";
 import { db } from "@/infrastructure/db/client";
 import {
   adminAuditLog,
@@ -221,13 +221,32 @@ describe("Integration: contact inbox persistence (ISS-167)", () => {
     });
     const actorUserId = await staffUserId();
     const retry = retryContactNotification({ id: created.id!, actorUserId });
+    const bounded = <T>(promise: Promise<T>, ms: number, message: string): Promise<T> => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(message)), ms);
+      });
+      return Promise.race([promise, timeout]).finally(() => {
+        if (timer) clearTimeout(timer);
+      });
+    };
+    let probe: Promise<unknown> | undefined;
     try {
-      await startedPromise;
-      // A second DB operation must complete before the provider is released.
-      await db
+      // Observe an early retry rejection instead of waiting forever for a send
+      // that will never start. The rejection is always handled to avoid an
+      // unhandled rejection if the send starts first.
+      const earlyFailure = retry.then(
+        () => null,
+        (error: unknown) => ({ error }),
+      );
+      const settledFirst = await Promise.race([startedPromise.then(() => null), earlyFailure]);
+      if (settledFirst) throw settledFirst.error;
+      // A second DB operation must complete while the provider call is gated.
+      probe = db
         .update(contactMessages)
         .set({ notificationAttemptStartedAt: new Date(Date.now() - 31 * 60 * 1000) })
         .where(eq(contactMessages.id, created.id!));
+      await bounded(probe, 10_000, "database probe did not complete while the send was gated");
       const claimed = await getContactMessage(created.id!);
       expect(claimed?.notificationAttemptId).toBeTruthy();
       await expect(
@@ -250,9 +269,101 @@ describe("Integration: contact inbox persistence (ISS-167)", () => {
       });
     } finally {
       release();
+      // Open the gate first, then let the retry and any probe settle so no
+      // database or provider work is left behind after the test.
+      await (probe
+        ? Promise.allSettled([
+            retry,
+            bounded(probe, 10_000, "database probe did not settle after release"),
+          ])
+        : Promise.allSettled([retry]));
     }
     expect(await retry).toBe("uncertain");
     expect((await getContactMessage(created.id!))?.notificationStatus).toBe("failed");
+  });
+
+  it("returns uncertain when retry finalization fails after the provider accepts", async () => {
+    const send = vi
+      .spyOn(emailService, "send")
+      .mockResolvedValue({ success: true, id: "test-id", provider: "mailpit" });
+    const created = await submitContactMessage(
+      { ...base, email: `finalize-${stamp}@${domain}` },
+      submissionOptions(),
+    );
+    await db
+      .update(contactMessages)
+      .set({ notificationStatus: "failed" })
+      .where(eq(contactMessages.id, created.id!));
+    send.mockClear();
+    await db.execute(sql`drop trigger if exists test_fail_retry_audit on admin_audit_log`);
+    await db.execute(sql`drop function if exists test_fail_retry_audit()`);
+    await db.execute(sql`
+      create function test_fail_retry_audit() returns trigger as $$
+      begin
+        if new.action = 'contact.message.notification_retry' then
+          raise exception 'simulated finalization failure';
+        end if;
+        return new;
+      end;
+      $$ language plpgsql
+    `);
+    await db.execute(sql`
+      create trigger test_fail_retry_audit before insert on admin_audit_log
+      for each row execute function test_fail_retry_audit()
+    `);
+    try {
+      expect(
+        await retryContactNotification({ id: created.id!, actorUserId: await staffUserId() }),
+      ).toBe("uncertain");
+    } finally {
+      await db.execute(sql`drop trigger if exists test_fail_retry_audit on admin_audit_log`);
+      await db.execute(sql`drop function if exists test_fail_retry_audit()`);
+    }
+    expect(send).toHaveBeenCalledTimes(1);
+    const row = await getContactMessage(created.id!);
+    expect(row?.notificationStatus).toBe("failed");
+    expect(row?.notificationAttemptId).toBeTruthy();
+  });
+
+  it("reconciles a legacy pre-consent pending acknowledgment without an outcome", async () => {
+    const created = await submitContactMessage(
+      { ...base, email: `legacy-${stamp}@${domain}` },
+      submissionOptions(),
+    );
+    const actorUserId = await staffUserId();
+    await db
+      .update(contactMessages)
+      .set({
+        notificationStatus: "pending",
+        notificationAttemptId: null,
+        notificationAttemptStartedAt: null,
+        acknowledgmentStatus: "pending",
+        acknowledgmentAttemptId: null,
+        acknowledgmentAttemptStartedAt: null,
+        consentVersion: null,
+        privacyAcceptedAt: null,
+        createdAt: new Date(Date.now() - 31 * 60 * 1000),
+      })
+      .where(eq(contactMessages.id, created.id!));
+    await reconcileContactDelivery({
+      id: created.id!,
+      actorUserId,
+      attemptId: null,
+      acknowledgmentAttemptId: null,
+      notification: "not_delivered",
+      acknowledgment: "unchanged",
+    });
+    const row = await getContactMessage(created.id!);
+    expect(row?.notificationStatus).toBe("failed");
+    expect(row?.acknowledgmentStatus).toBe("pending");
+    expect(row?.notificationAttemptId).toBeNull();
+    const audit = await db
+      .select()
+      .from(adminAuditLog)
+      .where(eq(adminAuditLog.entityId, created.id!));
+    expect(audit.some((entry) => entry.action === "contact.message.delivery_reconciled")).toBe(
+      true,
+    );
   });
 
   it("rejects deletion while delivery is pending and rolls back deletion if audit fails", async () => {

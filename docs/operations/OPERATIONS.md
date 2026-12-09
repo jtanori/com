@@ -517,6 +517,24 @@ while initial notification or acknowledgement is pending. A process crash can
 leave a row pending; use the audited reconciliation command after provider
 investigation and worker quiescence before clearing the state.
 
+For a retained claim (the provider may have accepted a send), do not use
+**Retry**. After checking the provider and stopping stale workers, run:
+
+```bash
+npm run reconcile:contact-delivery -- \
+  --id <contact-message-id> --actor-id <active-staff-user-id> \
+  --notification <delivered|not_delivered|unchanged> \
+  --acknowledgment <sent|failed|disabled|unchanged> \
+  [--attempt-id <uuid>] [--acknowledgment-attempt-id <uuid>] \
+  --confirm-provider-checked --confirm-workers-stopped
+```
+
+The command locks the row, requires the supplied attempt ids to match the
+retained claims, requires the attempt to be at least 30 minutes old, and writes
+one `admin_audit_log` row. It records ids and statuses only, never message
+content. A stale timestamp is not proof that no send occurred: if provider
+investigation is inconclusive, leave the claim in place and keep it pending.
+
 ### "Someone wants to unsubscribe but has no link"
 
 Re-send a welcome email by having them sign up again (a re-subscribe also clears

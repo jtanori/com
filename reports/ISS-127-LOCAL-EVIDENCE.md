@@ -1029,3 +1029,41 @@ lint`, `npm run typecheck`, and `git diff --check` passed. The pending/unknown
 inbox label was added for both locales and the page line-budget test passed.
 These results still do not enable the reconciliation command or establish
 production environment parity.
+
+## Takeover verification — 2026-12-09 (real local stack)
+
+Disposable database `commerce_iss127_test` on the local Docker PostgreSQL 16
+(port 5433), real Mailpit on 8026, real MinIO on 9002. Migrations were applied
+from an empty database through the generated expand migration
+`0018_contact_delivery_claim`; `drizzle-kit generate` reported no drift.
+
+- `npx vitest run tests/integration/contact-inbox.test.ts`: **16 passed**,
+  including post-send finalization failure → `uncertain` with the claim
+  retained, legacy pre-consent acknowledgment reconciliation, and the fenced
+  late retry.
+- `npx vitest run tests/integration/email.test.ts`: **1 passed** against real
+  Mailpit, including the `Reply-To` header.
+- `tests/integration/newsletter-lifecycle.test.ts` and
+  `tests/integration/newsletter.test.ts`: **24 passed**.
+- `tests/integration/storage.test.ts`: **1 passed** against real MinIO
+  (upload, head, download, signed URL, delete).
+- `tests/unit/push-env.test.ts`: **37 passed**; `release-audit-checks.test.ts`:
+  **32 passed**; focused units including `deploy-preflight`,
+  `contact-newsletter-actions`, `email-provider`, and `unsubscribe-token`:
+  **117 passed**.
+- `npm run typecheck` and `npm run lint`: passed.
+
+Real Resend smoke remains **BLOCKED by production configuration**, not by key
+access:
+
+- `GET https://api.resend.com/domains` returned HTTP 200; the key is valid.
+  Verified domains: `bune.mx`, `dharmakadabra.com`, `thanatos.mx`.
+- `EMAIL_FROM` is on `bretu.dev`, which is not in that verified list, so the
+  provider would reject the sender.
+- `/Users/dev/Projects/com/.env.production` has no `CONTACT_EMAIL` or
+  `UNSUBSCRIBE_SECRET`; the production contract blocks both.
+- No message was sent and no secret value was printed.
+
+Still outstanding: E2E, production build, N-1/migration rehearsal, the
+production release audit, GitHub Action results on the new head, and the #54
+tracker update.

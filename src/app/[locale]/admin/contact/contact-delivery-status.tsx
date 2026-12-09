@@ -4,11 +4,13 @@ export function ContactDeliveryStatus({
   status,
   attemptId,
   acknowledgmentStatus,
+  legacyAcknowledgment = false,
   labels,
 }: {
   status: string;
   attemptId: string | null;
   acknowledgmentStatus: string;
+  legacyAcknowledgment?: boolean;
   labels: { pending: string; failed: string; status: string; acknowledgment: string };
 }) {
   return (
@@ -27,7 +29,7 @@ export function ContactDeliveryStatus({
           {labels.status}: {status}
         </span>
       )}
-      {acknowledgmentStatus === "pending" && (
+      {acknowledgmentStatus === "pending" && !legacyAcknowledgment && (
         <span className="text-2xs text-fg-subtle">
           {labels.acknowledgment}: {labels.pending}
         </span>

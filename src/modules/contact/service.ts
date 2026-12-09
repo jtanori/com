@@ -401,6 +401,7 @@ export interface ContactMessageSummary {
   acknowledgmentAttemptId: string | null;
   acknowledgmentAttemptStartedAt: Date | null;
   consentVersion: string | null;
+  privacyAcceptedAt: Date | null;
   createdAt: Date;
 }
 
@@ -427,6 +428,7 @@ const summaryColumns = {
   acknowledgmentAttemptId: contactMessages.acknowledgmentAttemptId,
   acknowledgmentAttemptStartedAt: contactMessages.acknowledgmentAttemptStartedAt,
   consentVersion: contactMessages.consentVersion,
+  privacyAcceptedAt: contactMessages.privacyAcceptedAt,
   createdAt: contactMessages.createdAt,
 };
 
@@ -609,31 +611,42 @@ export async function retryContactNotification(input: {
     // durable claim for explicit operator reconciliation, never auto-retry.
     return "uncertain";
   }
-  const finalized = await db.transaction(async (tx) => {
-    const [updated] = await tx
-      .update(contactMessages)
-      .set({
-        notificationStatus: "notified",
-        notifiedAt: new Date(),
-        notificationError: null,
-        notificationAttemptId: null,
-        notificationAttemptStartedAt: null,
-      })
-      .where(
-        and(eq(contactMessages.id, input.id), eq(contactMessages.notificationAttemptId, attemptId)),
-      )
-      .returning({ id: contactMessages.id });
-    if (!updated) return false;
-    await tx.insert(adminAuditLog).values({
-      actorUserId: input.actorUserId,
-      action: "contact.message.notification_retry",
-      entityType: "contact_message",
-      entityId: input.id,
-      before: { attemptId },
-      after: { notificationStatus: "notified" },
+  // The provider accepted the send. A finalization failure is still uncertain:
+  // the claim stays set so no ordinary retry can double-send, and an operator
+  // reconciles it. Zero updated rows (a stale/fenced attempt) is the same shape.
+  let finalized = false;
+  try {
+    finalized = await db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(contactMessages)
+        .set({
+          notificationStatus: "notified",
+          notifiedAt: new Date(),
+          notificationError: null,
+          notificationAttemptId: null,
+          notificationAttemptStartedAt: null,
+        })
+        .where(
+          and(
+            eq(contactMessages.id, input.id),
+            eq(contactMessages.notificationAttemptId, attemptId),
+          ),
+        )
+        .returning({ id: contactMessages.id });
+      if (!updated) return false;
+      await tx.insert(adminAuditLog).values({
+        actorUserId: input.actorUserId,
+        action: "contact.message.notification_retry",
+        entityType: "contact_message",
+        entityId: input.id,
+        before: { attemptId },
+        after: { notificationStatus: "notified" },
+      });
+      return true;
     });
-    return true;
-  });
+  } catch {
+    return "uncertain";
+  }
   return finalized ? "sent" : "uncertain";
 }
 
@@ -664,7 +677,11 @@ export async function reconcileContactDelivery(input: {
     if (row.acknowledgmentAttemptId !== input.acknowledgmentAttemptId)
       throw new ContactError("delivery_pending", "acknowledgment attempt changed; reload");
     const pendingNotification = !!row.notificationAttemptId || row.notificationStatus === "pending";
-    const pendingAck = row.acknowledgmentStatus === "pending";
+    // Pre-consent rows received the pending acknowledgment default in the
+    // migration but no acknowledgment was ever started, so it is not a retained
+    // delivery claim. Still require an explicit outcome for a real pending one.
+    const legacyAcknowledgment = !row.consentVersion && !row.privacyAcceptedAt;
+    const pendingAck = row.acknowledgmentStatus === "pending" && !legacyAcknowledgment;
     if (
       (!pendingNotification && input.notification !== "unchanged") ||
       (!pendingAck && input.acknowledgment !== "unchanged") ||

@@ -713,6 +713,8 @@ async function ingest(
       } else if (entry.target === "github-variable") {
         gh(["variable", "set", entry.remoteName, "--body", entry.value]);
       } else {
+        // The value goes over stdin (`input`), never argv, so a local process
+        // listing cannot read the secret while the write runs.
         gh(["secret", "set", entry.remoteName, "--env", GITHUB_ENVIRONMENT], entry.value);
       }
       console.log(

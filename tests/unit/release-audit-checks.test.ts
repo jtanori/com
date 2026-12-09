@@ -85,6 +85,28 @@ describe("Unit: ISS-127 production email contract", () => {
     expect(isBlockingFailure(checks)).toBe(false);
   });
 
+  it("blocks the mailpit override on a public launch", () => {
+    const checks = checkEnvContract({
+      ...validEnv,
+      EMAIL_PROVIDER: "mailpit",
+      EMAIL_ALLOW_MAILPIT_IN_PRODUCTION: "true",
+      PUBLIC_LAUNCH: "true",
+    });
+    expect(checks.find((entry) => entry.check === "email-public-launch")?.status).toBe("fail");
+    expect(isBlockingFailure(checks)).toBe(true);
+  });
+
+  it("keeps the staging mailpit exception nonblocking outside a public launch", () => {
+    const checks = checkEnvContract({
+      ...validEnv,
+      EMAIL_PROVIDER: "mailpit",
+      EMAIL_ALLOW_MAILPIT_IN_PRODUCTION: "true",
+      PUBLIC_LAUNCH: "false",
+    });
+    expect(checks.find((entry) => entry.check === "email-public-launch")?.status).toBe("pass");
+    expect(isBlockingFailure(checks)).toBe(false);
+  });
+
   it("still blocks mailpit in production without the override", () => {
     const transport = checkEnvContract({
       ...validEnv,

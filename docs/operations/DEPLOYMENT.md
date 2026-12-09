@@ -330,3 +330,10 @@ and the sender domain: `EMAIL_FROM` seeds the setting but does not override it.
 
 The checks above do not yet constitute an automatic release parity gate; see
 ISS-127's implementation plan before relying on this for production readiness.
+
+The release workflow sets `PUBLIC_LAUNCH=true` for a published non-prerelease
+release or a manual production dispatch. The env contract then fails
+`email-public-launch` if `EMAIL_ALLOW_MAILPIT_IN_PRODUCTION=true`; a
+prerelease keeps the staging warning. This is separate from GitHub/Vercel
+parity: captured mail never delivers, no matter how consistent the stores are.
+See [`EMAIL-PROVIDERS.md`](../guides/EMAIL-PROVIDERS.md).

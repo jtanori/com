@@ -185,9 +185,21 @@ describe(".env.production.example", () => {
     (entry) => entry.source,
   );
 
-  it("parses without errors and uses empty values only", () => {
+  it("parses without errors and keeps only the explicit safe override nonblank", () => {
     expect(parsed.errors).toEqual([]);
-    expect(Object.values(parsed.values).every((value) => value === "")).toBe(true);
+    expect(
+      Object.fromEntries(Object.entries(parsed.values).filter(([, value]) => value !== "")),
+    ).toEqual({ EMAIL_ALLOW_MAILPIT_IN_PRODUCTION: "false" });
+  });
+
+  it("satisfies the override guard with an explicit false", () => {
+    expect(
+      promotionSafetyProblems(
+        parsed.values,
+        { target: "vercel" },
+        planPush(parsed.values, { target: "vercel" }),
+      ),
+    ).toEqual([]);
   });
 
   it("contains exactly the manifest's pushed keys", () => {

@@ -67,6 +67,13 @@ domain. The gated variables are carried by
 `PROD_*` map, and the CI/release fixtures, so a deploy cannot satisfy the gate
 with a value the promotion script never pushes.
 
+`EMAIL_ALLOW_MAILPIT_IN_PRODUCTION=true` is a staging-only exception: the gate
+warns instead of passing, but it still permits the deploy. Public launches are
+separate: the release workflow sets `PUBLIC_LAUNCH=true` for a published
+non-prerelease release (or a manual production dispatch), and the
+`email-public-launch` check then fails if the Mailpit override is enabled.
+Matching Vercel configuration is not enough; captured mail never delivers.
+
 ## Reply-To: who gets the answer
 
 Every message is sent **from** the store domain and authorised by it. When a

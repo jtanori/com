@@ -178,6 +178,7 @@ async function AdminContactPage({ params, searchParams }: AdminContactPageProps)
                       status={message.notificationStatus}
                       attemptId={message.notificationAttemptId}
                       acknowledgmentStatus={message.acknowledgmentStatus}
+                      legacyAcknowledgment={!message.consentVersion && !message.privacyAcceptedAt}
                       labels={{
                         pending: t("contactDeliveryPendingShort"),
                         failed: t("contactNotificationFailed"),
