@@ -26,11 +26,11 @@ The API layer already returns 404-not-403 for cross-tenant reads (a strength), b
 
 ### Phase A — session context plumbing
 
-- Add `withUserContext(userId, fn)` in `src/infrastructure/db/client.ts`: opens a transaction, `SET LOCAL app.user_id = $1`, `SET LOCAL role = 'app_user'`, runs `fn(tx)`.
+- Add `withUserContext(userId, fn)` in `src/infrastructure/db/client.ts`: opens a transaction, `SET LOCAL app.user_id = $1`, `SET LOCAL role = 'app_rls_runtime'`, runs `fn(tx)`.
 - Migrate the four ownership-critical read paths: `orders/service.ts`, `bookings/service.ts`, `deliverables/service.ts`, `cart/service.ts`.
 - Keep the service-role connection for admin/owner paths (explicit `withSystemContext`).
 
-### Phase B — policies (expand phase, additive)
+### Phase B — policies (delivered as an expand/contract split, not additive)
 
 - `ALTER TABLE ... ENABLE ROW LEVEL SECURITY` + `FORCE ROW LEVEL SECURITY` on `orders`, `order_items`, `bookings`, `deliverables`, `carts`, `cart_items`, `sessions`.
 - `orders`: `USING (user_id = current_setting('app.user_id', true)::uuid)`.
@@ -39,10 +39,21 @@ The API layer already returns 404-not-403 for cross-tenant reads (a strength), b
 - `sessions`: self only.
 - Grants: application role gets `SELECT/INSERT/UPDATE` only on policy-permitted rows; no `DELETE` on `orders`.
 
+> **As built — this differs from the plan above, for measured reasons.** `FORCE`
+> also restricts a non-superuser table owner, so enabling it cannot ship alongside
+> anything else: role provisioning is expand (`0018`), policies are the 0019
+> contract file, shipped with the credential switch. There are ten policies, not
+> seven — `orders`, `bookings` and `order_items` split reads from writes because
+> `WITH CHECK` is not evaluated for `DELETE`. And collaborators are read-only: a
+> collaborator write arm accepted `UPDATE orders SET user_id = <collaborator>`, and
+> a pre-statement read via `SECURITY DEFINER` in `WITH CHECK` still sees the
+> proposed row, so "may edit status, may not edit ownership" is not expressible in
+> RLS. See ADR-042.
+
 ### Phase C — verification
 
 - Integration test per table: as user A, attempt to read/write user B's row via raw SQL → expect zero rows / error.
-- `npm run verify` must stay green (36 integration suites).
+- `npm run verify` must stay green.
 - Document the pattern in `docs/domains/identity-auth.md`.
 
 ## Acceptance criteria
