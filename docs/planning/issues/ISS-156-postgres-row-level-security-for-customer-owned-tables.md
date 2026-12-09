@@ -66,7 +66,7 @@ The API layer already returns 404-not-403 for cross-tenant reads (a strength), b
       `drizzle/0018_rls_role_and_helpers.sql` (**expand**, journaled) creates the
       role and helper functions and touches no table.
       `docs/migrations/0019_rls_policies.contract.sql` (**contract**,
-      `allow-destructive`) holds the seven policies, grants and ENABLE/FORCE.
+      `allow-destructive`) holds the ten policies, grants and ENABLE/FORCE.
       The enforcing half is **not additive** — measured on PostgreSQL 19,
       `FORCE` also restricts a non-superuser table owner (zero rows read, `42501`
       on insert), and a policy scoped `TO app_rls_runtime` denies all access to
