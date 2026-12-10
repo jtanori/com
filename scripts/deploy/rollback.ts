@@ -12,7 +12,7 @@ import {
 } from "./rollback-policy";
 import { readState, updateState } from "./state";
 import { buildRollbackRequest } from "./vercel";
-import { directDatabaseUrl } from "./database-url";
+import { directDatabaseUrl, runtimeDatabaseUrl, sameDatabaseIdentity } from "./database-url";
 import postgres from "postgres";
 import { randomUUID } from "node:crypto";
 import { postgresJsConnectionString } from "../../src/infrastructure/db/urls";
@@ -38,17 +38,45 @@ interface ClaimFence {
   release: () => Promise<void>;
 }
 
+async function databaseIdentity(
+  client: ReturnType<typeof postgres>,
+): Promise<{ oid: string; name: string }> {
+  const [row] = await client<{ oid: string; name: string }[]>`
+    select oid::text as oid, datname as name from pg_database
+    where datname = current_database() limit 1
+  `;
+  if (!row) throw new Error("Could not identify the connected database");
+  return row;
+}
+
 /**
  * Hold the exclusive claim lock across the check and the Vercel promotion, so
  * a contact submission or retry cannot acquire a claim during the handoff.
  */
 async function openDeliveryClaimFence(): Promise<ClaimFence> {
   const url = directDatabaseUrl();
-  const sql = postgres(postgresJsConnectionString(url), {
-    max: 1,
-    connect_timeout: 10,
-    onnotice: () => {},
-  });
+  const runtimeUrl = runtimeDatabaseUrl();
+  const options = { max: 1, connect_timeout: 10, onnotice: () => {} };
+  const sql = postgres(postgresJsConnectionString(url), options);
+  const runtimeSql = postgres(postgresJsConnectionString(runtimeUrl), options);
+  // The freeze is only meaningful if the serving application reads the same
+  // database. Compare the database OID/name across both connections.
+  try {
+    const [fenceIdentity, runtimeIdentity] = await Promise.all([
+      databaseIdentity(sql),
+      databaseIdentity(runtimeSql),
+    ]);
+    if (!sameDatabaseIdentity(fenceIdentity, runtimeIdentity)) {
+      throw new Error(
+        "The direct fence database does not match the Vercel runtime database; refusing rollback",
+      );
+    }
+  } catch (error) {
+    await sql.end().catch(() => {});
+    await runtimeSql.end().catch(() => {});
+    throw error;
+  }
+  await runtimeSql.end().catch(() => {});
   try {
     await sql`select pg_advisory_lock(${CONTACT_DELIVERY_LOCK_KEY})`;
   } catch (error) {
@@ -103,23 +131,18 @@ async function openDeliveryClaimFence(): Promise<ClaimFence> {
           updated_at = now()
     `;
   };
+  const was = await readFreeze();
   try {
-    const was = await readFreeze();
     const [row] = await sql<{ count: number }[]>`
       select count(*)::int as count from contact_messages
       where notification_attempt_id is not null or acknowledgment_attempt_id is not null
     `;
     return { count: row?.count ?? 0, was, setFreeze, readFreeze, release };
   } catch (error) {
-    // A database from before the expand migration has no claims to protect.
+    // A database from before the expand migration has no claim columns; keep
+    // the freeze state we already read so the repeat-rollback guard survives.
     if (error && typeof error === "object" && (error as { code?: string }).code === "42703") {
-      return {
-        count: 0,
-        was: { frozen: false, generation: null, target: null, status: null },
-        setFreeze,
-        readFreeze,
-        release,
-      };
+      return { count: 0, was, setFreeze, readFreeze, release };
     }
     await release();
     throw error;

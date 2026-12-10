@@ -20,3 +20,21 @@ export function directDatabaseUrl(env: Record<string, string | undefined> = proc
   }
   return url;
 }
+
+/** The URL the serving application uses; the fence must reach the same database. */
+export function runtimeDatabaseUrl(env: Record<string, string | undefined> = process.env): string {
+  const url = env.DATABASE_URL?.trim();
+  if (!url) {
+    throw new Error("DATABASE_URL is required to bind the rollback fence to the serving database");
+  }
+  return url;
+}
+
+export interface DatabaseIdentity {
+  oid: string;
+  name: string;
+}
+
+export function sameDatabaseIdentity(a: DatabaseIdentity, b: DatabaseIdentity): boolean {
+  return a.oid === b.oid && a.name === b.name;
+}

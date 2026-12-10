@@ -1207,3 +1207,21 @@ This round still needs a green CI run and a fresh review.
   **19 passed**; typecheck and lint pass.
 
 This round still needs a green CI run and a fresh review.
+
+## CodeRabbit eighth review — 2026-12-09
+
+- Rollback now proves its direct connection reaches the same database as the
+  serving `DATABASE_URL` by comparing the database OID and name across both
+  connections before taking the lock or writing the freeze. Both rollback
+  workflows pass the runtime and direct URLs.
+- The pre-0019 compatibility path keeps the freeze state it already read, so a
+  repeat-rollback guard still sees an inherited unknown freeze even when the
+  claim columns are absent.
+- OPERATIONS documents how to recover the generation/target/status from
+  `app_settings` after a runner interruption and requires the Vercel
+  `rollbackInfo=true` check with a terminal `jobStatus` and matching live
+  deployment before thawing an `unknown` freeze.
+- Affected units: **30 passed** (including the identity and URL-selection
+  tests); contact integration: **19 passed**; typecheck and lint pass.
+
+This round still needs a green CI run and a fresh review.

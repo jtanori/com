@@ -582,9 +582,27 @@ pending/unknown with no Retry, and retries are refused. This prevents a queued
 submission from creating a claim the promoted pre-claim build would ignore.
 The freeze record stores the generation, target deployment, and status. A
 repeat rollback refuses while that status is `unknown`; verify the live
-deployment and thaw it first. Clear the freeze only after a claim-aware build is
-live, using the generation printed by the rollback (also recorded as
-`rollback.generation` in the release state):
+deployment and thaw it first. If the runner stops after the freeze write, read
+the durable record directly:
+
+```sql
+select value->>'contact.deliveryFreezeGeneration' as generation,
+       value->>'contact.deliveryFreezeTarget' as target,
+       value->>'contact.deliveryFreezeStatus' as status
+from app_settings where key = 'configuration';
+```
+
+A refused repeat rollback also reports the generation and target it found.
+
+For an `unknown` status, do not thaw until Vercel confirms the attempt:
+`GET https://api.vercel.com/v9/projects/<projectId>?teamId=<teamId>&rollbackInfo=true`
+must show `lastAliasRequest.rollback` for the recorded target with a terminal
+`jobStatus`, and the live production deployment must match that target. If it is
+pending, in progress, or unreadable, wait.
+
+Clear the freeze only after a claim-aware build is live, using the generation
+printed by the rollback (also recorded as `rollback.generation` in the release
+state):
 
 ```bash
 node --env-file=.env.production --import tsx scripts/thaw-contact-delivery.ts \
