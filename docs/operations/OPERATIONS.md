@@ -105,6 +105,32 @@ CI runs both. `scripts/seed.ts --clean` truncates domain data first (destructive
 Schedule externally (Vercel cron or an external pinger every 1-5 min); see `docs/guides/BACKGROUND-JOBS.md`.
 A 5-minute cadence releases slots within ~20 minutes instead of 15.
 
+## Storefront rendering and cache boundary (ISS-190 / #176)
+
+The three browsing routes — `/[locale]`, `/[locale]/catalog`, `/[locale]/products/[slug]` — are
+**request-time dynamic** and say so explicitly (`export const dynamic = "force-dynamic"`). Measured
+on the production build: all three appear as `ƒ` in the build route table and return
+`Cache-Control: private, no-cache, no-store, max-age=0, must-revalidate` with no `x-nextjs-cache`
+header. The cause is structural, not a setting — the localized shell reads cookies (theme, session)
+and the catalog/PDP read request headers (`searchParams`, CSP nonce).
+
+Consequences for operators:
+
+- **`revalidate` would be inert** on these routes. Do not "fix" a stale storefront by adding a
+  timer; there is no cached rendering for a timer to refresh. A newly created product appears on
+  home, catalog page 1 and its PDP on the next request with no redeploy (covered by
+  `tests/e2e/product-visibility-no-redeploy.spec.ts`).
+- **No ISR, no `revalidateTag`, no CDN caching for browsing pages yet.** CDN headers, `revalidateTag`
+  and any cacheable-shell split are ISS-162 / #83's scope and need an ADR; ISS-190 deliberately did
+  not add a second caching mechanism.
+- **Do not cache these routes at the edge ad hoc** (e.g. a CDN rule or a reverse-proxy cache).
+  A shared cache in front of a cookie-reading page can serve one visitor's theme/session shell to
+  another. The storefront shell must be decoupled before any cache-control change.
+
+Performance for browsing is a query property: catalog pages are a constant two statements plus the
+category list, and the 10k-product benchmark in `scripts/bench/storefront-catalog.ts` records the
+current envelope (`reports/iss-190/benchmark-10k.json`).
+
 ## Verification
 
 `bash scripts/verify.sh` runs 6 gates: typecheck, lint, unit, integration (live Postgres/MinIO/Mailpit),
@@ -424,17 +450,19 @@ create it, run the verify, then delete it. `restore.ts` treats a missing
    [deployment setup guide](DEPLOYMENT.md) and `npm run env:push:all`.
 2. Have the authorized release operator confirm the actual schema state. A
    genuinely empty database (no relations in `public`, no applied journal, zero
-   migrations in the plan) is a verified fresh bootstrap. An existing database
-   must have a readable, hash/timestamp-matching journal prefix with 0007 expand
-   pending and all legal tables absent. Both cases permit preflight deferral
-   only; let the protected workflow perform backup **before** expand/seed, then
-   require its strict legal gate before deployment. Do not run a manual
-   out-of-band provisioning path. Outages, a non-empty database without a
-   journal, partial/already-migrated broken schema and missing settings after
-   migration remain BLOCK. Obtain owner review of both locales before commercial
-   go-live. Known demo remains nonblocking even in a production runtime: whether
-   unreviewed demo orders may be accepted there is an **open product/legal
-   decision**, not approval conveyed by this checklist.
+   migrations in the plan) is a verified fresh bootstrap, and applies the full
+   chain — including contract-phase migrations such as `0013_audit_immutability`
+   — as its initial schema. An existing database must have a readable,
+   hash/timestamp-matching journal prefix with 0007 expand pending and all legal
+   tables absent. Both cases permit preflight deferral only; let the protected
+   workflow perform backup **before** expand/seed, then require its strict legal
+   gate before deployment. Do not run a manual out-of-band provisioning path.
+   Outages, a non-empty database without a journal, partial/already-migrated
+   broken schema and missing settings after migration remain BLOCK. Obtain owner
+   review of both locales before commercial go-live. Known demo remains
+   nonblocking even in a production runtime: whether unreviewed demo orders may
+   be accepted there is an **open product/legal decision**, not approval conveyed
+   by this checklist.
 3. Confirm the release gate: repository variable `RELEASE_GATE_ENABLED=true`, the
    `production` environment exists with its required secrets, and this manual
    checklist is complete. Preflight records `SEC-C-release-gate`; an unset
