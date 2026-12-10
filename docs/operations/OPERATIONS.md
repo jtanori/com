@@ -599,9 +599,13 @@ For an `unknown` status, inspect
 
 - If `lastAliasRequest.type` is `rollback` and
   `lastAliasRequest.toDeploymentId` equals the recorded target, with a terminal
-  `jobStatus`, and the live production deployment matches that target, the
-  promotion occurred. Do not thaw while a pre-claim target is live; forward-fix
-  to a claim-aware build first.
+  `jobStatus`:
+  - `jobStatus = failed` and the claim-aware deployment that was serving is
+    still live (verify the target is not live): the rollback did not promote.
+    Thaw with `--confirm-no-promotion`.
+  - `jobStatus = succeeded` (or the target was live): the promotion occurred.
+    Forward-fix to a claim-aware build, verify it is live, then thaw with
+    `--confirm-promoted-restored`. Do not thaw while a pre-claim target is live.
 - If there is no rollback to the target and the claim-aware deployment that was
   serving is still live (verify the target is not live), the request did not
   promote. Thaw with `--confirm-no-promotion`.
@@ -618,7 +622,9 @@ node --env-file=.env.production --import tsx scripts/thaw-contact-delivery.ts \
 ```
 
 For a verified non-promotion of an `unknown` attempt, add
-`--confirm-no-promotion`; the command refuses an unknown outcome without it.
+`--confirm-no-promotion`. For a verified promotion followed by a restored
+claim-aware build, add `--confirm-promoted-restored`. The command refuses an
+unknown outcome without one of these attestations.
 
 The thaw takes the same exclusive advisory lock as rollback, so it serializes
 with a new promotion, and it refuses if the stored generation changed; a stale

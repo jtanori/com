@@ -48,10 +48,15 @@ describe("Unit: delivery freeze thaw guard", () => {
     expect(thawProblem(state(), "generation-1")).toBeNull();
   });
 
-  it("refuses an unknown outcome until no-promotion is confirmed", () => {
+  it("refuses an unknown outcome until a recovery attestation is given", () => {
     expect(thawProblem(state({ status: "unknown" }), "generation-1")).toMatch(/outcome is unknown/);
     expect(
       thawProblem(state({ status: "unknown" }), "generation-1", { confirmNoPromotion: true }),
+    ).toBeNull();
+    expect(
+      thawProblem(state({ status: "unknown" }), "generation-1", {
+        confirmPromotedRestored: true,
+      }),
     ).toBeNull();
   });
 

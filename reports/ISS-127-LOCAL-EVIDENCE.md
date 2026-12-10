@@ -1241,3 +1241,17 @@ This round still needs a green CI run and a fresh review.
   and lint pass.
 
 This round still needs a green CI run and a fresh review.
+
+## CodeRabbit tenth review — 2026-12-09
+
+- A terminal `jobStatus = failed` with the claim-aware deployment still live is
+  treated as a verified non-promotion and thawed with `--confirm-no-promotion`.
+- A verified promotion followed by a restored claim-aware build is thawed with
+  `--confirm-promoted-restored`; the unknown status no longer blocks a
+  legitimate forward-fix.
+- The runbook lists both attestations and keeps pending/unreadable outcomes
+  frozen.
+- Affected units: **31 passed**; contact integration: **19 passed**; typecheck
+  and lint pass.
+
+This round still needs a green CI run and a fresh review.

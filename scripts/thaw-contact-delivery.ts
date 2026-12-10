@@ -24,6 +24,7 @@ async function main() {
   const generation = arg("--generation")?.trim();
   if (!generation) throw new Error("--generation is required");
   const confirmNoPromotion = process.argv.includes("--confirm-no-promotion");
+  const confirmPromotedRestored = process.argv.includes("--confirm-promoted-restored");
 
   const sql = postgres(postgresJsConnectionString(directDatabaseUrl()), {
     max: 1,
@@ -36,7 +37,10 @@ async function main() {
       select value from app_settings where key = ${CONFIGURATION_KEY} limit 1
     `;
     const current = readDeliveryFreeze(configuration?.value ?? undefined);
-    const problem = thawProblem(current, generation, { confirmNoPromotion });
+    const problem = thawProblem(current, generation, {
+      confirmNoPromotion,
+      confirmPromotedRestored,
+    });
     if (problem) throw new Error(problem);
     console.log(
       `Clearing freeze generation ${current.generation} (target ${current.target ?? "unknown"}, status ${current.status ?? "unknown"}).`,
