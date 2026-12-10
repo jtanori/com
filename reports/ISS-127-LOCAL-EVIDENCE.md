@@ -1186,3 +1186,24 @@ This round still needs a green CI run and a fresh review.
   lint, and the palette gate pass.
 
 This round still needs a green CI run and a fresh review.
+
+## CodeRabbit seventh review — 2026-12-09
+
+- The durable freeze record now stores generation, target deployment, and status
+  (`unknown` / `promoted`) in addition to the boolean. A repeat rollback refuses
+  while a previous outcome is `unknown`; the operator must verify the live
+  deployment and thaw first.
+- The thaw prints the stored target/status, takes the same exclusive lock, and
+  clears all freeze fields only for the matching generation.
+- Rollback cleanup restores the prior freeze only when the current generation
+  still matches this rollback; a failed restore is reported separately with the
+  remaining generation in `rollback.freezeRestored` / `frozenGeneration`.
+- `directDatabaseUrl` validates the selected URL itself, so a pooled URL from a
+  "direct" alias is rejected.
+- The documented thaw command loads `.env.production` with Node's env-file
+  loader; verified against the disposable database (stale generation refused,
+  matching generation clears, row returns `object|false|null|null|null`).
+- Affected units: **26 passed** in the new/updated suites; contact integration:
+  **19 passed**; typecheck and lint pass.
+
+This round still needs a green CI run and a fresh review.

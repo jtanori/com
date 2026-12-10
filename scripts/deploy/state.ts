@@ -25,6 +25,8 @@ export interface ReleaseState {
     target?: string;
     reason?: string;
     generation?: string | null;
+    freezeRestored?: boolean;
+    frozenGeneration?: string | null;
   };
   n1?: {
     previous: string;

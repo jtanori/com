@@ -20,14 +20,21 @@ import { CONFIGURATION_KEY } from "../../src/modules/settings/registry";
 import {
   CONTACT_DELIVERY_FREEZE_GENERATION_KEY,
   CONTACT_DELIVERY_FREEZE_KEY,
+  CONTACT_DELIVERY_FREEZE_STATUS_KEY,
+  CONTACT_DELIVERY_FREEZE_TARGET_KEY,
   CONTACT_DELIVERY_LOCK_KEY,
 } from "../../src/modules/contact/delivery-lock";
+import {
+  readDeliveryFreeze,
+  unknownRollbackProblem,
+  type DeliveryFreezeState,
+} from "../contact-delivery-freeze";
 
 interface ClaimFence {
   count: number;
-  wasFrozen: boolean;
-  wasGeneration: string | null;
-  setFreeze: (frozen: boolean, generation: string | null) => Promise<void>;
+  was: DeliveryFreezeState;
+  setFreeze: (state: DeliveryFreezeState) => Promise<void>;
+  readFreeze: () => Promise<DeliveryFreezeState>;
   release: () => Promise<void>;
 }
 
@@ -58,14 +65,22 @@ async function openDeliveryClaimFence(): Promise<ClaimFence> {
       await sql.end();
     }
   };
-  const setFreeze = async (frozen: boolean, generation: string | null) => {
+  const readFreeze = async (): Promise<DeliveryFreezeState> => {
+    const [configuration] = await sql<{ value: Record<string, unknown> | null }[]>`
+      select value from app_settings where key = ${CONFIGURATION_KEY} limit 1
+    `;
+    return readDeliveryFreeze(configuration?.value ?? undefined);
+  };
+  const setFreeze = async (state: DeliveryFreezeState) => {
     await sql`
       insert into app_settings (key, value, updated_at)
       values (
         ${CONFIGURATION_KEY},
         jsonb_build_object(
-          ${CONTACT_DELIVERY_FREEZE_KEY}::text, ${frozen}::boolean,
-          ${CONTACT_DELIVERY_FREEZE_GENERATION_KEY}::text, ${generation}::text
+          ${CONTACT_DELIVERY_FREEZE_KEY}::text, ${state.frozen}::boolean,
+          ${CONTACT_DELIVERY_FREEZE_GENERATION_KEY}::text, ${state.generation}::text,
+          ${CONTACT_DELIVERY_FREEZE_TARGET_KEY}::text, ${state.target}::text,
+          ${CONTACT_DELIVERY_FREEZE_STATUS_KEY}::text, ${state.status}::text
         ),
         now()
       )
@@ -73,38 +88,36 @@ async function openDeliveryClaimFence(): Promise<ClaimFence> {
       set value = case
             when jsonb_typeof(app_settings.value) = 'object'
               then app_settings.value || jsonb_build_object(
-                ${CONTACT_DELIVERY_FREEZE_KEY}::text, ${frozen}::boolean,
-                ${CONTACT_DELIVERY_FREEZE_GENERATION_KEY}::text, ${generation}::text
+                ${CONTACT_DELIVERY_FREEZE_KEY}::text, ${state.frozen}::boolean,
+                ${CONTACT_DELIVERY_FREEZE_GENERATION_KEY}::text, ${state.generation}::text,
+                ${CONTACT_DELIVERY_FREEZE_TARGET_KEY}::text, ${state.target}::text,
+                ${CONTACT_DELIVERY_FREEZE_STATUS_KEY}::text, ${state.status}::text
               )
             else jsonb_build_object(
-              ${CONTACT_DELIVERY_FREEZE_KEY}::text, ${frozen}::boolean,
-              ${CONTACT_DELIVERY_FREEZE_GENERATION_KEY}::text, ${generation}::text
+              ${CONTACT_DELIVERY_FREEZE_KEY}::text, ${state.frozen}::boolean,
+              ${CONTACT_DELIVERY_FREEZE_GENERATION_KEY}::text, ${state.generation}::text,
+              ${CONTACT_DELIVERY_FREEZE_TARGET_KEY}::text, ${state.target}::text,
+              ${CONTACT_DELIVERY_FREEZE_STATUS_KEY}::text, ${state.status}::text
             )
           end,
           updated_at = now()
     `;
   };
   try {
-    const [configuration] = await sql<{ value: Record<string, unknown> | null }[]>`
-      select value from app_settings where key = ${CONFIGURATION_KEY} limit 1
-    `;
-    const wasFrozen = configuration?.value?.[CONTACT_DELIVERY_FREEZE_KEY] === true;
-    const rawGeneration = configuration?.value?.[CONTACT_DELIVERY_FREEZE_GENERATION_KEY];
-    const wasGeneration =
-      typeof rawGeneration === "string" && rawGeneration.length > 0 ? rawGeneration : null;
+    const was = await readFreeze();
     const [row] = await sql<{ count: number }[]>`
       select count(*)::int as count from contact_messages
       where notification_attempt_id is not null or acknowledgment_attempt_id is not null
     `;
-    return { count: row?.count ?? 0, wasFrozen, wasGeneration, setFreeze, release };
+    return { count: row?.count ?? 0, was, setFreeze, readFreeze, release };
   } catch (error) {
     // A database from before the expand migration has no claims to protect.
     if (error && typeof error === "object" && (error as { code?: string }).code === "42703") {
       return {
         count: 0,
-        wasFrozen: false,
-        wasGeneration: null,
+        was: { frozen: false, generation: null, target: null, status: null },
         setFreeze,
+        readFreeze,
         release,
       };
     }
@@ -172,6 +185,7 @@ async function main(): Promise<void> {
   const fence = await openDeliveryClaimFence();
   let freezeTouched = false;
   let restoreFreeze = false;
+  let generation: string | null = null;
   try {
     const claimProblem = deliveryClaimRollbackProblem(fence.count);
     if (claimProblem) {
@@ -179,6 +193,13 @@ async function main(): Promise<void> {
         rollback: { attempted: false, status: "blocked", reason: claimProblem },
       });
       throw new Error(claimProblem);
+    }
+    const unknownProblem = unknownRollbackProblem(fence.was);
+    if (unknownProblem) {
+      updateState(tag, sha, {
+        rollback: { attempted: false, status: "blocked", reason: unknownProblem },
+      });
+      throw new Error(unknownProblem);
     }
 
     if (dryRun) {
@@ -195,8 +216,14 @@ async function main(): Promise<void> {
 
     // Freeze new claims on the still-serving build before promotion. The lock
     // makes queued claim transactions wait; they read the freeze on release.
-    const generation = randomUUID();
-    await fence.setFreeze(true, generation);
+    generation = randomUUID();
+    const freeze: DeliveryFreezeState = {
+      frozen: true,
+      generation,
+      target: targetId,
+      status: "unknown",
+    };
+    await fence.setFreeze(freeze);
     freezeTouched = true;
     // Record the intended target before the request; a hard interruption must
     // still leave an unknown outcome the operator can reconcile.
@@ -231,6 +258,7 @@ async function main(): Promise<void> {
       throw new Error(`Vercel rollback failed (${response.status})`);
     }
 
+    await fence.setFreeze({ ...freeze, status: "promoted" });
     updateState(tag, sha, {
       rollback: { attempted: true, status: "promoted", target: targetId, generation },
     });
@@ -239,10 +267,38 @@ async function main(): Promise<void> {
     );
   } finally {
     // A definite rejection did not change production: restore the previous
-    // freeze (thaw only a build that was initially unfrozen). An unknown
-    // outcome keeps the freeze; a successful promotion keeps it as well.
+    // freeze (thaw only a build that was initially unfrozen), but only if this
+    // rollback's generation is still current. An unknown outcome keeps the
+    // freeze; a successful promotion keeps it as well.
     if (freezeTouched && restoreFreeze) {
-      await fence.setFreeze(fence.wasFrozen, fence.wasGeneration).catch(() => {});
+      let freezeRestored = false;
+      let frozenGeneration: string | null = generation;
+      try {
+        const current = await fence.readFreeze();
+        if (current.generation === generation) {
+          await fence.setFreeze(fence.was);
+          freezeRestored = true;
+        } else {
+          frozenGeneration = current.generation;
+        }
+      } catch {
+        // Report the remaining freeze below; do not hide a failed restore.
+      }
+      updateState(tag, sha, {
+        rollback: {
+          attempted: true,
+          status: "failed",
+          target: targetId,
+          generation,
+          freezeRestored,
+          frozenGeneration: freezeRestored ? null : frozenGeneration,
+        },
+      });
+      if (!freezeRestored) {
+        console.error(
+          `[release:rollback] delivery freeze remains for generation ${frozenGeneration ?? generation}; verify and thaw it`,
+        );
+      }
     }
     await fence.release();
   }

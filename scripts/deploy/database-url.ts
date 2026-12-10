@@ -11,9 +11,11 @@ export function directDatabaseUrl(env: Record<string, string | undefined> = proc
       "A direct database URL is required (DATABASE_URL_UNPOOLED, DIRECT_DATABASE_URL, or POSTGRES_URL_NON_POOLING)",
     );
   }
-  if (!direct && isPooledDatabaseUrl(fallback!)) {
+  // Validate the selected URL itself: a misconfigured "direct" alias can still
+  // point at a pooled endpoint.
+  if (isPooledDatabaseUrl(url)) {
     throw new Error(
-      "DATABASE_URL is pooled; set DATABASE_URL_UNPOOLED, DIRECT_DATABASE_URL, or POSTGRES_URL_NON_POOLING",
+      "The selected database URL is pooled; set an unpolled DATABASE_URL_UNPOOLED, DIRECT_DATABASE_URL, or POSTGRES_URL_NON_POOLING",
     );
   }
   return url;

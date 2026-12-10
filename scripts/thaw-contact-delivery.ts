@@ -5,6 +5,8 @@ import { CONFIGURATION_KEY } from "../src/modules/settings/registry";
 import {
   CONTACT_DELIVERY_FREEZE_GENERATION_KEY,
   CONTACT_DELIVERY_FREEZE_KEY,
+  CONTACT_DELIVERY_FREEZE_STATUS_KEY,
+  CONTACT_DELIVERY_FREEZE_TARGET_KEY,
   CONTACT_DELIVERY_LOCK_KEY,
 } from "../src/modules/contact/delivery-lock";
 import { readDeliveryFreeze, thawProblem } from "./contact-delivery-freeze";
@@ -32,8 +34,12 @@ async function main() {
     const [configuration] = await sql<{ value: Record<string, unknown> | null }[]>`
       select value from app_settings where key = ${CONFIGURATION_KEY} limit 1
     `;
-    const problem = thawProblem(readDeliveryFreeze(configuration?.value ?? undefined), generation);
+    const current = readDeliveryFreeze(configuration?.value ?? undefined);
+    const problem = thawProblem(current, generation);
     if (problem) throw new Error(problem);
+    console.log(
+      `Clearing freeze generation ${current.generation} (target ${current.target ?? "unknown"}, status ${current.status ?? "unknown"}).`,
+    );
 
     await sql`
       update app_settings
@@ -41,11 +47,15 @@ async function main() {
             when jsonb_typeof(value) = 'object'
               then value || jsonb_build_object(
                 ${CONTACT_DELIVERY_FREEZE_KEY}::text, false,
-                ${CONTACT_DELIVERY_FREEZE_GENERATION_KEY}::text, null::text
+                ${CONTACT_DELIVERY_FREEZE_GENERATION_KEY}::text, null::text,
+                ${CONTACT_DELIVERY_FREEZE_TARGET_KEY}::text, null::text,
+                ${CONTACT_DELIVERY_FREEZE_STATUS_KEY}::text, null::text
               )
             else jsonb_build_object(
               ${CONTACT_DELIVERY_FREEZE_KEY}::text, false,
-              ${CONTACT_DELIVERY_FREEZE_GENERATION_KEY}::text, null::text
+              ${CONTACT_DELIVERY_FREEZE_GENERATION_KEY}::text, null::text,
+              ${CONTACT_DELIVERY_FREEZE_TARGET_KEY}::text, null::text,
+              ${CONTACT_DELIVERY_FREEZE_STATUS_KEY}::text, null::text
             )
           end,
           updated_at = now()

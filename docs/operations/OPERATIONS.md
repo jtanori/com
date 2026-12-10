@@ -580,12 +580,15 @@ While frozen, a new contact submission is stored with
 rollback'`, no attempt ids, and the acknowledgment disabled. The inbox shows
 pending/unknown with no Retry, and retries are refused. This prevents a queued
 submission from creating a claim the promoted pre-claim build would ignore.
-Clear the freeze only after a claim-aware build is live, using the generation
-printed by the rollback (also recorded as `rollback.generation` in the release
-state):
+The freeze record stores the generation, target deployment, and status. A
+repeat rollback refuses while that status is `unknown`; verify the live
+deployment and thaw it first. Clear the freeze only after a claim-aware build is
+live, using the generation printed by the rollback (also recorded as
+`rollback.generation` in the release state):
 
 ```bash
-npm run thaw:contact-delivery -- --generation <generation>
+node --env-file=.env.production --import tsx scripts/thaw-contact-delivery.ts \
+  --generation <generation>
 ```
 
 The thaw takes the same exclusive advisory lock as rollback, so it serializes
