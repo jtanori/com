@@ -27,12 +27,24 @@ export function readDeliveryFreeze(
   };
 }
 
+export interface ThawOptions {
+  /** The operator verified Vercel shows no promotion for the recorded target. */
+  confirmNoPromotion?: boolean;
+}
+
 /** A thaw is valid only for the generation the operator verified. */
-export function thawProblem(current: DeliveryFreezeState, expected: string): string | null {
+export function thawProblem(
+  current: DeliveryFreezeState,
+  expected: string,
+  options: ThawOptions = {},
+): string | null {
   if (!current.frozen) return "Delivery is not frozen";
   if (!current.generation) return "Freeze has no generation; reconcile it manually";
   if (current.generation !== expected) {
     return "Delivery freeze generation changed; re-verify the live build before thawing";
+  }
+  if (current.status === "unknown" && !options.confirmNoPromotion) {
+    return "Rollback outcome is unknown; verify Vercel and pass --confirm-no-promotion only when no promotion occurred and the claim-aware build is still live";
   }
   return null;
 }

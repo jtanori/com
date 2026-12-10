@@ -76,10 +76,10 @@ async function openDeliveryClaimFence(): Promise<ClaimFence> {
     await runtimeSql.end().catch(() => {});
     throw error;
   }
-  await runtimeSql.end().catch(() => {});
   try {
     await sql`select pg_advisory_lock(${CONTACT_DELIVERY_LOCK_KEY})`;
   } catch (error) {
+    await runtimeSql.end().catch(() => {});
     await sql.end();
     throw error;
   }
@@ -131,6 +131,54 @@ async function openDeliveryClaimFence(): Promise<ClaimFence> {
           updated_at = now()
     `;
   };
+  // OID/name can collide across isolated branches/clones. Prove the serving
+  // connection sees the same settings row with a nonce witness.
+  const witnessKey = "__deployFenceWitness";
+  const witness = randomUUID();
+  let witnessError: unknown;
+  try {
+    await sql`
+      insert into app_settings (key, value, updated_at)
+      values (
+        ${CONFIGURATION_KEY},
+        jsonb_build_object(${witnessKey}::text, ${witness}::text),
+        now()
+      )
+      on conflict (key) do update
+      set value = case
+        when jsonb_typeof(app_settings.value) = 'object'
+          then app_settings.value || jsonb_build_object(${witnessKey}::text, ${witness}::text)
+        else jsonb_build_object(${witnessKey}::text, ${witness}::text)
+      end,
+      updated_at = now()
+    `;
+    const [row] = await runtimeSql<{ witness: string | null }[]>`
+      select value->>${witnessKey} as witness from app_settings
+      where key = ${CONFIGURATION_KEY} limit 1
+    `;
+    if (row?.witness !== witness) {
+      throw new Error(
+        "The direct fence database does not match the Vercel runtime database (witness mismatch); refusing rollback",
+      );
+    }
+  } catch (error) {
+    witnessError = error;
+  } finally {
+    await sql`
+      update app_settings
+      set value = case
+            when jsonb_typeof(value) = 'object' then value - ${witnessKey}
+            else value
+          end,
+          updated_at = now()
+      where key = ${CONFIGURATION_KEY}
+    `.catch(() => {});
+    await runtimeSql.end().catch(() => {});
+  }
+  if (witnessError) {
+    await release();
+    throw witnessError;
+  }
   const was = await readFreeze();
   try {
     const [row] = await sql<{ count: number }[]>`

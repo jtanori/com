@@ -1225,3 +1225,19 @@ This round still needs a green CI run and a fresh review.
   tests); contact integration: **19 passed**; typecheck and lint pass.
 
 This round still needs a green CI run and a fresh review.
+
+## CodeRabbit ninth review — 2026-12-09
+
+- The fence now writes a nonce witness through the direct connection and reads
+  it through the serving `DATABASE_URL`, so isolated clones/branches with the
+  same database name and OID cannot pass as the same store.
+- An `unknown` freeze can be recovered without a Vercel rollback record only
+  with `--confirm-no-promotion`, after the operator verifies the claim-aware
+  build is still live and the target is not.
+- The runbook uses Vercel's actual fields: `lastAliasRequest.type ===
+  "rollback"`, `lastAliasRequest.toDeploymentId === <target>`, a terminal
+  `jobStatus`, and a live deployment match; pending/unreadable means wait.
+- Affected units: **31 passed**; contact integration: **19 passed**; typecheck
+  and lint pass.
+
+This round still needs a green CI run and a fresh review.

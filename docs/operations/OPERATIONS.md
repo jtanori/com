@@ -594,11 +594,19 @@ from app_settings where key = 'configuration';
 
 A refused repeat rollback also reports the generation and target it found.
 
-For an `unknown` status, do not thaw until Vercel confirms the attempt:
-`GET https://api.vercel.com/v9/projects/<projectId>?teamId=<teamId>&rollbackInfo=true`
-must show `lastAliasRequest.rollback` for the recorded target with a terminal
-`jobStatus`, and the live production deployment must match that target. If it is
-pending, in progress, or unreadable, wait.
+For an `unknown` status, inspect
+`GET https://api.vercel.com/v9/projects/<projectId>?teamId=<teamId>&rollbackInfo=true`:
+
+- If `lastAliasRequest.type` is `rollback` and
+  `lastAliasRequest.toDeploymentId` equals the recorded target, with a terminal
+  `jobStatus`, and the live production deployment matches that target, the
+  promotion occurred. Do not thaw while a pre-claim target is live; forward-fix
+  to a claim-aware build first.
+- If there is no rollback to the target and the claim-aware deployment that was
+  serving is still live (verify the target is not live), the request did not
+  promote. Thaw with `--confirm-no-promotion`.
+- If the request is pending, in progress, or unreadable, wait and keep contact
+  notifications frozen.
 
 Clear the freeze only after a claim-aware build is live, using the generation
 printed by the rollback (also recorded as `rollback.generation` in the release
@@ -608,6 +616,9 @@ state):
 node --env-file=.env.production --import tsx scripts/thaw-contact-delivery.ts \
   --generation <generation>
 ```
+
+For a verified non-promotion of an `unknown` attempt, add
+`--confirm-no-promotion`; the command refuses an unknown outcome without it.
 
 The thaw takes the same exclusive advisory lock as rollback, so it serializes
 with a new promotion, and it refuses if the stored generation changed; a stale
