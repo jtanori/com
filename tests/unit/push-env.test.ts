@@ -332,6 +332,48 @@ describe("validateInputs", () => {
 });
 
 describe("planPush", () => {
+  /**
+   * ISS-228: the template tells an operator that ending a maintenance window needs
+   * `--force`, because a blank is skipped. That is a claim about this planner, so
+   * it is asserted here rather than trusted to a comment.
+   */
+  it("skips a blank value even when the remote key exists, so a blank clears nothing", () => {
+    const plan = planPush(
+      { ...BASE_VALUES, MAINTENANCE_MODE: "" },
+      {
+        target: "vercel",
+        existing: {
+          vercel: new Set(["MAINTENANCE_MODE"]),
+          githubSecrets: new Set(),
+          githubVariables: new Set(),
+        },
+      },
+    );
+    const entry = plan.entries.find((item) => item.source === "MAINTENANCE_MODE")!;
+    expect(entry).toBeDefined();
+    expect(entry.action).toBe("skip");
+    expect(entry.reason).toBe("empty");
+    // Nothing to write, so the remote "true" survives — which is exactly why the
+    // runbook says to push an explicit "false" with --force.
+  });
+
+  it("overwrites with an explicit value when --force is passed", () => {
+    const plan = planPush(
+      { ...BASE_VALUES, MAINTENANCE_MODE: "false" },
+      {
+        target: "vercel",
+        force: true,
+        existing: {
+          vercel: new Set(["MAINTENANCE_MODE"]),
+          githubSecrets: new Set(),
+          githubVariables: new Set(),
+        },
+      },
+    );
+    const entry = plan.entries.find((item) => item.source === "MAINTENANCE_MODE")!;
+    expect(entry.action).toBe("update");
+  });
+
   it("plans Vercel-only keys for the Vercel target", () => {
     const plan = planPush(BASE_VALUES, { target: "vercel" });
     const sources = plan.entries.map((entry) => entry.source);

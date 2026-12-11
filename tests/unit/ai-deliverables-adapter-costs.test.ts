@@ -90,6 +90,44 @@ describe("Unit: LLM adapter cost controls (ISS-157)", () => {
     expect(result.fallbackReason).toContain("HTTP 500");
   });
 
+  /**
+   * ISS-229: the constructor used to reuse the *pre-override* `requiresApiKey`, so
+   * an adapter constructed with a remote base URL and no key inherited a local
+   * "needs no key" answer and would have called a public endpoint anonymously.
+   * The override must not be able to manufacture a credential state the base
+   * config did not have.
+   */
+  it("does not let a base-URL override authorise a keyless remote call", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    // Unit files share one process (`isolate: false`), so both the variable this
+    // test sets and the one it deletes are restored, in a `finally`.
+    const previous = {
+      LLM_BASE_URL: process.env.LLM_BASE_URL,
+      LLM_API_KEY: process.env.LLM_API_KEY,
+    };
+    // Pretend the ambient config is a keyless local endpoint.
+    process.env.LLM_BASE_URL = "http://localhost:11434/v1";
+    delete process.env.LLM_API_KEY;
+    try {
+      const adapter = new OpenAiStructuredGeneratorAdapter({
+        // …then override the endpoint to a public host, still with no key.
+        baseUrl: "https://api.openai.com/v1",
+        apiKey: "",
+      });
+      const result = await adapter.generateStructured(REQUEST);
+      expect(result.fallbackReason).toBe("provider not configured");
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      for (const [key, value] of Object.entries(previous)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+
   it("flags the not-configured path as a fallback too", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const adapter = new OpenAiStructuredGeneratorAdapter({

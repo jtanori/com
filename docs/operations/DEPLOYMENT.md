@@ -108,6 +108,7 @@ Rules:
    Contract migration `0013_audit_immutability` was applied on 2026-12-10
    through `contract-migration.yml` with `allow_expand_catchup=true`; normal
    releases now see no pending contract.
+
 3. Create a Neon API key and record the project ID. They become
    `NEON_API_KEY` / `NEON_PROJECT_ID` in GitHub; the release workflow uses them
    to create a branch backup before every expand migration.
@@ -158,7 +159,7 @@ personal all-projects token.
 | `LLM_API_KEY` / `LLM_MODEL` / `LLM_BASE_URL`                                                                                                             | O      | O      | Optional deliverables provider                                                                                         |
 | `SENTRY_DSN` / `ANALYTICS_ID`                                                                                                                            | O      | O      | Optional monitoring; the audit warns when both are absent                                                              |
 | `S3_REGION`, `S3_FORCE_PATH_STYLE`, `STRIPE_PUBLISHABLE_KEY`                                                                                             | O      | —      | Vercel runtime only                                                                                                    |
-| `RESEND_API_KEY`                                                                                                                                         | R      | R      | Resend production API key; audit copy is `PROD_RESEND_API_KEY`                                                                            |
+| `RESEND_API_KEY`                                                                                                                                         | R      | R      | Resend production API key; audit copy is `PROD_RESEND_API_KEY`                                                         |
 | `MAINTENANCE_MODE`                                                                                                                                       | O      | —      | `true` opens the storefront 503 window                                                                                 |
 | `MODULE_GENERATED_DELIVERABLES`, `LLM_PROVIDER`, `LLM_TIMEOUT_MS`, `LLM_TEMPERATURE`, `LLM_RESPONSE_FORMAT`, `LLM_AUTH_SCHEME`, `LLM_EXTRA_HEADERS_JSON` | O      | —      | Optional module tuning                                                                                                 |
 | `LLM_DAILY_TOKEN_BUDGET`, `LLM_MAX_TOKENS_PER_ORDER`, `LLM_MAX_COMPLETION_TOKENS`, `LLM_COST_ALERT_PCT`                                                  | O      | R      | ISS-157 cost caps; the audit warns when the module is on and the daily budget is unset                                 |
@@ -258,6 +259,23 @@ stores. Re-running is safe.
 `OWNER_SETUP_TOKEN` is temporary. After the first owner claims ownership, remove
 it from Vercel (`vercel env rm OWNER_SETUP_TOKEN production --yes`) and redeploy.
 The script never deletes remote keys.
+
+**Blank values are skipped, so a blank cannot clear a remote value.** That matters
+for the two variables an operator turns off rather than sets:
+
+```bash
+# End a maintenance window (blank would be skipped and the remote "true" would stay)
+MAINTENANCE_MODE=false npm run env:push:vercel -- --file .env.production --apply --force --only MAINTENANCE_MODE
+# …then redeploy: the flag is read at request time from the deployment's env.
+
+# Clear an owner bootstrap token (the script has no delete; remove it at source)
+vercel env rm OWNER_SETUP_TOKEN production --yes
+```
+
+`--force` is required to overwrite an existing key; without it an existing value is
+skipped and the two stores can silently disagree. Redeploy after any env change: a
+running deployment does not re-read `.env.production`, and on Vercel an env change
+only takes effect on the next deployment.
 
 ## 7. Preview isolation
 

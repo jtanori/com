@@ -166,17 +166,27 @@ the quarterly cadence and exact commands.
 
 `MAINTENANCE_MODE=true` is a storefront availability switch, never an auth bypass.
 
-| Surface                                | Behavior                                                 |
-| -------------------------------------- | -------------------------------------------------------- |
-| Storefront pages (`/en`, `/es-MX/...`) | `503` HTML, `Retry-After: 3600`, `X-Robots-Tag: noindex` |
-| `/api/v1/*`                            | `503` JSON `maintenance_mode`                            |
-| `/api/jobs/process`                    | `503` JSON `jobs_paused`                                 |
-| `/[locale]/admin`, `/[locale]/login`   | Reachable (normal auth still applies)                    |
-| `/api/health`, `/api/ready`            | Reachable                                                |
-| `/spec*`                               | Reachable                                                |
-| `/_next/*`, static assets              | Reachable                                                |
+| Surface                                         | Behavior                                                       |
+| ----------------------------------------------- | -------------------------------------------------------------- |
+| Storefront pages (`/en`, `/es-MX/...`)          | `503` HTML, `Retry-After: 3600`, `X-Robots-Tag: noindex`       |
+| `/api/v1/*`                                     | `503` JSON `maintenance_mode`                                  |
+| `/api/jobs/process`                             | `503` JSON `jobs_paused`                                       |
+| `/api/webhooks/stripe`, `/api/webhooks/conekta` | `503` - they are behind `/api/*`; the provider retries         |
+| `/[locale]/admin`, `/[locale]/login`            | Reachable (normal auth still applies)                          |
+| `/[locale]/owner-setup`, `/[locale]/status`     | Reachable (status must survive the outage it reports)          |
+| `/api/health`, `/api/ready`                     | Reachable                                                      |
+| `/spec*`                                        | Reachable                                                      |
+| `/_next/*`, static assets                       | Reachable                                                      |
+| Any path ending in a file extension             | Reachable - treated as an asset by `isMaintenanceBypassedPath` |
 
-The flag is read at request time. On Vercel, changing it requires a redeploy.
+Admin screens that call `/api/v1` (for example a product image upload) fail during the
+window even though `/admin` itself is reachable.
+
+Only the literal lowercase `true` enables maintenance mode. The flag is read at request
+time. On Vercel, changing it requires a redeploy - and because `env:push` skips empty
+values, pushing a blank does **not** clear a remote `true`: use
+`MAINTENANCE_MODE=false … --apply --force`, or remove the variable in the dashboard,
+then redeploy.
 
 ### Maintenance-window runbook
 

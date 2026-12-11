@@ -27,6 +27,16 @@ OpenAI is one preset. `llm-config.ts` reads `LLM_PROVIDER/BASE_URL/API_KEY/MODEL
 RESPONSE_FORMAT/AUTH_SCHEME/EXTRA_HEADERS_JSON`, infers the provider from the URL, and is the **only** module
 that reads legacy `OPENAI_*` variables. Local endpoints (Ollama/LM Studio) are configured without a key.
 
+Since ISS-229 "is this provider local, and does it need a key?" has exactly one
+answer: `local-endpoint.ts` (`isLocalProviderUrl`, `resolveProviderCredentialState`).
+It matches the parsed hostname — never a substring — against `localhost`,
+`127.0.0.1`, `::1` (bracketed or not) and `host.docker.internal`. The module policy
+(`resolveModulePolicy`), the adapter constructor, `/api/ready` and the release audit
+all call it, so `policy.enabled === config.isConfigured` holds by construction; the
+`module policy gate` integration suite asserts that equality rather than a table of
+expected answers. The policy gate and `/api/ready` read the **admin-resolved** config
+(`getEffectiveLlmConfig`), not the ambient environment.
+
 Adapter chain: `json_schema -> json_object` retry on HTTP 400/422 -> Zod validation -> deterministic fallback
 on not-configured/429/5xx/timeout/invalid JSON/schema failure. Every fallback logs structured
 `{provider, model, baseUrl, reason}` (no API key).

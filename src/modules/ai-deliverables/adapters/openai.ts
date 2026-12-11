@@ -2,6 +2,7 @@ import { AiGeneratorAdapter } from "./interface";
 import { AiGenerationRequest, AiGenerationResponse, DeliverableContentSchema } from "../types";
 import { DeterministicAiGeneratorAdapter } from "./deterministic";
 import { buildLlmHeaders, getLlmChatCompletionsUrl, getLlmConfig, LlmConfig } from "../llm-config";
+import { resolveProviderCredentialState } from "../local-endpoint";
 import { createLogger } from "@/infrastructure/logging/logger";
 
 const logger = createLogger("ai.openai");
@@ -45,13 +46,20 @@ export class OpenAiStructuredGeneratorAdapter implements AiGeneratorAdapter {
     const apiKey = overrides.apiKey ?? base.apiKey;
     const baseUrl = (overrides.baseUrl ?? base.baseUrl).replace(/\/+$/, "");
 
+    // ISS-229: `isConfigured` is recomputed from the *effective* base URL and key,
+    // not from the pre-override `requiresApiKey`. Reusing the original value meant
+    // an override could point at a remote provider while inheriting a local
+    // "needs no key" answer — a keyless call at a paid or public endpoint.
+    const credential = resolveProviderCredentialState({ baseUrl, apiKey });
+
     this.config = {
       ...base,
       apiKey,
       baseUrl,
       model: overrides.model ?? base.model,
       timeoutMs: overrides.timeoutMs ?? base.timeoutMs,
-      isConfigured: Boolean(apiKey) || !base.requiresApiKey,
+      requiresApiKey: credential.requiresApiKey,
+      isConfigured: credential.isConfigured,
     };
     this.providerName = `${this.config.provider}-compatible`;
     this.maxCompletionTokens = overrides.maxCompletionTokens ?? 2000;

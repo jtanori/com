@@ -1,3 +1,5 @@
+import { isLocalProviderUrl, resolveProviderCredentialState } from "./local-endpoint";
+
 export type LlmResponseFormat = "auto" | "json_schema" | "json_object" | "none";
 export type LlmAuthScheme = "bearer" | "api-key" | "none";
 
@@ -28,15 +30,6 @@ function normalizeBaseUrl(value: string): string {
   return value.replace(/\/+$/, "");
 }
 
-function isLocalBaseUrl(baseUrl: string): boolean {
-  try {
-    const url = new URL(baseUrl);
-    return ["localhost", "127.0.0.1", "::1", "host.docker.internal"].includes(url.hostname);
-  } catch {
-    return false;
-  }
-}
-
 function inferProvider(baseUrl: string): string {
   const normalized = baseUrl.toLowerCase();
   if (normalized.includes("opencode.ai")) return "opencode";
@@ -45,7 +38,7 @@ function inferProvider(baseUrl: string): string {
   if (normalized.includes("api.together.xyz")) return "together";
   if (normalized.includes("api.mistral.ai")) return "mistral";
   if (normalized.includes("api.openai.com")) return "openai";
-  if (isLocalBaseUrl(baseUrl)) return "ollama";
+  if (isLocalProviderUrl(baseUrl)) return "ollama";
   return "custom";
 }
 
@@ -75,12 +68,14 @@ function parseAuthScheme(value: string | null): LlmAuthScheme {
 export function getLlmConfig(env: EnvMap = process.env): LlmConfig {
   const apiKey = firstNonEmpty(env, ["LLM_API_KEY", "OPENAI_API_KEY"]);
   const baseUrl = normalizeBaseUrl(
-    firstNonEmpty(env, ["LLM_BASE_URL", "OPENAI_BASE_URL"]) || "https://api.openai.com/v1"
+    firstNonEmpty(env, ["LLM_BASE_URL", "OPENAI_BASE_URL"]) || "https://api.openai.com/v1",
   );
   const model = firstNonEmpty(env, ["LLM_MODEL", "OPENAI_MODEL"]) || "gpt-4o-mini";
   const explicitProvider = firstNonEmpty(env, ["LLM_PROVIDER"]);
   const provider = explicitProvider ? explicitProvider.toLowerCase() : inferProvider(baseUrl);
-  const local = isLocalBaseUrl(baseUrl);
+  // ISS-229: one credential decision for every caller — this module, the module
+  // policy, the adapter constructor and the readiness probe.
+  const credential = resolveProviderCredentialState({ baseUrl, apiKey });
 
   return {
     provider,
@@ -91,8 +86,8 @@ export function getLlmConfig(env: EnvMap = process.env): LlmConfig {
     temperature: parseTemperature(firstNonEmpty(env, ["LLM_TEMPERATURE"]), 0.3),
     responseFormat: parseResponseFormat(firstNonEmpty(env, ["LLM_RESPONSE_FORMAT"])),
     authScheme: parseAuthScheme(firstNonEmpty(env, ["LLM_AUTH_SCHEME"])),
-    requiresApiKey: !local,
-    isConfigured: Boolean(apiKey) || local,
+    requiresApiKey: credential.requiresApiKey,
+    isConfigured: credential.isConfigured,
   };
 }
 
@@ -127,11 +122,12 @@ function parseExtraHeaders(env: EnvMap): Record<string, string> {
 
 export function buildLlmHeaders(
   config: LlmConfig,
-  env: EnvMap = process.env
+  env: EnvMap = process.env,
 ): Record<string, string> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
 
-  if (config.apiKey && config.authScheme === "bearer") headers.Authorization = "Bearer " + config.apiKey;
+  if (config.apiKey && config.authScheme === "bearer")
+    headers.Authorization = "Bearer " + config.apiKey;
   if (config.apiKey && config.authScheme === "api-key") headers["api-key"] = config.apiKey;
 
   if (config.provider === "openrouter") {

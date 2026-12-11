@@ -62,6 +62,53 @@ describe("generic LLM provider configuration", () => {
     expect(buildLlmHeaders(config, {}).Authorization).toBeUndefined();
   });
 
+  /**
+   * ISS-229: every local host must agree, and the bracket form is the one the old
+   * hostname comparison silently rejected — which turned an enabled module into a
+   * deterministic fallback instead of a provider call.
+   */
+  it.each([
+    "http://localhost:11434/v1",
+    "http://127.0.0.1:11434/v1",
+    "http://host.docker.internal:11434/v1",
+    "http://[::1]:11434/v1",
+  ])("runs %s without a key", (baseUrl) => {
+    const config = getLlmConfig({ LLM_BASE_URL: baseUrl, LLM_MODEL: "local-model" });
+    expect(config.provider).toBe("ollama");
+    expect(config.requiresApiKey).toBe(false);
+    expect(config.isConfigured).toBe(true);
+    expect(buildLlmHeaders(config, {})).toEqual({ "Content-Type": "application/json" });
+  });
+
+  it("requires a key at a public host that merely contains 'localhost'", () => {
+    // The old policy regex called these local and enabled the module with no key.
+    for (const baseUrl of [
+      "https://localhost.evil.example.com/v1",
+      "http://localhost@evil.example.com/v1",
+    ]) {
+      const config = getLlmConfig({ LLM_BASE_URL: baseUrl });
+      expect(config.requiresApiKey).toBe(true);
+      expect(config.isConfigured).toBe(false);
+      expect(config.provider).toBe("custom");
+    }
+  });
+
+  it("does not let a provider label authorise a keyless remote call", () => {
+    const config = getLlmConfig({
+      LLM_PROVIDER: "ollama",
+      LLM_BASE_URL: "https://api.openai.com/v1",
+    });
+    expect(config.provider).toBe("ollama");
+    expect(config.requiresApiKey).toBe(true);
+    expect(config.isConfigured).toBe(false);
+  });
+
+  it("keeps the OpenAI default remote, so a blank base URL needs a key", () => {
+    const config = getLlmConfig({});
+    expect(config.baseUrl).toBe("https://api.openai.com/v1");
+    expect(config.requiresApiKey).toBe(true);
+  });
+
   it("does not expose the API key in diagnostics", () => {
     const config = getLlmConfig({ LLM_API_KEY: "secret-value", LLM_MODEL: "safe-model" });
     const diagnostics = describeLlmConfigForDiagnostics(config);

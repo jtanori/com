@@ -21,16 +21,48 @@ variables still work for one migration cycle; `LLM_*` wins.
 
 ## Presets
 
-| Provider     | `LLM_BASE_URL`                 | Key      |
-| ------------ | ------------------------------ | -------- |
-| OpenAI       | https://api.openai.com/v1      | required |
-| OpenCode Zen | https://opencode.ai/zen/v1     | required |
-| OpenRouter   | https://openrouter.ai/api/v1   | required |
-| Groq         | https://api.groq.com/openai/v1 | required |
-| Together     | https://api.together.xyz/v1    | required |
-| Mistral      | https://api.mistral.ai/v1      | required |
-| Ollama       | http://localhost:11434/v1      | none     |
-| LM Studio    | http://localhost:1234/v1       | none     |
+| Provider                | `LLM_BASE_URL`                       | Key      |
+| ----------------------- | ------------------------------------ | -------- |
+| OpenAI                  | https://api.openai.com/v1            | required |
+| OpenCode Zen            | https://opencode.ai/zen/v1           | required |
+| OpenRouter              | https://openrouter.ai/api/v1         | required |
+| Groq                    | https://api.groq.com/openai/v1       | required |
+| Together                | https://api.together.xyz/v1          | required |
+| Mistral                 | https://api.mistral.ai/v1            | required |
+| Ollama                  | http://localhost:11434/v1            | none     |
+| LM Studio               | http://localhost:1234/v1             | none     |
+| Ollama (Docker Desktop) | http://host.docker.internal:11434/v1 | none     |
+
+### Running without a key (ISS-229)
+
+A provider may run without `LLM_API_KEY` only when the **parsed host** of
+`LLM_BASE_URL` is one of `localhost`, `127.0.0.1`, `::1` (also written `[::1]`) or
+`host.docker.internal`. The rule lives in one place,
+`src/modules/ai-deliverables/local-endpoint.ts`, and the module policy, the adapter,
+the readiness probe and the release audit all call it.
+
+What that means in practice:
+
+- It is an **exact host match** after normalisation (lower-cased, brackets and one
+  trailing dot removed). `https://localhost.evil.example.com/v1`,
+  `http://localhost@evil.example.com/v1` and `https://api.example.com/localhost/v1`
+  are **remote** and require a key. The old substring check called the first two
+  local and then called a public host anonymously.
+- `LLM_PROVIDER=ollama` does **not** grant a keyless call on a remote URL. Only the
+  host does; the label is free text.
+- Not local, deliberately: `127.0.0.2` and the rest of `127.0.0.0/8`, `0.0.0.0`,
+  `[::ffff:127.0.0.1]`, `gateway.docker.internal`, `host.containers.internal`.
+- `host.docker.internal` resolves under Docker Desktop (and Colima). On a plain
+  Linux Docker host it does not exist unless the container was started with
+  `--add-host=host.docker.internal=host-gateway`; a wrong name is a DNS failure, and
+  a DNS failure is a **deterministic fallback**, not a crash.
+
+A keyless provider is a supported local and self-hosted arrangement, but it is
+**not** promoted by `npm run env:push`: the promotion guard rejects any value that
+points at localhost (`scripts/deploy/push-env.ts`). Set such a value in the platform
+dashboard instead, and expect the release audit to warn (`llm-local-provider`) when
+`PROD_LLM_BASE_URL` is local, so a credential-free production is visible in the
+release report rather than implied by it.
 
 OpenCode model discovery:
 
@@ -38,10 +70,21 @@ OpenCode model discovery:
 curl -s https://opencode.ai/zen/v1/models -H "Authorization: Bearer $LLM_API_KEY"
 ```
 
+### Precedence (ADR-035)
+
+`llm.*` settings resolve **stored admin value > environment variable > built-in
+default**. The environment variable seeds the admin configuration; it does not
+override it. `LLM_API_KEY` is the exception: a secret stays in the environment and
+is never stored.
+
+`LLM_API_KEY` and the legacy `OPENAI_API_KEY` are both honoured by the resolver, so
+the policy and the adapter agree about which deployments are configured.
+
 ## Cost controls (ISS-157)
 
 ```bash
 LLM_DAILY_TOKEN_BUDGET=      # tokens per UTC day; empty = uncapped (release audit warns)
+                             # a STORED 0 stays uncapped even when this is set
 LLM_MAX_TOKENS_PER_ORDER=8000
 LLM_MAX_COMPLETION_TOKENS=2000   # sent as max_tokens on every request
 LLM_COST_ALERT_PCT=80
@@ -86,5 +129,11 @@ then falls back to the deterministic generator on 429/5xx/timeout/invalid JSON/s
   "Generated from template". A fail-loudly flag is intentionally not implemented yet.
 - The cron trigger for booking maintenance is a deployment responsibility (see
   `docs/guides/BACKGROUND-JOBS.md`); local Mailpit delivery is not a production email provider.
+- **The cost alert is not emailed.** `LLM_ALERT_EMAIL` (admin: _Cost alert email_) is
+  stored and promoted, but nothing reads it: the once-per-day alert is one
+  `admin_audit_log` row (`llm_cost_alert`) plus a `console.warn` line. No email is sent,
+  whatever the field holds. The setting's label and help text say so; see
+  `docs/operations/SETTINGS-MATRIX.md` §6.4b. Do not treat the field as alerting until
+  the wiring lands.
 
 Fallback diagnostics retain a fixed failure category or HTTP status only, not provider response bodies or endpoint URLs.

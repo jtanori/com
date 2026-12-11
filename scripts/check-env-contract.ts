@@ -2,6 +2,7 @@ import { isIP } from "node:net";
 import { isPooledDatabaseUrl } from "../src/infrastructure/db/urls";
 import { finishChecker, type AuditCheck } from "./release-audit/types";
 import { resolveEmailTransport } from "../src/modules/email/transport";
+import { isLocalProviderUrl } from "../src/modules/ai-deliverables/local-endpoint";
 
 export type EnvMap = Record<string, string | undefined>;
 
@@ -414,13 +415,32 @@ export function checkEnvContract(env: EnvMap = process.env): AuditCheck[] {
   }
 
   // --- Optional integrations (warn only) ---------------------------------
-  if (!present(env, "LLM_API_KEY")) {
+  // ISS-229: "no key" is no longer automatically a misconfiguration, because a
+  // local provider legitimately runs without one. The rule is decided by the same
+  // helper the runtime uses; a regex here would be a fourth copy of it.
+  //
+  // Note the status: a keyless local provider is still a `warn`. This audit runs on
+  // *production* values, and a credential-free provider in production is a fact an
+  // operator should read, not a clean pass. A development run is unaffected.
+  const llmBaseUrl = value(env, "LLM_BASE_URL");
+  const llmIsLocal = llmBaseUrl.length > 0 && isLocalProviderUrl(llmBaseUrl);
+
+  if (!present(env, "LLM_API_KEY") && llmIsLocal) {
     checks.push(
       check(
         "llm-config",
         "warn",
         "warn",
-        "LLM_API_KEY is unset; AI deliverables fall back to deterministic output",
+        "LLM_BASE_URL points at a local provider; no API key is required",
+      ),
+    );
+  } else if (!present(env, "LLM_API_KEY")) {
+    checks.push(
+      check(
+        "llm-config",
+        "warn",
+        "warn",
+        "LLM_API_KEY is unset; AI deliverables are refused (missing_provider_key) rather than generated",
       ),
     );
   } else if (!present(env, "LLM_MODEL") || !present(env, "LLM_BASE_URL")) {
@@ -434,6 +454,21 @@ export function checkEnvContract(env: EnvMap = process.env): AuditCheck[] {
     );
   } else {
     checks.push(check("llm-config", "warn", "pass", "LLM provider is fully configured"));
+  }
+
+  // ISS-229: a keyless provider promoted to production is a deliberate choice in a
+  // self-hosted Docker deployment and a surprising one on a managed platform. Warn,
+  // never block: this runner reads the *promoted* value, not the admin switch (which
+  // lives in the database), so it cannot tell whether the module is even on sale.
+  if (llmIsLocal) {
+    checks.push(
+      check(
+        "llm-local-provider",
+        "warn",
+        "warn",
+        "LLM_BASE_URL points at a local provider; generation runs without a credential and any provider outage falls back to template output",
+      ),
+    );
   }
 
   // --- ISS-157 LLM cost controls (semantics revised by ISS-182) ----------

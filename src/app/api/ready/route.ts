@@ -2,10 +2,8 @@ import { NextResponse } from "next/server";
 import postgres from "postgres";
 import { postgresJsConnectionString } from "@/infrastructure/db/urls";
 import { resolveEmailTransport } from "@/modules/email/transport";
-import {
-  describeLlmConfigForDiagnostics,
-  getLlmConfig,
-} from "@/modules/ai-deliverables/llm-config";
+import { describeLlmConfigForDiagnostics } from "@/modules/ai-deliverables/llm-config";
+import { getEffectiveLlmConfig } from "@/modules/settings/runtime";
 
 export const dynamic = "force-dynamic";
 
@@ -39,9 +37,12 @@ export async function GET() {
   checks.storage = process.env.S3_ENDPOINT || process.env.S3_BUCKET_NAME ? "ok" : "not_configured";
   const mail = resolveEmailTransport();
   checks.mail = mail.blocked ? "fail" : mail.transport ? "ok" : "not_configured";
+  // ISS-229: report the config the runtime and the module policy actually use
+  // (admin setting > env > default), not the raw environment. Readiness used to
+  // disagree with `/admin/llm-costs` whenever an operator stored a base URL.
   try {
     checks.llm =
-      describeLlmConfigForDiagnostics(getLlmConfig()).status === "configured"
+      describeLlmConfigForDiagnostics(await getEffectiveLlmConfig()).status === "configured"
         ? "ok"
         : "not_configured";
   } catch {
