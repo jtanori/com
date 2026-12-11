@@ -18,6 +18,13 @@ export interface RollbackTargetSnapshot {
   activeTargetId?: string;
 }
 
+/** Reject a rollback destination that is already the expected live target. */
+export function assertRollbackTargetIsDifferent(targetId: string, expectedCurrentId: string): void {
+  if (targetId === expectedCurrentId) {
+    throw new Error("Rollback target is already the expected active deployment");
+  }
+}
+
 /** Resolve the live-target snapshot expected by guarded rollback recovery. */
 export function expectedRollbackCurrentTarget(options: {
   snapshot: RollbackTargetSnapshot | undefined;

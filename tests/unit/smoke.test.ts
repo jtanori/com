@@ -4,6 +4,7 @@ import {
   evaluateSmokeMigrationCount,
   resolveSmokeMode,
   responseUsesConfiguredHost,
+  redirectLocationUsesConfiguredHost,
 } from "../../scripts/deploy/smoke";
 
 type Plan = Parameters<typeof evaluateSmokeMigrationCount>[0];
@@ -46,6 +47,47 @@ describe("Unit: smoke final response host", () => {
       false,
     );
     expect(responseUsesConfiguredHost("not a URL", ["shop.example.com"])).toBe(false);
+  });
+});
+
+describe("Unit: manually handled admin redirect destination", () => {
+  const requestUrl = "https://shop.example.com/en/admin";
+  const allowedHosts = ["shop.example.com", "www.example.com"];
+
+  it("accepts same-host absolute and relative HTTPS destinations", () => {
+    expect(
+      redirectLocationUsesConfiguredHost(
+        requestUrl,
+        "https://shop.example.com/en/login",
+        allowedHosts,
+      ),
+    ).toBe(true);
+    expect(redirectLocationUsesConfiguredHost(requestUrl, "/en/login", allowedHosts)).toBe(true);
+    expect(
+      redirectLocationUsesConfiguredHost(
+        requestUrl,
+        "https://www.example.com/en/login",
+        allowedHosts,
+      ),
+    ).toBe(true);
+  });
+
+  it("rejects off-host, scheme-relative, downgrade, credential, and non-default-port destinations", () => {
+    for (const location of [
+      "https://attacker.example/en/login",
+      "//attacker.example/en/login",
+      "http://shop.example.com/en/login",
+      "https://user@shop.example.com/en/login",
+      "https://shop.example.com:8443/en/login",
+    ]) {
+      expect(redirectLocationUsesConfiguredHost(requestUrl, location, allowedHosts)).toBe(false);
+    }
+  });
+
+  it("rejects missing, blank, and malformed locations", () => {
+    for (const location of [null, "", "   ", "http://[invalid"]) {
+      expect(redirectLocationUsesConfiguredHost(requestUrl, location, allowedHosts)).toBe(false);
+    }
   });
 });
 

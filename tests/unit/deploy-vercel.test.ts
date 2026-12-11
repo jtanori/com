@@ -10,6 +10,7 @@ import {
   promoteAndVerifyProductionTarget,
   rollbackAndVerifyProductionTarget,
   verifySmokeDeploymentTarget,
+  main as runVercelDeployment,
   type VercelApiClient,
   type VercelProject,
 } from "../../scripts/deploy/vercel";
@@ -41,6 +42,51 @@ describe("Unit: Vercel exact-SHA deploy requests (REL2-AC-07)", () => {
       /Invalid configured production URL/,
     );
     expect(() => expectedProductionHosts("http://shop.example.com")).toThrow(/public HTTPS origin/);
+  });
+
+  it("rejects IP literals, single-label names, and special-use/reserved DNS names", () => {
+    for (const origin of [
+      "https://192.168.1.10",
+      "https://8.8.8.8",
+      "https://[2001:db8::1]",
+      "https://localhost",
+      "https://api.internal",
+      "https://shop.local",
+      "https://shop.test",
+      "https://shop.invalid",
+      "https://shop.example",
+      "https://shop.home.arpa",
+      "https://shop.onion",
+      "https://intranet",
+      "https://shop..example.com",
+      "https://-shop.example.com",
+    ]) {
+      expect(() => expectedProductionHosts(origin)).toThrow(/public HTTPS origin/);
+    }
+    expect(expectedProductionHosts("https://shop.example.com")).toEqual(["shop.example.com"]);
+  });
+
+  it("does not make Vercel API requests when configured production host validation fails", async () => {
+    const originalArgv = process.argv;
+    const fetchMock = vi.fn();
+    try {
+      process.argv = ["node", "scripts/deploy/vercel.ts", "--tag", "invalid-host", "--sha", "abc"];
+      vi.stubEnv("VERCEL_TOKEN", "test-token");
+      vi.stubEnv("VERCEL_PROJECT_ID", "prj_test");
+      vi.stubEnv("VERCEL_ORG_ID", "");
+      vi.stubEnv("APP_URL", "https://192.168.1.10");
+      vi.stubEnv("PROD_APP_URL", "");
+      vi.stubEnv("NEXT_PUBLIC_APP_URL", "");
+      vi.stubEnv("PROD_NEXT_PUBLIC_APP_URL", "");
+      vi.stubGlobal("fetch", fetchMock);
+
+      await expect(runVercelDeployment()).rejects.toThrow(/public HTTPS origin/);
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      process.argv = originalArgv;
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("fails when the project has no Git link", () => {
@@ -350,6 +396,23 @@ describe("Unit: Vercel smoke target verification (ISS-269)", () => {
 });
 
 describe("Unit: Vercel rollback target and alias verification (ISS-269)", () => {
+  it("rejects the expected active target before any Vercel API read or mutation", async () => {
+    const client = apiClient();
+    await expect(
+      rollbackAndVerifyProductionTarget({
+        client,
+        projectId: "prj_123",
+        targetId: "dpl_candidate",
+        expectedCurrentId: "dpl_candidate",
+        expectedHosts: ["shop.example.com"],
+      }),
+    ).rejects.toThrow(/already the expected active production deployment/);
+    expect(client.getProject).not.toHaveBeenCalled();
+    expect(client.getDeployment).not.toHaveBeenCalled();
+    expect(client.rollbackDeployment).not.toHaveBeenCalled();
+    expect(client.promoteDeployment).not.toHaveBeenCalled();
+  });
+
   it("verifies the rollback deployment SHA, active pointer, and aliases", async () => {
     let project = candidateProject;
     const rollbackTargetProject: VercelProject = {

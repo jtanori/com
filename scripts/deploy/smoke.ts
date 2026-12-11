@@ -114,6 +114,43 @@ export function responseUsesConfiguredHost(responseUrl: string, allowedHosts: st
   }
 }
 
+/** Validate a manually handled redirect destination, not the original response URL. */
+export function redirectLocationUsesConfiguredHost(
+  requestUrl: string,
+  location: string | null,
+  allowedHosts: string[],
+): boolean {
+  if (!location?.trim()) return false;
+  try {
+    const destination = new URL(location, requestUrl);
+    if (
+      destination.protocol !== "https:" ||
+      destination.username ||
+      destination.password ||
+      destination.port
+    ) {
+      return false;
+    }
+    const hostname = destination.hostname.toLowerCase().replace(/\.$/, "");
+    return allowedHosts.some((allowed) => {
+      try {
+        const expected = new URL(allowed.includes("://") ? allowed : `https://${allowed}`);
+        return (
+          expected.protocol === "https:" &&
+          !expected.username &&
+          !expected.password &&
+          !expected.port &&
+          expected.hostname.toLowerCase().replace(/\.$/, "") === hostname
+        );
+      } catch {
+        return false;
+      }
+    });
+  } catch {
+    return false;
+  }
+}
+
 async function main(): Promise<void> {
   const tag = argValue("--tag") ?? process.env.RELEASE_TAG;
   const sha = argValue("--sha") ?? process.env.RELEASE_SHA ?? process.env.GITHUB_SHA ?? "unknown";
@@ -275,12 +312,18 @@ async function main(): Promise<void> {
     );
   }
 
-  const admin = await fetchWithTimeout(`${baseUrl}/en/admin`, { redirect: "manual" });
+  const adminUrl = `${baseUrl}/en/admin`;
+  const admin = await fetchWithTimeout(adminUrl, { redirect: "manual" });
+  const adminRedirectHostOk = redirectLocationUsesConfiguredHost(
+    adminUrl,
+    admin.headers.get("location"),
+    [...allowedHosts],
+  );
   checks.push(
     check(
       "admin-redirect",
-      admin.status >= 300 && admin.status < 400 && sameHost(admin),
-      `status ${admin.status}; ${hostDetail(admin)}`,
+      admin.status >= 300 && admin.status < 400 && adminRedirectHostOk,
+      `status ${admin.status}; redirect destination ${adminRedirectHostOk ? "matches a verified HTTPS host" : "missing, malformed, or not an approved HTTPS host"}`,
     ),
   );
 

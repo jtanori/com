@@ -6,6 +6,7 @@
  * releases and database outages are refused; those recover from the backup.
  */
 import {
+  assertRollbackTargetIsDifferent,
   canAutoRollback,
   canManualRollback,
   deliveryClaimRollbackProblem,
@@ -268,6 +269,8 @@ async function main(): Promise<void> {
       "Release state has no usable active-target snapshot; unverified or legacy state requires an explicit manual target and live target reconciliation",
     );
   }
+  assertRollbackTargetIsDifferent(targetId, expectedCurrentId);
+
   let vercelClient: ReturnType<typeof createVercelApiClient> | undefined;
   let projectId: string | undefined;
   let hosts: string[] = [];

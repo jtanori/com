@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  assertRollbackTargetIsDifferent,
   canAutoRollback,
   canManualRollback,
   deliveryClaimRollbackProblem,
@@ -17,6 +18,21 @@ const base: RollbackContext = {
 };
 
 describe("Unit: rollback eligibility (REL2-AC-09)", () => {
+  it("rejects rollback to the expected active deployment before opening the delivery fence", () => {
+    expect(() => assertRollbackTargetIsDifferent("dpl_current", "dpl_current")).toThrow(
+      /already the expected active deployment/,
+    );
+    expect(() => assertRollbackTargetIsDifferent("dpl_previous", "dpl_current")).not.toThrow();
+
+    const rollback = fs.readFileSync("scripts/deploy/rollback.ts", "utf8");
+    const guard = rollback.indexOf("assertRollbackTargetIsDifferent(targetId, expectedCurrentId)");
+    const openFence = rollback.indexOf("const fence = await openDeliveryClaimFence()");
+    const recordAttempt = rollback.indexOf('rollback: { attempted: true, status: "unknown"');
+    expect(guard).toBeGreaterThanOrEqual(0);
+    expect(openFence).toBeGreaterThan(guard);
+    expect(recordAttempt).toBeGreaterThan(guard);
+  });
+
   it("allows auto-rollback for a schema-compatible smoke failure", () => {
     expect(canAutoRollback(base)).toEqual({ allowed: true });
   });

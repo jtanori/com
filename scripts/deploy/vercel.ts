@@ -7,6 +7,7 @@
  * active production target and aliases before release smoke may run.
  */
 import fs from "node:fs";
+import { isIP } from "node:net";
 import { readState, updateState } from "./state";
 
 /** Workflow guard: older release checkouts must not bypass ISS-269 promotion verification. */
@@ -132,6 +133,39 @@ export function normalizeHost(value: string): string {
   }
 }
 
+const NON_PUBLIC_HOST_SUFFIXES = [
+  "localhost",
+  "local",
+  "internal",
+  "test",
+  "invalid",
+  "example",
+  "onion",
+  "arpa",
+] as const;
+
+function isPublicDnsHostname(hostname: string): boolean {
+  const unwrapped =
+    hostname.startsWith("[") && hostname.endsWith("]") ? hostname.slice(1, -1) : hostname;
+  if (isIP(unwrapped) !== 0) return false;
+  const labels = hostname.split(".");
+  if (
+    hostname.length > 253 ||
+    labels.length < 2 ||
+    labels.some(
+      (label) =>
+        label.length === 0 ||
+        label.length > 63 ||
+        !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i.test(label),
+    )
+  ) {
+    return false;
+  }
+  return !NON_PUBLIC_HOST_SUFFIXES.some(
+    (suffix) => hostname === suffix || hostname.endsWith(`.${suffix}`),
+  );
+}
+
 export function expectedProductionHosts(...values: Array<string | undefined>): string[] {
   const hosts = values.flatMap((value) => {
     if (value === undefined || value.trim() === "") return [];
@@ -146,9 +180,7 @@ export function expectedProductionHosts(...values: Array<string | undefined>): s
     if (
       parsed.protocol !== "https:" ||
       !hostname ||
-      hostname === "localhost" ||
-      hostname.endsWith(".localhost") ||
-      hostname.endsWith(".local") ||
+      !isPublicDnsHostname(hostname) ||
       parsed.username ||
       parsed.password ||
       (parsed.pathname !== "/" && parsed.pathname !== "") ||
@@ -401,6 +433,11 @@ export async function rollbackAndVerifyProductionTarget(
     sleep = defaultSleep,
     now = Date.now,
   } = options;
+  if (targetId === expectedCurrentId) {
+    throw new VercelRollbackNotAppliedError(
+      "Rollback target is already the expected active production deployment; no Vercel mutation was sent",
+    );
+  }
   let targetDeployment: VercelDeployment;
   let project: VercelProject;
   let sha: string;
@@ -633,7 +670,7 @@ async function waitUntilReady(
   throw new Error(`Vercel deployment ${initial.id} did not become READY before timeout`);
 }
 
-async function main(): Promise<void> {
+export async function main(): Promise<void> {
   if (process.argv.includes("--rollback")) {
     throw new Error(
       "--rollback is disabled; use scripts/deploy/rollback.ts so delivery-claim and compatibility guards run",
