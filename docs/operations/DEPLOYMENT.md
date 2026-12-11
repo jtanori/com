@@ -108,6 +108,7 @@ Rules:
    Contract migration `0013_audit_immutability` was applied on 2026-12-10
    through `contract-migration.yml` with `allow_expand_catchup=true`; normal
    releases now see no pending contract.
+
 3. Create a Neon API key and record the project ID. They become
    `NEON_API_KEY` / `NEON_PROJECT_ID` in GitHub; the release workflow uses them
    to create a branch backup before every expand migration.
@@ -158,7 +159,7 @@ personal all-projects token.
 | `LLM_API_KEY` / `LLM_MODEL` / `LLM_BASE_URL`                                                                                                             | O      | O      | Optional deliverables provider                                                                                         |
 | `SENTRY_DSN` / `ANALYTICS_ID`                                                                                                                            | O      | O      | Optional monitoring; the audit warns when both are absent                                                              |
 | `S3_REGION`, `S3_FORCE_PATH_STYLE`, `STRIPE_PUBLISHABLE_KEY`                                                                                             | O      | —      | Vercel runtime only                                                                                                    |
-| `RESEND_API_KEY`                                                                                                                                         | R      | R      | Resend production API key; audit copy is `PROD_RESEND_API_KEY`                                                                            |
+| `RESEND_API_KEY`                                                                                                                                         | R      | R      | Resend production API key; audit copy is `PROD_RESEND_API_KEY`                                                         |
 | `MAINTENANCE_MODE`                                                                                                                                       | O      | —      | `true` opens the storefront 503 window                                                                                 |
 | `MODULE_GENERATED_DELIVERABLES`, `LLM_PROVIDER`, `LLM_TIMEOUT_MS`, `LLM_TEMPERATURE`, `LLM_RESPONSE_FORMAT`, `LLM_AUTH_SCHEME`, `LLM_EXTRA_HEADERS_JSON` | O      | —      | Optional module tuning                                                                                                 |
 | `LLM_DAILY_TOKEN_BUDGET`, `LLM_MAX_TOKENS_PER_ORDER`, `LLM_MAX_COMPLETION_TOKENS`, `LLM_COST_ALERT_PCT`                                                  | O      | R      | ISS-157 cost caps; the audit warns when the module is on and the daily budget is unset                                 |
@@ -258,6 +259,37 @@ stores. Re-running is safe.
 `OWNER_SETUP_TOKEN` is temporary. After the first owner claims ownership, remove
 it from Vercel (`vercel env rm OWNER_SETUP_TOKEN production --yes`) and redeploy.
 The script never deletes remote keys.
+
+**Blank values are skipped, so a blank cannot clear a remote value.** That matters
+for the two variables an operator turns off rather than sets:
+
+```bash
+# End a maintenance window: EDIT .env.production FIRST so it reads MAINTENANCE_MODE=false,
+# then push that file. A shell prefix does not work - the script reads the value from
+# the parsed file, not from process.env, so `MAINTENANCE_MODE=false npm run …` would
+# push the file's "true" back to Vercel and leave the storefront in maintenance mode.
+# `sed -i -E` is not portable: BSD/macOS sed reads -E as the backup suffix, then treats
+# the script as a basic regex, matches nothing and still exits 0. Use BRE with the flags
+# in the script, cover every assignment form the parser accepts (`MAINTENANCE_MODE =`,
+# `export MAINTENANCE_MODE=`), and refuse to push unless the file now says false.
+# Remove .env.production.bak yourself - it holds the previous values.
+sed -i.bak 's/^\([[:space:]]*\(export[[:space:]][[:space:]]*\)\{0,1\}MAINTENANCE_MODE[[:space:]]*=\).*/\1false/' .env.production
+grep -Ec '^[[:space:]]*(export[[:space:]]+)?MAINTENANCE_MODE[[:space:]]*=[[:space:]]*false$' .env.production \
+  || { echo "MAINTENANCE_MODE not set to false - not pushing"; exit 1; }
+npm run env:push:vercel -- --file .env.production --apply --force --only MAINTENANCE_MODE
+# …then redeploy: the flag is read at request time from the deployment's env.
+
+# Clear an owner bootstrap token (the script has no delete; remove it at source)
+vercel env rm OWNER_SETUP_TOKEN production --yes
+```
+
+`--force` is required to overwrite an existing key; without it an existing value is
+skipped and the two stores can silently disagree. It also rewrites **every** nonempty
+value in the file, so pair it with `--only` for a single-variable change — otherwise a
+stale `DATABASE_URL` left in `.env.production` is pushed back over a good one and the
+next deployment starts against an obsolete database. Redeploy after any env change: a
+running deployment does not re-read `.env.production`, and on Vercel an env change
+only takes effect on the next deployment.
 
 ## 7. Preview isolation
 
