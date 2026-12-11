@@ -108,6 +108,7 @@ Rules:
    Contract migration `0013_audit_immutability` was applied on 2026-12-10
    through `contract-migration.yml` with `allow_expand_catchup=true`; normal
    releases now see no pending contract.
+
 3. Create a Neon API key and record the project ID. They become
    `NEON_API_KEY` / `NEON_PROJECT_ID` in GitHub; the release workflow uses them
    to create a branch backup before every expand migration.
@@ -158,7 +159,7 @@ personal all-projects token.
 | `LLM_API_KEY` / `LLM_MODEL` / `LLM_BASE_URL`                                                                                                             | O      | O      | Optional deliverables provider                                                                                         |
 | `SENTRY_DSN` / `ANALYTICS_ID`                                                                                                                            | O      | O      | Optional monitoring; the audit warns when both are absent                                                              |
 | `S3_REGION`, `S3_FORCE_PATH_STYLE`, `STRIPE_PUBLISHABLE_KEY`                                                                                             | O      | —      | Vercel runtime only                                                                                                    |
-| `RESEND_API_KEY`                                                                                                                                         | R      | R      | Resend production API key; audit copy is `PROD_RESEND_API_KEY`                                                                            |
+| `RESEND_API_KEY`                                                                                                                                         | R      | R      | Resend production API key; audit copy is `PROD_RESEND_API_KEY`                                                         |
 | `MAINTENANCE_MODE`                                                                                                                                       | O      | —      | `true` opens the storefront 503 window                                                                                 |
 | `MODULE_GENERATED_DELIVERABLES`, `LLM_PROVIDER`, `LLM_TIMEOUT_MS`, `LLM_TEMPERATURE`, `LLM_RESPONSE_FORMAT`, `LLM_AUTH_SCHEME`, `LLM_EXTRA_HEADERS_JSON` | O      | —      | Optional module tuning                                                                                                 |
 | `LLM_DAILY_TOKEN_BUDGET`, `LLM_MAX_TOKENS_PER_ORDER`, `LLM_MAX_COMPLETION_TOKENS`, `LLM_COST_ALERT_PCT`                                                  | O      | R      | ISS-157 cost caps; the audit warns when the module is on and the daily budget is unset                                 |
@@ -176,6 +177,32 @@ The local `scripts/check-env-contract.ts` severity matrix remains authoritative:
 missing database/public URL/cron/storage values block, and so does a production
 email configuration that cannot deliver (ISS-211); missing optional
 LLM/monitoring values warn.
+
+### Object storage CORS, lifecycle, and CSP (ADR-045)
+
+Browser-direct catalog imports (`POST /api/v1/admin/products/import/upload`)
+POST directly from the admin browser to the private `S3_BUCKET_NAME` bucket
+with a 10-minute presigned POST policy (`1..10_000_000` bytes):
+
+- **Production S3 / Cloudflare R2:** Apply the CORS rule in `docker/minio/cors.json`
+  (`AllowedMethods: ["POST"]`, `AllowedOrigins: ["https://<production-origin>"]`,
+  `AllowedHeaders: ["*"]`, `ExposeHeaders: ["ETag"]`) and the 24-hour `imports/`
+  lifecycle rule in `docker/minio/lifecycle.json` **before** deploying the UI;
+  a missing CORS rule fails at browser preflight (`OPTIONS`) before any upload or
+  parse runs. Keep the bucket private (no public read/list).
+- **Local Docker MinIO:** `docker-compose.yml` enables `MINIO_API_CORS_ALLOW_ORIGIN`
+  (`http://localhost:3000,http://127.0.0.1:3000`, because MinIO configures CORS
+  server-wide rather than via `PutBucketCors`) and runs `minio-init` (plus
+  `scripts/storage/init-imports-lifecycle.ts` in CI) to apply the 24-hour
+  `imports/` lifecycle rule on `commerce-deliverables`.
+- **CSP:** `src/middleware.ts` passes `S3_ENDPOINT`, `S3_BUCKET_NAME`, and
+  `S3_FORCE_PATH_STYLE` into `buildContentSecurityPolicy` so `connect-src`
+  allows both path-style (`S3_FORCE_PATH_STYLE=true`) and virtual-hosted
+  (`https://<bucket>.<host>`, `S3_FORCE_PATH_STYLE=false`) upload origins.
+- **Fallback:** When storage is unavailable (`503` or upload failure), the wizard
+  falls back to `multipart/form-data` only for files `<= 4_000_000` bytes (under
+  Vercel's ~4.5 MB function limit; multipart does not need CORS). Larger
+  background-tier upload caps are tracked in `#227` and `#240`.
 
 ## 5. GitHub `production` environment
 
