@@ -184,9 +184,11 @@ window even though `/admin` itself is reachable.
 
 Only the literal lowercase `true` enables maintenance mode. The flag is read at request
 time. On Vercel, changing it requires a redeploy - and because `env:push` skips empty
-values, pushing a blank does **not** clear a remote `true`: use
-`MAINTENANCE_MODE=false … --apply --force`, or remove the variable in the dashboard,
-then redeploy.
+values, pushing a blank does **not** clear a remote `true`: set
+`MAINTENANCE_MODE=false` **in the file you are pushing** and run
+`npm run env:push:vercel -- --file <file> --apply --force`, or remove the variable in the
+dashboard, then redeploy. A `MAINTENANCE_MODE=false` shell prefix does not work — the
+script reads the parsed file, not `process.env`.
 
 ### Maintenance-window runbook
 

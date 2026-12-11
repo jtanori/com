@@ -18,6 +18,7 @@ import path from "node:path";
  */
 
 const TEMPLATE = fs.readFileSync(path.resolve(".env.production.example"), "utf8");
+const DEV_TEMPLATE = fs.readFileSync(path.resolve(".env.example"), "utf8");
 
 /** Everything from a marker to the next `# ===` section or EOF. */
 function section(marker: string): string {
@@ -54,6 +55,22 @@ describe("Unit: .env.production.example documents behaviour, not intentions (ISS
       .slice(Math.max(0, alertLine - 4), alertLine)
       .join("\n");
     expect(context).toMatch(/No email is sent|Recorded only/);
+  });
+
+  /**
+   * CodeRabbit #239: the production template told the truth while `.env.example` still
+   * said the address "receives the once-per-day cost alert". Fixing one template and
+   * leaving the other is the defect, not a documentation nitpick - an operator reading
+   * the development template waits for mail that no code sends (#234).
+   */
+  it("makes the same recorded-only promise in the development template", () => {
+    const lines = DEV_TEMPLATE.split("\n");
+    const alertLine = lines.findIndex((line) => line.startsWith("LLM_ALERT_EMAIL="));
+    expect(alertLine).toBeGreaterThan(-1);
+    const context = lines.slice(Math.max(0, alertLine - 6), alertLine).join("\n");
+    expect(context).toMatch(/RECORDED ONLY|No email is sent/);
+    // The old wording promised delivery outright and must not come back.
+    expect(context).not.toMatch(/Address that receives/);
   });
 
   it("documents maintenance mode completely enough to run a window", () => {

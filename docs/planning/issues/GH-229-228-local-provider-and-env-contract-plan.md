@@ -400,9 +400,11 @@ State the `push-env` contract in the template itself:
 
 - Empty values are **skipped**, so pushing a blank `MAINTENANCE_MODE` does not clear a
   remote `true`.
-- To end maintenance: `MAINTENANCE_MODE=false npm run env:push:vercel -- --file
-.env.production --apply --force --only MAINTENANCE_MODE`, or
-  `vercel env rm MAINTENANCE_MODE production --yes`; then **redeploy**.
+- To end maintenance: set `MAINTENANCE_MODE=false` **in `.env.production` itself**, then
+  `npm run env:push:vercel -- --file .env.production --apply --force --only
+MAINTENANCE_MODE`, or `vercel env rm MAINTENANCE_MODE production --yes`; then
+  **redeploy**. A shell prefix (`MAINTENANCE_MODE=false npm run …`) does not work: the
+  script pushes the value parsed from the file and never reads `process.env` for it.
 - The script never deletes remote keys; `--force` is required to overwrite.
 - Also mention `promotionSafetyProblems`: `EMAIL_ALLOW_MAILPIT_IN_PRODUCTION` must be
   an explicit `false`/`true`, blank aborts the run before any remote read.

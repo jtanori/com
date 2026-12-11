@@ -88,6 +88,22 @@ describe("Unit: readiness reports the admin-resolved LLM config (ISS-229)", () =
     expect(body.checks.llm).toBe("not_configured");
   });
 
+  it("does not hang readiness when the settings read never settles", async () => {
+    process.env.DATABASE_URL = "postgres://commerce:commerce@localhost:5433/commerce";
+    // A stalled settings query: no statement timeout, no pool deadline. Readiness is
+    // probed with its own deadline, so an unanswered promise here is an unhealthy
+    // instance even though the database check on its own would pass.
+    mocks.getEffectiveLlmConfig.mockReturnValue(new Promise(() => {}));
+
+    const started = Date.now();
+    const body = await readiness();
+    const elapsed = Date.now() - started;
+
+    expect(body.checks.llm).toBe("fail");
+    expect(body.checks.database).toBe("ok");
+    expect(elapsed).toBeLessThan(5_000);
+  });
+
   it("reports fail — not a 500 — when the settings read throws", async () => {
     process.env.DATABASE_URL = "postgres://commerce:commerce@localhost:5433/commerce";
     mocks.getEffectiveLlmConfig.mockRejectedValue(new Error("database unreachable"));

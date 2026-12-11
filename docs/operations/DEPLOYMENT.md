@@ -264,8 +264,12 @@ The script never deletes remote keys.
 for the two variables an operator turns off rather than sets:
 
 ```bash
-# End a maintenance window (blank would be skipped and the remote "true" would stay)
-MAINTENANCE_MODE=false npm run env:push:vercel -- --file .env.production --apply --force --only MAINTENANCE_MODE
+# End a maintenance window: EDIT .env.production FIRST so it reads MAINTENANCE_MODE=false,
+# then push that file. A shell prefix does not work - the script reads the value from
+# the parsed file, not from process.env, so `MAINTENANCE_MODE=false npm run …` would
+# push the file's "true" back to Vercel and leave the storefront in maintenance mode.
+sed -i 's/^MAINTENANCE_MODE=.*/MAINTENANCE_MODE=false/' .env.production
+npm run env:push:vercel -- --file .env.production --apply --force --only MAINTENANCE_MODE
 # …then redeploy: the flag is read at request time from the deployment's env.
 
 # Clear an owner bootstrap token (the script has no delete; remove it at source)

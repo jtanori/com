@@ -32,9 +32,12 @@ answer: `local-endpoint.ts` (`isLocalProviderUrl`, `resolveProviderCredentialSta
 It matches the parsed hostname — never a substring — against `localhost`,
 `127.0.0.1`, `::1` (bracketed or not) and `host.docker.internal`. The module policy
 (`resolveModulePolicy`), the adapter constructor, `/api/ready` and the release audit
-all call it, so `policy.enabled === config.isConfigured` holds by construction; the
-`module policy gate` integration suite asserts that equality rather than a table of
-expected answers. The policy gate and `/api/ready` read the **admin-resolved** config
+all call it, so `policy.enabled === config.isConfigured` holds **whenever the module
+switch is on**; the `module policy gate` integration suite enables that switch, then
+asserts the equality rather than a table of expected answers. The switch itself stays an
+independent gate: `module.generatedDeliverables=false` returns `{ enabled: false, reason:
+"disabled" }` before the credential is consulted, so a configured provider with the
+module off is `enabled: false` while `config.isConfigured` is still `true`. The policy gate and `/api/ready` read the **admin-resolved** config
 (`getEffectiveLlmConfig`), not the ambient environment.
 
 Adapter chain: `json_schema -> json_object` retry on HTTP 400/422 -> Zod validation -> deterministic fallback

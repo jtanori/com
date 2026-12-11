@@ -122,4 +122,60 @@ describe("generic LLM provider configuration", () => {
       "LLM_EXTRA_HEADERS_JSON must be valid JSON",
     );
   });
+
+  /**
+   * CodeRabbit #239: the URL aliases and the key aliases were resolved independently,
+   * so `OPENAI_BASE_URL` (typically a local Ollama endpoint) could borrow a key that
+   * belonged to a different provider.
+   */
+  describe("base URL and key are resolved as a pair", () => {
+    it("does not lend LLM_API_KEY to a URL taken from OPENAI_BASE_URL", () => {
+      const config = getLlmConfig({
+        OPENAI_BASE_URL: "https://api.openai.com/v1",
+        LLM_API_KEY: "llm-key-for-another-endpoint",
+      });
+      expect(config.baseUrl).toBe("https://api.openai.com/v1");
+      expect(config.apiKey).toBeNull();
+      expect(config.isConfigured).toBe(false);
+    });
+
+    it("accepts the matching OPENAI_API_KEY for an OPENAI_BASE_URL", () => {
+      const config = getLlmConfig({
+        OPENAI_BASE_URL: "https://api.openai.com/v1",
+        OPENAI_API_KEY: "sk-matched",
+      });
+      expect(config.apiKey).toBe("sk-matched");
+      expect(config.isConfigured).toBe(true);
+    });
+
+    it("keeps the neutral LLM_BASE_URL paired with the legacy key alias", () => {
+      // LLM_BASE_URL is the documented neutral name; the legacy key alias is supported
+      // with it, which is the arrangement the release audit and docs promise.
+      const config = getLlmConfig({
+        LLM_BASE_URL: "https://api.openai.com/v1",
+        OPENAI_API_KEY: "sk-legacy",
+      });
+      expect(config.apiKey).toBe("sk-legacy");
+      expect(config.isConfigured).toBe(true);
+    });
+
+    it("labels an OPENAI_BASE_URL at a local endpoint as local, not openai", () => {
+      const config = getLlmConfig({ OPENAI_BASE_URL: "http://localhost:11434/v1" });
+      expect(config.provider).toBe("ollama");
+      expect(config.requiresApiKey).toBe(false);
+      expect(config.isConfigured).toBe(true);
+    });
+
+    it("still sends a key that was supplied for a local endpoint", () => {
+      // A proxy in front of a self-hosted provider may require one; the rule is about
+      // refusing an unkeyed remote provider, not about stripping keys.
+      const config = getLlmConfig({
+        LLM_BASE_URL: "http://localhost:11434/v1",
+        LLM_API_KEY: "proxy-key",
+      });
+      expect(config.apiKey).toBe("proxy-key");
+      expect(config.isConfigured).toBe(true);
+      expect(buildLlmHeaders(config, {}).Authorization).toBe("Bearer proxy-key");
+    });
+  });
 });

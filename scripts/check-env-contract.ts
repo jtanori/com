@@ -3,6 +3,7 @@ import { isPooledDatabaseUrl } from "../src/infrastructure/db/urls";
 import { finishChecker, type AuditCheck } from "./release-audit/types";
 import { resolveEmailTransport } from "../src/modules/email/transport";
 import { isLocalProviderUrl } from "../src/modules/ai-deliverables/local-endpoint";
+import { envValueSource } from "../src/modules/ai-deliverables/llm-config";
 
 export type EnvMap = Record<string, string | undefined>;
 
@@ -425,7 +426,13 @@ export function checkEnvContract(env: EnvMap = process.env): AuditCheck[] {
   const llmBaseUrl = value(env, "LLM_BASE_URL");
   const llmIsLocal = llmBaseUrl.length > 0 && isLocalProviderUrl(llmBaseUrl);
 
-  if (!present(env, "LLM_API_KEY") && llmIsLocal) {
+  // ISS-229 follow-up: the credential must be resolved through the same alias list the
+  // resolver uses. Checking only `LLM_API_KEY` reported `missing_provider_key` for a
+  // configuration whose `OPENAI_API_KEY` the runtime accepts - an audit that contradicts
+  // the code it audits is worse than no audit.
+  const llmKey = envValueSource(env, ["LLM_API_KEY", "OPENAI_API_KEY"]);
+
+  if (!llmKey.value && llmIsLocal) {
     checks.push(
       check(
         "llm-config",
@@ -434,13 +441,13 @@ export function checkEnvContract(env: EnvMap = process.env): AuditCheck[] {
         "LLM_BASE_URL points at a local provider; no API key is required",
       ),
     );
-  } else if (!present(env, "LLM_API_KEY")) {
+  } else if (!llmKey.value) {
     checks.push(
       check(
         "llm-config",
         "warn",
         "warn",
-        "LLM_API_KEY is unset; AI deliverables are refused (missing_provider_key) rather than generated",
+        "LLM_API_KEY (or OPENAI_API_KEY) is unset; AI deliverables are refused (missing_provider_key) rather than generated",
       ),
     );
   } else if (!present(env, "LLM_MODEL") || !present(env, "LLM_BASE_URL")) {
@@ -466,7 +473,7 @@ export function checkEnvContract(env: EnvMap = process.env): AuditCheck[] {
         "llm-local-provider",
         "warn",
         "warn",
-        "LLM_BASE_URL points at a local provider; generation runs without a credential and any provider outage falls back to template output",
+        "LLM_BASE_URL points at a local provider; generation can run without a credential, and any provider outage falls back to template output",
       ),
     );
   }

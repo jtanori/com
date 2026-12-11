@@ -58,8 +58,9 @@ What that means in practice:
   a DNS failure is a **deterministic fallback**, not a crash.
 
 A keyless provider is a supported local and self-hosted arrangement, but it is
-**not** promoted by `npm run env:push`: the promotion guard rejects any value that
-points at localhost (`scripts/deploy/push-env.ts`). Set such a value in the platform
+**not** promoted by `npm run env:push:vercel` (or `env:push:github` / `env:push:all` —
+there is no bare `env:push` script): the promotion guard rejects any value that points
+at localhost (`scripts/deploy/push-env.ts`). Set such a value in the platform
 dashboard instead, and expect the release audit to warn (`llm-local-provider`) when
 `PROD_LLM_BASE_URL` is local, so a credential-free production is visible in the
 release report rather than implied by it.

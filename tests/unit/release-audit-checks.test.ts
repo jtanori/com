@@ -293,6 +293,36 @@ describe("Unit: release audit env-contract severity matrix (REL-AC-01/02)", () =
     }
   });
 
+  /**
+   * CodeRabbit #239: the check read `LLM_API_KEY` alone and reported
+   * `missing_provider_key` for a configuration the resolver accepts through its
+   * documented legacy alias. An audit that contradicts the code it audits is worse
+   * than no audit.
+   */
+  it("honours the legacy OPENAI_API_KEY alias instead of reporting a missing key", () => {
+    const checks = checkEnvContract({
+      ...validEnv,
+      LLM_API_KEY: undefined,
+      OPENAI_API_KEY: "sk-legacy-alias",
+    });
+    const llmCheck = checks.find((entry) => entry.check === "llm-config")!;
+    expect(llmCheck.status).toBe("pass");
+    expect(llmCheck.detail).not.toContain("missing_provider_key");
+  });
+
+  it("describes keyless local generation as possible, not as unconditional", () => {
+    // The warning fires for keyed and keyless local providers alike, so it must not
+    // assert that generation runs without a credential when one was supplied.
+    const checks = checkEnvContract({
+      ...validEnv,
+      LLM_API_KEY: "proxy-requires-a-key",
+      LLM_BASE_URL: "http://127.0.0.1:11434/v1",
+    });
+    const warning = checks.find((entry) => entry.check === "llm-local-provider")!;
+    expect(warning.detail).toContain("can run without a credential");
+    expect(warning.detail).not.toContain("runs without a credential");
+  });
+
   it("warns without blocking when only optional integrations are absent", () => {
     const checks = checkEnvContract({
       ...validEnv,
