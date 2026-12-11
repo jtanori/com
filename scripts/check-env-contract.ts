@@ -432,7 +432,26 @@ export function checkEnvContract(env: EnvMap = process.env): AuditCheck[] {
   // the code it audits is worse than no audit.
   const llmKey = envValueSource(env, ["LLM_API_KEY", "OPENAI_API_KEY"]);
 
-  if (!llmKey.value && llmIsLocal) {
+  // ADR-035: admin settings beat the environment, and LLM_AUTH_SCHEME /
+  // LLM_EXTRA_HEADERS_JSON are admin settings this runner cannot read. So a *positive*
+  // "fully configured" claim is only safe without them; with them the runner reports the
+  // limitation instead of guessing. Saying "configured" for a deployment whose scheme
+  // suppresses the key would be the contradiction this check exists to prevent.
+  const authDependsOnAdminConfig =
+    present(env, "LLM_AUTH_SCHEME") || present(env, "LLM_EXTRA_HEADERS_JSON");
+
+  if (authDependsOnAdminConfig) {
+    checks.push(
+      check(
+        "llm-config",
+        "warn",
+        "warn",
+        present(env, "LLM_AUTH_SCHEME")
+          ? "LLM_AUTH_SCHEME is set, so effective authentication is decided by admin settings this runner cannot read; check /admin/llm-costs"
+          : "LLM_EXTRA_HEADERS_JSON is set, so effective authentication is decided by admin settings this runner cannot read; check /admin/llm-costs",
+      ),
+    );
+  } else if (!llmKey.value && llmIsLocal) {
     checks.push(
       check(
         "llm-config",

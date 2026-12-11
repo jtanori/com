@@ -171,7 +171,7 @@ export function getLlmModelsUrl(config: LlmConfig): string {
  * not make any of them throw. The adapter still throws on malformed JSON inside
  * `callProvider`, which is where the deterministic fallback catches it.
  */
-function hasAuthorizationExtraHeader(env: EnvMap): boolean {
+export function hasAuthorizationExtraHeader(env: EnvMap): boolean {
   const raw = firstNonEmpty(env, ["LLM_EXTRA_HEADERS_JSON"]);
   if (!raw) return false;
   try {

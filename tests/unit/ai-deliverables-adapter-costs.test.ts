@@ -114,6 +114,39 @@ describe("Unit: LLM adapter cost controls (ISS-157)", () => {
     expect(String(fetchMock.mock.calls[0]![0])).toContain("host.docker.internal:11434");
   });
 
+  /**
+   * CodeRabbit #239: the constructor must not throw on malformed extra-header JSON.
+   * It used to call the throwing `buildLlmHeaders`, escaping before `generateStructured`
+   * could fall back - which consumes a job attempt and leaves the order without a file.
+   * The strict parse belongs in `callProvider`, inside the recovery boundary.
+   */
+  it("constructs without throwing when the extra headers are malformed", () => {
+    const previous = process.env.LLM_EXTRA_HEADERS_JSON;
+    process.env.LLM_EXTRA_HEADERS_JSON = "{not-json";
+    try {
+      expect(
+        () =>
+          new OpenAiStructuredGeneratorAdapter({
+            resolvedConfig: {
+              provider: "ollama",
+              baseUrl: "http://localhost:11434/v1",
+              apiKey: null,
+              model: "local",
+              timeoutMs: 1_000,
+              temperature: 0,
+              responseFormat: "auto" as const,
+              authScheme: "none" as const,
+              requiresApiKey: false,
+              isConfigured: true,
+            },
+          }),
+      ).not.toThrow();
+    } finally {
+      if (previous === undefined) delete process.env.LLM_EXTRA_HEADERS_JSON;
+      else process.env.LLM_EXTRA_HEADERS_JSON = previous;
+    }
+  });
+
   it("returns deterministic output flagged with a redacted fallback reason on provider failure", async () => {
     vi.stubGlobal(
       "fetch",

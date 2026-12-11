@@ -1,7 +1,13 @@
 import { AiGeneratorAdapter } from "./interface";
 import { AiGenerationRequest, AiGenerationResponse, DeliverableContentSchema } from "../types";
 import { DeterministicAiGeneratorAdapter } from "./deterministic";
-import { buildLlmHeaders, getLlmChatCompletionsUrl, getLlmConfig, LlmConfig } from "../llm-config";
+import {
+  buildLlmHeaders,
+  getLlmChatCompletionsUrl,
+  getLlmConfig,
+  hasAuthorizationExtraHeader,
+  LlmConfig,
+} from "../llm-config";
 import { resolveProviderCredentialState } from "../local-endpoint";
 import { createLogger } from "@/infrastructure/logging/logger";
 
@@ -65,9 +71,13 @@ export class OpenAiStructuredGeneratorAdapter implements AiGeneratorAdapter {
     // Alternate authentication is carried over: `authScheme: "none"` with a non-blank
     // `Authorization` in LLM_EXTRA_HEADERS_JSON authenticates the request, so the
     // recompute must not re-refuse a configuration the resolver accepted.
+    //
+    // Tolerant on purpose: `buildLlmHeaders` throws on malformed extra-header JSON, and
+    // this is a constructor - a throw here escapes before `generateStructured` can fall
+    // back, consuming a job attempt and leaving the order without a deliverable. Strict
+    // parsing stays in `callProvider`, inside the recovery boundary.
     const alternateAuthentication =
-      base.authScheme === "none" &&
-      Object.keys(buildLlmHeaders(base)).some((name) => name.toLowerCase() === "authorization");
+      base.authScheme === "none" && hasAuthorizationExtraHeader(process.env);
     const credential = resolveProviderCredentialState({
       baseUrl,
       apiKey,
