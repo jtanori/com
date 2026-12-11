@@ -240,7 +240,11 @@ describe("Unit: LLM adapter cost controls (ISS-157)", () => {
   });
   it("refuses to send a key to a remote cleartext endpoint", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    // Reject if anything is called: a spy that falls through to the real fetch would
+    // turn a regression into a live DNS lookup instead of a clear failure.
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(new Error("fetch must not be called for a refused provider"));
 
     const adapter = new OpenAiStructuredGeneratorAdapter({
       apiKey: "sk-secret",

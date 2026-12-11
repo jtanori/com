@@ -1103,7 +1103,7 @@
     "llmModelLabel": "LLM model",
     "llmModelHelp": "Model id sent to the provider. An unknown model is priced at the most expensive tier so spend is never under-reported.",
     "llmBaseUrlLabel": "LLM base URL",
-    "llmBaseUrlHelp": "OpenAI-compatible endpoint root. Any OpenAI-compatible provider works; the provider name is inferred from this host.",
+    "llmBaseUrlHelp": "OpenAI-compatible endpoint root. Any OpenAI-compatible provider works; the provider name is inferred from this host. Use https:// for a remote endpoint: http:// is refused when an API key is set, because the key would travel in cleartext (localhost endpoints are exempt).",
     "llmTemperatureLabel": "LLM temperature",
     "llmTemperatureHelp": "0 to 2. Lower is more deterministic; deliverable copy is templated so a low value is usually right.",
     "llmTimeoutMsLabel": "LLM request timeout",

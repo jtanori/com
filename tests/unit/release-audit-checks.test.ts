@@ -276,6 +276,39 @@ describe("Unit: release audit env-contract severity matrix (REL-AC-01/02)", () =
     expect(remote.find((entry) => entry.check === "llm-local-provider")).toBeUndefined();
   });
 
+  it("does not certify a cleartext remote endpoint that carries a key", () => {
+    // The runtime refuses this configuration before `fetch`, so the audit reporting
+    // "fully configured" would contradict the code it audits.
+    const refused = checkEnvContract({
+      ...validEnv,
+      LLM_API_KEY: "sk-live",
+      LLM_MODEL: "gpt-4o-mini",
+      LLM_BASE_URL: "http://llm.example.com/v1",
+    });
+    const refusedCheck = refused.find((entry) => entry.check === "llm-config")!;
+    expect(refusedCheck.status).toBe("warn");
+    expect(refusedCheck.detail).toContain("cleartext");
+    // A warning, not a blocker: the storefront still runs on template output.
+    expect(isBlockingFailure(refused)).toBe(false);
+
+    // The same endpoint over https is genuinely fine, and must not warn.
+    const secure = checkEnvContract({
+      ...validEnv,
+      LLM_API_KEY: "sk-live",
+      LLM_MODEL: "gpt-4o-mini",
+      LLM_BASE_URL: "https://llm.example.com/v1",
+    });
+    expect(secure.find((entry) => entry.check === "llm-config")!.status).toBe("pass");
+
+    // Keyless local http keeps its existing wording and is not called cleartext.
+    const local = checkEnvContract({
+      ...validEnv,
+      LLM_API_KEY: undefined,
+      LLM_BASE_URL: "http://localhost:11434/v1",
+    });
+    expect(local.find((entry) => entry.check === "llm-config")!.detail).toContain("local provider");
+  });
+
   it("does not call a public host with 'localhost' in it a local provider", () => {
     for (const baseUrl of [
       "https://localhost.evil.example.com/v1",

@@ -2,7 +2,10 @@ import { isIP } from "node:net";
 import { isPooledDatabaseUrl } from "../src/infrastructure/db/urls";
 import { finishChecker, type AuditCheck } from "./release-audit/types";
 import { resolveEmailTransport } from "../src/modules/email/transport";
-import { isLocalProviderUrl } from "../src/modules/ai-deliverables/local-endpoint";
+import {
+  isLocalProviderUrl,
+  resolveProviderCredentialState,
+} from "../src/modules/ai-deliverables/local-endpoint";
 import { envValueSource } from "../src/modules/ai-deliverables/llm-config";
 
 export type EnvMap = Record<string, string | undefined>;
@@ -460,7 +463,27 @@ export function checkEnvContract(env: EnvMap = process.env): AuditCheck[] {
       ),
     );
   } else {
-    checks.push(check("llm-config", "warn", "pass", "LLM provider is fully configured"));
+    // The runtime refuses a remote cleartext endpoint that carries a key, so the audit
+    // must not certify that same configuration as "fully configured" - an audit that
+    // contradicts the code it audits is worse than no audit (the reason this check
+    // already resolves the credential through the alias list). Ask the same function
+    // the adapter asks, so the two answers cannot drift.
+    const credential = resolveProviderCredentialState({
+      baseUrl: llmBaseUrl,
+      apiKey: llmKey.value,
+    });
+    if (credential.refusal === "cleartext_credential") {
+      checks.push(
+        check(
+          "llm-config",
+          "warn",
+          "warn",
+          "LLM_BASE_URL uses http:// with an API key set: the runtime refuses to send a credential in cleartext and falls back to template output. Use https:// for any remote endpoint.",
+        ),
+      );
+    } else {
+      checks.push(check("llm-config", "warn", "pass", "LLM provider is fully configured"));
+    }
   }
 
   // ISS-229: a keyless provider promoted to production is a deliberate choice in a

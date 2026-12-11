@@ -137,6 +137,13 @@ export function resolveProviderCredentialState(input: {
   // Refusing here rather than at `fetch` keeps the answer in the same single place the
   // adapter and the module policy already read, so policy, readiness and generation
   // cannot disagree about whether this configuration may run.
+  //
+  // Deliberately NOT enforced in the `llm.baseUrl` settings schema: `coerceSetting`
+  // returns `undefined` when a schema fails, and the caller then falls through to the
+  // next source - so rejecting `http://` there would silently swap the operator's
+  // endpoint for the `https://api.openai.com/v1` fallback and send their prompts to a
+  // host they did not choose. The schema also has no access to the key, which this rule
+  // depends on. Keep the rule here; surface it in the audit and the field help text.
   const refusal =
     !isLocal && hasKey && isCleartextUrl(input.baseUrl) ? "cleartext_credential" : null;
 
