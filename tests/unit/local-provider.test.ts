@@ -174,59 +174,45 @@ describe("resolveProviderCredentialState", () => {
     ).toBe(false);
   });
 
-  it("never reports requiresApiKey and isConfigured in conflict without a key", () => {
+  it("keys requiresApiKey off the host, not the credential state", () => {
+    // requiresApiKey is a host property and is deliberately not the inverse of
+    // isConfigured: a remote provider WITH a key is configured and still requires one.
     for (const url of [local, remote, "", "https://localhost.evil.example.com/v1"]) {
       const state = resolveProviderCredentialState({ baseUrl: url, apiKey: null });
       expect(state.requiresApiKey).toBe(!state.isLocal);
       expect(state.isConfigured).toBe(state.isLocal);
     }
+    const keyed = resolveProviderCredentialState({ baseUrl: remote, apiKey: "sk-1" });
+    expect(keyed.requiresApiKey).toBe(true);
+    expect(keyed.isConfigured).toBe(true);
   });
 
   /**
-   * CodeRabbit #239: `authScheme: "none"` suppresses the Authorization header, so a key
-   * that is configured but never sent is not a credential. Before this, policy and
-   * readiness said "configured" while every request went out unauthenticated and came
-   * back as template output.
+   * `LLM_AUTH_SCHEME=none` and `LLM_EXTRA_HEADERS_JSON` are NOT part of this decision.
+   *
+   * An attempt to make `isConfigured` account for them (a key that is never sent is not
+   * a credential; an alternate Authorization header is one) was reverted: main's rule is
+   * `Boolean(apiKey) || isLocal`, it works for the configurations operators run today,
+   * and each refinement changed behaviour for one of them. `authScheme` is carried on
+   * `LlmConfig`; this function deliberately does not read it.
    */
-  describe("an auth scheme that sends no key", () => {
-    it("refuses a remote provider whose key would never be transmitted", () => {
-      const state = resolveProviderCredentialState({
-        baseUrl: "https://api.openai.com/v1",
-        apiKey: "sk-configured-but-unused",
-        authSchemeSuppressed: true,
-      });
-      expect(state.requiresApiKey).toBe(true);
-      expect(state.isConfigured).toBe(false);
+  it("decides from the host and the key alone", () => {
+    const local = resolveProviderCredentialState({
+      baseUrl: "http://localhost:11434/v1",
+      apiKey: null,
     });
+    expect(local.isConfigured).toBe(true);
 
-    it("still accepts a local provider with no credential", () => {
-      const state = resolveProviderCredentialState({
-        baseUrl: "http://localhost:11434/v1",
-        apiKey: null,
-        authSchemeSuppressed: true,
-      });
-      expect(state.isConfigured).toBe(true);
+    const remoteKeyless = resolveProviderCredentialState({
+      baseUrl: "https://api.openai.com/v1",
+      apiKey: null,
     });
+    expect(remoteKeyless.isConfigured).toBe(false);
 
-    it("refuses a local provider that names a credential it will not send", () => {
-      // A naming-it-but-not-sending-it key is a configuration mistake, not a mode.
-      const state = resolveProviderCredentialState({
-        baseUrl: "http://localhost:11434/v1",
-        apiKey: "proxy-key",
-        authSchemeSuppressed: true,
-      });
-      expect(state.isConfigured).toBe(false);
+    const remoteKeyed = resolveProviderCredentialState({
+      baseUrl: "https://api.openai.com/v1",
+      apiKey: "sk-1",
     });
-
-    it("is unchanged for bearer and api-key schemes", () => {
-      for (const suppressed of [false, undefined]) {
-        const state = resolveProviderCredentialState({
-          baseUrl: "https://api.openai.com/v1",
-          apiKey: "sk-1",
-          authSchemeSuppressed: suppressed,
-        });
-        expect(state.isConfigured).toBe(true);
-      }
-    });
+    expect(remoteKeyed.isConfigured).toBe(true);
   });
 });

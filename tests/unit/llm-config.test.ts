@@ -184,11 +184,20 @@ describe("generic LLM provider configuration", () => {
       expect(config.isConfigured).toBe(true);
     });
 
-    it("labels an OPENAI_BASE_URL at a local endpoint as local, not openai", () => {
-      const config = getLlmConfig({ OPENAI_BASE_URL: "http://localhost:11434/v1" });
-      expect(config.provider).toBe("ollama");
-      expect(config.requiresApiKey).toBe(false);
-      expect(config.isConfigured).toBe(true);
+    it("labels a self-hosted endpoint by its URL, never by the variable name", () => {
+      // The label is cosmetic; deriving it from an alias name described a self-hosted
+      // server as "openai", in either direction. It must come from the URL only.
+      for (const baseUrl of ["http://localhost:11434/v1", "https://llm.internal.example.com/v1"]) {
+        expect(getLlmConfig({ OPENAI_BASE_URL: baseUrl }).provider).toBe(
+          getLlmConfig({ LLM_BASE_URL: baseUrl }).provider,
+        );
+      }
+      expect(getLlmConfig({ OPENAI_BASE_URL: "http://localhost:11434/v1" }).provider).toBe(
+        "ollama",
+      );
+      expect(
+        getLlmConfig({ OPENAI_BASE_URL: "https://llm.internal.example.com/v1" }).provider,
+      ).toBe("custom");
     });
 
     it("still sends a key that was supplied for a local endpoint", () => {
@@ -246,71 +255,4 @@ describe("generic LLM provider configuration", () => {
    * alternate authentication, not a missing credential. The adapter sends that header, so
    * the deployment authenticates and the gate must not refuse it.
    */
-  describe("LLM_AUTH_SCHEME=none as alternate authentication", () => {
-    it("accepts a key sent through LLM_EXTRA_HEADERS_JSON", () => {
-      const config = getLlmConfig({
-        LLM_BASE_URL: "https://api.openai.com/v1",
-        LLM_API_KEY: "sk-proxy",
-        LLM_AUTH_SCHEME: "none",
-        LLM_EXTRA_HEADERS_JSON: JSON.stringify({ Authorization: "Bearer proxy-token" }),
-      });
-      expect(config.authScheme).toBe("none");
-      expect(config.isConfigured).toBe(true);
-      // The built-in scheme still sends nothing; the extra header is what authenticates.
-      expect(buildLlmHeaders(config, {})).not.toHaveProperty("Authorization");
-    });
-
-    it("still refuses `none` with a key and no alternate header", () => {
-      const config = getLlmConfig({
-        LLM_BASE_URL: "https://api.openai.com/v1",
-        LLM_API_KEY: "sk-configured-but-never-sent",
-        LLM_AUTH_SCHEME: "none",
-      });
-      expect(config.isConfigured).toBe(false);
-    });
-
-    it("authenticates from the extra header with no API key at all", () => {
-      // Alternate authentication is a credential in its own right, independently of
-      // either API-key alias.
-      const config = getLlmConfig({
-        LLM_BASE_URL: "https://api.openai.com/v1",
-        LLM_AUTH_SCHEME: "none",
-        LLM_EXTRA_HEADERS_JSON: JSON.stringify({ Authorization: "Bearer proxy-token" }),
-      });
-      expect(config.isConfigured).toBe(true);
-    });
-
-    it("does not count a blank Authorization value as authentication", () => {
-      const config = getLlmConfig({
-        LLM_BASE_URL: "https://api.openai.com/v1",
-        LLM_API_KEY: "sk-1",
-        LLM_AUTH_SCHEME: "none",
-        LLM_EXTRA_HEADERS_JSON: JSON.stringify({ Authorization: "   " }),
-      });
-      expect(config.isConfigured).toBe(false);
-    });
-
-    it("does not throw from the resolver when the extra headers are malformed", () => {
-      // A pure resolver is called by policy, the adapter constructor, readiness and the
-      // release audit; malformed JSON must not make any of them throw. The adapter still
-      // throws inside callProvider, where the deterministic fallback catches it.
-      expect(() =>
-        getLlmConfig({
-          LLM_BASE_URL: "http://localhost:11434/v1",
-          LLM_AUTH_SCHEME: "none",
-          LLM_EXTRA_HEADERS_JSON: "{not-json",
-        }),
-      ).not.toThrow();
-    });
-
-    it("does not treat an unrelated extra header as authentication", () => {
-      const config = getLlmConfig({
-        LLM_BASE_URL: "https://api.openai.com/v1",
-        LLM_API_KEY: "sk-1",
-        LLM_AUTH_SCHEME: "none",
-        LLM_EXTRA_HEADERS_JSON: JSON.stringify({ "X-Proxy-Tenant": "acme" }),
-      });
-      expect(config.isConfigured).toBe(false);
-    });
-  });
 });

@@ -100,11 +100,17 @@ describe("Unit: .env.production.example documents behaviour, not intentions (ISS
     expect(extras).toMatch(/only the literal lowercase "true"/i);
   });
 
-  it("says a blank CORS list is no check at all, not same-origin only", () => {
+  it("describes a blank CORS list as it actually behaves", () => {
     const extras = section("# === Vercel-only runtime extras");
-    expect(extras).toMatch(/NO Origin check at all/);
+    // An earlier draft claimed "NO Origin check at all"; the middleware does evaluate
+    // Origin, so a blank list denies every browser origin rather than skipping the check.
+    expect(extras).not.toMatch(/NO Origin check at all/i);
     expect(extras).not.toMatch(/Blank = same-origin only/i);
+    expect(extras).toMatch(/nothing is ever on the list/);
     expect(extras).toMatch(/403/);
+    // The positive half: a configured list must contain the deployment's own origin,
+    // because same-origin POSTs still send an Origin header.
+    expect(extras).toMatch(/MUST include this[\s\S]{0,40}deployment's own origin/);
   });
 
   it("says /spec needs staff, not an admin Bearer token alone", () => {

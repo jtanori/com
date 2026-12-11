@@ -594,7 +594,7 @@ Shipped on `arena/ea624dea-com`:
 | Deleted the duplicate hostname list; credential state from the helper                                                     | `src/modules/ai-deliverables/llm-config.ts`                                                                                            |
 | Policy asks `getEffectiveLlmConfig().isConfigured` instead of a regex over the raw URL                                    | `src/modules/settings/policy.ts`                                                                                                       |
 | Adapter recomputes `isConfigured`/`requiresApiKey` **after** applying overrides                                           | `src/modules/ai-deliverables/adapters/openai.ts`                                                                                       |
-| Readiness reports the admin-resolved config                                                                               | `src/app/api/ready/route.ts`                                                                                                           |
+| Readiness reports the ambient env (deliberately **not** the admin config — see §R6)                                       | `src/app/api/ready/route.ts` (unchanged from `main`)                                                                                   |
 | `llm-config` message corrected; new `llm-local-provider` warning                                                          | `scripts/check-env-contract.ts`                                                                                                        |
 | Truth table (47 assertions), adapter override guard, readiness guard, "one module only" static guard, audit message tests | `tests/unit/{local-provider,llm-config,ai-deliverables-adapter-costs,ready-llm-config,settings-registry,release-audit-checks}.test.ts` |
 | `policy.enabled === config.isConfigured` parity, legacy alias, disabled-before-key ordering                               | `tests/integration/settings-configuration.test.ts`                                                                                     |
@@ -603,6 +603,40 @@ Shipped on `arena/ea624dea-com`:
 Two guards were confirmed to **fail against the pre-fix code** and pass after it
 (the adapter override test and the readiness test), so they are real assertions
 rather than descriptions.
+
+### R6 — Review outcomes that _removed_ code (2026-12-11)
+
+The CodeRabbit passes kept proposing refinements to the credential rule. Two of them
+were adopted, then reverted after a line-by-line review of the plan against the
+implementation, because each one changed behaviour the issue explicitly protects
+("No behavior change for a configured remote provider"):
+
+| Attempted                                                                                                                                                            | Why it went                                                                                                                                                                                                                                               | What the code says now                                                                                                                            |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `isConfigured` accounts for `LLM_AUTH_SCHEME=none` (a key that is never sent is not a credential) and for an `Authorization` passed through `LLM_EXTRA_HEADERS_JSON` | Five review cycles produced five edge cases (local + inherited key, alternate auth, blank header, malformed JSON, audit cannot read admin settings). `main`'s rule is `Boolean(apiKey) \|\| isLocal`; it works for the configurations operators run today | `resolveProviderCredentialState({ baseUrl, apiKey })` and nothing else. `authScheme` is carried on `LlmConfig` but does not affect `isConfigured` |
+| Provider label follows the alias that supplied the URL (`OPENAI_BASE_URL` ⇒ "openai")                                                                                | It relabelled configured remote providers (a self-hosted host behind `OPENAI_BASE_URL` became "openai"), which the issue forbids, and the local check already ran first so the hint was nearly dead code                                                  | `inferProvider(baseUrl)` — URL only                                                                                                               |
+| `/api/ready` resolves the admin config, bounded by a 2s deadline                                                                                                     | ADR-044: the probe's ~3s budget assumes no application dependencies; a `Promise.race` bounds the response, not the query, which keeps the single per-instance connection busy                                                                             | Synchronous env read, as on `main`. The divergence is documented in `docs/domains/ai-deliverables.md`                                             |
+
+Kept from review, after checking they close a change this PR actually creates:
+
+- `redirect: "error"` on the provider `fetch` (one line + one test): the exemption is
+  decided from the configured URL, and a followed redirect re-sends the prompt elsewhere.
+  It matters more now that `[::1]` and `host.docker.internal` are admitted.
+- `envValueSource` (name + value), so the release audit reports `missing_provider_key`
+  only when the legacy `OPENAI_API_KEY` alias is unset too.
+- The legacy-alias guard in `buildLlmEnv`: a built-in fallback must not overwrite an
+  `OPENAI_*` value. Latent on `main` because only the policy read the effective config;
+  threading `resolvedConfig` into the adapter (see R7) made it reach generation.
+
+### R7 — One divergence the PR does fix
+
+`service.ts` asked `getEffectiveLlmConfig()` whether generation may run and then built
+the adapter with `new OpenAiStructuredGeneratorAdapter({ maxCompletionTokens })`, which
+reads `process.env`. A provider configured **only** in admin was therefore "enabled" and
+then refused. `main` has the same bug; the service now passes `resolvedConfig` through.
+This is the one place where the PR deliberately goes beyond the issue's literal text, and
+it is pinned by a test that asserts an admin-resolved local provider reaches the endpoint
+instead of templating.
 
 **Self-review findings and corrections (same day, before hand-off):**
 

@@ -49,10 +49,15 @@ of this section wrongly said they all agreed:
 | `/api/ready`                          | ambient environment (`getLlmConfig`)          | ADR-044: a load-balancer gate with a ~3s budget must not acquire the settings pool |
 | release audit                         | promoted environment                          | it runs outside the app, with no database                                          |
 
-The consequence is worth stating plainly: with a provider configured **only** in admin,and nothing in the environment, `/api/ready` reports `llm: not_configured` while
+The consequence is worth stating plainly: with a provider configured **only** in admin,
+and nothing in the environment, `/api/ready` reports `llm: not_configured` while
 generation works. That is a known divergence, not a bug in either reader — the health
 check answers "is this deployment wired to its environment", and the admin screen is the
 place to ask "what is the runtime actually using".
+
+Provider requests do not follow redirects (`redirect: "error"`): the keyless exemption is
+decided from the configured URL, and a followed redirect would re-send the prompt and any
+credential to whatever host answered. A 3xx is therefore an ordinary provider error.
 
 Adapter chain: `json_schema -> json_object` retry on HTTP 400/422 -> Zod validation -> deterministic fallback
 on not-configured/429/5xx/timeout/invalid JSON/schema failure. Every fallback logs structured

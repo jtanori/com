@@ -85,52 +85,36 @@ export function isLocalProviderUrl(baseUrl: string): boolean {
 export interface ProviderCredentialState {
   /** Parsed hostname is a local provider; no credential is needed. */
   isLocal: boolean;
-  /** Inverse of `isLocal`; what the adapter's "not configured" message keys off. */
+  /**
+   * `!isLocal`. A property of the *host*, not of the configuration: a remote provider
+   * with a valid key reports `requiresApiKey: true` and `isConfigured: true`, so this
+   * is deliberately not the inverse of `isConfigured`. Nothing branches on it.
+   */
   requiresApiKey: boolean;
   /** The one answer to "may this provider run?". */
   isConfigured: boolean;
 }
 
 /**
- * The credential decision, in one place.
+ * The credential decision, in one place: `isConfigured` is `hasKey || isLocal`.
  *
- * `isConfigured` is `hasKey || isLocal`, and `requiresApiKey` is its inverse
- * condition — the two can never disagree, which is the whole defect class ISS-229
- * closed. A blank or whitespace-only key counts as absent, matching
- * `firstNonEmpty` in `llm-config.ts`.
+ * That is deliberately the whole rule, and it is the rule the pre-ISS-229 adapter
+ * already applied (`Boolean(apiKey) || local`). Elaborating it - reasoning about
+ * `LLM_AUTH_SCHEME=none` suppressing the header, or an alternate `Authorization` in
+ * `LLM_EXTRA_HEADERS_JSON` - was attempted and reverted: it changed behaviour for
+ * configurations that work today, made this function depend on two more variables, and
+ * each refinement produced a new edge case. A blank or whitespace-only key counts as
+ * absent, matching `firstNonEmpty` in `llm-config.ts`.
  */
 export function resolveProviderCredentialState(input: {
   baseUrl: string;
   apiKey: string | null | undefined;
-  /**
-   * True when the resolved auth scheme never sends the key (`LLM_AUTH_SCHEME=none`).
-   *
-   * A key that is configured but will not be sent is not a credential: the request goes
-   * out unauthenticated, so a remote provider is not usable however non-blank the value
-   * is. Omitting this made policy and readiness report "configured" for a deployment in
-   * which every call was unauthenticated and came back as template output.
-   */
-  authSchemeSuppressed?: boolean;
-  /**
-   * True when a non-blank `Authorization` header arrives from `LLM_EXTRA_HEADERS_JSON`.
-   *
-   * Alternate authentication is a credential in its own right: it authenticates the
-   * request whether or not `LLM_API_KEY` is set, so a remote provider using it is
-   * configured even with no API key.
-   */
-  alternateAuthentication?: boolean;
 }): ProviderCredentialState {
   const isLocal = isLocalProviderUrl(input.baseUrl);
   const hasKey = typeof input.apiKey === "string" && input.apiKey.trim().length > 0;
-  const apiKeySent = hasKey && !input.authSchemeSuppressed;
-  const alternate = input.alternateAuthentication === true;
   return {
     isLocal,
     requiresApiKey: !isLocal,
-    // Remote: usable when a credential is actually transmitted - the built-in scheme's
-    // key, or an alternate Authorization header that authenticates independently of it.
-    // Local: needs no credential, and `none` is a legitimate choice there - but naming a
-    // key the scheme will never send is a configuration mistake, not a mode.
-    isConfigured: isLocal ? !(hasKey && input.authSchemeSuppressed) : apiKeySent || alternate,
+    isConfigured: hasKey || isLocal,
   };
 }

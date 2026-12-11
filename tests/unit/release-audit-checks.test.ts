@@ -310,24 +310,6 @@ describe("Unit: release audit env-contract severity matrix (REL-AC-01/02)", () =
     expect(llmCheck.detail).not.toContain("missing_provider_key");
   });
 
-  /**
-   * CodeRabbit #239: the runner cannot read the admin-resolved LLM_AUTH_SCHEME, so a
-   * positive "fully configured" claim is unsafe whenever authentication is admin-decided.
-   * Reporting the limitation beats contradicting the runtime gate.
-   */
-  it("refuses to certify authentication it cannot read", () => {
-    for (const overrides of [
-      { LLM_AUTH_SCHEME: "none" },
-      { LLM_EXTRA_HEADERS_JSON: JSON.stringify({ Authorization: "Bearer t" }) },
-    ]) {
-      const checks = checkEnvContract({ ...validEnv, ...overrides });
-      const llmCheck = checks.find((entry) => entry.check === "llm-config")!;
-      expect(llmCheck.status).toBe("warn");
-      expect(llmCheck.detail).toContain("admin settings this runner cannot read");
-      expect(llmCheck.detail).not.toContain("fully configured");
-    }
-  });
-
   it("describes keyless local generation as possible, not as unconditional", () => {
     // The warning fires for keyed and keyless local providers alike, so it must not
     // assert that generation runs without a credential when one was supplied.

@@ -1,13 +1,7 @@
 import { AiGeneratorAdapter } from "./interface";
 import { AiGenerationRequest, AiGenerationResponse, DeliverableContentSchema } from "../types";
 import { DeterministicAiGeneratorAdapter } from "./deterministic";
-import {
-  buildLlmHeaders,
-  getLlmChatCompletionsUrl,
-  getLlmConfig,
-  hasAuthorizationExtraHeader,
-  LlmConfig,
-} from "../llm-config";
+import { buildLlmHeaders, getLlmChatCompletionsUrl, getLlmConfig, LlmConfig } from "../llm-config";
 import { resolveProviderCredentialState } from "../local-endpoint";
 import { createLogger } from "@/infrastructure/logging/logger";
 
@@ -68,22 +62,7 @@ export class OpenAiStructuredGeneratorAdapter implements AiGeneratorAdapter {
     // an override could point at a remote provider while inheriting a local
     // "needs no key" answer — a keyless call at a paid or public endpoint.
     //
-    // Alternate authentication is carried over: `authScheme: "none"` with a non-blank
-    // `Authorization` in LLM_EXTRA_HEADERS_JSON authenticates the request, so the
-    // recompute must not re-refuse a configuration the resolver accepted.
-    //
-    // Tolerant on purpose: `buildLlmHeaders` throws on malformed extra-header JSON, and
-    // this is a constructor - a throw here escapes before `generateStructured` can fall
-    // back, consuming a job attempt and leaving the order without a deliverable. Strict
-    // parsing stays in `callProvider`, inside the recovery boundary.
-    const alternateAuthentication =
-      base.authScheme === "none" && hasAuthorizationExtraHeader(process.env);
-    const credential = resolveProviderCredentialState({
-      baseUrl,
-      apiKey,
-      authSchemeSuppressed: base.authScheme === "none" && !alternateAuthentication,
-      alternateAuthentication,
-    });
+    const credential = resolveProviderCredentialState({ baseUrl, apiKey });
 
     this.config = {
       ...base,
@@ -144,11 +123,9 @@ export class OpenAiStructuredGeneratorAdapter implements AiGeneratorAdapter {
       headers: buildLlmHeaders(this.config),
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(this.config.timeoutMs),
-      // CodeRabbit #239: do not follow redirects. The local-provider exemption is decided
-      // from the *initial* URL, and a redirect is re-issued by fetch with the body and
-      // headers intact - so a loopback or host.docker.internal endpoint could hand the
-      // prompt and the operator's credential to any destination it names. A provider that
-      // answers 307/308 is a configuration problem, not something to chase.
+      // The local-provider exemption is decided from the configured URL, and a followed
+      // redirect re-sends the prompt (and any credential) to whatever host the provider
+      // names. Refuse instead, so a 3xx becomes an ordinary provider error.
       redirect: "error",
     });
 

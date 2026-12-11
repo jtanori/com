@@ -53,17 +53,13 @@ way out of the endpoint you chose. A provider answering 307/308 is a configurati
 problem, and the call falls back to template output with `provider request or response
 failed`.
 
-One related rule: `LLM_AUTH_SCHEME=none` suppresses the built-in `Authorization` header,
-so a remote provider with a key and `none` is **not** configured — the key is never sent.
-Two cases are distinguished:
-
-- **Alternate authentication (supported).** `none` plus an `Authorization` entry in
-  `LLM_EXTRA_HEADERS_JSON` _is_ configured: the adapter sends that header, so the
-  deployment authenticates, just not through the built-in scheme.
-- **A key that is never transmitted (refused).** `none` with a non-blank key and no
-  alternate header reports the provider as unconfigured, instead of letting policy and
-  readiness say "ok" while every request goes out unauthenticated and returns template
-  output. `none` with no key at all remains valid for a local provider that needs none.
+`LLM_AUTH_SCHEME` and `LLM_EXTRA_HEADERS_JSON` do not affect whether a provider counts as
+configured. That decision is `Boolean(apiKey) || isLocal` and nothing else, which is what
+the adapter has always applied; `authScheme` only controls which header the request
+carries. So `none` with a key still counts as configured even though the key is not sent,
+and a self-hosted endpoint that authenticates through an extra `Authorization` header
+needs no special case. Narrowing the rule to account for either variable was attempted,
+broke configurations that work today, and was reverted.
 
 What that means in practice:
 
@@ -94,10 +90,13 @@ narrower than "it is local":
 
 So do not assume the push refuses every local endpoint: promote a keyless provider
 deliberately, check the `llm-local-provider` warning in the release report, and prefer
-setting it in the platform dashboard where the value is visible to a reviewer. Set such a value in the platform
-dashboard instead, and expect the release audit to warn (`llm-local-provider`) when
-`PROD_LLM_BASE_URL` is local, so a credential-free production is visible in the
-release report rather than implied by it.
+setting it in the platform dashboard where the value is visible to a reviewer.
+
+Which variable makes the warning appear: the standalone release audit
+(`npm run audit:release` and CI) reads **`LLM_BASE_URL`** from the environment it runs in.
+`PROD_LLM_BASE_URL` is the preflight mapping (`scripts/deploy/preflight.ts`) — it feeds
+the pre-deploy check, not this audit — so a warning you expected and did not get usually
+means the value was never in the audit's own environment.
 
 OpenCode model discovery:
 
