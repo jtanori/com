@@ -8,8 +8,68 @@ import path from "node:path";
 import postgres from "postgres";
 import { postgresJsConnectionString } from "../../src/infrastructure/db/urls";
 import { LEGAL_LOCALES } from "../../src/modules/compliance/types";
-import { readMigrationPlan } from "../migrations/plan";
+import { readMigrationPlan, type MigrationPlan } from "../migrations/plan";
 import { releaseDir, updateState, type SmokeCheckResult } from "./state";
+
+/** The only contract this repository defers to the app-first contract workflow. */
+export const DEFERRED_BOOKING_CONTRACT = "0021_booking_valid_time_range";
+
+export type SmokeMode = "strict" | "deferred-contract" | "contract";
+
+/**
+ * Contract smoke runs in maintenance mode and remains strict about the applied
+ * journal; `--deferred-contract` is the narrow app-first mode that expects the
+ * booking contract to be the one pending entry. Combining them is a mistake,
+ * not a broader exemption.
+ */
+export function resolveSmokeMode(argv: readonly string[]): SmokeMode {
+  const contract = argv.includes("--contract");
+  const deferred = argv.includes("--deferred-contract");
+  if (contract && deferred) {
+    throw new Error("--contract and --deferred-contract are mutually exclusive");
+  }
+  if (contract) return "contract";
+  if (deferred) return "deferred-contract";
+  return "strict";
+}
+
+/**
+ * Pure migration-count expectation. Normal and contract smoke require every
+ * journaled migration; deferred smoke requires exactly booking 0021 to be the
+ * sole pending contract, one applied count behind the tag journal.
+ */
+export function evaluateSmokeMigrationCount(
+  plan: Pick<MigrationPlan, "applied" | "journalCount" | "pending" | "expand" | "contract">,
+  mode: SmokeMode,
+): { ok: boolean; detail: string } {
+  const summary = `${plan.applied}/${plan.journalCount} applied`;
+  if (mode !== "deferred-contract") {
+    const fullyApplied = plan.applied === plan.journalCount && plan.pending.length === 0;
+    return {
+      ok: fullyApplied,
+      detail: fullyApplied
+        ? summary
+        : `${summary}; pending: ${plan.pending.join(", ") || "(none)"}`,
+    };
+  }
+
+  const exactlyBookingPending =
+    plan.applied === plan.journalCount - 1 &&
+    plan.pending.length === 1 &&
+    plan.pending[0] === DEFERRED_BOOKING_CONTRACT &&
+    plan.contract.length === 1 &&
+    plan.contract[0] === DEFERRED_BOOKING_CONTRACT &&
+    plan.expand.length === 0;
+
+  return {
+    ok: exactlyBookingPending,
+    detail: exactlyBookingPending
+      ? `${summary} (deferred contract: ${DEFERRED_BOOKING_CONTRACT})`
+      : `${summary}; deferred contract requires ${DEFERRED_BOOKING_CONTRACT} as the sole pending migration; pending: ${
+          plan.pending.join(", ") || "(none)"
+        }`,
+  };
+}
 
 /** Public legal routes are part of the release contract, not a repo-variable opt-in. */
 export const LEGAL_SMOKE_PATHS = LEGAL_LOCALES.flatMap((locale) =>
@@ -34,9 +94,10 @@ function check(name: string, ok: boolean, detail: string): SmokeCheckResult {
 async function main(): Promise<void> {
   const tag = argValue("--tag") ?? process.env.RELEASE_TAG;
   const sha = argValue("--sha") ?? process.env.RELEASE_SHA ?? process.env.GITHUB_SHA ?? "unknown";
+  const mode = resolveSmokeMode(process.argv);
   // Contract migrations run while MAINTENANCE_MODE is active, so storefront
   // pages are expected to answer 503 rather than 200.
-  const contractMode = process.argv.includes("--contract");
+  const contractMode = mode === "contract";
   const baseUrl = (
     argValue("--base-url") ??
     process.env.APP_URL ??
@@ -123,13 +184,8 @@ async function main(): Promise<void> {
       `;
       const applied = rows[0]?.count ?? 0;
       const plan = readMigrationPlan(process.cwd(), applied);
-      checks.push(
-        check(
-          "migration-count",
-          applied === plan.journalCount,
-          `${applied}/${plan.journalCount} applied`,
-        ),
-      );
+      const expectation = evaluateSmokeMigrationCount(plan, mode);
+      checks.push(check("migration-count", expectation.ok, expectation.detail));
     } finally {
       await sql.end();
     }

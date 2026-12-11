@@ -352,7 +352,11 @@ jobs:
           DATABASE_URL_UNPOOLED: ${{ secrets.PROD_DATABASE_URL_UNPOOLED }}
         run: |
           sleep 10
-          npx tsx scripts/deploy/smoke.ts --tag "${RELEASE_TAG}" --sha "${RELEASE_SHA}" --base-url "${APP_URL:-$NEXT_PUBLIC_APP_URL}"
+          SMOKE_ARGS=(--tag "${RELEASE_TAG}" --sha "${RELEASE_SHA}" --base-url "${APP_URL:-$NEXT_PUBLIC_APP_URL}")
+          if [ "${APPLICATION_FIRST_CONTRACT}" = "true" ]; then
+            SMOKE_ARGS+=(--deferred-contract)
+          fi
+          npx tsx scripts/deploy/smoke.ts "${SMOKE_ARGS[@]}"
 
       - name: Preserve failed smoke state
         if: steps.smoke.outcome == 'failure'
@@ -375,7 +379,12 @@ jobs:
           APP_URL: ${{ secrets.PROD_APP_URL }}
           NEXT_PUBLIC_APP_URL: ${{ secrets.PROD_NEXT_PUBLIC_APP_URL }}
           DATABASE_URL_UNPOOLED: ${{ secrets.PROD_DATABASE_URL_UNPOOLED }}
-        run: npx tsx scripts/deploy/smoke.ts --tag "${RELEASE_TAG}" --sha "${RELEASE_SHA}" --base-url "${APP_URL:-$NEXT_PUBLIC_APP_URL}"
+        run: |
+          SMOKE_ARGS=(--tag "${RELEASE_TAG}" --sha "${RELEASE_SHA}" --base-url "${APP_URL:-$NEXT_PUBLIC_APP_URL}")
+          if [ "${APPLICATION_FIRST_CONTRACT}" = "true" ]; then
+            SMOKE_ARGS+=(--deferred-contract)
+          fi
+          npx tsx scripts/deploy/smoke.ts "${SMOKE_ARGS[@]}"
 
       - name: Write release evidence
         if: always()

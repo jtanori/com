@@ -1,7 +1,128 @@
 import { describe, expect, it } from "vitest";
+import {
+  DEFERRED_BOOKING_CONTRACT,
+  evaluateSmokeMigrationCount,
+  resolveSmokeMode,
+} from "../../scripts/deploy/smoke";
 
-describe("foundation harness", () => {
-  it("executes the unit test runner", () => {
-    expect(true).toBe(true);
+type Plan = Parameters<typeof evaluateSmokeMigrationCount>[0];
+
+function plan(overrides: Partial<Plan> = {}): Plan {
+  return {
+    applied: 23,
+    journalCount: 23,
+    pending: [],
+    expand: [],
+    contract: [],
+    ...overrides,
+  };
+}
+
+const deferredBookingPlan = plan({
+  applied: 22,
+  pending: [DEFERRED_BOOKING_CONTRACT],
+  contract: [DEFERRED_BOOKING_CONTRACT],
+});
+
+describe("Unit: smoke mode resolution", () => {
+  it("defaults to strict", () => {
+    expect(resolveSmokeMode([])).toBe("strict");
+  });
+
+  it("keeps contract mode separate from deferred mode", () => {
+    expect(resolveSmokeMode(["--contract"])).toBe("contract");
+    expect(resolveSmokeMode(["--deferred-contract"])).toBe("deferred-contract");
+  });
+
+  it("rejects combining contract and deferred modes", () => {
+    expect(() => resolveSmokeMode(["--contract", "--deferred-contract"])).toThrow(
+      /mutually exclusive/,
+    );
+  });
+});
+
+describe("Unit: smoke migration-count expectation", () => {
+  it("normal smoke passes only when every journaled migration is applied", () => {
+    expect(evaluateSmokeMigrationCount(plan(), "strict")).toEqual({
+      ok: true,
+      detail: "23/23 applied",
+    });
+  });
+
+  it("normal smoke fails on any pending migration", () => {
+    const expectation = evaluateSmokeMigrationCount(
+      plan({ applied: 22, pending: [DEFERRED_BOOKING_CONTRACT] }),
+      "strict",
+    );
+    expect(expectation.ok).toBe(false);
+    expect(expectation.detail).toContain("22/23 applied");
+    expect(expectation.detail).toContain(DEFERRED_BOOKING_CONTRACT);
+  });
+
+  it("contract smoke keeps the strict fully-applied requirement", () => {
+    expect(evaluateSmokeMigrationCount(plan(), "contract").ok).toBe(true);
+    expect(evaluateSmokeMigrationCount(deferredBookingPlan, "contract").ok).toBe(false);
+  });
+
+  it("deferred smoke passes 22/23 when booking 0021 is the sole pending contract", () => {
+    expect(evaluateSmokeMigrationCount(deferredBookingPlan, "deferred-contract")).toEqual({
+      ok: true,
+      detail: `22/23 applied (deferred contract: ${DEFERRED_BOOKING_CONTRACT})`,
+    });
+  });
+
+  it("deferred smoke fails when another migration is also pending", () => {
+    const expectation = evaluateSmokeMigrationCount(
+      plan({
+        applied: 21,
+        pending: [DEFERRED_BOOKING_CONTRACT, "0022_other_expand"],
+        expand: ["0022_other_expand"],
+        contract: [DEFERRED_BOOKING_CONTRACT],
+      }),
+      "deferred-contract",
+    );
+    expect(expectation.ok).toBe(false);
+    expect(expectation.detail).toContain("0022_other_expand");
+  });
+
+  it("deferred smoke fails for a different pending contract", () => {
+    const expectation = evaluateSmokeMigrationCount(
+      plan({
+        applied: 22,
+        pending: ["0099_other_contract"],
+        contract: ["0099_other_contract"],
+      }),
+      "deferred-contract",
+    );
+    expect(expectation.ok).toBe(false);
+  });
+
+  it("deferred smoke fails when only an expand migration is pending", () => {
+    const expectation = evaluateSmokeMigrationCount(
+      plan({
+        applied: 22,
+        pending: ["0022_other_expand"],
+        expand: ["0022_other_expand"],
+      }),
+      "deferred-contract",
+    );
+    expect(expectation.ok).toBe(false);
+  });
+
+  it("deferred smoke fails when the contract is already applied", () => {
+    expect(evaluateSmokeMigrationCount(plan(), "deferred-contract").ok).toBe(false);
+  });
+
+  it("deferred smoke fails when more than one migration behind", () => {
+    const expectation = evaluateSmokeMigrationCount(
+      plan({
+        applied: 21,
+        pending: [DEFERRED_BOOKING_CONTRACT],
+        contract: [DEFERRED_BOOKING_CONTRACT],
+      }),
+      "deferred-contract",
+    );
+    expect(expectation.ok).toBe(false);
+    expect(expectation.detail).toContain("21/23 applied");
   });
 });
