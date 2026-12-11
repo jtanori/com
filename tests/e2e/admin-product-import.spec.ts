@@ -5,11 +5,16 @@ import { SEEDED_ADMIN_EMAIL, SEEDED_ADMIN_PASSWORD } from "./helpers/accounts";
 const DB_URL = process.env.DATABASE_URL ?? "postgres://commerce:commerce@localhost:5433/commerce";
 
 async function login(page: Page): Promise<void> {
-  await page.goto("/en/login", { waitUntil: "domcontentloaded" });
+  await page.goto("/en/login", { waitUntil: "load" });
   await page.fill('input[name="email"]', SEEDED_ADMIN_EMAIL);
   await page.fill('input[name="password"]', SEEDED_ADMIN_PASSWORD);
   await page.click('button[type="submit"]');
   await page.waitForURL((url) => !url.pathname.endsWith("/login"), { timeout: 30000 });
+}
+
+async function gotoImportPage(page: Page): Promise<void> {
+  await page.goto("/en/admin/products/import", { waitUntil: "load" });
+  await page.waitForLoadState("networkidle");
 }
 
 test.describe("admin product import (ISS-213)", () => {
@@ -18,7 +23,7 @@ test.describe("admin product import (ISS-213)", () => {
     const slug = `import-e2e-${stamp}`;
     const sku = `E2E-${stamp}`;
     await login(page);
-    await page.goto("/en/admin/products/import", { waitUntil: "domcontentloaded" });
+    await gotoImportPage(page);
 
     const csv = [
       "slug,title,sku,variantName,price,currency,stock",
@@ -117,7 +122,7 @@ test.describe("admin product import (ISS-213)", () => {
     }
 
     await login(page);
-    await page.goto("/en/admin/products/import", { waitUntil: "domcontentloaded" });
+    await gotoImportPage(page);
 
     const csv = [
       "slug,title,sku,variantName,price,currency",

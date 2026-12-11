@@ -129,12 +129,27 @@ export function CatalogImportWizard() {
       setConfirmDeactivations(false);
       setResult(null);
     } catch (caught) {
+      if (isStaleRequest(requestId, selected)) return;
       if (caught instanceof CatalogImportRequestError && caught.code === "object_not_found") {
         setUploadedObjectKey(null);
         setPreview(null);
         setPreviewFile(null);
         setPreviewTransport(null);
         setPreviewObjectKey(null);
+        throw caught;
+      }
+      if (canFallbackToMultipart(selected, caught)) {
+        setUploadedObjectKey(null);
+        setStorageWarning(t("importFallbackWarning"));
+        const fallbackPreview = await previewCatalogFile(selected);
+        if (isStaleRequest(requestId, selected)) return;
+        setPreview(fallbackPreview);
+        setPreviewFile(selected);
+        setPreviewTransport("multipart");
+        setPreviewObjectKey(null);
+        setConfirmDeactivations(false);
+        setResult(null);
+        return;
       }
       throw caught;
     }
@@ -195,16 +210,43 @@ export function CatalogImportWizard() {
         return;
       }
 
-      const activeTransport = previewTransport!;
-      const activeObjectKey = previewObjectKey;
-      const committed =
-        activeTransport === "presigned"
-          ? await commitCatalogObject({
-              objectKey: activeObjectKey!,
-              previewToken: preview?.previewToken ?? "",
-              confirmDeactivations,
-            })
-          : await commitCatalogFile(selected, preview?.previewToken ?? "", confirmDeactivations);
+      let activeTransport: Transport = previewTransport!;
+      let activeObjectKey = previewObjectKey;
+      let committed: ImportCommitResult;
+      try {
+        committed =
+          activeTransport === "presigned"
+            ? await commitCatalogObject({
+                objectKey: activeObjectKey!,
+                previewToken: preview?.previewToken ?? "",
+                confirmDeactivations,
+              })
+            : await commitCatalogFile(selected, preview?.previewToken ?? "", confirmDeactivations);
+      } catch (commitCaught) {
+        if (isStaleRequest(requestId, selected)) return;
+        if (
+          activeTransport === "presigned" &&
+          !(
+            commitCaught instanceof CatalogImportRequestError &&
+            (commitCaught.code === "object_not_found" || commitCaught.code === "preview_stale")
+          ) &&
+          canFallbackToMultipart(selected, commitCaught)
+        ) {
+          setStorageWarning(t("importFallbackWarning"));
+          setUploadedObjectKey(null);
+          setPreviewTransport("multipart");
+          setPreviewObjectKey(null);
+          activeTransport = "multipart";
+          activeObjectKey = null;
+          committed = await commitCatalogFile(
+            selected,
+            preview?.previewToken ?? "",
+            confirmDeactivations,
+          );
+        } else {
+          throw commitCaught;
+        }
+      }
 
       if (isStaleRequest(requestId, selected)) return;
 

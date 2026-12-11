@@ -414,6 +414,8 @@ Metadata contract details: `docs/specs/PAGES_SPEC.md` §6.
 | Mailpit (SMTP capture) | `http://localhost:8026` (SMTP `:1026`) | -                                                   |
 | MinIO (S3-compatible)  | `http://localhost:9003` (API `:9002`)  | `commerce` / `commerce-dev`                         |
 
+`docker-compose.yml` creates `commerce` and `commerce-deliverables`, configures `MINIO_API_CORS_ALLOW_ORIGIN` for `http://localhost:3000` / `http://127.0.0.1:3000`, and runs `minio-init` to apply the `imports/` lifecycle expiration rule (`docker/minio/lifecycle.json`; or run `npx tsx scripts/storage/init-imports-lifecycle.ts`).
+
 Local ports are deliberately offset from defaults (`5433`, `1026/8026`, `9002/9003`) so this project can coexist with other local Docker stacks. If you change them, update `docker-compose.yml`, `.env.example` (and `.env.local`), and `scripts/doctor.sh` together.
 
 Emails sent locally are captured by Mailpit — nothing leaves your machine. In production the transport is Resend and the release gate refuses to deploy without a delivering provider, a nonblank `EMAIL_FROM`, `CONTACT_EMAIL`, and `UNSUBSCRIBE_SECRET`; sender verification must be checked separately (ISS-127, ADR-036;
@@ -443,7 +445,7 @@ Payment keys and the optional LLM module are intentionally not configured by def
 | `docs/guides/FORK-TO-PRODUCTION.md`                             | End-to-end fork runbook: repo, Vercel, domain, production secrets, first release, theme, upstream |
 | `docs/guides/FORK-SETUP-AGENT-HANDOFF.md`                       | Delegated agent brief for fork setup, repo/Vercel config, secrets, and the first rehearsal deploy |
 | `docs/guides/DESIGN-SYSTEM-CONTRIBUTING.md`                     | Start here for any UI change: architecture, component catalog, recipes, no-duplicate protocol     |
-| `docs/guides/THEME-REFERENCE-WORKFLOW.md`                        | Repeatable workflow from visual reference through token extraction, implementation, and sign-off |
+| `docs/guides/THEME-REFERENCE-WORKFLOW.md`                       | Repeatable workflow from visual reference through token extraction, implementation, and sign-off  |
 | `docs/templates/THEME-VISUAL-SPEC-TEMPLATE.md`                  | Reusable visual evidence, token, responsive, asset, and comparison handoff template               |
 | `docs/guides/STARTER-UPGRADES.md`                               | Downstream upgrade workflow: upstream remote, tagged merges, migration caveat, rollback           |
 | `docs/guides/HEADLESS-API.md`                                   | Versioned `/api/v1`, Bearer/`X-Cart-Id` contracts, CORS, `/spec`, API-only mode                   |

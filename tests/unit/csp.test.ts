@@ -112,6 +112,15 @@ describe("Unit: content security policy", () => {
         s3ForcePathStyle: false,
       }),
     ).toBe("https://commerce-deliverables.s3.us-east-1.amazonaws.com");
+
+    // Do not skip the bucket prefix just because the endpoint host happens to start with it.
+    expect(
+      s3UploadOriginFromConfig({
+        s3Endpoint: "https://media.example.com",
+        s3BucketName: "media",
+        s3ForcePathStyle: false,
+      }),
+    ).toBe("https://media.media.example.com");
   });
 
   it("creates a base64-safe nonce", () => {

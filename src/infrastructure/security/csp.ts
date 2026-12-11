@@ -76,9 +76,7 @@ export function s3UploadOriginFromConfig(input: {
     /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)
   ) {
     const url = new URL(baseOrigin);
-    if (!url.hostname.startsWith(`${bucket}.`)) {
-      return `${url.protocol}//${bucket}.${url.host}`;
-    }
+    return `${url.protocol}//${bucket}.${url.host}`;
   }
   return baseOrigin;
 }

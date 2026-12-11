@@ -129,7 +129,12 @@ matching `connect-src` CSP origin via `S3_ENDPOINT` + `S3_FORCE_PATH_STYLE`),
 then passes `{ objectKey }` to `POST /api/v1/admin/products/import`. The server
 validates key ownership, checks `HeadObject` (`getObjectInfo`) and a bounded
 stream download (`downloadFileBounded`, max 10 MB), deletes the temporary object
-best-effort after a successful commit, and relies on a 24-hour `imports/`
-lifecycle expiration rule to clean up abandoned uploads. The `multipart/form-data`
+best-effort after a successful commit, and relies on an `imports/` lifecycle
+expiration rule (`Days: 1`, `NoncurrentVersionExpiration: 1`) to clean up
+abandoned uploads. S3 rounds expiration to the next midnight UTC and applies it
+asynchronously, so an abandoned upload can remain for roughly 24 to 48 hours.
+The `multipart/form-data`
 path remains active for direct API clients and for automatic fallback on files
-`<= 4_000_000` bytes when storage is unavailable.
+`<= 4_000_000` bytes when storage is unavailable. Browser presigned `POST`
+uploads require AWS S3 or MinIO (Cloudflare R2 `PUT` support is tracked in
+`#244`).

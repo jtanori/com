@@ -43,14 +43,21 @@ server-side `uploadFile` and presigned `GET` downloads (`getSignedDownloadUrl`).
      a bounded stream download (`downloadFileBounded`, max 10 MB), and decodes
      UTF-8 strictly before calling the shared preview/commit service.
    - Successful non-replayed commits delete the temporary object best-effort;
-     failed previews/commits keep it for retry while a 24-hour bucket lifecycle
-     rule expires abandoned `imports/` objects.
+     failed previews/commits keep it for retry while an `imports/` lifecycle
+     rule (`Days: 1`, `NoncurrentVersionExpiration: 1`, effective ~24–48 hours due
+     to S3 midnight UTC rounding and asynchronous execution) expires abandoned
+     objects.
 4. **Private bucket, CORS, and CSP:**
-   - The storage bucket stays private (no public read or list).
+   - The storage bucket stays private (no public read or list) and should be
+     unversioned or configured with `NoncurrentVersionExpiration` so expired/deleted
+     imports do not persist as noncurrent versions.
    - Browser direct uploads require CORS `POST` allowance (`MINIO_API_CORS_ALLOW_ORIGIN`
-     for local MinIO; bucket CORS `AllowedMethods: ["POST"]` for AWS S3/R2) and
-     an explicit CSP `connect-src` allowance for the derived storage upload origin
-     (both path-style and virtual-hosted `S3_FORCE_PATH_STYLE=false`).
+     for local MinIO; bucket CORS `AllowedMethods: ["POST"]` for **AWS S3**).
+     Note: **Cloudflare R2** does not support browser HTML-form `POST` uploads
+     (`createPresignedPost`); R2 deployments remain limited to the `<= 4 MB`
+     multipart path until presigned `PUT` support is implemented (`#244`).
+   - An explicit CSP `connect-src` allowance is derived for the storage upload
+     origin (both path-style and virtual-hosted `S3_FORCE_PATH_STYLE=false`).
 5. **Small-file fallback:**
    - The `multipart/form-data` path remains supported for direct API clients and
      for automatic browser fallback on files `<= 4_000_000` bytes when storage is

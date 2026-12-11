@@ -94,6 +94,17 @@ describe("catalog import object-key helper (GH-213b)", () => {
     expect(sanitized).not.toBeNull();
     expect(sanitized!.filename.length).toBeLessThanOrEqual(MAX_IMPORT_FILENAME_LENGTH);
     expect(sanitized!.filename.endsWith(".jsonl")).toBe(true);
+
+    expect(sanitizeImportFilename(`${"a".repeat(255)}.csv`)).toBeNull();
+
+    const startMs = performance.now();
+    const repeatedRun = sanitizeImportFilename(`a${"_".repeat(240)}b.csv`);
+    expect(performance.now() - startMs).toBeLessThan(20);
+    expect(repeatedRun).toEqual({
+      filename: "a.csv",
+      extension: "csv",
+      format: "csv",
+    });
   });
 
   it("canonicalizes empty, octet-stream, and OS browser content types per extension", () => {

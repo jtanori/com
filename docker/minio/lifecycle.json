@@ -8,6 +8,9 @@
       },
       "Expiration": {
         "Days": 1
+      },
+      "NoncurrentVersionExpiration": {
+        "NoncurrentDays": 1
       }
     }
   ]

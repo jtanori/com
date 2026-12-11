@@ -189,7 +189,8 @@ describe("Integration: presigned catalog import upload transport (GH-213b)", () 
       }
     ).data;
     cleanupKeys.push(intent.objectKey);
-    expect(intent.objectKey).toMatch(new RegExp(`^imports/${adminId}/[0-9a-f-]+/catalog\\.csv$`));
+    expect(intent.objectKey.startsWith(`imports/${adminId}/`)).toBe(true);
+    expect(intent.objectKey).toMatch(/^imports\/[0-9a-f-]+\/[0-9a-f-]+\/catalog\.csv$/);
     expect(intent.upload.fields["Content-Type"]).toBe("text/csv");
     expect(intent.maxBytes).toBe(10_000_000);
 
@@ -253,16 +254,8 @@ describe("Integration: presigned catalog import upload transport (GH-213b)", () 
     ).data;
     expect(commit).toMatchObject({ ok: true, createdProducts: 1, createdVariants: 1 });
 
-    // Best-effort delete happens async; wait briefly and confirm object is gone.
-    let deleted = false;
-    for (let attempt = 0; attempt < 20; attempt += 1) {
-      if ((await storageService.getObjectInfo(intent.objectKey)) === null) {
-        deleted = true;
-        break;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
-    expect(deleted).toBe(true);
+    // Cleanup is awaited best-effort before returning, so the object is already gone.
+    expect(await storageService.getObjectInfo(intent.objectKey)).toBeNull();
 
     // Lost-response retry after cleanup deletion must replay from audit without touching storage.
     const replayRes = await importPOST(
@@ -287,6 +280,38 @@ describe("Integration: presigned catalog import upload transport (GH-213b)", () 
       }
     ).data;
     expect(replayed).toMatchObject({ ok: true, createdProducts: 1, replayed: true });
+
+    // Race window: if initial replay check misses while a concurrent commit finishes and deletes
+    // the object before HeadObject, rechecking replay on missing object still returns 200 replayed.
+    const spy = vi.spyOn(storageService, "getObjectInfo").mockResolvedValueOnce(null);
+    const importServiceModule = await import("@/modules/catalog/import/service");
+    const replaySpy = vi
+      .spyOn(importServiceModule, "recoverCommittedImport")
+      .mockResolvedValueOnce(null);
+    try {
+      const raceReplayRes = await importPOST(
+        new NextRequest(`${BASE}/api/v1/admin/products/import?mode=commit`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({
+            objectKey: intent.objectKey,
+            previewToken: preview.previewToken,
+            confirm: true,
+          }),
+        }),
+        emptyContext,
+      );
+      expect(raceReplayRes.status).toBe(200);
+      expect(((await raceReplayRes.json()) as { data: { replayed?: boolean } }).data.replayed).toBe(
+        true,
+      );
+    } finally {
+      spy.mockRestore();
+      replaySpy.mockRestore();
+    }
 
     // Audit rows store transport and objectKeyHash, never the raw object key.
     const [previewAudit] = await db

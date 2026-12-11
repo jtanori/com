@@ -1,5 +1,34 @@
-import { PutBucketLifecycleConfigurationCommand, S3Client } from "@aws-sdk/client-s3";
+import {
+  GetBucketLifecycleConfigurationCommand,
+  PutBucketLifecycleConfigurationCommand,
+  S3Client,
+  type LifecycleRule,
+} from "@aws-sdk/client-s3";
 import { storageService } from "../../src/modules/storage/service";
+
+const IMPORT_LIFECYCLE_RULE_ID = "expire-catalog-imports-24h";
+
+const IMPORT_LIFECYCLE_RULE: LifecycleRule = {
+  ID: IMPORT_LIFECYCLE_RULE_ID,
+  Status: "Enabled",
+  Filter: { Prefix: "imports/" },
+  Expiration: { Days: 1 },
+  NoncurrentVersionExpiration: { NoncurrentDays: 1 },
+};
+
+function isMissingLifecycleError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const candidate = err as {
+    name?: string;
+    Code?: string;
+    $metadata?: { httpStatusCode?: number };
+  };
+  return (
+    candidate.name === "NoSuchLifecycleConfiguration" ||
+    candidate.Code === "NoSuchLifecycleConfiguration" ||
+    candidate.$metadata?.httpStatusCode === 404
+  );
+}
 
 async function main(): Promise<void> {
   const endpoint = process.env.S3_ENDPOINT || "http://localhost:9002";
@@ -18,23 +47,33 @@ async function main(): Promise<void> {
     forcePathStyle,
   });
 
+  let existingRules: LifecycleRule[] = [];
+  try {
+    const existing = await client.send(
+      new GetBucketLifecycleConfigurationCommand({ Bucket: bucket }),
+    );
+    existingRules = existing.Rules ?? [];
+  } catch (err) {
+    if (!isMissingLifecycleError(err)) {
+      throw err;
+    }
+  }
+
+  const mergedRules: LifecycleRule[] = [
+    ...existingRules.filter((rule) => rule.ID !== IMPORT_LIFECYCLE_RULE_ID),
+    IMPORT_LIFECYCLE_RULE,
+  ];
+
   await client.send(
     new PutBucketLifecycleConfigurationCommand({
       Bucket: bucket,
-      LifecycleConfiguration: {
-        Rules: [
-          {
-            ID: "expire-catalog-imports-24h",
-            Status: "Enabled",
-            Filter: { Prefix: "imports/" },
-            Expiration: { Days: 1 },
-          },
-        ],
-      },
+      LifecycleConfiguration: { Rules: mergedRules },
     }),
   );
 
-  console.log(`[storage] ensured bucket '${bucket}' and 24h imports/ lifecycle rule`);
+  console.log(
+    `[storage] ensured bucket '${bucket}' and imports/ lifecycle rule (${mergedRules.length} total rule(s))`,
+  );
 }
 
 main().catch((err) => {

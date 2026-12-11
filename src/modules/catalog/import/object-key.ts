@@ -3,6 +3,7 @@ import type { ImportFormat } from "./types";
 
 export const MAX_IMPORT_BYTES = 10_000_000;
 export const MAX_IMPORT_FILENAME_LENGTH = 120;
+const MAX_RAW_IMPORT_FILENAME_LENGTH = 255;
 
 export const ALLOWED_IMPORT_EXTENSIONS = ["csv", "tsv", "json", "ndjson", "jsonl"] as const;
 export type ImportExtension = (typeof ALLOWED_IMPORT_EXTENSIONS)[number];
@@ -36,12 +37,23 @@ const COMPATIBLE_CONTENT_TYPES_BY_EXTENSION: Record<ImportExtension, ReadonlySet
   jsonl: new Set(["application/x-ndjson", "application/jsonl", "application/ndjson", "text/plain"]),
 };
 
-const UUID_PATTERN = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-const UUID_REGEX = new RegExp(`^${UUID_PATTERN}$`, "i");
-const IMPORT_KEY_REGEX = new RegExp(
-  `^imports/(${UUID_PATTERN})/(${UUID_PATTERN})/([A-Za-z0-9][A-Za-z0-9._-]{0,119}\\.(csv|tsv|json|ndjson|jsonl))$`,
-  "i",
-);
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const IMPORT_KEY_REGEX =
+  /^imports\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/([A-Za-z0-9][A-Za-z0-9._-]{0,119}\.(csv|tsv|json|ndjson|jsonl))$/i;
+
+function trimEdgeDelimiters(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && "._-".includes(value[start]!)) start += 1;
+  while (end > start && "._-".includes(value[end - 1]!)) end -= 1;
+  return value.slice(start, end);
+}
+
+function trimTrailingDelimiters(value: string): string {
+  let end = value.length;
+  while (end > 0 && "._-".includes(value[end - 1]!)) end -= 1;
+  return value.slice(0, end);
+}
 
 export interface ImportObjectKey {
   actorId: string;
@@ -69,7 +81,7 @@ export function sanitizeImportFilename(
 ): { filename: string; extension: ImportExtension; format: ImportFormat } | null {
   if (typeof rawFilename !== "string") return null;
   const trimmed = rawFilename.trim();
-  if (!trimmed) return null;
+  if (!trimmed || trimmed.length > MAX_RAW_IMPORT_FILENAME_LENGTH) return null;
   if (
     trimmed.includes("/") ||
     trimmed.includes("\\") ||
@@ -97,10 +109,8 @@ export function sanitizeImportFilename(
     return null;
   }
 
-  let safeStem = rawStem
-    .replace(/[^A-Za-z0-9._-]+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^[._-]+|[._-]+$/g, "");
+  const collapsed = rawStem.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/-+/g, "-");
+  let safeStem = trimEdgeDelimiters(collapsed);
 
   if (!safeStem) {
     safeStem = "catalog";
@@ -108,7 +118,7 @@ export function sanitizeImportFilename(
 
   const maxStemLength = MAX_IMPORT_FILENAME_LENGTH - rawExt.length - 1;
   if (safeStem.length > maxStemLength) {
-    safeStem = safeStem.slice(0, maxStemLength).replace(/[._-]+$/g, "");
+    safeStem = trimTrailingDelimiters(safeStem.slice(0, maxStemLength));
     if (!safeStem) {
       safeStem = "catalog";
     }
@@ -178,7 +188,7 @@ export function parseImportObjectKey(key: string): ImportObjectKey | null {
     return null;
   }
 
-  const match = IMPORT_KEY_REGEX.exec(key);
+  const match = key.match(IMPORT_KEY_REGEX);
   if (!match) return null;
 
   const actorId = match[1]!.toLowerCase();

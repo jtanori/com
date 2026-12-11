@@ -162,6 +162,16 @@ async function handleJsonObject(
   const keyHash = hashObjectKey(objectKey);
 
   let decodedToken: ReturnType<typeof decodePreviewToken> = null;
+  async function tryReplayCommit() {
+    if (!decodedToken) return null;
+    return recoverCommittedImport({
+      actorId: user.id,
+      fileHash: decodedToken.fileHash,
+      format: decodedToken.format,
+      previewId: decodedToken.jti,
+    });
+  }
+
   if (mode === "commit") {
     if (body.confirm !== true) {
       throw new ApiError(400, "confirm_required", "Confirm the preview before committing");
@@ -186,12 +196,7 @@ async function handleJsonObject(
 
     // Check committed audit replay BEFORE requiring the S3 object so a
     // lost-response retry succeeds even after commit cleanup deleted the object.
-    const replayed = await recoverCommittedImport({
-      actorId: user.id,
-      fileHash: decodedToken.fileHash,
-      format: decodedToken.format,
-      previewId: decodedToken.jti,
-    });
+    const replayed = await tryReplayCommit();
     if (replayed) {
       return json({ data: replayed });
     }
@@ -204,6 +209,12 @@ async function handleJsonObject(
     throw new ApiError(503, "storage_unavailable", "Object storage is temporarily unavailable");
   }
   if (!info) {
+    if (mode === "commit") {
+      const replayed = await tryReplayCommit();
+      if (replayed) {
+        return json({ data: replayed });
+      }
+    }
     throw new ApiError(404, "object_not_found", "Import object was not found");
   }
   if (typeof info.contentLength === "number" && info.contentLength > MAX_IMPORT_BYTES) {
@@ -218,6 +229,12 @@ async function handleJsonObject(
       throw new ApiError(413, "object_too_large", "The import file must be 10 MB or smaller");
     }
     if (err instanceof StorageObjectNotFoundError) {
+      if (mode === "commit") {
+        const replayed = await tryReplayCommit();
+        if (replayed) {
+          return json({ data: replayed });
+        }
+      }
       throw new ApiError(404, "object_not_found", "Import object was not found");
     }
     throw new ApiError(503, "storage_unavailable", "Object storage is temporarily unavailable");
@@ -290,8 +307,8 @@ async function handleJsonObject(
   });
 
   if (result.ok && !result.replayed) {
-    // Best-effort cleanup; keep the object on validation/commit failure for retry.
-    storageService.deleteFile(objectKey).catch(() => {});
+    // Best-effort cleanup within the request lifetime; keep the object on validation/commit failure for retry.
+    await storageService.deleteFile(objectKey).catch(() => {});
   }
 
   return json({ data: result });
