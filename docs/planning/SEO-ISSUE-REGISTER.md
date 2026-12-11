@@ -769,6 +769,42 @@ parking lot useless as a signal.
 
 ---
 
+## 2a. Filed issues (GitHub is the record — ADR-037)
+
+EPIC-015 is **[#248](https://github.com/jtanori/com/issues/248)**. The 18 child
+issues were filed 2026-12-11, each carrying its plan's goal, constraints,
+acceptance criteria and review outcome:
+
+| Issue   | GitHub                                            | Plan                                                     |
+| ------- | ------------------------------------------------- | -------------------------------------------------------- |
+| ISS-219 | [#249](https://github.com/jtanori/com/issues/249) | `seo-plans/ISS-219-pdp-not-found-status.md`              |
+| ISS-220 | [#250](https://github.com/jtanori/com/issues/250) | `seo-plans/ISS-220-page-metadata-completion.md`          |
+| ISS-230 | [#251](https://github.com/jtanori/com/issues/251) | `seo-plans/ISS-230-status-guard.md`                      |
+| ISS-233 | [#252](https://github.com/jtanori/com/issues/252) | `seo-plans/ISS-233-single-pdp-read.md`                   |
+| ISS-221 | [#253](https://github.com/jtanori/com/issues/253) | `seo-plans/ISS-221-product-seo-authoring.md`             |
+| ISS-229 | [#254](https://github.com/jtanori/com/issues/254) | `seo-plans/ISS-229-slug-redirects.md`                    |
+| ISS-223 | [#255](https://github.com/jtanori/com/issues/255) | `seo-plans/ISS-223-seo-settings-templates.md`            |
+| ISS-224 | [#256](https://github.com/jtanori/com/issues/256) | `seo-plans/ISS-224-sale-structured-data.md`              |
+| ISS-226 | [#257](https://github.com/jtanori/com/issues/257) | `seo-plans/ISS-226-institutional-and-conditional-seo.md` |
+| ISS-228 | [#258](https://github.com/jtanori/com/issues/258) | `seo-plans/ISS-228-image-designation.md`                 |
+| ISS-225 | [#259](https://github.com/jtanori/com/issues/259) | `seo-plans/ISS-225-default-og-image.md`                  |
+| ISS-222 | [#260](https://github.com/jtanori/com/issues/260) | `seo-plans/ISS-222-organization-schema.md`               |
+| ISS-231 | [#261](https://github.com/jtanori/com/issues/261) | `seo-plans/ISS-231-category-landing-pages.md`            |
+| ISS-232 | [#262](https://github.com/jtanori/com/issues/262) | `seo-plans/ISS-232-title-h1-consistency.md`              |
+| ISS-227 | [#263](https://github.com/jtanori/com/issues/263) | `seo-plans/ISS-227-crawler-control.md`                   |
+| ISS-234 | [#264](https://github.com/jtanori/com/issues/264) | `seo-plans/ISS-234-legal-doc-metadata.md`                |
+| ISS-235 | [#265](https://github.com/jtanori/com/issues/265) | `seo-plans/ISS-235-catalog-product-model-expansion.md`   |
+| ISS-236 | [#266](https://github.com/jtanori/com/issues/266) | `seo-plans/ISS-236-deferred-seo-surfaces.md`             |
+
+**Link direction.** The epic's child checklist and the per-issue back-links are
+recorded _inside the issue bodies_ (each body names `#248`). GitHub rejected
+subsequent edits to the epic body and comments with this token
+(`Resource not accessible by integration`, HTTP 403 on `PATCH /issues/248` and
+`POST /issues/:n/comments`), so the checklist below is the durable copy. When a
+token with `issues: write` is available, paste it into #248.
+
+---
+
 ## 3. Dependency graph
 
 ```
