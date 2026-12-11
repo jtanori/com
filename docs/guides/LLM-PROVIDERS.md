@@ -53,6 +53,27 @@ way out of the endpoint you chose. A provider answering 307/308 is a configurati
 problem, and the call falls back to template output with `provider request or response
 failed`.
 
+### Cleartext endpoints are refused when a key is attached
+
+A **remote** `http://` endpoint is refused while `LLM_API_KEY` (or the legacy
+`OPENAI_API_KEY`) is set: the request is not made, and the deliverable falls back with
+`provider refused: cleartext_credential`. Otherwise the key would travel in the
+`Authorization` header in cleartext, because `llm.baseUrl` is validated only as a URL and
+`.url()` accepts `http://`.
+
+The rule is deliberately narrow:
+
+| Configuration                                                                 | Result                                                                                              |
+| ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `https://` remote + key                                                       | allowed                                                                                             |
+| `http://` remote + key                                                        | **refused** — nothing is sent                                                                       |
+| `http://localhost:…` (or another `LOCAL_PROVIDER_HOSTS` entry), key or no key | allowed                                                                                             |
+| `http://` remote **without** a key                                            | not refused by this rule; there is no credential to expose, and the provider is unconfigured anyway |
+
+Local HTTP is unaffected because the traffic never leaves the machine, which is why the
+Ollama, LM Studio and Docker-Desktop rows above keep working over `http://`. Prefer
+`https://` for anything remote: the refusal is a safety net, not a deployment strategy.
+
 `LLM_AUTH_SCHEME` and `LLM_EXTRA_HEADERS_JSON` do not affect whether a provider counts as
 configured. That decision is `Boolean(apiKey) || isLocal` and nothing else, which is what
 the adapter has always applied; `authScheme` only controls which header the request

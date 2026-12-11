@@ -2,7 +2,7 @@ import { AiGeneratorAdapter } from "./interface";
 import { AiGenerationRequest, AiGenerationResponse, DeliverableContentSchema } from "../types";
 import { DeterministicAiGeneratorAdapter } from "./deterministic";
 import { buildLlmHeaders, getLlmChatCompletionsUrl, getLlmConfig, LlmConfig } from "../llm-config";
-import { resolveProviderCredentialState } from "../local-endpoint";
+import { ProviderRefusalReason, resolveProviderCredentialState } from "../local-endpoint";
 import { createLogger } from "@/infrastructure/logging/logger";
 
 const logger = createLogger("ai.openai");
@@ -51,6 +51,8 @@ export class OpenAiStructuredGeneratorAdapter implements AiGeneratorAdapter {
   private readonly fallbackAdapter = new DeterministicAiGeneratorAdapter();
   private readonly config: LlmConfig;
   private readonly maxCompletionTokens: number;
+  /** Set when the configuration must not be called at all; surfaced as the fallback reason. */
+  private readonly refusal: ProviderRefusalReason | null;
 
   constructor(overrides: OpenAiAdapterConfig = {}) {
     const base = overrides.resolvedConfig ?? getLlmConfig();
@@ -73,6 +75,7 @@ export class OpenAiStructuredGeneratorAdapter implements AiGeneratorAdapter {
       requiresApiKey: credential.requiresApiKey,
       isConfigured: credential.isConfigured,
     };
+    this.refusal = credential.refusal;
     this.providerName = `${this.config.provider}-compatible`;
     this.maxCompletionTokens = overrides.maxCompletionTokens ?? 2000;
   }
@@ -163,6 +166,13 @@ export class OpenAiStructuredGeneratorAdapter implements AiGeneratorAdapter {
   }
 
   async generateStructured(request: AiGenerationRequest): Promise<AiGenerationResponse> {
+    // A refused configuration is distinct from an unconfigured one: the key is present,
+    // it just must not be transmitted. Checked first, because `isConfigured` stays true
+    // for a cleartext remote endpoint (a credential really is present) and the call
+    // below would otherwise send it.
+    if (this.refusal) {
+      return this.fallback(request, `provider refused: ${this.refusal}`);
+    }
     if (!this.config.isConfigured) {
       return this.fallback(request, "provider not configured");
     }

@@ -93,7 +93,22 @@ export interface ProviderCredentialState {
   requiresApiKey: boolean;
   /** The one answer to "may this provider run?". */
   isConfigured: boolean;
+  /**
+   * Why the provider must not run, when it must not — `null` when it may.
+   *
+   * Today the only reason is a credential that would be sent in cleartext; see
+   * `resolveProviderCredentialState`.
+   */
+  refusal: ProviderRefusalReason | null;
 }
+
+/**
+ * Reasons a provider configuration is refused outright, regardless of credentials.
+ *
+ * `cleartext_credential` is separate from `isConfigured` on purpose: the key is
+ * present, so "configured" would be true, but sending it would expose it.
+ */
+export type ProviderRefusalReason = "cleartext_credential";
 
 /**
  * The credential decision, in one place: `isConfigured` is `hasKey || isLocal`.
@@ -112,9 +127,37 @@ export function resolveProviderCredentialState(input: {
 }): ProviderCredentialState {
   const isLocal = isLocalProviderUrl(input.baseUrl);
   const hasKey = typeof input.apiKey === "string" && input.apiKey.trim().length > 0;
+
+  // A credential must never travel in cleartext. `llm.baseUrl` is an admin setting
+  // validated only with `.url()`, which accepts `http://`, so before this check an
+  // operator-stored `http://` endpoint received `Authorization: Bearer <key>` on the
+  // wire. Keyless local endpoints keep working over HTTP (there is no credential to
+  // expose); a remote endpoint is refused while a key is set.
+  //
+  // Refusing here rather than at `fetch` keeps the answer in the same single place the
+  // adapter and the module policy already read, so policy, readiness and generation
+  // cannot disagree about whether this configuration may run.
+  const refusal =
+    !isLocal && hasKey && isCleartextUrl(input.baseUrl) ? "cleartext_credential" : null;
+
   return {
     isLocal,
     requiresApiKey: !isLocal,
+    // Deliberately NOT narrowed by `refusal`: `isConfigured` answers "is a credential
+    // present for this host", which `ModulePolicy.reason`, `/api/ready`, the admin
+    // costs page and the release audit all read. Folding a transport rule in here
+    // would report a present key as missing. Callers that may transmit must also
+    // check `refusal`.
     isConfigured: hasKey || isLocal,
+    refusal,
   };
+}
+
+/** True when `baseUrl` parses and uses the `http:` scheme. Never throws. */
+function isCleartextUrl(baseUrl: string): boolean {
+  try {
+    return new URL(baseUrl.trim()).protocol === "http:";
+  } catch {
+    return false;
+  }
 }

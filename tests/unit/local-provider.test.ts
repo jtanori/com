@@ -144,6 +144,7 @@ describe("resolveProviderCredentialState", () => {
         isLocal: true,
         requiresApiKey: false,
         isConfigured: true,
+        refusal: null,
       });
     }
   });
@@ -153,6 +154,7 @@ describe("resolveProviderCredentialState", () => {
       isLocal: false,
       requiresApiKey: true,
       isConfigured: false,
+      refusal: null,
     });
   });
 
@@ -161,6 +163,7 @@ describe("resolveProviderCredentialState", () => {
       isLocal: false,
       requiresApiKey: true,
       isConfigured: true,
+      refusal: null,
     });
   });
 
@@ -214,5 +217,59 @@ describe("resolveProviderCredentialState", () => {
       apiKey: "sk-1",
     });
     expect(remoteKeyed.isConfigured).toBe(true);
+  });
+});
+
+describe("resolveProviderCredentialState — cleartext credentials", () => {
+  /**
+   * `llm.baseUrl` is an admin setting validated with `.url()`, which accepts `http://`.
+   * `buildLlmHeaders` attaches `Authorization: Bearer <key>` unconditionally, so a remote
+   * cleartext endpoint would receive the key on the wire (CWE-319). The adapter now
+   * refuses before `fetch`; the decision lives here so policy, readiness and generation
+   * cannot disagree.
+   */
+  it("refuses a remote http endpoint that carries a key", () => {
+    const state = resolveProviderCredentialState({
+      baseUrl: "http://llm.example.com/v1",
+      apiKey: "sk-secret",
+    });
+    expect(state.refusal).toBe("cleartext_credential");
+    // A credential really is present; the refusal is about transport, not absence.
+    expect(state.isConfigured).toBe(true);
+    expect(state.isLocal).toBe(false);
+  });
+
+  it("allows the same remote endpoint over https", () => {
+    expect(
+      resolveProviderCredentialState({ baseUrl: "https://llm.example.com/v1", apiKey: "sk-1" })
+        .refusal,
+    ).toBeNull();
+  });
+
+  it("keeps keyless local http working, because there is no credential to expose", () => {
+    expect(
+      resolveProviderCredentialState({ baseUrl: "http://localhost:11434/v1", apiKey: null })
+        .refusal,
+    ).toBeNull();
+  });
+
+  it("keeps a local http endpoint usable even when a key is set", () => {
+    // The key is not required locally, but if one is supplied it must not trip the rule:
+    // the host is loopback, so nothing leaves the machine.
+    expect(
+      resolveProviderCredentialState({ baseUrl: "http://127.0.0.1:8000/v1", apiKey: "sk-1" })
+        .refusal,
+    ).toBeNull();
+  });
+
+  it("does not refuse a keyless remote http endpoint for transport", () => {
+    // Nothing to leak. The call still cannot be configured (no key), which is reported
+    // separately by `isConfigured`, so the reasons stay distinguishable.
+    const state = resolveProviderCredentialState({
+      baseUrl: "http://llm.example.com/v1",
+      apiKey: null,
+    });
+    expect(state.refusal).toBeNull();
+    expect(state.isConfigured).toBe(false);
   });
 });

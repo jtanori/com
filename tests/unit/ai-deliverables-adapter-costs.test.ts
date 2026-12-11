@@ -238,4 +238,40 @@ describe("Unit: LLM adapter cost controls (ISS-157)", () => {
     const result = await adapter.generateStructured(REQUEST);
     expect(result.fallbackReason).toBe("provider not configured");
   });
+  it("refuses to send a key to a remote cleartext endpoint", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+    const adapter = new OpenAiStructuredGeneratorAdapter({
+      apiKey: "sk-secret",
+      baseUrl: "http://llm.example.com/v1",
+      model: "gpt-4o-mini",
+    });
+    const result = await adapter.generateStructured(REQUEST);
+
+    // The whole point of the guard: no request is issued, so the key cannot leak.
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(result.fallbackReason).toBe("provider refused: cleartext_credential");
+    fetchSpy.mockRestore();
+  });
+
+  it("still calls a remote https endpoint, so the guard is scheme-specific", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ choices: [] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    const adapter = new OpenAiStructuredGeneratorAdapter({
+      apiKey: "sk-secret",
+      baseUrl: "https://llm.example.com/v1",
+      model: "gpt-4o-mini",
+    });
+    await adapter.generateStructured(REQUEST);
+
+    expect(fetchSpy).toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
 });
