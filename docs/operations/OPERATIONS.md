@@ -332,7 +332,10 @@ bound to the exact release tag/SHA and the current Vercel production target; leg
 or promotion-unverified snapshots require an explicit target and live target
 reconciliation. The CLI cannot make Vercel's read-then-promote sequence atomic, so
 operators must prevent out-of-band Vercel target or alias changes during releases and
-rollbacks. Ambiguous rollback outcomes are not retried; the delivery freeze remains
+rollbacks. For this solo team, schedule each release or rollback as a single-operator
+production change window: do not promote from the Vercel dashboard or another workflow
+while it is in progress. Afterward, reconcile the live target and aliases before ending
+the window. Ambiguous rollback outcomes are not retried; the delivery freeze remains
 until an operator reconciles the live target and evidence. Smoke records the expected deployment ID/SHA, rechecks the exact SHA and active target/aliases immediately before and after its probes, and checks each final response host after redirects against the verified aliases, in addition to its existing health and route checks.
 
 `ci-assert.ts` requires completed/success check-runs for the exact promoted SHA

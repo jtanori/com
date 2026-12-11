@@ -9,6 +9,7 @@ import {
   canAutoRollback,
   canManualRollback,
   deliveryClaimRollbackProblem,
+  expectedRollbackCurrentTarget,
 } from "./rollback-policy";
 import { hasAppliedContractMigration, readState, updateState } from "./state";
 import {
@@ -257,20 +258,11 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const verifiedSnapshot =
-    state.deployment?.status === "verified" && Boolean(state.deployment.activeTargetId);
-  const unverifiedPromotion =
-    !auto && state.deployment?.status === "promotion-unverified" && Boolean(state.deployment.id);
-  const legacyExplicitTarget =
-    !auto &&
-    state.deployment?.status === undefined &&
-    targetArg !== "previous" &&
-    Boolean(state.deployment?.id);
-  const expectedCurrentId = verifiedSnapshot
-    ? state.deployment?.activeTargetId
-    : unverifiedPromotion || legacyExplicitTarget
-      ? state.deployment?.id
-      : undefined;
+  const expectedCurrentId = expectedRollbackCurrentTarget({
+    snapshot: state.deployment,
+    auto,
+    target: targetArg,
+  });
   if (!expectedCurrentId) {
     throw new Error(
       "Release state has no usable active-target snapshot; unverified or legacy state requires an explicit manual target and live target reconciliation",

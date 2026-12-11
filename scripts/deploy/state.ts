@@ -47,6 +47,7 @@ export interface ReleaseState {
     testedSha?: string;
     requestedDeploymentId?: string;
     requestedSha?: string;
+    probesRun?: boolean;
     verificationFailed?: boolean;
     allowedHosts?: string[];
   };

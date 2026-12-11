@@ -1,8 +1,10 @@
+import fs from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   canAutoRollback,
   canManualRollback,
   deliveryClaimRollbackProblem,
+  expectedRollbackCurrentTarget,
   type RollbackContext,
 } from "../../scripts/deploy/rollback-policy";
 
@@ -44,6 +46,44 @@ describe("Unit: rollback eligibility (REL2-AC-09)", () => {
 
   it("does not auto-rollback without a smoke failure", () => {
     expect(canAutoRollback({ ...base, smokeFailed: false }).allowed).toBe(false);
+  });
+
+  it("requires an explicit target for promotion-unverified manual recovery", () => {
+    const snapshot = { status: "promotion-unverified", id: "dpl_candidate" };
+    expect(
+      expectedRollbackCurrentTarget({ snapshot, auto: false, target: "previous" }),
+    ).toBeUndefined();
+    expect(expectedRollbackCurrentTarget({ snapshot, auto: false, target: "dpl_previous" })).toBe(
+      "dpl_candidate",
+    );
+    expect(
+      expectedRollbackCurrentTarget({ snapshot, auto: true, target: "dpl_previous" }),
+    ).toBeUndefined();
+    expect(
+      expectedRollbackCurrentTarget({
+        snapshot: { id: "dpl_candidate" },
+        auto: false,
+        target: "previous",
+      }),
+    ).toBeUndefined();
+    expect(
+      expectedRollbackCurrentTarget({
+        snapshot: { id: "dpl_candidate" },
+        auto: false,
+        target: "dpl_previous",
+      }),
+    ).toBe("dpl_candidate");
+    expect(
+      expectedRollbackCurrentTarget({
+        snapshot: { status: "verified", id: "dpl_candidate", activeTargetId: "dpl_live" },
+        auto: true,
+        target: "previous",
+      }),
+    ).toBe("dpl_live");
+    const workflow = fs.readFileSync(".github/workflows/rollback.yml", "utf8");
+    expect(workflow).toMatch(
+      /\.deployment\.status == "promotion-unverified" and \.deployment\.id == \$active and \$target != "previous"/,
+    );
   });
 
   it("allows a manual rollback for a healthy expand-only release", () => {

@@ -204,6 +204,7 @@ async function main(): Promise<void> {
         allowedHosts: [...allowedHosts],
         requestedDeploymentId: testedDeploymentId,
         requestedSha: testedSha,
+        probesRun: false,
         verificationFailed: true,
         passed: false,
         checks,
@@ -224,6 +225,7 @@ async function main(): Promise<void> {
           baseUrl,
           requestedDeploymentId: testedDeploymentId,
           requestedSha: testedSha,
+          probesRun: false,
           verificationFailed: true,
           allowedHosts: [...allowedHosts],
         },
@@ -364,7 +366,7 @@ async function main(): Promise<void> {
   fs.mkdirSync(releaseDir(tag), { recursive: true });
   fs.writeFileSync(
     path.join(releaseDir(tag), "smoke.json"),
-    `${JSON.stringify({ baseUrl, allowedHosts: [...allowedHosts], testedDeploymentId, testedSha, verificationFailed, passed, checks }, null, 2)}\n`,
+    `${JSON.stringify({ baseUrl, allowedHosts: [...allowedHosts], testedDeploymentId, testedSha, requestedDeploymentId: testedDeploymentId, requestedSha: testedSha, probesRun: true, verificationFailed, passed, checks }, null, 2)}\n`,
     "utf8",
   );
   updateState(tag, sha, {
@@ -376,6 +378,7 @@ async function main(): Promise<void> {
       testedSha,
       requestedDeploymentId: testedDeploymentId,
       requestedSha: testedSha,
+      probesRun: true,
       verificationFailed,
       allowedHosts: [...allowedHosts],
     },

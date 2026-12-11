@@ -5,11 +5,28 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { readState } from "./state";
+import { readState, type ReleaseState } from "./state";
 
 function argValue(name: string): string | undefined {
   const index = process.argv.indexOf(name);
   return index >= 0 ? process.argv[index + 1] : undefined;
+}
+
+export function summarizeSmoke(smoke: ReleaseState["smoke"] | undefined): string {
+  if (!smoke) return "not run";
+  const deploymentId =
+    smoke.requestedDeploymentId ?? smoke.testedDeploymentId ?? "unknown deployment";
+  const sha = smoke.requestedSha ?? smoke.testedSha ?? "SHA unknown";
+  if (smoke.verificationFailed && smoke.probesRun === false) {
+    return `not run: target verification failed for requested ${deploymentId} (${sha}) at ${smoke.baseUrl ?? "URL unknown"}`;
+  }
+  if (smoke.verificationFailed && smoke.probesRun === undefined) {
+    return `target verification failed; probe execution status not recorded for requested ${deploymentId} (${sha}) at ${smoke.baseUrl ?? "URL unknown"}`;
+  }
+  if (smoke.verificationFailed) {
+    return `probes ran; target verification failed for requested ${deploymentId} (${sha}) at ${smoke.baseUrl ?? "URL unknown"}`;
+  }
+  return `${smoke.passed ? "passed" : "failed"} against ${smoke.testedDeploymentId ?? "unverified deployment"} (${smoke.testedSha ?? "SHA unknown"}) at ${smoke.baseUrl ?? "URL unknown"}; allowed hosts ${smoke.allowedHosts?.join(", ") ?? "not recorded"}`;
 }
 
 function main(): void {
@@ -33,11 +50,7 @@ function main(): void {
   fs.writeFileSync(jsonPath, `${JSON.stringify(state, null, 2)}\n`, "utf8");
 
   const checks = state.smoke?.checks ?? [];
-  const smokeSummary = !state.smoke
-    ? "not run"
-    : state.smoke.verificationFailed
-      ? `not run: target verification failed for requested ${state.smoke.requestedDeploymentId ?? state.smoke.testedDeploymentId ?? "unknown deployment"} (${state.smoke.requestedSha ?? state.smoke.testedSha ?? "SHA unknown"}) at ${state.smoke.baseUrl ?? "URL unknown"}`
-      : `${state.smoke.passed ? "passed" : "failed"} against ${state.smoke.testedDeploymentId ?? "unverified deployment"} (${state.smoke.testedSha ?? "SHA unknown"}) at ${state.smoke.baseUrl ?? "URL unknown"}; allowed hosts ${state.smoke.allowedHosts?.join(", ") ?? "not recorded"}`;
+  const smokeSummary = summarizeSmoke(state.smoke);
   const lines = [
     `# Release ${state.tag}`,
     "",
@@ -92,4 +105,6 @@ function main(): void {
   }
 }
 
-main();
+if (import.meta.url === `file://${process.argv[1]}`) {
+  main();
+}

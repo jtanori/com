@@ -12,6 +12,34 @@ export interface RollbackDecision {
   reason?: string;
 }
 
+export interface RollbackTargetSnapshot {
+  status?: string;
+  id?: string;
+  activeTargetId?: string;
+}
+
+/** Resolve the live-target snapshot expected by guarded rollback recovery. */
+export function expectedRollbackCurrentTarget(options: {
+  snapshot: RollbackTargetSnapshot | undefined;
+  auto: boolean;
+  target: string;
+}): string | undefined {
+  const { snapshot, auto, target } = options;
+  if (snapshot?.status === "verified" && snapshot.activeTargetId) {
+    return snapshot.activeTargetId;
+  }
+  const explicitTarget = target !== "previous";
+  if (
+    !auto &&
+    explicitTarget &&
+    snapshot?.id &&
+    (snapshot.status === "promotion-unverified" || snapshot.status === undefined)
+  ) {
+    return snapshot.id;
+  }
+  return undefined;
+}
+
 /**
  * Automatic rollback is allowed only for a schema-compatible (expand-only)
  * release whose smoke failed while the database stayed healthy (ISS-128 §H).

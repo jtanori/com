@@ -110,7 +110,7 @@ jobs:
                 .tag == $tag and .sha == $sha and .deployment.id != null and
                 (
                   (.deployment.status == "verified" and .deployment.activeTargetId == $active) or
-                  (.deployment.status == "promotion-unverified" and .deployment.id == $active) or
+                  (.deployment.status == "promotion-unverified" and .deployment.id == $active and $target != "previous") or
                   (.deployment.status == null and .deployment.id == $active and $target != "previous")
                 )
               ' "$STATE_FILE" >/dev/null; then

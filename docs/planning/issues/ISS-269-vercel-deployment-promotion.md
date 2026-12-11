@@ -8,7 +8,7 @@ A release or rollback may be reported healthy only after the exact deployment in
 
 During the v0.1.6 booking cutover, the exact-SHA deployment was READY but only had its generated Vercel alias. With `autoAssignCustomDomains=false`, the custom domain remained on v0.1.4. The release workflow's smoke used `PROD_APP_URL`, so its initial green result checked the previous deployment. Manual promotion was required before maintenance appeared on the live domain.
 
-## Current code gaps
+## Baseline code gaps (before ISS-269 implementation)
 
 - `scripts/deploy/vercel.ts` creates and polls a deployment but does not promote it or verify the active production target and aliases.
 - It derives `previousId` from the latest READY production deployment, which may not be the deployment currently serving the project aliases.
@@ -22,12 +22,12 @@ During the v0.1.6 booking cutover, the exact-SHA deployment was READY but only h
 2. Verify the candidate's project, exact commit SHA, target, and READY state.
 3. Promote once unless the candidate is already the active production target with every configured production host in its alias list. If the pointer is the candidate but aliases are incomplete, send the one promotion request and verify; do not repeat it after an ambiguous result.
 4. Smoke must run after alias verification, against the configured public host. Record candidate ID/SHA, previous target ID, verified target ID, and verified host in release evidence.
-5. Before promotion/rollback, detect if the active target drifted from the expected target; do not overwrite an unrelated deployment.
+5. Before promotion/rollback, detect if the active target drifted from the expected target and do not overwrite drift observed by a read. Vercel provides no compare-and-swap promotion precondition, so this does not eliminate a race after the read. For this solo-team deployment, treat releases and rollbacks as a single-operator production change window: no dashboard or other production promotion while one is in progress. Enforceable provider-side single-writer access is not a blocker for this issue; revisit it if the project gains other production writers or is forked.
 6. Treat API timeouts as ambiguous. Re-read Vercel state before retrying. Never blindly repeat create/promote requests or report success when state cannot be proven.
 7. Rollback smoke may run only after the intended previous deployment is confirmed as the active target and its aliases are verified. Keep existing schema-compatibility and delivery-claim protections.
 8. Observe and report `autoAssignCustomDomains` before/after promotion. Do not silently toggle or assume its value; document any side effect of the supported promotion API.
 
-## Implementation sequence
+## Initial implementation sequence (completed in `22f3ed1`)
 
 1. Extend the typed Vercel project/deployment models and add a small injectable Vercel API client for project reads, deployment create/read, promotion, and rollback verification.
 2. Refactor the deployment path into a testable state machine: snapshot active target; create exact SHA; poll READY; reconcile current target; promote if needed; poll target/aliases to a bounded deadline; record state/evidence only as verified. On uncertain outcomes, fail with an explicit reconciliation message and preserve the known IDs.
@@ -44,6 +44,29 @@ During the v0.1.6 booking cutover, the exact-SHA deployment was READY but only h
 - If the candidate is not active, do not smoke it as production.
 - If the candidate is active but the expected host cannot be verified, fail and report the active candidate and previously captured target; do not claim smoke success or blindly retry. Require an explicit reconciliation/rollback decision if the active production state is uncertain.
 - If smoke fails after verified promotion, retain the existing guarded rollback path, now with target/alias verification before rollback smoke.
+
+## Code review follow-up plan
+
+### Review findings already addressed in `22f3ed1`
+
+Retain regression coverage for these changes; do not redo them as part of the follow-up:
+
+- Require the ISS-269 tool-version markers in the release candidate before backup/migration, and gate smoke on verified deployment outputs.
+- Discover rollback evidence using GET-based artifact listing without assuming the workflow run SHA is the deployed SHA; validate each downloaded state against tag, release SHA, and live production target.
+- Document and warn about provider-side `autoAssignCustomDomains` behavior.
+- Distinguish a pre-smoke target-verification failure from an application probe failure and prevent it from triggering automatic rollback.
+- Reject malformed configured production URLs, cap verification reads at the remaining deadline, restore the old freeze only when rollback sent no mutation, and reject `--rollback` in the deploy CLI.
+
+### Follow-up implementation
+
+1. **Smoke evidence distinguishes precheck from postcheck failure.** State now records `probesRun` separately from `verificationFailed`. A failed precheck reports smoke not run; a failed postcheck reports probes ran but final target verification failed. The requested deployment ID/SHA remain distinct from the tested identity. Unit tests cover both cases and ordinary application-probe failure.
+2. **Promotion-unverified manual recovery requires an explicit destination.** The rollback state resolver rejects the implicit `previous` target for promotion-unverified snapshots before opening the delivery freeze or sending a Vercel request. Verified snapshots may still use `previous`; legacy snapshots remain recoverable only with an explicit target. The workflow artifact predicate enforces the same condition before accepting the evidence. Tests cover state resolution and the workflow predicate.
+3. **Validation completed locally:** full unit suite, typecheck, lint, Prettier, and `git diff --check` pass. The remaining release-review step is the requested read-only adversarial review of `git diff main...HEAD`; do not modify files while performing that review.
+4. **Release boundaries:** commit/push only to the current branch; no merge, production deployment, alias mutation, or project-setting change as part of this issue.
+
+### Accepted concurrency control for this solo team
+
+The read-then-promote race is a valid provider/API limitation: Vercel does not offer a compare-and-swap precondition for this promotion request, and GitHub workflow concurrency cannot serialize a dashboard action. For the current solo team, accept the documented operational control rather than blocking this PR on provider-side single-writer permissions. The operator running a release/rollback owns a single production change window and must not promote through the dashboard or another workflow until the operation has completed and its target/aliases are reconciled. Keep the limitation explicit in operations documentation; do not describe it as code-enforced protection. If additional production writers are introduced, reassess permissions or another provider-side control before relying on the same assumption.
 
 ## Scope / non-goals
 
