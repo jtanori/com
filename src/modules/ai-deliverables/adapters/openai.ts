@@ -144,6 +144,12 @@ export class OpenAiStructuredGeneratorAdapter implements AiGeneratorAdapter {
       headers: buildLlmHeaders(this.config),
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(this.config.timeoutMs),
+      // CodeRabbit #239: do not follow redirects. The local-provider exemption is decided
+      // from the *initial* URL, and a redirect is re-issued by fetch with the body and
+      // headers intact - so a loopback or host.docker.internal endpoint could hand the
+      // prompt and the operator's credential to any destination it names. A provider that
+      // answers 307/308 is a configuration problem, not something to chase.
+      redirect: "error",
     });
 
     if (!response.ok) {

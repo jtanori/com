@@ -120,6 +120,28 @@ describe("Unit: LLM adapter cost controls (ISS-157)", () => {
    * could fall back - which consumes a job attempt and leaves the order without a file.
    * The strict parse belongs in `callProvider`, inside the recovery boundary.
    */
+  it("does not follow redirects, so the prompt cannot leave the configured host", async () => {
+    // The local exemption is decided from the initial URL; a redirect would re-issue the
+    // POST, body and headers included, to whatever destination the provider names.
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse({
+        choices: [{ message: { content: JSON.stringify(VALID_CONTENT) } }],
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const adapter = new OpenAiStructuredGeneratorAdapter({
+      apiKey: "proxy-secret",
+      baseUrl: "http://localhost:11434/v1",
+      model: "local",
+    });
+    await adapter.generateStructured(REQUEST);
+
+    const [, init] = fetchMock.mock.calls[0]!;
+    expect((init as RequestInit).redirect).toBe("error");
+  });
+
   it("constructs without throwing when the extra headers are malformed", () => {
     const previous = process.env.LLM_EXTRA_HEADERS_JSON;
     process.env.LLM_EXTRA_HEADERS_JSON = "{not-json";

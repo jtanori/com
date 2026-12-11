@@ -46,6 +46,13 @@ settings pool) and the release audit reads the promoted environment. With a prov
 configured only in admin, `/api/ready` reports `not_configured` while generation works;
 ask `/admin/llm-costs` what the runtime is using.
 
+Redirects are not followed (`redirect: "error"`). The keyless exemption is decided from
+the URL you configured, and a followed redirect would re-send the prompt body and your
+credential to whatever destination the provider names - which would make the exemption a
+way out of the endpoint you chose. A provider answering 307/308 is a configuration
+problem, and the call falls back to template output with `provider request or response
+failed`.
+
 One related rule: `LLM_AUTH_SCHEME=none` suppresses the built-in `Authorization` header,
 so a remote provider with a key and `none` is **not** configured — the key is never sent.
 Two cases are distinguished:
