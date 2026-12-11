@@ -269,6 +269,40 @@ describe("generic LLM provider configuration", () => {
       expect(config.isConfigured).toBe(false);
     });
 
+    it("authenticates from the extra header with no API key at all", () => {
+      // Alternate authentication is a credential in its own right, independently of
+      // either API-key alias.
+      const config = getLlmConfig({
+        LLM_BASE_URL: "https://api.openai.com/v1",
+        LLM_AUTH_SCHEME: "none",
+        LLM_EXTRA_HEADERS_JSON: JSON.stringify({ Authorization: "Bearer proxy-token" }),
+      });
+      expect(config.isConfigured).toBe(true);
+    });
+
+    it("does not count a blank Authorization value as authentication", () => {
+      const config = getLlmConfig({
+        LLM_BASE_URL: "https://api.openai.com/v1",
+        LLM_API_KEY: "sk-1",
+        LLM_AUTH_SCHEME: "none",
+        LLM_EXTRA_HEADERS_JSON: JSON.stringify({ Authorization: "   " }),
+      });
+      expect(config.isConfigured).toBe(false);
+    });
+
+    it("does not throw from the resolver when the extra headers are malformed", () => {
+      // A pure resolver is called by policy, the adapter constructor, readiness and the
+      // release audit; malformed JSON must not make any of them throw. The adapter still
+      // throws inside callProvider, where the deterministic fallback catches it.
+      expect(() =>
+        getLlmConfig({
+          LLM_BASE_URL: "http://localhost:11434/v1",
+          LLM_AUTH_SCHEME: "none",
+          LLM_EXTRA_HEADERS_JSON: "{not-json",
+        }),
+      ).not.toThrow();
+    });
+
     it("does not treat an unrelated extra header as authentication", () => {
       const config = getLlmConfig({
         LLM_BASE_URL: "https://api.openai.com/v1",

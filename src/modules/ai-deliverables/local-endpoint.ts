@@ -111,16 +111,26 @@ export function resolveProviderCredentialState(input: {
    * which every call was unauthenticated and came back as template output.
    */
   authSchemeSuppressed?: boolean;
+  /**
+   * True when a non-blank `Authorization` header arrives from `LLM_EXTRA_HEADERS_JSON`.
+   *
+   * Alternate authentication is a credential in its own right: it authenticates the
+   * request whether or not `LLM_API_KEY` is set, so a remote provider using it is
+   * configured even with no API key.
+   */
+  alternateAuthentication?: boolean;
 }): ProviderCredentialState {
   const isLocal = isLocalProviderUrl(input.baseUrl);
   const hasKey = typeof input.apiKey === "string" && input.apiKey.trim().length > 0;
   const apiKeySent = hasKey && !input.authSchemeSuppressed;
+  const alternate = input.alternateAuthentication === true;
   return {
     isLocal,
     requiresApiKey: !isLocal,
-    // Remote: usable only when the key is actually transmitted.
+    // Remote: usable when a credential is actually transmitted - the built-in scheme's
+    // key, or an alternate Authorization header that authenticates independently of it.
     // Local: needs no credential, and `none` is a legitimate choice there - but naming a
     // key the scheme will never send is a configuration mistake, not a mode.
-    isConfigured: isLocal ? !(hasKey && input.authSchemeSuppressed) : apiKeySent,
+    isConfigured: isLocal ? !(hasKey && input.authSchemeSuppressed) : apiKeySent || alternate,
   };
 }

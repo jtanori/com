@@ -498,4 +498,35 @@ describe("promotion safety", () => {
     const force = { ...options, force: true };
     expect(promotionSafetyProblems(values, force, planPush(values, force))).toEqual([]);
   });
+
+  /**
+   * Documents the promotion guard's actual coverage, which the provider guide got wrong:
+   * loopback is rejected, `host.docker.internal` is not. Pinned here so the gap is a
+   * recorded behaviour rather than a documentation claim nobody checks. Aligning the
+   * guard with the intended policy is a product decision, not a review fix.
+   */
+  describe("keyless local endpoints and promotion", () => {
+    it("rejects loopback base URLs", () => {
+      for (const baseUrl of [
+        "http://localhost:11434/v1",
+        "http://127.0.0.1:11434/v1",
+        "http://0.0.0.0:11434/v1",
+        "http://[::1]:11434/v1",
+      ]) {
+        const plan = planPush({ LLM_BASE_URL: baseUrl }, { target: "vercel", force: true });
+        const entry = plan.entries.find((item) => item.source === "LLM_BASE_URL");
+        expect(entry, baseUrl).toBeUndefined();
+      }
+    });
+
+    it("does NOT reject host.docker.internal - a known gap in the guard", () => {
+      const plan = planPush(
+        { LLM_BASE_URL: "http://host.docker.internal:11434/v1" },
+        { target: "vercel", force: true },
+      );
+      const entry = plan.entries.find((item) => item.source === "LLM_BASE_URL");
+      // `create` is the whole point: the guard let it through far enough to be pushed.
+      expect(entry?.action).toBe("create");
+    });
+  });
 });

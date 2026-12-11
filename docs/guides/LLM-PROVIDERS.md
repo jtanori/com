@@ -74,10 +74,20 @@ What that means in practice:
   `--add-host=host.docker.internal=host-gateway`; a wrong name is a DNS failure, and
   a DNS failure is a **deterministic fallback**, not a crash.
 
-A keyless provider is a supported local and self-hosted arrangement, but it is
-**not** promoted by `npm run env:push:vercel` (or `env:push:github` / `env:push:all` —
-there is no bare `env:push` script): the promotion guard rejects any value that points
-at localhost (`scripts/deploy/push-env.ts`). Set such a value in the platform
+A keyless provider is a supported local and self-hosted arrangement, and promotion is
+narrower than "it is local":
+
+- `localhost`, `127.0.0.1`, `0.0.0.0` and `[::1]` are **rejected** by
+  `npm run env:push:vercel` (`env:push:github` / `env:push:all`; there is no bare
+  `env:push` script) — the promotion guard in `scripts/deploy/push-env.ts` refuses them.
+- `host.docker.internal` is **not** rejected. The guard's pattern does not cover it, so a
+  keyless URL for that host survives validation and is written on `--apply`, subject to
+  the release audit's `llm-local-provider` warning. Inside a container it resolves to the
+  Docker host, which on a managed platform is not your provider.
+
+So do not assume the push refuses every local endpoint: promote a keyless provider
+deliberately, check the `llm-local-provider` warning in the release report, and prefer
+setting it in the platform dashboard where the value is visible to a reviewer. Set such a value in the platform
 dashboard instead, and expect the release audit to warn (`llm-local-provider`) when
 `PROD_LLM_BASE_URL` is local, so a credential-free production is visible in the
 release report rather than implied by it.

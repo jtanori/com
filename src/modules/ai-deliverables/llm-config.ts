@@ -130,15 +130,15 @@ export function getLlmConfig(env: EnvMap = process.env): LlmConfig {
   // Alternate authentication: an operator who sets `none` and supplies a credential
   // through LLM_EXTRA_HEADERS_JSON gets a valid Authorization header from the adapter,
   // so the deployment does authenticate - it just does not use the built-in scheme.
-  // Treating that as "no credential" would break a working configuration.
-  const alternateAuthConfigured =
-    authScheme === "none" &&
-    Object.keys(parseExtraHeaders(env)).some((name) => name.toLowerCase() === "authorization");
+  // Treating that as "no credential" would break a working configuration. The value must
+  // be non-blank: an empty `Authorization` authenticates nothing.
+  const alternateAuthConfigured = authScheme === "none" && hasAuthorizationExtraHeader(env);
 
   const credential = resolveProviderCredentialState({
     baseUrl,
     apiKey,
     authSchemeSuppressed: authScheme === "none" && !alternateAuthConfigured,
+    alternateAuthentication: alternateAuthConfigured,
   });
 
   return {
@@ -161,6 +161,29 @@ export function getLlmChatCompletionsUrl(config: LlmConfig): string {
 
 export function getLlmModelsUrl(config: LlmConfig): string {
   return config.baseUrl + "/models";
+}
+
+/**
+ * True when `LLM_EXTRA_HEADERS_JSON` carries a non-blank `Authorization` header.
+ *
+ * Deliberately tolerant: `getLlmConfig` is a pure resolver called by the module policy,
+ * the adapter constructor, `/api/ready` and the release audit, and a malformed value must
+ * not make any of them throw. The adapter still throws on malformed JSON inside
+ * `callProvider`, which is where the deterministic fallback catches it.
+ */
+function hasAuthorizationExtraHeader(env: EnvMap): boolean {
+  const raw = firstNonEmpty(env, ["LLM_EXTRA_HEADERS_JSON"]);
+  if (!raw) return false;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false;
+    return Object.entries(parsed as Record<string, unknown>).some(
+      ([name, value]) =>
+        name.toLowerCase() === "authorization" && typeof value === "string" && value.trim() !== "",
+    );
+  } catch {
+    return false;
+  }
 }
 
 function parseExtraHeaders(env: EnvMap): Record<string, string> {

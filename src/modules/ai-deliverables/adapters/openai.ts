@@ -61,7 +61,19 @@ export class OpenAiStructuredGeneratorAdapter implements AiGeneratorAdapter {
     // not from the pre-override `requiresApiKey`. Reusing the original value meant
     // an override could point at a remote provider while inheriting a local
     // "needs no key" answer — a keyless call at a paid or public endpoint.
-    const credential = resolveProviderCredentialState({ baseUrl, apiKey });
+    //
+    // Alternate authentication is carried over: `authScheme: "none"` with a non-blank
+    // `Authorization` in LLM_EXTRA_HEADERS_JSON authenticates the request, so the
+    // recompute must not re-refuse a configuration the resolver accepted.
+    const alternateAuthentication =
+      base.authScheme === "none" &&
+      Object.keys(buildLlmHeaders(base)).some((name) => name.toLowerCase() === "authorization");
+    const credential = resolveProviderCredentialState({
+      baseUrl,
+      apiKey,
+      authSchemeSuppressed: base.authScheme === "none" && !alternateAuthentication,
+      alternateAuthentication,
+    });
 
     this.config = {
       ...base,
