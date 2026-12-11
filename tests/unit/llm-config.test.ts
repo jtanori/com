@@ -240,4 +240,43 @@ describe("generic LLM provider configuration", () => {
       expect(env.LLM_BASE_URL).toBe("https://api.openai.com/v1");
     });
   });
+
+  /**
+   * CodeRabbit #239: `none` + a credential supplied through LLM_EXTRA_HEADERS_JSON is
+   * alternate authentication, not a missing credential. The adapter sends that header, so
+   * the deployment authenticates and the gate must not refuse it.
+   */
+  describe("LLM_AUTH_SCHEME=none as alternate authentication", () => {
+    it("accepts a key sent through LLM_EXTRA_HEADERS_JSON", () => {
+      const config = getLlmConfig({
+        LLM_BASE_URL: "https://api.openai.com/v1",
+        LLM_API_KEY: "sk-proxy",
+        LLM_AUTH_SCHEME: "none",
+        LLM_EXTRA_HEADERS_JSON: JSON.stringify({ Authorization: "Bearer proxy-token" }),
+      });
+      expect(config.authScheme).toBe("none");
+      expect(config.isConfigured).toBe(true);
+      // The built-in scheme still sends nothing; the extra header is what authenticates.
+      expect(buildLlmHeaders(config, {})).not.toHaveProperty("Authorization");
+    });
+
+    it("still refuses `none` with a key and no alternate header", () => {
+      const config = getLlmConfig({
+        LLM_BASE_URL: "https://api.openai.com/v1",
+        LLM_API_KEY: "sk-configured-but-never-sent",
+        LLM_AUTH_SCHEME: "none",
+      });
+      expect(config.isConfigured).toBe(false);
+    });
+
+    it("does not treat an unrelated extra header as authentication", () => {
+      const config = getLlmConfig({
+        LLM_BASE_URL: "https://api.openai.com/v1",
+        LLM_API_KEY: "sk-1",
+        LLM_AUTH_SCHEME: "none",
+        LLM_EXTRA_HEADERS_JSON: JSON.stringify({ "X-Proxy-Tenant": "acme" }),
+      });
+      expect(config.isConfigured).toBe(false);
+    });
+  });
 });

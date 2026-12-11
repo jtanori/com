@@ -127,10 +127,18 @@ export function getLlmConfig(env: EnvMap = process.env): LlmConfig {
   // A keyless local provider with `none` stays configured (many local servers need no
   // credential at all); naming the key as a proxy credential is not the same as sending
   // it, so `none` there is refused rather than assumed harmless.
+  // Alternate authentication: an operator who sets `none` and supplies a credential
+  // through LLM_EXTRA_HEADERS_JSON gets a valid Authorization header from the adapter,
+  // so the deployment does authenticate - it just does not use the built-in scheme.
+  // Treating that as "no credential" would break a working configuration.
+  const alternateAuthConfigured =
+    authScheme === "none" &&
+    Object.keys(parseExtraHeaders(env)).some((name) => name.toLowerCase() === "authorization");
+
   const credential = resolveProviderCredentialState({
     baseUrl,
     apiKey,
-    authSchemeSuppressed: authScheme === "none",
+    authSchemeSuppressed: authScheme === "none" && !alternateAuthConfigured,
   });
 
   return {

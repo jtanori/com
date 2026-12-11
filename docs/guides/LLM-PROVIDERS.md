@@ -46,9 +46,17 @@ settings pool) and the release audit reads the promoted environment. With a prov
 configured only in admin, `/api/ready` reports `not_configured` while generation works;
 ask `/admin/llm-costs` what the runtime is using.
 
-One related rule: `LLM_AUTH_SCHEME=none` suppresses the `Authorization` header, so a
-remote provider with a key and `none` is **not** configured — the key is never sent, and
-policy now refuses it instead of reporting a deployment that authenticates nothing.
+One related rule: `LLM_AUTH_SCHEME=none` suppresses the built-in `Authorization` header,
+so a remote provider with a key and `none` is **not** configured — the key is never sent.
+Two cases are distinguished:
+
+- **Alternate authentication (supported).** `none` plus an `Authorization` entry in
+  `LLM_EXTRA_HEADERS_JSON` _is_ configured: the adapter sends that header, so the
+  deployment authenticates, just not through the built-in scheme.
+- **A key that is never transmitted (refused).** `none` with a non-blank key and no
+  alternate header reports the provider as unconfigured, instead of letting policy and
+  readiness say "ok" while every request goes out unauthenticated and returns template
+  output. `none` with no key at all remains valid for a local provider that needs none.
 
 What that means in practice:
 
