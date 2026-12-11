@@ -73,6 +73,20 @@ describe("Unit: .env.production.example documents behaviour, not intentions (ISS
     expect(context).not.toMatch(/Address that receives/);
   });
 
+  /**
+   * CodeRabbit #239: the end-maintenance command is a live runbook step at 3am.
+   * `--force` without `--only` rewrites every nonempty value in the pushed file, and a
+   * `sed 's/^MAINTENANCE_MODE=/'` misses the `export MAINTENANCE_MODE=…` form the parser
+   * accepts.
+   */
+  it("narrows the maintenance push to the one variable", () => {
+    const command = TEMPLATE.split("\n")
+      .filter((line) => line.includes("env:push:vercel") && line.includes("MAINTENANCE_MODE"))
+      .join("\n");
+    expect(command).not.toBe("");
+    expect(command).toContain("--only MAINTENANCE_MODE");
+  });
+
   it("documents maintenance mode completely enough to run a window", () => {
     const extras = section("# === Vercel-only runtime extras");
     expect(extras).toMatch(/webhooks/i);

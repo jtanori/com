@@ -268,7 +268,8 @@ for the two variables an operator turns off rather than sets:
 # then push that file. A shell prefix does not work - the script reads the value from
 # the parsed file, not from process.env, so `MAINTENANCE_MODE=false npm run …` would
 # push the file's "true" back to Vercel and leave the storefront in maintenance mode.
-sed -i 's/^MAINTENANCE_MODE=.*/MAINTENANCE_MODE=false/' .env.production
+sed -i -E 's/^([[:space:]]*)(export[[:space:]]+)?MAINTENANCE_MODE=.*/\1\2MAINTENANCE_MODE=false/' .env.production
+grep -E '^[[:space:]]*(export[[:space:]]+)?MAINTENANCE_MODE=' .env.production
 npm run env:push:vercel -- --file .env.production --apply --force --only MAINTENANCE_MODE
 # …then redeploy: the flag is read at request time from the deployment's env.
 
@@ -277,7 +278,10 @@ vercel env rm OWNER_SETUP_TOKEN production --yes
 ```
 
 `--force` is required to overwrite an existing key; without it an existing value is
-skipped and the two stores can silently disagree. Redeploy after any env change: a
+skipped and the two stores can silently disagree. It also rewrites **every** nonempty
+value in the file, so pair it with `--only` for a single-variable change — otherwise a
+stale `DATABASE_URL` left in `.env.production` is pushed back over a good one and the
+next deployment starts against an obsolete database. Redeploy after any env change: a
 running deployment does not re-read `.env.production`, and on Vercel an env change
 only takes effect on the next deployment.
 

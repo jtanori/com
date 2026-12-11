@@ -71,6 +71,49 @@ describe("Unit: LLM adapter cost controls (ISS-157)", () => {
     expect(body.model).toBe("gpt-4o-mini");
   });
 
+  /**
+   * CodeRabbit #239 (major): the job path built this adapter from the ambient
+   * environment while policy and readiness used the admin-resolved config, so a
+   * provider configured in admin was "enabled" and still refused the call. The service
+   * now passes the resolved config in; this pins that a resolved-config adapter
+   * actually contacts the endpoint instead of falling back.
+   */
+  it("uses the admin-resolved config rather than the ambient environment", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse({
+        choices: [{ message: { content: JSON.stringify(VALID_CONTENT) } }],
+        usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    // Nothing in the environment names a usable provider.
+    const resolvedConfig = {
+      provider: "ollama",
+      baseUrl: "http://host.docker.internal:11434/v1",
+      apiKey: null,
+      model: "local-model",
+      timeoutMs: 30_000,
+      temperature: 0.3,
+      responseFormat: "auto" as const,
+      authScheme: "bearer" as const,
+      requiresApiKey: false,
+      isConfigured: true,
+    };
+
+    const adapter = new OpenAiStructuredGeneratorAdapter({
+      resolvedConfig,
+      maxCompletionTokens: 512,
+    });
+    expect(adapter.providerName).toBe("ollama-compatible");
+
+    const result = await adapter.generateStructured(REQUEST);
+    // The whole point: it reached the endpoint instead of quietly templating.
+    expect(result.fallbackReason).toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]![0])).toContain("host.docker.internal:11434");
+  });
+
   it("returns deterministic output flagged with a redacted fallback reason on provider failure", async () => {
     vi.stubGlobal(
       "fetch",

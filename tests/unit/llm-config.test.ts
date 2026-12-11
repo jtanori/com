@@ -129,14 +129,21 @@ describe("generic LLM provider configuration", () => {
    * belonged to a different provider.
    */
   describe("base URL and key are resolved as a pair", () => {
-    it("does not lend LLM_API_KEY to a URL taken from OPENAI_BASE_URL", () => {
+    /**
+     * CodeRabbit #239 caught this as a regression in an earlier commit of this PR: an
+     * override that lent the key only to a matching alias pair made policy and
+     * readiness report "configured" while the adapter - built from the same resolver -
+     * refused the call. The mixed alias arrangement below is documented and must keep
+     * working.
+     */
+    it("accepts LLM_API_KEY for a URL taken from OPENAI_BASE_URL", () => {
       const config = getLlmConfig({
         OPENAI_BASE_URL: "https://api.openai.com/v1",
-        LLM_API_KEY: "llm-key-for-another-endpoint",
+        LLM_API_KEY: "llm-key",
       });
       expect(config.baseUrl).toBe("https://api.openai.com/v1");
-      expect(config.apiKey).toBeNull();
-      expect(config.isConfigured).toBe(false);
+      expect(config.apiKey).toBe("llm-key");
+      expect(config.isConfigured).toBe(true);
     });
 
     it("accepts the matching OPENAI_API_KEY for an OPENAI_BASE_URL", () => {

@@ -405,6 +405,10 @@ State the `push-env` contract in the template itself:
 MAINTENANCE_MODE`, or `vercel env rm MAINTENANCE_MODE production --yes`; then
   **redeploy**. A shell prefix (`MAINTENANCE_MODE=false npm run …`) does not work: the
   script pushes the value parsed from the file and never reads `process.env` for it.
+- `--only` is not optional here. `--force` without it rewrites **every** nonempty value
+  in the file, so one stale key re-pushed over a good one is enough to break a
+  deployment. The parser also accepts `export MAINTENANCE_MODE=…`, which a naive
+  `sed 's/^MAINTENANCE_MODE=/'` silently misses.
 - The script never deletes remote keys; `--force` is required to overwrite.
 - Also mention `promotionSafetyProblems`: `EMAIL_ALLOW_MAILPIT_IN_PRODUCTION` must be
   an explicit `false`/`true`, blank aborts the run before any remote read.

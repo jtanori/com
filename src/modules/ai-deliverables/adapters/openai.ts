@@ -14,6 +14,17 @@ export interface OpenAiAdapterConfig {
   timeoutMs?: number;
   /** ISS-157: hard `max_tokens` sent on every provider call. */
   maxCompletionTokens?: number;
+  /**
+   * The admin-resolved provider config, when the caller already has it (ADR-035).
+   *
+   * ISS-229 follow-up: the job path used to construct this adapter from the *ambient
+   * environment* while the module policy and `/api/ready` used `getEffectiveLlmConfig`.
+   * An operator who configured the provider in admin therefore got a policy that said
+   * "enabled" and an adapter that returned "provider not configured" - the same class of
+   * disagreement ISS-229 exists to remove, one layer further in. Passing the resolved
+   * config keeps one answer for policy, readiness and generation.
+   */
+  resolvedConfig?: LlmConfig;
 }
 
 class LlmHttpError extends Error {
@@ -42,7 +53,7 @@ export class OpenAiStructuredGeneratorAdapter implements AiGeneratorAdapter {
   private readonly maxCompletionTokens: number;
 
   constructor(overrides: OpenAiAdapterConfig = {}) {
-    const base = getLlmConfig();
+    const base = overrides.resolvedConfig ?? getLlmConfig();
     const apiKey = overrides.apiKey ?? base.apiKey;
     const baseUrl = (overrides.baseUrl ?? base.baseUrl).replace(/\/+$/, "");
 

@@ -186,9 +186,11 @@ Only the literal lowercase `true` enables maintenance mode. The flag is read at 
 time. On Vercel, changing it requires a redeploy - and because `env:push` skips empty
 values, pushing a blank does **not** clear a remote `true`: set
 `MAINTENANCE_MODE=false` **in the file you are pushing** and run
-`npm run env:push:vercel -- --file <file> --apply --force`, or remove the variable in the
-dashboard, then redeploy. A `MAINTENANCE_MODE=false` shell prefix does not work — the
-script reads the parsed file, not `process.env`.
+`npm run env:push:vercel -- --file <file> --apply --force --only MAINTENANCE_MODE`, or
+remove the variable in the dashboard, then redeploy. Keep `--only`: `--force` alone
+rewrites every nonempty value in the file. A `MAINTENANCE_MODE=false` shell prefix does
+not work — the script reads the parsed file, not `process.env` — and the parser accepts
+`export MAINTENANCE_MODE=…`, which a naive `sed 's/^MAINTENANCE_MODE=/'` misses.
 
 ### Maintenance-window runbook
 

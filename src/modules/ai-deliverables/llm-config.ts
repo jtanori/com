@@ -100,23 +100,16 @@ function parseAuthScheme(value: string | null): LlmAuthScheme {
 }
 
 export function getLlmConfig(env: EnvMap = process.env): LlmConfig {
-  // ISS-229 follow-up: the base URL and the key are resolved as a *pair*. Reading the
-  // URL aliases and the key aliases independently let `OPENAI_BASE_URL` (often a local
-  // Ollama endpoint) be paired with a key belonging to whatever `LLM_API_KEY` named.
-  // The neutral `LLM_*` names stay paired with both key aliases, because the legacy
-  // `OPENAI_API_KEY` alias is documented and supported; a URL taken from
-  // `OPENAI_BASE_URL` now accepts only the `OPENAI_API_KEY` that belongs to it. A key
-  // that *is* supplied for a local endpoint is still sent, because a proxy in front of
-  // a self-hosted provider may require one - the credential rule is about refusing an
-  // unkeyed *remote* provider, not about stripping keys an operator set deliberately.
+  // The URL aliases are read as a pair so the provider *label* can follow the alias
+  // that supplied the URL (see `inferProvider`), but the credential aliases stay
+  // independent: `LLM_API_KEY` and the documented legacy `OPENAI_API_KEY` are accepted
+  // whatever alias named the endpoint. Restricting the key by URL provenance broke the
+  // supported mixed arrangement `OPENAI_BASE_URL=https://api.openai.com/v1` +
+  // `LLM_API_KEY` - the admin-resolved config then reported "configured" while the
+  // adapter, built from the same function, refused the call.
   const baseUrlSource = envValueSource(env, ["LLM_BASE_URL", "OPENAI_BASE_URL"]);
   const baseUrl = normalizeBaseUrl(baseUrlSource.value || "https://api.openai.com/v1");
-  const keyAliases =
-    baseUrlSource.key === "OPENAI_BASE_URL"
-      ? ["OPENAI_API_KEY"]
-      : ["LLM_API_KEY", "OPENAI_API_KEY"];
-
-  const apiKey = firstNonEmpty(env, keyAliases);
+  const apiKey = firstNonEmpty(env, ["LLM_API_KEY", "OPENAI_API_KEY"]);
   const model = firstNonEmpty(env, ["LLM_MODEL", "OPENAI_MODEL"]) || "gpt-4o-mini";
   const explicitProvider = firstNonEmpty(env, ["LLM_PROVIDER"]);
   const provider = explicitProvider
