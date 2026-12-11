@@ -102,12 +102,25 @@ export interface ProviderCredentialState {
 export function resolveProviderCredentialState(input: {
   baseUrl: string;
   apiKey: string | null | undefined;
+  /**
+   * True when the resolved auth scheme never sends the key (`LLM_AUTH_SCHEME=none`).
+   *
+   * A key that is configured but will not be sent is not a credential: the request goes
+   * out unauthenticated, so a remote provider is not usable however non-blank the value
+   * is. Omitting this made policy and readiness report "configured" for a deployment in
+   * which every call was unauthenticated and came back as template output.
+   */
+  authSchemeSuppressed?: boolean;
 }): ProviderCredentialState {
   const isLocal = isLocalProviderUrl(input.baseUrl);
   const hasKey = typeof input.apiKey === "string" && input.apiKey.trim().length > 0;
+  const apiKeySent = hasKey && !input.authSchemeSuppressed;
   return {
     isLocal,
     requiresApiKey: !isLocal,
-    isConfigured: hasKey || isLocal,
+    // Remote: usable only when the key is actually transmitted.
+    // Local: needs no credential, and `none` is a legitimate choice there - but naming a
+    // key the scheme will never send is a configuration mistake, not a mode.
+    isConfigured: isLocal ? !(hasKey && input.authSchemeSuppressed) : apiKeySent,
   };
 }

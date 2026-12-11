@@ -39,7 +39,16 @@ A provider may run without `LLM_API_KEY` only when the **parsed host** of
 `LLM_BASE_URL` is one of `localhost`, `127.0.0.1`, `::1` (also written `[::1]`) or
 `host.docker.internal`. The rule lives in one place,
 `src/modules/ai-deliverables/local-endpoint.ts`, and the module policy, the adapter,
-the readiness probe and the release audit all call it.
+the readiness probe and the release audit all call it. They do not all read the same
+_configuration_, though: policy and generation use the admin-resolved config, while
+`/api/ready` reads the environment only (ADR-044 - a health gate must not acquire the
+settings pool) and the release audit reads the promoted environment. With a provider
+configured only in admin, `/api/ready` reports `not_configured` while generation works;
+ask `/admin/llm-costs` what the runtime is using.
+
+One related rule: `LLM_AUTH_SCHEME=none` suppresses the `Authorization` header, so a
+remote provider with a key and `none` is **not** configured — the key is never sent, and
+policy now refuses it instead of reporting a deployment that authenticates nothing.
 
 What that means in practice:
 

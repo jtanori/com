@@ -115,9 +115,23 @@ export function getLlmConfig(env: EnvMap = process.env): LlmConfig {
   const provider = explicitProvider
     ? explicitProvider.toLowerCase()
     : inferProvider(baseUrl, baseUrlSource.key);
+  const authScheme = parseAuthScheme(firstNonEmpty(env, ["LLM_AUTH_SCHEME"]));
+
   // ISS-229: one credential decision for every caller — this module, the module
   // policy, the adapter constructor and the readiness probe.
-  const credential = resolveProviderCredentialState({ baseUrl, apiKey });
+  //
+  // `authScheme: "none"` suppresses the header, so the *configuration* must agree: with
+  // an auth scheme that never sends the key, a remote provider is not usable however
+  // non-blank `apiKey` is. Reporting it configured let policy and readiness say "ok"
+  // while every request went out unauthenticated and came back as template output.
+  // A keyless local provider with `none` stays configured (many local servers need no
+  // credential at all); naming the key as a proxy credential is not the same as sending
+  // it, so `none` there is refused rather than assumed harmless.
+  const credential = resolveProviderCredentialState({
+    baseUrl,
+    apiKey,
+    authSchemeSuppressed: authScheme === "none",
+  });
 
   return {
     provider,
@@ -127,7 +141,7 @@ export function getLlmConfig(env: EnvMap = process.env): LlmConfig {
     timeoutMs: parsePositiveInt(firstNonEmpty(env, ["LLM_TIMEOUT_MS"]), 30000),
     temperature: parseTemperature(firstNonEmpty(env, ["LLM_TEMPERATURE"]), 0.3),
     responseFormat: parseResponseFormat(firstNonEmpty(env, ["LLM_RESPONSE_FORMAT"])),
-    authScheme: parseAuthScheme(firstNonEmpty(env, ["LLM_AUTH_SCHEME"])),
+    authScheme,
     requiresApiKey: credential.requiresApiKey,
     isConfigured: credential.isConfigured,
   };

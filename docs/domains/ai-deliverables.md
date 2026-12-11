@@ -37,8 +37,22 @@ switch is on**; the `module policy gate` integration suite enables that switch, 
 asserts the equality rather than a table of expected answers. The switch itself stays an
 independent gate: `module.generatedDeliverables=false` returns `{ enabled: false, reason:
 "disabled" }` before the credential is consulted, so a configured provider with the
-module off is `enabled: false` while `config.isConfigured` is still `true`. The policy gate and `/api/ready` read the **admin-resolved** config
-(`getEffectiveLlmConfig`), not the ambient environment.
+module off is `enabled: false` while `config.isConfigured` is still `true`.
+
+**Which config each caller resolves** — they deliberately differ, and an earlier draft
+of this section wrongly said they all agreed:
+
+| Caller                                | Reads                                         | Why                                                                                |
+| ------------------------------------- | --------------------------------------------- | ---------------------------------------------------------------------------------- |
+| module policy (`resolveModulePolicy`) | admin-resolved (`getEffectiveLlmConfig`)      | what the product will actually do                                                  |
+| generation (`service.ts` → adapter)   | admin-resolved, passed in as `resolvedConfig` | one resolution for the decision and the request                                    |
+| `/api/ready`                          | ambient environment (`getLlmConfig`)          | ADR-044: a load-balancer gate with a ~3s budget must not acquire the settings pool |
+| release audit                         | promoted environment                          | it runs outside the app, with no database                                          |
+
+The consequence is worth stating plainly: with a provider configured **only** in admin,and nothing in the environment, `/api/ready` reports `llm: not_configured` while
+generation works. That is a known divergence, not a bug in either reader — the health
+check answers "is this deployment wired to its environment", and the admin screen is the
+place to ask "what is the runtime actually using".
 
 Adapter chain: `json_schema -> json_object` retry on HTTP 400/422 -> Zod validation -> deterministic fallback
 on not-configured/429/5xx/timeout/invalid JSON/schema failure. Every fallback logs structured

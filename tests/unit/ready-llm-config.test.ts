@@ -1,27 +1,21 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 /**
- * ISS-229: readiness must report the config the runtime actually uses.
+ * `/api/ready` reports the LLM check from the **environment**, synchronously.
  *
- * `/api/ready` called `getLlmConfig()` — a pure read of the ambient environment —
- * while the module policy and the adapter go through `getEffectiveLlmConfig()`,
- * which layers the admin configuration over it (ADR-035). An operator who stored a
- * base URL in admin therefore saw `llm: not_configured` on a deployment that was
- * generating fine, and the release smoke then contradicted `/admin/llm-costs`.
+ * This file exists because an earlier attempt in this PR resolved the admin configuration
+ * there (`getEffectiveLlmConfig()`), and CodeRabbit was right to flag it: that is a read
+ * of the settings table through the shared application pool, on a probe that a load
+ * balancer calls and that ADR-044 describes as having a ~3s budget and "no application
+ * dependency being the thing it reports on". A `Promise.race` deadline bounds the
+ * *response*, not the query — the work keeps occupying the single per-instance
+ * connection after the route has answered. The divergence the change was chasing (stored
+ * admin base URL vs ambient env) is real but belongs to `/admin` diagnostics, not to the
+ * health gate; see ISS-229's follow-up note in the issue body.
  *
- * The postgres client is stubbed so this stays a unit test; the LLM branch is the
- * subject and it runs before any query would.
+ * So the contract pinned here is: no settings read, no database work beyond the existing
+ * connectivity check, and an unambiguous state for each environment shape.
  */
-
-const mocks = vi.hoisted(() => ({
-  getEffectiveLlmConfig: vi.fn(),
-}));
-
-vi.mock("@/modules/settings/runtime", () => ({
-  getEffectiveLlmConfig: mocks.getEffectiveLlmConfig,
-  getEffectiveLlmBudgetConfig: vi.fn(),
-  buildLlmEnv: vi.fn(),
-}));
 
 vi.mock("@/infrastructure/db/urls", () => ({
   postgresJsConnectionString: (value: string) => value,
@@ -38,18 +32,31 @@ vi.mock("postgres", () => {
   return { default: () => sql };
 });
 
-/**
- * Unit files share one process (`isolate: false`), so the variable this file sets
- * is snapshotted and restored — deleting it would silently un-set a value another
- * suite depends on.
- */
 const originalDatabaseUrl = process.env.DATABASE_URL;
+const LLM_KEYS = [
+  "LLM_BASE_URL",
+  "LLM_API_KEY",
+  "LLM_MODEL",
+  "OPENAI_BASE_URL",
+  "OPENAI_API_KEY",
+  "OPENAI_MODEL",
+  "LLM_AUTH_SCHEME",
+] as const;
+const originalLlm = Object.fromEntries(LLM_KEYS.map((key) => [key, process.env[key]]));
 
 afterEach(() => {
   vi.clearAllMocks();
   if (originalDatabaseUrl === undefined) delete process.env.DATABASE_URL;
   else process.env.DATABASE_URL = originalDatabaseUrl;
+  for (const key of LLM_KEYS) {
+    if (originalLlm[key] === undefined) delete process.env[key];
+    else process.env[key] = originalLlm[key] as string;
+  }
 });
+
+function clearLlmEnv() {
+  for (const key of LLM_KEYS) delete process.env[key];
+}
 
 async function readiness() {
   const { GET } = await import("@/app/api/ready/route");
@@ -60,56 +67,51 @@ async function readiness() {
   };
 }
 
-describe("Unit: readiness reports the admin-resolved LLM config (ISS-229)", () => {
-  it("reports a stored local endpoint as ok", async () => {
+describe("Unit: /api/ready reports the LLM check without touching the settings store", () => {
+  it("reports an unconfigured provider as not_configured", async () => {
     process.env.DATABASE_URL = "postgres://commerce:commerce@localhost:5433/commerce";
-    mocks.getEffectiveLlmConfig.mockResolvedValue({
-      provider: "ollama",
-      model: "local-model",
-      baseUrl: "http://host.docker.internal:11434/v1",
-      isConfigured: true,
-    });
-
-    const body = await readiness();
-    expect(body.checks.llm).toBe("ok");
-    expect(mocks.getEffectiveLlmConfig).toHaveBeenCalled();
-  });
-
-  it("reports an unconfigured provider as not_configured without failing readiness", async () => {
-    process.env.DATABASE_URL = "postgres://commerce:commerce@localhost:5433/commerce";
-    mocks.getEffectiveLlmConfig.mockResolvedValue({
-      provider: "openai",
-      model: "gpt-4o-mini",
-      baseUrl: "https://api.openai.com/v1",
-      isConfigured: false,
-    });
+    clearLlmEnv();
 
     const body = await readiness();
     expect(body.checks.llm).toBe("not_configured");
   });
 
-  it("does not hang readiness when the settings read never settles", async () => {
+  it("reports a fully configured provider as ok", async () => {
     process.env.DATABASE_URL = "postgres://commerce:commerce@localhost:5433/commerce";
-    // A stalled settings query: no statement timeout, no pool deadline. Readiness is
-    // probed with its own deadline, so an unanswered promise here is an unhealthy
-    // instance even though the database check on its own would pass.
-    mocks.getEffectiveLlmConfig.mockReturnValue(new Promise(() => {}));
+    clearLlmEnv();
+    process.env.LLM_API_KEY = "sk-test";
+    process.env.LLM_BASE_URL = "https://api.openai.com/v1";
+    process.env.LLM_MODEL = "gpt-4o-mini";
 
-    const started = Date.now();
     const body = await readiness();
-    const elapsed = Date.now() - started;
-
-    expect(body.checks.llm).toBe("fail");
-    expect(body.checks.database).toBe("ok");
-    expect(elapsed).toBeLessThan(5_000);
+    expect(body.checks.llm).toBe("ok");
   });
 
-  it("reports fail — not a 500 — when the settings read throws", async () => {
+  it("reports a local provider as ok with no key", async () => {
     process.env.DATABASE_URL = "postgres://commerce:commerce@localhost:5433/commerce";
-    mocks.getEffectiveLlmConfig.mockRejectedValue(new Error("database unreachable"));
+    clearLlmEnv();
+    process.env.LLM_BASE_URL = "http://host.docker.internal:11434/v1";
 
     const body = await readiness();
-    expect(body.checks.llm).toBe("fail");
+    expect(body.checks.llm).toBe("ok");
+  });
+
+  it("imports no settings resolver, so the probe cannot acquire the application pool", async () => {
+    // Structural guard, not a behavioural one: the point is that this module never gains
+    // a settings dependency again by accident.
+    const source = await import("node:fs").then((fs) =>
+      fs.readFileSync("src/app/api/ready/route.ts", "utf8"),
+    );
+    expect(source).not.toContain("getEffectiveLlmConfig");
+    expect(source).not.toContain("@/modules/settings/runtime");
+  });
+
+  it("keeps the database check authoritative for readiness", async () => {
+    process.env.DATABASE_URL = "postgres://commerce:commerce@localhost:5433/commerce";
+    clearLlmEnv();
+
+    const body = await readiness();
     expect(body.checks.database).toBe("ok");
+    expect(body.status).toBe("ready");
   });
 });

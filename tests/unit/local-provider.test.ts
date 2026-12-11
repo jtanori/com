@@ -181,4 +181,52 @@ describe("resolveProviderCredentialState", () => {
       expect(state.isConfigured).toBe(state.isLocal);
     }
   });
+
+  /**
+   * CodeRabbit #239: `authScheme: "none"` suppresses the Authorization header, so a key
+   * that is configured but never sent is not a credential. Before this, policy and
+   * readiness said "configured" while every request went out unauthenticated and came
+   * back as template output.
+   */
+  describe("an auth scheme that sends no key", () => {
+    it("refuses a remote provider whose key would never be transmitted", () => {
+      const state = resolveProviderCredentialState({
+        baseUrl: "https://api.openai.com/v1",
+        apiKey: "sk-configured-but-unused",
+        authSchemeSuppressed: true,
+      });
+      expect(state.requiresApiKey).toBe(true);
+      expect(state.isConfigured).toBe(false);
+    });
+
+    it("still accepts a local provider with no credential", () => {
+      const state = resolveProviderCredentialState({
+        baseUrl: "http://localhost:11434/v1",
+        apiKey: null,
+        authSchemeSuppressed: true,
+      });
+      expect(state.isConfigured).toBe(true);
+    });
+
+    it("refuses a local provider that names a credential it will not send", () => {
+      // A naming-it-but-not-sending-it key is a configuration mistake, not a mode.
+      const state = resolveProviderCredentialState({
+        baseUrl: "http://localhost:11434/v1",
+        apiKey: "proxy-key",
+        authSchemeSuppressed: true,
+      });
+      expect(state.isConfigured).toBe(false);
+    });
+
+    it("is unchanged for bearer and api-key schemes", () => {
+      for (const suppressed of [false, undefined]) {
+        const state = resolveProviderCredentialState({
+          baseUrl: "https://api.openai.com/v1",
+          apiKey: "sk-1",
+          authSchemeSuppressed: suppressed,
+        });
+        expect(state.isConfigured).toBe(true);
+      }
+    });
+  });
 });
