@@ -3,6 +3,8 @@ import {
   DEFERRED_BOOKING_CONTRACT,
   evaluateSmokeMigrationCount,
   resolveSmokeMode,
+  responseUsesConfiguredHost,
+  redirectLocationUsesConfiguredHost,
 } from "../../scripts/deploy/smoke";
 
 type Plan = Parameters<typeof evaluateSmokeMigrationCount>[0];
@@ -22,6 +24,71 @@ const deferredBookingPlan = plan({
   applied: 22,
   pending: [DEFERRED_BOOKING_CONTRACT],
   contract: [DEFERRED_BOOKING_CONTRACT],
+});
+
+describe("Unit: smoke final response host", () => {
+  it("accepts a redirect ending at any verified production alias", () => {
+    expect(
+      responseUsesConfiguredHost("https://shop.example.com/en", [
+        "shop.example.com",
+        "www.example.com",
+      ]),
+    ).toBe(true);
+    expect(
+      responseUsesConfiguredHost("https://www.example.com/en", [
+        "shop.example.com",
+        "www.example.com",
+      ]),
+    ).toBe(true);
+  });
+
+  it("rejects redirects to unconfigured hosts and malformed URLs", () => {
+    expect(responseUsesConfiguredHost("https://attacker.example/en", ["shop.example.com"])).toBe(
+      false,
+    );
+    expect(responseUsesConfiguredHost("not a URL", ["shop.example.com"])).toBe(false);
+  });
+});
+
+describe("Unit: manually handled admin redirect destination", () => {
+  const requestUrl = "https://shop.example.com/en/admin";
+  const allowedHosts = ["shop.example.com", "www.example.com"];
+
+  it("accepts same-host absolute and relative HTTPS destinations", () => {
+    expect(
+      redirectLocationUsesConfiguredHost(
+        requestUrl,
+        "https://shop.example.com/en/login",
+        allowedHosts,
+      ),
+    ).toBe(true);
+    expect(redirectLocationUsesConfiguredHost(requestUrl, "/en/login", allowedHosts)).toBe(true);
+    expect(
+      redirectLocationUsesConfiguredHost(
+        requestUrl,
+        "https://www.example.com/en/login",
+        allowedHosts,
+      ),
+    ).toBe(true);
+  });
+
+  it("rejects off-host, scheme-relative, downgrade, credential, and non-default-port destinations", () => {
+    for (const location of [
+      "https://attacker.example/en/login",
+      "//attacker.example/en/login",
+      "http://shop.example.com/en/login",
+      "https://user@shop.example.com/en/login",
+      "https://shop.example.com:8443/en/login",
+    ]) {
+      expect(redirectLocationUsesConfiguredHost(requestUrl, location, allowedHosts)).toBe(false);
+    }
+  });
+
+  it("rejects missing, blank, and malformed locations", () => {
+    for (const location of [null, "", "   ", "http://[invalid"]) {
+      expect(redirectLocationUsesConfiguredHost(requestUrl, location, allowedHosts)).toBe(false);
+    }
+  });
 });
 
 describe("Unit: smoke mode resolution", () => {
