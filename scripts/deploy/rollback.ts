@@ -17,6 +17,7 @@ import {
   createVercelApiClient,
   expectedProductionHosts,
   rollbackAndVerifyProductionTarget,
+  verifyRollbackCurrentTarget,
   VercelRollbackNotAppliedError,
 } from "./vercel";
 import { directDatabaseUrl, runtimeDatabaseUrl, sameDatabaseIdentity } from "./database-url";
@@ -308,6 +309,21 @@ async function main(): Promise<void> {
         rollback: { attempted: false, status: "blocked", reason: unknownProblem },
       });
       throw new Error(unknownProblem);
+    }
+
+    if (!dryRun) {
+      if (!vercelClient || !projectId) {
+        throw new Error("Vercel client configuration is required for a real rollback");
+      }
+      await verifyRollbackCurrentTarget({
+        client: vercelClient,
+        projectId,
+        expectedCurrentId,
+        expectedCurrentSha:
+          state.deployment?.status === "promoting"
+            ? (state.deployment.sha ?? state.sha)
+            : undefined,
+      });
     }
 
     if (dryRun) {

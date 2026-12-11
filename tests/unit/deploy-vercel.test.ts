@@ -9,6 +9,7 @@ import {
   VercelRollbackNotAppliedError,
   promoteAndVerifyProductionTarget,
   rollbackAndVerifyProductionTarget,
+  verifyRollbackCurrentTarget,
   verifySmokeDeploymentTarget,
   main as runVercelDeployment,
   type VercelApiClient,
@@ -396,6 +397,52 @@ describe("Unit: Vercel smoke target verification (ISS-269)", () => {
 });
 
 describe("Unit: Vercel rollback target and alias verification (ISS-269)", () => {
+  it("preflights the expected current target and exact identity for interrupted promotion recovery", async () => {
+    const candidateDeployment = {
+      id: "dpl_candidate",
+      url: "candidate.vercel.app",
+      readyState: "READY",
+      target: "production",
+      projectId: "prj_123",
+      gitSource: { sha: "abc123" },
+    };
+    const client = apiClient({
+      getProject: vi.fn(async () => candidateProject),
+      getDeployment: vi.fn(async () => candidateDeployment),
+    });
+    await expect(
+      verifyRollbackCurrentTarget({
+        client,
+        projectId: "prj_123",
+        expectedCurrentId: "dpl_candidate",
+        expectedCurrentSha: "abc123",
+      }),
+    ).resolves.toBeUndefined();
+
+    const wrongShaClient = apiClient({
+      getProject: vi.fn(async () => candidateProject),
+      getDeployment: vi.fn(async () => ({ ...candidateDeployment, gitSource: { sha: "wrong" } })),
+    });
+    await expect(
+      verifyRollbackCurrentTarget({
+        client: wrongShaClient,
+        projectId: "prj_123",
+        expectedCurrentId: "dpl_candidate",
+        expectedCurrentSha: "abc123",
+      }),
+    ).rejects.toBeInstanceOf(VercelRollbackNotAppliedError);
+
+    const staleClient = apiClient({ getProject: vi.fn(async () => previousProject) });
+    await expect(
+      verifyRollbackCurrentTarget({
+        client: staleClient,
+        projectId: "prj_123",
+        expectedCurrentId: "dpl_candidate",
+      }),
+    ).rejects.toThrow(/drifted before rollback/);
+    expect(staleClient.rollbackDeployment).not.toHaveBeenCalled();
+  });
+
   it("rejects the expected active target before any Vercel API read or mutation", async () => {
     const client = apiClient();
     await expect(
@@ -411,6 +458,37 @@ describe("Unit: Vercel rollback target and alias verification (ISS-269)", () => 
     expect(client.getDeployment).not.toHaveBeenCalled();
     expect(client.rollbackDeployment).not.toHaveBeenCalled();
     expect(client.promoteDeployment).not.toHaveBeenCalled();
+  });
+
+  it("rejects an already-active destination when it differs from the expected current snapshot", async () => {
+    const activeDestination: VercelProject = {
+      ...previousProject,
+      targets: { production: { id: "dpl_previous", alias: ["shop.example.com"] } },
+    };
+    const deployment = {
+      id: "dpl_previous",
+      url: "previous.vercel.app",
+      readyState: "READY",
+      target: "production",
+      projectId: "prj_123",
+      gitSource: { sha: "abc123" },
+    };
+    const rollback = vi.fn();
+    const client = apiClient({
+      getProject: vi.fn(async () => activeDestination),
+      getDeployment: vi.fn(async () => deployment),
+      rollbackDeployment: rollback,
+    });
+    await expect(
+      rollbackAndVerifyProductionTarget({
+        client,
+        projectId: "prj_123",
+        targetId: "dpl_previous",
+        expectedCurrentId: "dpl_candidate",
+        expectedHosts: ["shop.example.com"],
+      }),
+    ).rejects.toBeInstanceOf(VercelRollbackNotAppliedError);
+    expect(rollback).not.toHaveBeenCalled();
   });
 
   it("verifies the rollback deployment SHA, active pointer, and aliases", async () => {

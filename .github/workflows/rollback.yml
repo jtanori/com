@@ -88,6 +88,11 @@ jobs:
           fi
 
           ARTIFACT_NAME="release-evidence-${RELEASE_TAG}"
+          DEFAULT_BRANCH="$(gh api --method GET "repos/${GITHUB_REPOSITORY}" --jq '.default_branch')"
+          if [ -z "$DEFAULT_BRANCH" ]; then
+            echo "Could not determine the repository default branch; refusing untrusted rollback evidence."
+            exit 1
+          fi
           RUN_IDS="$(gh api --paginate --method GET \
             "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" |
             jq -sr --arg name "$ARTIFACT_NAME" \
@@ -98,6 +103,16 @@ jobs:
           FOUND=false
           while IFS= read -r RUN_ID; do
             [ -n "$RUN_ID" ] || continue
+            RUN_INFO="$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}" 2>/dev/null)" || continue
+            if ! jq -e --arg default_branch "$DEFAULT_BRANCH" '
+              .path == ".github/workflows/release.yml" and .status == "completed" and
+              (
+                .event == "release" or
+                (.event == "workflow_dispatch" and .head_branch == $default_branch)
+              )
+            ' <<< "$RUN_INFO" >/dev/null; then
+              continue
+            fi
             DEST="$TMP_ROOT/$RUN_ID"
             mkdir -p "$DEST"
             if ! gh run download "$RUN_ID" --name "$ARTIFACT_NAME" --dir "$DEST" --repo "$GITHUB_REPOSITORY" 2>/dev/null; then
@@ -111,6 +126,7 @@ jobs:
                 (
                   (.deployment.status == "verified" and .deployment.activeTargetId == $active) or
                   (.deployment.status == "promotion-unverified" and .deployment.id == $active and $target != "previous") or
+                  (.deployment.status == "promoting" and .deployment.id == $active and $target != "previous") or
                   (.deployment.status == null and .deployment.id == $active and $target != "previous")
                 )
               ' "$STATE_FILE" >/dev/null; then

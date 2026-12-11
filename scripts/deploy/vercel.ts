@@ -404,6 +404,42 @@ export class VercelRollbackNotAppliedError extends Error {
   }
 }
 
+/** Read-only rollback preflight before the caller changes delivery-freeze ownership. */
+export async function verifyRollbackCurrentTarget(options: {
+  client: VercelApiClient;
+  projectId: string;
+  expectedCurrentId: string;
+  expectedCurrentSha?: string;
+}): Promise<void> {
+  const { client, projectId, expectedCurrentId, expectedCurrentSha } = options;
+  try {
+    const project = await client.getProject();
+    if (project.id !== projectId) {
+      throw new Error(`Vercel returned project ${project.id}, expected ${projectId}`);
+    }
+    const activeId = activeProductionTarget(project)?.id ?? null;
+    if (activeId !== expectedCurrentId) {
+      throw new Error(
+        `Vercel production target drifted before rollback (active ${activeId ?? "none"}, expected ${expectedCurrentId})`,
+      );
+    }
+    if (expectedCurrentSha) {
+      const deployment = await client.getDeployment(expectedCurrentId);
+      if (deployment.id !== expectedCurrentId || deployment.readyState !== "READY") {
+        throw new Error(
+          `Expected current deployment ${expectedCurrentId} is not the matching READY target`,
+        );
+      }
+      assertDeploymentIdentity(deployment, projectId, expectedCurrentSha);
+    }
+  } catch (error) {
+    if (error instanceof VercelRollbackNotAppliedError) throw error;
+    throw new VercelRollbackNotAppliedError(
+      `Rollback preflight failed before changing the delivery freeze (${error instanceof Error ? error.message : String(error)})`,
+    );
+  }
+}
+
 export interface RollbackAndVerifyOptions {
   client: VercelApiClient;
   projectId: string;
@@ -468,6 +504,11 @@ export async function rollbackAndVerifyProductionTarget(
     }
     autoAssignCustomDomainsBefore = project.autoAssignCustomDomains;
     activeId = activeProductionTarget(project)?.id ?? null;
+    if (activeId === targetId && activeId !== expectedCurrentId) {
+      throw new VercelRollbackNotAppliedError(
+        `Rollback destination ${targetId} is already active but differs from the expected current target ${expectedCurrentId}; no rollback request was sent`,
+      );
+    }
     if (
       !productionTargetMatches(project, targetId, hosts) &&
       activeId !== expectedCurrentId &&

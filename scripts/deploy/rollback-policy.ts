@@ -18,6 +18,24 @@ export interface RollbackTargetSnapshot {
   activeTargetId?: string;
 }
 
+export interface ReleaseWorkflowRunMetadata {
+  path?: string;
+  status?: string;
+  event?: string;
+  headBranch?: string;
+  conclusion?: string | null;
+}
+
+/** Only completed runs of the trusted production-release workflow may supply rollback evidence. */
+export function isTrustedReleaseWorkflowRun(
+  run: ReleaseWorkflowRunMetadata,
+  defaultBranch: string,
+): boolean {
+  if (run.path !== ".github/workflows/release.yml" || run.status !== "completed") return false;
+  if (run.event === "release") return true;
+  return run.event === "workflow_dispatch" && run.headBranch === defaultBranch;
+}
+
 /** Reject a rollback destination that is already the expected live target. */
 export function assertRollbackTargetIsDifferent(targetId: string, expectedCurrentId: string): void {
   if (targetId === expectedCurrentId) {
@@ -40,7 +58,9 @@ export function expectedRollbackCurrentTarget(options: {
     !auto &&
     explicitTarget &&
     snapshot?.id &&
-    (snapshot.status === "promotion-unverified" || snapshot.status === undefined)
+    (snapshot.status === "promotion-unverified" ||
+      snapshot.status === "promoting" ||
+      snapshot.status === undefined)
   ) {
     return snapshot.id;
   }
