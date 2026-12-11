@@ -10,6 +10,7 @@ import { buildImportObjectKey, hashObjectKey } from "@/modules/catalog/import/ob
 import { registerCustomerAccount } from "@/modules/identity/auth-session";
 import { registerUser } from "@/modules/identity/service";
 import { StorageUnavailableError, storageService } from "@/modules/storage/service";
+import { catalogService } from "@/modules/catalog/service";
 
 const BASE = "http://localhost:3000";
 const emptyContext = { params: Promise.resolve({}) };
@@ -363,6 +364,10 @@ describe("Integration: presigned catalog import upload transport (GH-213b)", () 
     );
     const oversizeUpload = await fetch(intent.upload.url, { method: "POST", body: oversizeForm });
     expect(oversizeUpload.ok).toBe(false);
+    // Assert WHICH condition rejected it, so a policy that quietly admitted 10.4 MB
+    // (still under a widened range) could not pass this test.
+    const oversizeBody = await oversizeUpload.text();
+    expect(oversizeBody).toMatch(/EntityTooLarge|exceeds the maximum|content-length-range/i);
 
     // 2. Wrong Content-Type field violating eq $Content-Type condition
     const wrongTypeForm = new FormData();
@@ -372,6 +377,104 @@ describe("Integration: presigned catalog import upload transport (GH-213b)", () 
     wrongTypeForm.append("file", new Blob(["slug,title\n"], { type: "application/json" }));
     const wrongTypeUpload = await fetch(intent.upload.url, { method: "POST", body: wrongTypeForm });
     expect(wrongTypeUpload.ok).toBe(false);
+    const wrongTypeBody = await wrongTypeUpload.text();
+    expect(wrongTypeBody).toMatch(/AccessDenied|Policy|PolicyConditionFailed|condition/i);
+  });
+
+  it("keeps the uploaded object when the commit fails, so the import can be retried", async () => {
+    // AC-05: a successful commit deletes the object; a FAILED commit keeps it for retry.
+    // The deletion is guarded by `if (result.ok && !result.replayed)`, so a refactor that
+    // widened that condition would silently destroy the retry path while every other test
+    // stayed green. Force a deterministic, no-write commit failure: a SKU that already
+    // exists produces a `sku_conflict` issue and `ok: false`.
+    const intentRes = await importUploadPOST(
+      new NextRequest(`${BASE}/api/v1/admin/products/import/upload`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({ filename: "retry.csv", contentType: "text/csv", size: 512 }),
+      }),
+      emptyContext,
+    );
+    expect(intentRes.status).toBe(200);
+    const intent = (
+      (await intentRes.json()) as {
+        data: { objectKey: string; upload: { url: string; fields: Record<string, string> } };
+      }
+    ).data;
+    cleanupKeys.push(intent.objectKey);
+
+    // Create the conflict here rather than leaning on seed data, so the test cannot drift
+    // when the seed catalog changes. An existing SKU makes the commit fail with a
+    // `sku_conflict` issue and `ok: false`, without writing anything.
+    const stamp = Date.now();
+    const existingSku = `RETRY-CONFLICT-${stamp}`;
+    await catalogService.createProduct({
+      title: `Retry conflict ${stamp}`,
+      slug: `retry-conflict-seed-${stamp}`,
+      images: [{ url: "https://example.com/retry.png", altText: "Retry", sortOrder: 0 }],
+      variants: [{ name: "One", sku: existingSku, priceInCents: 1000, currency: "USD" }],
+    });
+    const csv = `slug,title,sku,variantName,price\nretry-conflict-${stamp},Retry Conflict,${existingSku},One,10.00\n`;
+    const uploadForm = new FormData();
+    for (const [k, v] of Object.entries(intent.upload.fields)) uploadForm.append(k, v);
+    uploadForm.append("file", new Blob([Buffer.from(csv)], { type: "text/csv" }), "retry.csv");
+    const uploadRes = await fetch(intent.upload.url, { method: "POST", body: uploadForm });
+    expect(uploadRes.ok).toBe(true);
+
+    const previewRes = await importPOST(
+      new NextRequest(`${BASE}/api/v1/admin/products/import?mode=preview`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({ objectKey: intent.objectKey }),
+      }),
+      emptyContext,
+    );
+    expect(previewRes.status).toBe(200);
+    const preview = ((await previewRes.json()) as { data: { previewToken: string } }).data;
+
+    const commitRes = await importPOST(
+      new NextRequest(`${BASE}/api/v1/admin/products/import?mode=commit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          objectKey: intent.objectKey,
+          previewToken: preview.previewToken,
+          confirm: true,
+        }),
+      }),
+      emptyContext,
+    );
+    const commit = ((await commitRes.json()) as { data: { ok: boolean } }).data;
+    expect(commit.ok).toBe(false);
+
+    // The object survives the failed commit: that is what makes a retry possible.
+    expect(await storageService.getObjectInfo(intent.objectKey)).not.toBeNull();
+  });
+
+  it("rejects an object whose stored content type contradicts the key extension", async () => {
+    // The upload policy pins the type at signing time, so this only arises when the object
+    // was written by some other path. The route must report the mismatch rather than fall
+    // back to the extension and parse a text/csv payload as JSON.
+    const objectKey = buildImportObjectKey(adminId, "mismatch.json");
+    cleanupKeys.push(objectKey);
+    await storageService.uploadFile({
+      key: objectKey,
+      buffer: Buffer.from('{"slug":"x","title":"X","variants":[]}'),
+      contentType: "text/csv",
+    });
+
+    const res = await importPOST(
+      new NextRequest(`${BASE}/api/v1/admin/products/import?mode=preview`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({ objectKey }),
+      }),
+      emptyContext,
+    );
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe(
+      "invalid_content_type",
+    );
   });
 
   it("rejects missing, malformed, wrong-actor, oversized keys and unsupported media types", async () => {

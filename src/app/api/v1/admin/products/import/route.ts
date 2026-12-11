@@ -156,6 +156,9 @@ async function handleJsonObject(
   if (!parsedKey) {
     throw new ApiError(400, "invalid_object_key", "objectKey is malformed or unsupported");
   }
+  // Another actor's key is reported as 404, not 403. AC-03 only requires rejection with a
+  // documented code; 404 is chosen so a caller cannot probe for the existence of another
+  // actor's import object. Do not "fix" this to 403 - that would reintroduce the probe.
   if (!isImportKeyForActor(objectKey, user.id)) {
     throw new ApiError(404, "object_not_found", "Import object was not found");
   }
@@ -247,7 +250,19 @@ async function handleJsonObject(
     throw new ApiError(400, "invalid_encoding", "Import file must be valid UTF-8 text");
   }
 
-  const contentType = canonicalizeImportContentType(info.contentType, parsedKey.extension) ?? "";
+  // The stored object's type must agree with the key's extension. The upload policy pinned
+  // the type at signing time, so a mismatch means the object was written by something other
+  // than this flow (or the key was hand-assembled). Coercing the `null` to "" and parsing on
+  // extension alone would discard the only check that notices - a text/csv object behind a
+  // .json key would import as JSON.
+  const contentType = canonicalizeImportContentType(info.contentType, parsedKey.extension);
+  if (!contentType) {
+    throw new ApiError(
+      400,
+      "invalid_content_type",
+      "The uploaded file's content type does not match its extension",
+    );
+  }
 
   if (mode === "preview") {
     const preview = await previewCatalogImport({
