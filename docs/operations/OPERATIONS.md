@@ -354,10 +354,13 @@ booking release must include both journal entries and see only booking 0021 pend
 SKU migration or any other migration is still pending, the app-first preflight blocks; do not
 use contract catch-up to bypass this order.
 
-That release backs up, skips migrations, deploys the exact tag, and must pass normal smoke
-checks before the contract job can start. A fresh database or already-applied booking 0021
-also blocks the app-first path. Ordinary releases still fail closed on pending contracts;
-`npm run db:migrate` retains its contract guard.
+That release backs up, skips migrations, deploys the exact tag, and must pass the app-first
+smoke before the contract job can start. App-first smoke is the only deferred-contract mode:
+it requires `0021_booking_valid_time_range` to be the sole pending migration and expects the
+applied count one behind the tag journal (for example `22/23 applied`). Normal smoke and
+contract-mode smoke remain strictly fully applied. A fresh database or already-applied
+booking 0021 also blocks the app-first path. Ordinary releases still fail closed on pending
+contracts; `npm run db:migrate` retains its contract guard.
 
 The contract job requires a second protected-environment approval. Before approving it,
 set `MAINTENANCE_MODE=true`, redeploy, and verify the workflow's maintenance check; it checks
