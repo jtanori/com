@@ -3,6 +3,7 @@ import {
   DEFERRED_BOOKING_CONTRACT,
   evaluateSmokeMigrationCount,
   resolveSmokeMode,
+  responseUsesConfiguredHost,
 } from "../../scripts/deploy/smoke";
 
 type Plan = Parameters<typeof evaluateSmokeMigrationCount>[0];
@@ -22,6 +23,30 @@ const deferredBookingPlan = plan({
   applied: 22,
   pending: [DEFERRED_BOOKING_CONTRACT],
   contract: [DEFERRED_BOOKING_CONTRACT],
+});
+
+describe("Unit: smoke final response host", () => {
+  it("accepts a redirect ending at any verified production alias", () => {
+    expect(
+      responseUsesConfiguredHost("https://shop.example.com/en", [
+        "shop.example.com",
+        "www.example.com",
+      ]),
+    ).toBe(true);
+    expect(
+      responseUsesConfiguredHost("https://www.example.com/en", [
+        "shop.example.com",
+        "www.example.com",
+      ]),
+    ).toBe(true);
+  });
+
+  it("rejects redirects to unconfigured hosts and malformed URLs", () => {
+    expect(responseUsesConfiguredHost("https://attacker.example/en", ["shop.example.com"])).toBe(
+      false,
+    );
+    expect(responseUsesConfiguredHost("not a URL", ["shop.example.com"])).toBe(false);
+  });
 });
 
 describe("Unit: smoke mode resolution", () => {

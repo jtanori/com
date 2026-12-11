@@ -11,7 +11,12 @@ import {
   deliveryClaimRollbackProblem,
 } from "./rollback-policy";
 import { hasAppliedContractMigration, readState, updateState } from "./state";
-import { buildRollbackRequest } from "./vercel";
+import {
+  createVercelApiClient,
+  expectedProductionHosts,
+  rollbackAndVerifyProductionTarget,
+  VercelRollbackNotAppliedError,
+} from "./vercel";
 import { directDatabaseUrl, runtimeDatabaseUrl, sameDatabaseIdentity } from "./database-url";
 import postgres from "postgres";
 import { randomUUID } from "node:crypto";
@@ -251,9 +256,27 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
+  const expectedCurrentId = state.deployment?.activeTargetId;
+  if (!expectedCurrentId || state.deployment?.status !== "verified") {
+    throw new Error("Release state has no verified active production target; refusing rollback");
+  }
+  const token = process.env.VERCEL_TOKEN;
+  const projectId = process.env.VERCEL_PROJECT_ID;
+  const teamId = process.env.VERCEL_ORG_ID ?? "";
+  if (!token || !projectId) {
+    throw new Error("VERCEL_TOKEN and VERCEL_PROJECT_ID are required");
+  }
+  const hosts = expectedProductionHosts(
+    process.env.APP_URL ?? process.env.PROD_APP_URL,
+    process.env.NEXT_PUBLIC_APP_URL ?? process.env.PROD_NEXT_PUBLIC_APP_URL,
+  );
+  if (!hosts.length) throw new Error("A production hostname is required to verify rollback");
+  const vercelClient = createVercelApiClient(projectId, teamId, token);
+
   const fence = await openDeliveryClaimFence();
   let freezeTouched = false;
   let restoreFreeze = false;
+  let rollbackFailureReason: string | undefined;
   let generation: string | null = null;
   try {
     const claimProblem = deliveryClaimRollbackProblem(fence.count);
@@ -276,13 +299,6 @@ async function main(): Promise<void> {
       return;
     }
 
-    const token = process.env.VERCEL_TOKEN;
-    const projectId = process.env.VERCEL_PROJECT_ID;
-    const teamId = process.env.VERCEL_ORG_ID ?? "";
-    if (!token || !projectId) {
-      throw new Error("VERCEL_TOKEN and VERCEL_PROJECT_ID are required");
-    }
-
     // Freeze new claims on the still-serving build before promotion. The lock
     // makes queued claim transactions wait; they read the freeze on release.
     generation = randomUUID();
@@ -300,45 +316,68 @@ async function main(): Promise<void> {
       rollback: { attempted: true, status: "unknown", target: targetId, generation },
     });
 
-    const request = buildRollbackRequest(projectId, targetId, teamId);
-    let response: Response;
+    let verified: Awaited<ReturnType<typeof rollbackAndVerifyProductionTarget>>;
     try {
-      response = await fetch(request.url, {
-        method: request.method,
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        signal: AbortSignal.timeout(30_000),
+      verified = await rollbackAndVerifyProductionTarget({
+        client: vercelClient,
+        projectId,
+        targetId,
+        expectedCurrentId,
+        expectedHosts: hosts,
       });
     } catch (error) {
-      // A timeout or lost response does not prove Vercel rejected the
-      // promotion. Keep the freeze and the recorded unknown state.
+      rollbackFailureReason = error instanceof Error ? error.message : String(error);
+      if (error instanceof VercelRollbackNotAppliedError) {
+        // A read/validation failure happened before the mutating request; the
+        // previous freeze is safe to restore if our generation is still current.
+        restoreFreeze = true;
+        updateState(tag, sha, {
+          rollback: {
+            attempted: true,
+            status: "failed",
+            target: targetId,
+            generation,
+            reason: rollbackFailureReason,
+          },
+        });
+      } else {
+        // Do not automatically retry a potentially accepted mutation. Keep the
+        // generation frozen until an operator reconciles target and aliases.
+        updateState(tag, sha, {
+          rollback: { attempted: true, status: "unknown", target: targetId, generation },
+        });
+      }
       throw error;
-    }
-    if (!response.ok) {
-      const definiteRejection = response.status >= 400 && response.status < 500;
-      updateState(tag, sha, {
-        rollback: {
-          attempted: true,
-          status: definiteRejection ? "failed" : "unknown",
-          target: targetId,
-          generation,
-        },
-      });
-      if (definiteRejection) restoreFreeze = true;
-      throw new Error(`Vercel rollback failed (${response.status})`);
     }
 
     await fence.setFreeze({ ...freeze, status: "promoted" });
     updateState(tag, sha, {
-      rollback: { attempted: true, status: "promoted", target: targetId, generation },
+      rollback: {
+        attempted: true,
+        status: "verified",
+        target: targetId,
+        testedSha: verified.sha,
+        verifiedAliases: verified.aliases,
+        autoAssignCustomDomainsBefore: verified.autoAssignCustomDomainsBefore,
+        autoAssignCustomDomainsAfter: verified.autoAssignCustomDomains,
+        generation,
+      },
     });
+    const output = process.env.GITHUB_OUTPUT;
+    if (output) {
+      const fs = await import("node:fs");
+      fs.appendFileSync(
+        output,
+        `rollback_target_id=${targetId}\nrollback_tested_sha=${verified.sha}\nrollback_aliases=${verified.aliases.join(",")}\n`,
+      );
+    }
     console.log(
-      `[release:rollback] promoted ${targetId}; delivery claims are frozen (generation ${generation}) until a claim-aware build is live; run smoke again`,
+      `[release:rollback] verified ${targetId} (${verified.sha}) serving ${hosts.join(", ")}; delivery claims are frozen (generation ${generation}) until a claim-aware build is live; run smoke again`,
     );
   } finally {
-    // A definite rejection did not change production: restore the previous
-    // freeze (thaw only a build that was initially unfrozen), but only if this
-    // rollback's generation is still current. An unknown outcome keeps the
-    // freeze; a successful promotion keeps it as well.
+    // A failed precondition did not send the mutation: restore the previous
+    // freeze only if this rollback's generation is still current. An unknown
+    // outcome or verified rollback keeps the freeze until a claim-aware build is live.
     if (freezeTouched && restoreFreeze) {
       let freezeRestored = false;
       let frozenGeneration: string | null = generation;
@@ -358,6 +397,7 @@ async function main(): Promise<void> {
           attempted: true,
           status: "failed",
           target: targetId,
+          reason: rollbackFailureReason,
           generation,
           freezeRestored,
           frozenGeneration: freezeRestored ? null : frozenGeneration,

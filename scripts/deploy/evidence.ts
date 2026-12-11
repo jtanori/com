@@ -46,10 +46,15 @@ function main(): void {
     `- **Applied count**: ${state.appliedCount ?? "not recorded"}`,
     `- **Contract migration status**: ${state.contractMigrationStatus ?? "not recorded"}${state.applicationFirstContract ? " (application-first mode)" : ""}`,
     `- **Backup**: ${state.backup ? `${state.backup.method} ${state.backup.id}` : "not recorded"}`,
-    `- **Deployment**: ${state.deployment ? `${state.deployment.id} ${state.deployment.url}` : "not recorded"}`,
-    `- **Previous deployment**: ${state.deployment?.previousId ?? "none"}`,
-    `- **Smoke**: ${state.smoke ? (state.smoke.passed ? "passed" : "failed") : "not run"}`,
-    `- **Rollback**: ${state.rollback ? `${state.rollback.status} ${state.rollback.target ?? ""}` : "none"}`,
+    `- **Deployment**: ${state.deployment ? `${state.deployment.id ?? "unknown"} ${state.deployment.url ?? ""}` : "not recorded"}`,
+    `- **Deployment state**: ${state.deployment?.status ?? "not recorded"}`,
+    `- **Previous active production target**: ${state.deployment?.previousId ?? "none"}`,
+    `- **Verified production target**: ${state.deployment?.activeTargetId ?? "not verified"}`,
+    `- **Verified production aliases**: ${state.deployment?.verifiedAliases?.join(", ") ?? "not verified"}`,
+    `- **Expected production hosts**: ${state.deployment?.expectedHosts?.join(", ") ?? "not recorded"}`,
+    `- **autoAssignCustomDomains**: ${state.deployment?.autoAssignCustomDomainsBefore ?? "unknown"} -> ${state.deployment?.autoAssignCustomDomainsAfter ?? "unknown"}`,
+    `- **Smoke**: ${state.smoke ? `${state.smoke.passed ? "passed" : "failed"} against ${state.smoke.testedDeploymentId ?? "unverified deployment"} (${state.smoke.testedSha ?? "SHA unknown"}) at ${state.smoke.baseUrl ?? "URL unknown"}; allowed hosts ${state.smoke.allowedHosts?.join(", ") ?? "not recorded"}` : "not run"}`,
+    `- **Rollback**: ${state.rollback ? `${state.rollback.status} ${state.rollback.target ?? ""} (${state.rollback.testedSha ?? "SHA unknown"})${state.rollback.verifiedAliases ? `; aliases ${state.rollback.verifiedAliases.join(", ")}` : ""}` : "none"}`,
     `- **N-1**: ${
       state.n1
         ? state.n1.mode === "contract"

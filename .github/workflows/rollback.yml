@@ -37,6 +37,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
   deployments: write
 
 jobs:
@@ -61,6 +62,26 @@ jobs:
             echo "RELEASE_SHA=$SHA"
           } >> "$GITHUB_ENV"
 
+      - name: Download release deployment state
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          mkdir -p reports/releases
+          RUN_IDS="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/release.yml/runs" -f head_sha="${RELEASE_SHA}" -F per_page=50 --jq '.workflow_runs[].id')"
+          FOUND=false
+          while IFS= read -r RUN_ID; do
+            [ -n "$RUN_ID" ] || continue
+            if gh run download "$RUN_ID" --name "release-evidence-${RELEASE_TAG}" --dir reports/releases --repo "$GITHUB_REPOSITORY" 2>/dev/null; then
+              FOUND=true
+              break
+            fi
+          done <<< "$RUN_IDS"
+          if [ "$FOUND" != true ] || [ ! -s "reports/releases/${RELEASE_TAG}/state.json" ]; then
+            echo "No matching release-evidence artifact with deployment state was found for ${RELEASE_TAG} (${RELEASE_SHA}). Refusing rollback."
+            exit 1
+          fi
+
       - name: Setup Node.js 20
         uses: actions/setup-node@v7
         with:
@@ -77,18 +98,23 @@ jobs:
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
           DATABASE_URL_UNPOOLED: ${{ secrets.PROD_DATABASE_URL_UNPOOLED }}
+          APP_URL: ${{ secrets.PROD_APP_URL }}
+          NEXT_PUBLIC_APP_URL: ${{ secrets.PROD_NEXT_PUBLIC_APP_URL }}
           CONTRACT_APPLIED: ${{ inputs.contract_applied }}
           READY_OK: ${{ inputs.database_outage && 'false' || 'true' }}
           HEALTH_OK: "true"
         run: npx tsx scripts/deploy/rollback.ts --tag "${RELEASE_TAG}" --sha "${RELEASE_SHA}" --target "${{ inputs.target }}" --dry-run
 
       - name: Promote previous deployment
+        id: rollback
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
           DATABASE_URL_UNPOOLED: ${{ secrets.PROD_DATABASE_URL_UNPOOLED }}
+          APP_URL: ${{ secrets.PROD_APP_URL }}
+          NEXT_PUBLIC_APP_URL: ${{ secrets.PROD_NEXT_PUBLIC_APP_URL }}
           CONTRACT_APPLIED: ${{ inputs.contract_applied }}
           READY_OK: ${{ inputs.database_outage && 'false' || 'true' }}
           HEALTH_OK: "true"
@@ -98,8 +124,11 @@ jobs:
         env:
           APP_URL: ${{ secrets.PROD_APP_URL }}
           NEXT_PUBLIC_APP_URL: ${{ secrets.PROD_NEXT_PUBLIC_APP_URL }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           DATABASE_URL_UNPOOLED: ${{ secrets.PROD_DATABASE_URL_UNPOOLED }}
-        run: npx tsx scripts/deploy/smoke.ts --tag "${RELEASE_TAG}" --sha "${RELEASE_SHA}" --base-url "${APP_URL:-$NEXT_PUBLIC_APP_URL}"
+        run: npx tsx scripts/deploy/smoke.ts --tag "${RELEASE_TAG}" --sha "${RELEASE_SHA}" --tested-sha "${{ steps.rollback.outputs.rollback_tested_sha }}" --deployment-id "${{ steps.rollback.outputs.rollback_target_id }}" --allowed-hosts "${{ steps.rollback.outputs.rollback_aliases }}" --base-url "${APP_URL:-$NEXT_PUBLIC_APP_URL}"
 
       - name: Write evidence
         if: always()

@@ -1,8 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   buildCreateDeploymentRequest,
   buildRollbackRequest,
   evaluateDeploymentState,
+  assertDeploymentIdentity,
+  VercelApiError,
+  VercelRollbackNotAppliedError,
+  promoteAndVerifyProductionTarget,
+  rollbackAndVerifyProductionTarget,
+  verifySmokeDeploymentTarget,
+  type VercelApiClient,
+  type VercelProject,
 } from "../../scripts/deploy/vercel";
 
 describe("Unit: Vercel exact-SHA deploy requests (REL2-AC-07)", () => {
@@ -38,11 +46,420 @@ describe("Unit: Vercel exact-SHA deploy requests (REL2-AC-07)", () => {
     expect(evaluateDeploymentState("QUEUED")).toBe("pending");
   });
 
+  it("rejects deployments with the wrong project or exact commit SHA", () => {
+    const deployment = {
+      id: "dpl_1",
+      url: "commerce.vercel.app",
+      readyState: "READY",
+      projectId: "prj_123",
+      target: "production",
+      gitSource: { sha: "abc123" },
+    };
+    expect(() => assertDeploymentIdentity(deployment, "prj_other", "abc123")).toThrow(
+      /belongs to project/,
+    );
+    expect(() => assertDeploymentIdentity(deployment, "prj_123", "def456")).toThrow(
+      /expected def456/,
+    );
+    expect(() =>
+      assertDeploymentIdentity({ ...deployment, gitSource: {} }, "prj_123", "abc123"),
+    ).toThrow(/does not expose its Git SHA/);
+  });
+
   it("builds the rollback request with the team scope", () => {
     const request = buildRollbackRequest("prj_123", "dpl_1", "org_1");
     expect(request.method).toBe("POST");
     expect(request.url).toBe(
       "https://api.vercel.com/v9/projects/prj_123/rollback/dpl_1?teamId=org_1",
     );
+  });
+});
+
+const previousProject: VercelProject = {
+  id: "prj_123",
+  name: "commerce",
+  autoAssignCustomDomains: false,
+  targets: { production: { id: "dpl_previous", alias: ["old.example.com"] } },
+};
+const candidateProject: VercelProject = {
+  ...previousProject,
+  targets: { production: { id: "dpl_candidate", alias: ["shop.example.com"] } },
+};
+
+function apiClient(overrides: Partial<VercelApiClient> = {}): VercelApiClient {
+  return {
+    getProject: vi.fn(async () => previousProject),
+    createDeployment: vi.fn(),
+    getDeployment: vi.fn(),
+    promoteDeployment: vi.fn(async () => {}),
+    rollbackDeployment: vi.fn(async () => {}),
+    ...overrides,
+  };
+}
+
+describe("Unit: Vercel production promotion verification (ISS-269)", () => {
+  it("does not promote again when candidate and all aliases are already verified", async () => {
+    const promote = vi.fn();
+    const client = apiClient({
+      getProject: vi.fn(async () => candidateProject),
+      promoteDeployment: promote,
+    });
+    const result = await promoteAndVerifyProductionTarget({
+      client,
+      projectId: "prj_123",
+      candidateId: "dpl_candidate",
+      previousId: "dpl_previous",
+      expectedHosts: ["shop.example.com"],
+    });
+    expect(result.deploymentId).toBe("dpl_candidate");
+    expect(promote).not.toHaveBeenCalled();
+  });
+
+  it("promotes once when the candidate pointer is active but required aliases are missing", async () => {
+    const aliasPending = {
+      ...candidateProject,
+      targets: { production: { id: "dpl_candidate", alias: [] } },
+    };
+    const reads = [aliasPending, candidateProject];
+    const client = apiClient({ getProject: vi.fn(async () => reads.shift() ?? candidateProject) });
+    const promote = client.promoteDeployment;
+    let now = 0;
+    const result = await promoteAndVerifyProductionTarget({
+      client,
+      projectId: "prj_123",
+      candidateId: "dpl_candidate",
+      previousId: "dpl_previous",
+      expectedHosts: ["https://shop.example.com/path"],
+      timeoutMs: 5,
+      pollMs: 1,
+      now: () => now,
+      sleep: async (ms) => {
+        now += ms;
+      },
+    });
+    expect(result.deploymentId).toBe("dpl_candidate");
+    expect(result.aliases).toEqual(["shop.example.com"]);
+    expect(promote).toHaveBeenCalledTimes(1);
+  });
+
+  it("reconciles a lost promotion response without retrying the mutating request", async () => {
+    let project = previousProject;
+    const promote = vi.fn(async () => {
+      project = candidateProject;
+      throw new Error("socket closed after POST");
+    });
+    const client = apiClient({
+      getProject: vi.fn(async () => project),
+      promoteDeployment: promote,
+    });
+    const result = await promoteAndVerifyProductionTarget({
+      client,
+      projectId: "prj_123",
+      candidateId: "dpl_candidate",
+      previousId: "dpl_previous",
+      expectedHosts: ["shop.example.com"],
+    });
+    expect(result.deploymentId).toBe("dpl_candidate");
+    expect(promote).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops immediately on a definite promotion rejection", async () => {
+    const client = apiClient({
+      promoteDeployment: vi.fn(async () => {
+        throw new VercelApiError(403, "forbidden");
+      }),
+    });
+    let sleeps = 0;
+    await expect(
+      promoteAndVerifyProductionTarget({
+        client,
+        projectId: "prj_123",
+        candidateId: "dpl_candidate",
+        previousId: "dpl_previous",
+        expectedHosts: ["shop.example.com"],
+        sleep: async () => {
+          sleeps += 1;
+        },
+      }),
+    ).rejects.toThrow(/rejected promotion \(403\)/);
+    expect(sleeps).toBe(0);
+  });
+
+  it("refuses to overwrite a target changed since the pre-deploy snapshot", async () => {
+    const promote = vi.fn();
+    const client = apiClient({
+      getProject: vi.fn(async () => ({
+        ...previousProject,
+        targets: { production: { id: "dpl_manual", alias: ["shop.example.com"] } },
+      })),
+      promoteDeployment: promote,
+    });
+    await expect(
+      promoteAndVerifyProductionTarget({
+        client,
+        projectId: "prj_123",
+        candidateId: "dpl_candidate",
+        previousId: "dpl_previous",
+        expectedHosts: ["shop.example.com"],
+      }),
+    ).rejects.toThrow(/drifted before promotion/);
+    expect(promote).not.toHaveBeenCalled();
+  });
+
+  it("stops polling if another actor replaces the target during alias propagation", async () => {
+    const candidateWithoutAliases = {
+      ...candidateProject,
+      targets: { production: { id: "dpl_candidate", alias: [] } },
+    };
+    const changedTarget: VercelProject = {
+      ...candidateProject,
+      targets: { production: { id: "dpl_manual", alias: ["shop.example.com"] } },
+    };
+    const reads = [previousProject, candidateWithoutAliases, changedTarget];
+    const client = apiClient({ getProject: vi.fn(async () => reads.shift() ?? changedTarget) });
+    let now = 0;
+    await expect(
+      promoteAndVerifyProductionTarget({
+        client,
+        projectId: "prj_123",
+        candidateId: "dpl_candidate",
+        previousId: "dpl_previous",
+        expectedHosts: ["shop.example.com"],
+        timeoutMs: 10,
+        pollMs: 1,
+        now: () => now,
+        sleep: async (ms) => {
+          now += ms;
+        },
+      }),
+    ).rejects.toThrow(/changed to dpl_manual during promotion/);
+  });
+
+  it("fails closed when the active candidate never receives every configured alias", async () => {
+    const activeWithoutAlias = {
+      ...candidateProject,
+      targets: { production: { id: "dpl_candidate", alias: [] } },
+    };
+    const client = apiClient({ getProject: vi.fn(async () => activeWithoutAlias) });
+    let now = 0;
+    await expect(
+      promoteAndVerifyProductionTarget({
+        client,
+        projectId: "prj_123",
+        candidateId: "dpl_candidate",
+        previousId: "dpl_previous",
+        expectedHosts: ["shop.example.com"],
+        timeoutMs: 2,
+        pollMs: 1,
+        now: () => now,
+        sleep: async (ms) => {
+          now += ms;
+        },
+      }),
+    ).rejects.toThrow(/promotion is unverified/);
+  });
+});
+
+describe("Unit: Vercel smoke target verification (ISS-269)", () => {
+  const deployment = {
+    id: "dpl_candidate",
+    url: "candidate.vercel.app",
+    readyState: "READY",
+    target: "production",
+    projectId: "prj_123",
+    gitSource: { sha: "abc123" },
+  };
+
+  it("requires exact deployment identity, active production pointer, and every alias", async () => {
+    const client = apiClient({
+      getProject: vi.fn(async () => candidateProject),
+      getDeployment: vi.fn(async () => deployment),
+    });
+    await expect(
+      verifySmokeDeploymentTarget({
+        client,
+        projectId: "prj_123",
+        deploymentId: "dpl_candidate",
+        sha: "abc123",
+        expectedHosts: ["shop.example.com"],
+      }),
+    ).resolves.toMatchObject({ deploymentId: "dpl_candidate", aliases: ["shop.example.com"] });
+
+    await expect(
+      verifySmokeDeploymentTarget({
+        client,
+        projectId: "prj_123",
+        deploymentId: "dpl_candidate",
+        sha: "wrong-sha",
+        expectedHosts: ["shop.example.com"],
+      }),
+    ).rejects.toThrow(/expected wrong-sha/);
+    await expect(
+      verifySmokeDeploymentTarget({
+        client,
+        projectId: "prj_123",
+        deploymentId: "dpl_candidate",
+        sha: "abc123",
+        expectedHosts: ["missing.example.com"],
+      }),
+    ).rejects.toThrow(/not the active production target/);
+  });
+});
+
+describe("Unit: Vercel rollback target and alias verification (ISS-269)", () => {
+  it("verifies the rollback deployment SHA, active pointer, and aliases", async () => {
+    let project = candidateProject;
+    const rollbackTargetProject: VercelProject = {
+      ...previousProject,
+      targets: { production: { id: "dpl_previous", alias: ["shop.example.com"] } },
+    };
+    const deployment = {
+      id: "dpl_previous",
+      url: "previous.vercel.app",
+      readyState: "READY",
+      target: "production",
+      projectId: "prj_123",
+      gitSource: { sha: "abc123" },
+    };
+    const rollback = vi.fn(async () => {
+      project = rollbackTargetProject;
+    });
+    const client = apiClient({
+      getProject: vi.fn(async () => project),
+      getDeployment: vi.fn(async () => deployment),
+      rollbackDeployment: rollback,
+    });
+    const result = await rollbackAndVerifyProductionTarget({
+      client,
+      projectId: "prj_123",
+      targetId: "dpl_previous",
+      expectedCurrentId: "dpl_candidate",
+      expectedHosts: ["shop.example.com"],
+    });
+    expect(result).toMatchObject({ deploymentId: "dpl_previous", sha: "abc123" });
+    expect(result.aliases).toContain("shop.example.com");
+    expect(rollback).toHaveBeenCalledTimes(1);
+  });
+
+  it("reconciles a lost rollback response without repeating the POST", async () => {
+    let project = candidateProject;
+    const targetProject: VercelProject = {
+      ...previousProject,
+      targets: { production: { id: "dpl_previous", alias: ["shop.example.com"] } },
+    };
+    const deployment = {
+      id: "dpl_previous",
+      url: "previous.vercel.app",
+      readyState: "READY",
+      target: "production",
+      projectId: "prj_123",
+      gitSource: { sha: "abc123" },
+    };
+    const rollback = vi.fn(async () => {
+      project = targetProject;
+      throw new Error("connection closed after request");
+    });
+    const client = apiClient({
+      getProject: vi.fn(async () => project),
+      getDeployment: vi.fn(async () => deployment),
+      rollbackDeployment: rollback,
+    });
+    const result = await rollbackAndVerifyProductionTarget({
+      client,
+      projectId: "prj_123",
+      targetId: "dpl_previous",
+      expectedCurrentId: "dpl_candidate",
+      expectedHosts: ["shop.example.com"],
+    });
+    expect(result.deploymentId).toBe("dpl_previous");
+    expect(rollback).toHaveBeenCalledTimes(1);
+  });
+
+  it("classifies a definite rollback rejection as not applied", async () => {
+    const deployment = {
+      id: "dpl_previous",
+      url: "previous.vercel.app",
+      readyState: "READY",
+      target: "production",
+      projectId: "prj_123",
+      gitSource: { sha: "abc123" },
+    };
+    const client = apiClient({
+      getProject: vi.fn(async () => candidateProject),
+      getDeployment: vi.fn(async () => deployment),
+      rollbackDeployment: vi.fn(async () => {
+        throw new VercelApiError(403, "forbidden");
+      }),
+    });
+    await expect(
+      rollbackAndVerifyProductionTarget({
+        client,
+        projectId: "prj_123",
+        targetId: "dpl_previous",
+        expectedCurrentId: "dpl_candidate",
+        expectedHosts: ["shop.example.com"],
+      }),
+    ).rejects.toBeInstanceOf(VercelRollbackNotAppliedError);
+  });
+
+  it("fails closed when rollback target aliases do not propagate before timeout", async () => {
+    const deployment = {
+      id: "dpl_previous",
+      url: "previous.vercel.app",
+      readyState: "READY",
+      target: "production",
+      projectId: "prj_123",
+      gitSource: { sha: "abc123" },
+    };
+    const client = apiClient({
+      getProject: vi.fn(async () => candidateProject),
+      getDeployment: vi.fn(async () => deployment),
+    });
+    let now = 0;
+    await expect(
+      rollbackAndVerifyProductionTarget({
+        client,
+        projectId: "prj_123",
+        targetId: "dpl_previous",
+        expectedCurrentId: "dpl_candidate",
+        expectedHosts: ["shop.example.com"],
+        timeoutMs: 2,
+        pollMs: 1,
+        now: () => now,
+        sleep: async (ms) => {
+          now += ms;
+        },
+      }),
+    ).rejects.toThrow(/rollback is unverified/);
+  });
+
+  it("refuses a stale rollback before mutating Vercel", async () => {
+    const rollback = vi.fn();
+    const deployment = {
+      id: "dpl_previous",
+      url: "previous.vercel.app",
+      readyState: "READY",
+      target: "production",
+      projectId: "prj_123",
+      gitSource: { sha: "abc123" },
+    };
+    const client = apiClient({
+      getProject: vi.fn(async () => ({
+        ...candidateProject,
+        targets: { production: { id: "dpl_manual", alias: ["shop.example.com"] } },
+      })),
+      getDeployment: vi.fn(async () => deployment),
+      rollbackDeployment: rollback,
+    });
+    await expect(
+      rollbackAndVerifyProductionTarget({
+        client,
+        projectId: "prj_123",
+        targetId: "dpl_previous",
+        expectedCurrentId: "dpl_candidate",
+        expectedHosts: ["shop.example.com"],
+      }),
+    ).rejects.toThrow(/drifted before rollback/);
+    expect(rollback).not.toHaveBeenCalled();
   });
 });

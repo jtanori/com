@@ -19,12 +19,42 @@ export interface ReleaseState {
   contractMigrationStatus?: "none" | "deferred" | "applying" | "applied";
   applicationFirstContract?: boolean;
   backup?: { method: string; id: string; createdAt: string };
-  deployment?: { id: string; url: string; previousId?: string | null };
-  smoke?: { passed: boolean; checks: SmokeCheckResult[] };
+  deployment?: {
+    id?: string;
+    url?: string;
+    previousId?: string | null;
+    sha?: string;
+    status?:
+      | "creating"
+      | "creation-unknown"
+      | "creation-failed"
+      | "building"
+      | "ready"
+      | "promoting"
+      | "promotion-unverified"
+      | "verified";
+    activeTargetId?: string;
+    expectedHosts?: string[];
+    verifiedAliases?: string[];
+    autoAssignCustomDomainsBefore?: boolean;
+    autoAssignCustomDomainsAfter?: boolean;
+  };
+  smoke?: {
+    passed: boolean;
+    checks: SmokeCheckResult[];
+    baseUrl?: string;
+    testedDeploymentId?: string;
+    testedSha?: string;
+    allowedHosts?: string[];
+  };
   rollback?: {
     attempted: boolean;
     status: string;
     target?: string;
+    verifiedAliases?: string[];
+    autoAssignCustomDomainsBefore?: boolean;
+    autoAssignCustomDomainsAfter?: boolean;
+    testedSha?: string;
     reason?: string;
     generation?: string | null;
     freezeRestored?: boolean;

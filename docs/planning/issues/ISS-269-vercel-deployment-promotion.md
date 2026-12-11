@@ -1,0 +1,53 @@
+# ISS-269: Promote and verify exact Vercel deployments
+
+## Goal
+
+A release or rollback may be reported healthy only after the exact deployment intended by that action is the active Vercel production target, its configured public hostname is assigned to it, and smoke has run against that hostname. `target: production` and `READY` alone are not proof of promotion.
+
+## Incident
+
+During the v0.1.6 booking cutover, the exact-SHA deployment was READY but only had its generated Vercel alias. With `autoAssignCustomDomains=false`, the custom domain remained on v0.1.4. The release workflow's smoke used `PROD_APP_URL`, so its initial green result checked the previous deployment. Manual promotion was required before maintenance appeared on the live domain.
+
+## Current code gaps
+
+- `scripts/deploy/vercel.ts` creates and polls a deployment but does not promote it or verify the active production target and aliases.
+- It derives `previousId` from the latest READY production deployment, which may not be the deployment currently serving the project aliases.
+- `release.yml` runs smoke against the configured public URL after a fixed ten-second sleep, without proving that URL reaches the candidate.
+- `scripts/deploy/rollback.ts` treats a successful rollback API response as promotion without checking the resulting target/aliases.
+- Existing unit tests cover request construction and simple READY/failed state classification, not the deployment lifecycle.
+
+## Design invariants
+
+1. Capture the project's active production target before creating the candidate; use that exact ID as the rollback target.
+2. Verify the candidate's project, exact commit SHA, target, and READY state.
+3. Promote once unless the candidate is already the active production target with every configured production host in its alias list. If the pointer is the candidate but aliases are incomplete, send the one promotion request and verify; do not repeat it after an ambiguous result.
+4. Smoke must run after alias verification, against the configured public host. Record candidate ID/SHA, previous target ID, verified target ID, and verified host in release evidence.
+5. Before promotion/rollback, detect if the active target drifted from the expected target; do not overwrite an unrelated deployment.
+6. Treat API timeouts as ambiguous. Re-read Vercel state before retrying. Never blindly repeat create/promote requests or report success when state cannot be proven.
+7. Rollback smoke may run only after the intended previous deployment is confirmed as the active target and its aliases are verified. Keep existing schema-compatibility and delivery-claim protections.
+8. Observe and report `autoAssignCustomDomains` before/after promotion. Do not silently toggle or assume its value; document any side effect of the supported promotion API.
+
+## Implementation sequence
+
+1. Extend the typed Vercel project/deployment models and add a small injectable Vercel API client for project reads, deployment create/read, promotion, and rollback verification.
+2. Refactor the deployment path into a testable state machine: snapshot active target; create exact SHA; poll READY; reconcile current target; promote if needed; poll target/aliases to a bounded deadline; record state/evidence only as verified. On uncertain outcomes, fail with an explicit reconciliation message and preserve the known IDs.
+3. Update release workflow inputs/outputs so the deployment step receives the expected production URL, smoke runs only after verified promotion, and the evidence names the exact candidate and active target. Replace the fixed sleep with the bounded promotion/alias/readiness checks.
+4. Update rollback execution to verify that the target is READY, that the active target has not drifted unexpectedly, and that the intended rollback target/aliases are active before post-rollback smoke. Restore manual rollback state from the exact tag's release-evidence artifact; fail closed if that artifact is unavailable. Unknown outcomes keep existing delivery-fence protections in place and stop for reconciliation.
+5. Extend release state/evidence and operations docs with the active target, aliases, promotion state, and API-uncertain recovery procedure.
+6. Add mocked tests for `autoAssignCustomDomains=false`, delayed alias propagation, stale/wrong/missing targets, wrong SHA/project, API errors/timeouts, retry reconciliation, redirect host validation, rollback verification, and evidence contents.
+7. Run focused tests, typecheck, lint, full CI, and review the diff step by step. Once satisfied, commit and push this branch, open a PR, then wait for CI and review. Do not merge, change production aliases, or deploy while implementing this issue.
+
+## Failure policy
+
+- If creation fails definitively, fail without promoting.
+- If a promotion request fails or times out, reconcile the project target and deployment before any retry.
+- If the candidate is not active, do not smoke it as production.
+- If the candidate is active but the expected host cannot be verified, fail and report the active candidate and previously captured target; do not claim smoke success or blindly retry. Require an explicit reconciliation/rollback decision if the active production state is uncertain.
+- If smoke fails after verified promotion, retain the existing guarded rollback path, now with target/alias verification before rollback smoke.
+
+## Scope / non-goals
+
+- No production deployment, alias change, Vercel project-setting mutation, database migration, or data import is part of this issue.
+- No new environment or approval workflow is required.
+- Do not hard-code `bretu.dev`; derive the expected hostname from deployment configuration.
+- Do not depend on the domain-level API if the token lacks access; use the project production-target/alias response plus live checks of the configured host.

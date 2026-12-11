@@ -284,21 +284,42 @@ Production deploys only from a published `v*` GitHub Release or a manual dispatc
 tag/SHA reachable from `main`. A plain push to `main` does not deploy. The release
 workflow is the sole production deploy path.
 
-| Stage                  | Command                                                                  | Evidence                                          |
-| ---------------------- | ------------------------------------------------------------------------ | ------------------------------------------------- |
-| Exact-SHA CI           | `npx tsx scripts/deploy/ci-assert.ts`                                    | `ci.json`                                         |
-| Preflight              | `npx tsx scripts/deploy/preflight.ts`                                    | `preflight.json`                                  |
-| Backup                 | `npx tsx scripts/deploy/backup.ts`                                       | `state.json` backup id                            |
-| Expand migration       | `npm run db:migrate`                                                     | applied count + journal hash                      |
-| Legal seed + readiness | `npm run db:seed:legal` then `npx tsx scripts/check-legal-compliance.ts` | `legal-compliance.md` (also checked in preflight) |
-| Exact-SHA deploy       | `npx tsx scripts/deploy/vercel.ts`                                       | deployment id/URL                                 |
-| Smoke                  | `npx tsx scripts/deploy/smoke.ts`                                        | `smoke.json`                                      |
-| Evidence               | `npx tsx scripts/deploy/evidence.ts`                                     | `reports/releases/<tag>.json/.md`                 |
+| Stage                        | Command                                                                                  | Evidence                                                         |
+| ---------------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Exact-SHA CI                 | `npx tsx scripts/deploy/ci-assert.ts`                                                    | `ci.json`                                                        |
+| Preflight                    | `npx tsx scripts/deploy/preflight.ts`                                                    | `preflight.json`                                                 |
+| Backup                       | `npx tsx scripts/deploy/backup.ts`                                                       | `state.json` backup id                                           |
+| Expand migration             | `npm run db:migrate`                                                                     | applied count + journal hash                                     |
+| Legal seed + readiness       | `npm run db:seed:legal` then `npx tsx scripts/check-legal-compliance.ts`                 | `legal-compliance.md` (also checked in preflight)                |
+| Exact-SHA deploy + promotion | `npx tsx scripts/deploy/vercel.ts`                                                       | deployment ID/SHA, previous target, verified aliases/hosts       |
+| Smoke                        | `npx tsx scripts/deploy/smoke.ts` with deployment ID/SHA, verified aliases, and base URL | `smoke.json` with tested deployment/SHA and final response hosts |
+| Evidence                     | `npx tsx scripts/deploy/evidence.ts`                                                     | `reports/releases/<tag>.json/.md`                                |
 
 Release order is fixed: six gates → exact-SHA CI assertion → preflight → backup →
 expand migration → insert-only legal seed → applied-count check → legal compliance
-check → Vercel API deploy → smoke → evidence. The
+check → exact-SHA Vercel deploy → verified production-target promotion/aliases → smoke → evidence. The
 applied-migration check never runs before the migration.
+
+Release and rollback smoke require `--deployment-id`, `--tested-sha`, `--allowed-hosts`, and Vercel read credentials so the exact target is checked before and after probes. Maintenance-mode contract smoke remains separate because it does not promote a deployment. The rollback drill's `--preview` mode is deliberately separate and makes no production-target claim.
+
+The Vercel deploy step snapshots `targets.production.id` before creating a candidate;
+it does not infer the rollback target from the latest READY deployment. It validates
+the candidate project/SHA/production target and READY state, sends at most one promotion request unless the candidate and all aliases are already
+verified, then polls the project production target and aliases for every configured
+public hostname. A timed-out or lost promotion response is reconciled through reads only;
+release smoke is not run unless the candidate and aliases are verified. A changed
+production target is treated as concurrent drift and is never overwritten. The
+`autoAssignCustomDomains` value is recorded before and after promotion for diagnostics;
+it is not silently changed by the workflow. The setting alone is not proof that a
+custom domain was assigned.
+
+Rollback follows the same fail-closed rule: it verifies that the current target still
+matches the release's candidate, the rollback deployment is READY and belongs to the
+project, and the target/aliases match before rollback smoke. The manual rollback
+workflow downloads the exact tag's release-evidence artifact to recover that state;
+if the artifact is missing or expired, it refuses to proceed. Ambiguous rollback
+outcomes are not retried; the delivery freeze remains until an operator reconciles
+the live target and evidence. Smoke records the expected deployment ID/SHA, rechecks the exact SHA and active target/aliases immediately before and after its probes, and checks each final response host after redirects against the verified aliases, in addition to its existing health and route checks.
 
 `ci-assert.ts` requires completed/success check-runs for the exact promoted SHA
 (Full System Verification, Schema drift, Migration phase, Migration rehearsal).
