@@ -268,8 +268,14 @@ for the two variables an operator turns off rather than sets:
 # then push that file. A shell prefix does not work - the script reads the value from
 # the parsed file, not from process.env, so `MAINTENANCE_MODE=false npm run …` would
 # push the file's "true" back to Vercel and leave the storefront in maintenance mode.
-sed -i -E 's/^([[:space:]]*)(export[[:space:]]+)?MAINTENANCE_MODE=.*/\1\2MAINTENANCE_MODE=false/' .env.production
-grep -E '^[[:space:]]*(export[[:space:]]+)?MAINTENANCE_MODE=' .env.production
+# `sed -i -E` is not portable: BSD/macOS sed reads -E as the backup suffix, then treats
+# the script as a basic regex, matches nothing and still exits 0. Use BRE with the flags
+# in the script, cover every assignment form the parser accepts (`MAINTENANCE_MODE =`,
+# `export MAINTENANCE_MODE=`), and refuse to push unless the file now says false.
+# Remove .env.production.bak yourself - it holds the previous values.
+sed -i.bak 's/^\([[:space:]]*\(export[[:space:]][[:space:]]*\)\{0,1\}MAINTENANCE_MODE[[:space:]]*=\).*/\1false/' .env.production
+grep -Ec '^[[:space:]]*(export[[:space:]]+)?MAINTENANCE_MODE[[:space:]]*=[[:space:]]*false$' .env.production \
+  || { echo "MAINTENANCE_MODE not set to false - not pushing"; exit 1; }
 npm run env:push:vercel -- --file .env.production --apply --force --only MAINTENANCE_MODE
 # …then redeploy: the flag is read at request time from the deployment's env.
 

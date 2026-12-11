@@ -84,7 +84,11 @@ describe("Unit: .env.production.example documents behaviour, not intentions (ISS
       .filter((line) => line.includes("env:push:vercel") && line.includes("MAINTENANCE_MODE"))
       .join("\n");
     expect(command).not.toBe("");
-    expect(command).toContain("--only MAINTENANCE_MODE");
+    // The selection must be exactly one key: `--only MAINTENANCE_MODE,DATABASE_URL` would
+    // also contain the substring and let --force overwrite a stale database URL.
+    // Trailing backtick/period: the command appears inside a Markdown comment.
+    const only = /--only\s+([A-Za-z0-9_,]+)/.exec(command)?.[1];
+    expect(only).toBe("MAINTENANCE_MODE");
   });
 
   it("documents maintenance mode completely enough to run a window", () => {

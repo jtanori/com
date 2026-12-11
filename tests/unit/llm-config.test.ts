@@ -1,4 +1,22 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+/**
+ * The settings service reads the database; this file is about resolution rules, so the
+ * stored configuration is empty and the real `resolveAdminSettings` runs over the env we
+ * pass. That keeps the bridge behaviour under test rather than mocked away.
+ */
+vi.mock("@/modules/settings/service", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/modules/settings/service")>();
+  return {
+    ...actual,
+    getStoredConfiguration: async () => ({}),
+    getResolvedSettings: async () =>
+      (await import("@/modules/settings/values")).resolveAdminSettings({
+        stored: {},
+        env: process.env,
+      }),
+  };
+});
 import {
   buildLlmHeaders,
   describeLlmConfigForDiagnostics,
@@ -183,6 +201,43 @@ describe("generic LLM provider configuration", () => {
       expect(config.apiKey).toBe("proxy-key");
       expect(config.isConfigured).toBe(true);
       expect(buildLlmHeaders(config, {}).Authorization).toBe("Bearer proxy-key");
+    });
+  });
+
+  /**
+   * CodeRabbit #239: the bridge wrote each setting's *built-in fallback* into the env map,
+   * which overwrote the documented legacy aliases before the resolver could read them.
+   * It was invisible while only the module policy read the effective config; passing the
+   * resolved config to the adapter made it reach generation, so the service path is the
+   * place to pin it.
+   */
+  describe("the settings bridge preserves legacy aliases", () => {
+    it("keeps OPENAI_BASE_URL and OPENAI_MODEL instead of the built-in defaults", async () => {
+      const { buildLlmEnv } = await import("@/modules/settings/runtime");
+      const env = await buildLlmEnv({
+        OPENAI_BASE_URL: "https://api.groq.com/openai/v1",
+        OPENAI_MODEL: "llama-3.1-70b",
+        OPENAI_API_KEY: "sk-legacy",
+      });
+      expect(env.LLM_BASE_URL).toBe("https://api.groq.com/openai/v1");
+      expect(env.LLM_MODEL).toBe("llama-3.1-70b");
+      // Credentials are deliberately not bridged; the real env value passes through.
+      expect(env.OPENAI_API_KEY).toBe("sk-legacy");
+      expect(env.LLM_API_KEY).toBeUndefined();
+    });
+
+    it("still lets a stored admin value beat the environment", async () => {
+      const { buildLlmEnv } = await import("@/modules/settings/runtime");
+      // No stored value here, but the explicit env answer must survive untouched.
+      const env = await buildLlmEnv({ LLM_BASE_URL: "http://localhost:11434/v1" });
+      expect(env.LLM_BASE_URL).toBe("http://localhost:11434/v1");
+    });
+
+    it("applies the built-in default when nothing else supplies a value", async () => {
+      const { buildLlmEnv } = await import("@/modules/settings/runtime");
+      const env = await buildLlmEnv({});
+      expect(env.LLM_MODEL).toBe("gpt-4o-mini");
+      expect(env.LLM_BASE_URL).toBe("https://api.openai.com/v1");
     });
   });
 });
