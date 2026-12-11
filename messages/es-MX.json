@@ -686,7 +686,19 @@
     "importDeactivationsTitle": "Variantes que se desactivarán",
     "importDeactivationRow": "{sku} en {slug}",
     "importDeactivationsConfirm": "Entiendo que estas variantes se desactivarán.",
-    "importCommitResult": "Creados {created} · Actualizados {updated} · Desactivados {deactivated} · Cambios de stock {stock}"
+    "importCommitResult": "Creados {created} · Actualizados {updated} · Desactivados {deactivated} · Cambios de stock {stock}",
+    "importFileEmpty": "El archivo seleccionado está vacío.",
+    "importUploading": "Subiendo archivo…",
+    "importPreviewing": "Previsualizando catálogo…",
+    "importFallbackWarning": "El almacenamiento directo no está disponible; usando el envío multipart para este archivo (límite de 4 MB).",
+    "importStorageUnavailable": "El almacenamiento de objetos no está disponible. Los archivos de hasta 4 MB pueden enviarse por respaldo; los archivos más grandes requieren que el almacenamiento esté en línea.",
+    "importObjectExpired": "El archivo subido expiró o no existe. Previsualiza de nuevo para volver a subirlo.",
+    "importObjectTooLarge": "El archivo subido supera el límite de 10 MB.",
+    "importInvalidSize": "El tamaño del archivo debe estar entre 1 byte y 10 MB.",
+    "importInvalidFilename": "Elige un archivo .csv, .tsv, .json, .ndjson o .jsonl con un nombre válido.",
+    "importInvalidContentType": "El tipo de contenido de este archivo no es compatible con la importación de catálogo.",
+    "importInvalidEncoding": "El archivo del catálogo debe ser texto UTF-8 válido.",
+    "importPreviewStaleRefreshed": "El catálogo cambió desde tu vista previa. Revisa la vista previa actualizada abajo antes de importar."
   },
   "Auth": {
     "signInTitle": "Inicia sesión en tu cuenta",

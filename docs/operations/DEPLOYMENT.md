@@ -178,6 +178,42 @@ missing database/public URL/cron/storage values block, and so does a production
 email configuration that cannot deliver (ISS-211); missing optional
 LLM/monitoring values warn.
 
+### Object storage CORS, lifecycle, and CSP (ADR-045)
+
+Browser-direct catalog imports (`POST /api/v1/admin/products/import/upload`)
+POST directly from the admin browser to the private `S3_BUCKET_NAME` bucket
+with a 10-minute presigned POST policy (`1..10_000_000` bytes):
+
+- **Production AWS S3 (POST-compatible object storage):** Apply the CORS rule in
+  `docker/minio/cors.json` (`AllowedMethods: ["POST"]`,
+  `AllowedOrigins: ["https://<production-origin>"]`, `AllowedHeaders: ["*"]`,
+  `ExposeHeaders: ["ETag"]`) and the `imports/` lifecycle rule in
+  `docker/minio/lifecycle.json` (`Days: 1`, `NoncurrentVersionExpiration: 1`,
+  effective ~24–48 hours because S3 rounds to the next midnight UTC and runs
+  asynchronously) **before** deploying the UI; a missing CORS rule fails at
+  browser preflight (`OPTIONS`) before any upload or parse runs. Keep the bucket
+  private (no public read/list) and either unversioned or configured with
+  `NoncurrentVersionExpiration` so deleted/expired imports do not remain as
+  noncurrent versions.
+- **Cloudflare R2 note:** R2 does not support browser HTML-form `POST` uploads
+  (`createPresignedPost`); adding CORS/lifecycle rules does not enable `POST` on
+  R2. Until presigned `PUT` upload support (`#244`) is added, presigned browser
+  uploads `> 4_000_000` bytes require AWS S3 or MinIO.
+- **Local Docker MinIO:** `docker-compose.yml` enables `MINIO_API_CORS_ALLOW_ORIGIN`
+  (`http://localhost:3000,http://127.0.0.1:3000`, because MinIO configures CORS
+  server-wide rather than via `PutBucketCors`) and runs `minio-init` (plus
+  `scripts/storage/init-imports-lifecycle.ts` in CI, preserving existing rules)
+  to apply the `imports/` lifecycle rule (`Days: 1`, effective ~24–48 hours) on
+  `commerce-deliverables`.
+- **CSP:** `src/middleware.ts` passes `S3_ENDPOINT`, `S3_BUCKET_NAME`, and
+  `S3_FORCE_PATH_STYLE` into `buildContentSecurityPolicy` so `connect-src`
+  allows both path-style (`S3_FORCE_PATH_STYLE=true`) and virtual-hosted
+  (`https://<bucket>.<host>`, `S3_FORCE_PATH_STYLE=false`) upload origins.
+- **Fallback:** When storage is unavailable (`503` or upload failure), the wizard
+  falls back to `multipart/form-data` only for files `<= 4_000_000` bytes (under
+  Vercel's ~4.5 MB function limit; multipart does not need CORS). Larger
+  background-tier upload caps are tracked in `#227` and `#240`.
+
 ## 5. GitHub `production` environment
 
 Create the environment and its policy:
