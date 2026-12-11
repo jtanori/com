@@ -45,6 +45,9 @@ export interface ReleaseState {
     baseUrl?: string;
     testedDeploymentId?: string;
     testedSha?: string;
+    requestedDeploymentId?: string;
+    requestedSha?: string;
+    verificationFailed?: boolean;
     allowedHosts?: string[];
   };
   rollback?: {
@@ -74,6 +77,9 @@ export interface ReleaseState {
 }
 
 export function releaseDir(tag: string): string {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$/.test(tag)) {
+    throw new Error("Release tag contains unsupported path characters");
+  }
   const root = process.env.RELEASE_STATE_DIR
     ? path.resolve(process.env.RELEASE_STATE_DIR)
     : path.join(process.cwd(), "reports", "releases");

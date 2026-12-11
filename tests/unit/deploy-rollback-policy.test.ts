@@ -25,6 +25,13 @@ describe("Unit: rollback eligibility (REL2-AC-09)", () => {
     expect(decision.reason).toMatch(/contract/);
   });
 
+  it("requires reconciliation instead of auto rollback when target verification failed", () => {
+    expect(canAutoRollback({ ...base, targetVerificationFailed: true })).toEqual({
+      allowed: false,
+      reason: "production target verification failed; reconcile Vercel state before rollback",
+    });
+  });
+
   it("blocks auto-rollback for a database outage", () => {
     const decision = canAutoRollback({ ...base, readyOk: false });
     expect(decision.allowed).toBe(false);

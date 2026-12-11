@@ -9,6 +9,9 @@
 import fs from "node:fs";
 import { readState, updateState } from "./state";
 
+/** Workflow guard: older release checkouts must not bypass ISS-269 promotion verification. */
+export const ISS_269_PROMOTION_VERIFICATION_VERSION = 1;
+
 export interface VercelProductionTarget {
   id?: string;
   alias?: string[];
@@ -30,7 +33,7 @@ export interface VercelDeployment {
   projectId?: string;
   ref?: string;
   gitSource?: { ref?: string; sha?: string };
-  meta?: { githubCommitSha?: string; [key: string]: unknown };
+  meta?: { githubCommitSha?: string; gitCommitSha?: string; [key: string]: unknown };
   alias?: string[];
 }
 
@@ -40,9 +43,9 @@ export interface CreateDeploymentRequest {
 }
 
 export interface VercelApiClient {
-  getProject(): Promise<VercelProject>;
+  getProject(signal?: AbortSignal): Promise<VercelProject>;
   createDeployment(request: CreateDeploymentRequest): Promise<VercelDeployment>;
-  getDeployment(id: string): Promise<VercelDeployment>;
+  getDeployment(id: string, signal?: AbortSignal): Promise<VercelDeployment>;
   promoteDeployment(id: string): Promise<void>;
   rollbackDeployment(id: string): Promise<void>;
 }
@@ -130,7 +133,33 @@ export function normalizeHost(value: string): string {
 }
 
 export function expectedProductionHosts(...values: Array<string | undefined>): string[] {
-  return [...new Set(values.map((value) => (value ? normalizeHost(value) : "")).filter(Boolean))];
+  const hosts = values.flatMap((value) => {
+    if (value === undefined || value.trim() === "") return [];
+    const candidate = value.includes("://") ? value : `https://${value}`;
+    let parsed: URL;
+    try {
+      parsed = new URL(candidate);
+    } catch {
+      throw new Error(`Invalid configured production URL: ${value}`);
+    }
+    const hostname = parsed.hostname.toLowerCase().replace(/\.$/, "");
+    if (
+      parsed.protocol !== "https:" ||
+      !hostname ||
+      hostname === "localhost" ||
+      hostname.endsWith(".localhost") ||
+      hostname.endsWith(".local") ||
+      parsed.username ||
+      parsed.password ||
+      (parsed.pathname !== "/" && parsed.pathname !== "") ||
+      parsed.search ||
+      parsed.hash
+    ) {
+      throw new Error(`Configured production URL must be a public HTTPS origin: ${value}`);
+    }
+    return [hostname];
+  });
+  return [...new Set(hosts)];
 }
 
 export function activeProductionTarget(project: VercelProject): VercelProductionTarget | null {
@@ -181,8 +210,9 @@ export async function verifySmokeDeploymentTarget(options: {
 export function deploymentCommitSha(deployment: VercelDeployment): string | null {
   const value =
     deployment.gitSource?.sha ??
-    deployment.gitSource?.ref ??
     deployment.meta?.githubCommitSha ??
+    deployment.meta?.gitCommitSha ??
+    deployment.gitSource?.ref ??
     deployment.ref;
   return typeof value === "string" && value.length > 0 ? value.toLowerCase() : null;
 }
@@ -277,12 +307,22 @@ export async function promoteAndVerifyProductionTarget(
   const deadline = now() + timeoutMs;
   let lastReadError: unknown;
   while (now() <= deadline) {
+    const remainingMs = deadline - now();
+    if (remainingMs <= 0) break;
     try {
-      project = await client.getProject();
+      project = await client.getProject(
+        AbortSignal.timeout(Math.max(1, Math.min(30_000, Math.ceil(remainingMs)))),
+      );
       if (project.id !== projectId) {
         throw new Error(`Vercel returned project ${project.id}, expected ${projectId}`);
       }
       target = activeProductionTarget(project);
+      if (now() > deadline) {
+        lastReadError = new Error(
+          "Vercel project read exceeded the promotion verification deadline",
+        );
+        break;
+      }
       if (productionTargetMatches(project, candidateId, requiredHosts)) {
         return {
           deploymentId: candidateId,
@@ -418,7 +458,8 @@ export async function rollbackAndVerifyProductionTarget(
   }
   let rollbackError: unknown;
   const alreadyActive = activeId === targetId;
-  if (!alreadyActive) {
+  const mutationSent = !alreadyActive;
+  if (mutationSent) {
     try {
       await client.rollbackDeployment(targetId);
     } catch (error) {
@@ -434,13 +475,23 @@ export async function rollbackAndVerifyProductionTarget(
   const deadline = now() + timeoutMs;
   let lastReadError: unknown;
   while (now() <= deadline) {
+    const remainingMs = deadline - now();
+    if (remainingMs <= 0) break;
     try {
-      project = await client.getProject();
+      project = await client.getProject(
+        AbortSignal.timeout(Math.max(1, Math.min(30_000, Math.ceil(remainingMs)))),
+      );
       if (project.id !== projectId) {
         throw new Error(`Vercel returned project ${project.id}, expected ${projectId}`);
       }
       const target = activeProductionTarget(project);
       activeId = target?.id ?? null;
+      if (now() > deadline) {
+        lastReadError = new Error(
+          "Vercel project read exceeded the rollback verification deadline",
+        );
+        break;
+      }
       if (productionTargetMatches(project, targetId, hosts)) {
         return {
           deploymentId: targetId,
@@ -455,7 +506,14 @@ export async function rollbackAndVerifyProductionTarget(
       }
       lastReadError = undefined;
     } catch (error) {
-      if (error instanceof Error && error.message.includes("changed to ")) throw error;
+      if (error instanceof Error && error.message.includes("changed to ")) {
+        if (!mutationSent) {
+          throw new VercelRollbackNotAppliedError(
+            `Rollback target was already active and no rollback request was sent (${error.message})`,
+          );
+        }
+        throw error;
+      }
       lastReadError = error;
     }
     if (now() >= deadline) break;
@@ -464,9 +522,11 @@ export async function rollbackAndVerifyProductionTarget(
   const cause =
     rollbackError instanceof Error ? `; rollback response: ${rollbackError.message}` : "";
   const read = lastReadError instanceof Error ? `; last read: ${lastReadError.message}` : "";
-  throw new Error(
-    `Vercel rollback is unverified for ${targetId} (active ${activeId ?? "none"}; required aliases ${hosts.join(", ")})${cause}${read}; no rollback smoke was run`,
-  );
+  const detail = `Vercel rollback is unverified for ${targetId} (active ${activeId ?? "none"}; required aliases ${hosts.join(", ")})${cause}${read}; no rollback smoke was run`;
+  if (!mutationSent) {
+    throw new VercelRollbackNotAppliedError(`${detail}; no rollback request was sent`);
+  }
+  throw new Error(detail);
 }
 
 async function vercel<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
@@ -498,15 +558,19 @@ export function createVercelApiClient(
 ): VercelApiClient {
   const scope = teamId ? `?teamId=${encodeURIComponent(teamId)}` : "";
   return {
-    getProject: () =>
-      vercel<VercelProject>(`/v9/projects/${encodeURIComponent(projectId)}${scope}`, token),
+    getProject: (signal) =>
+      vercel<VercelProject>(`/v9/projects/${encodeURIComponent(projectId)}${scope}`, token, {
+        signal,
+      }),
     createDeployment: (request) =>
       vercel<VercelDeployment>(request.url.replace("https://api.vercel.com", ""), token, {
         method: "POST",
         body: JSON.stringify(request.body),
       }),
-    getDeployment: (id) =>
-      vercel<VercelDeployment>(`/v13/deployments/${encodeURIComponent(id)}${scope}`, token),
+    getDeployment: (id, signal) =>
+      vercel<VercelDeployment>(`/v13/deployments/${encodeURIComponent(id)}${scope}`, token, {
+        signal,
+      }),
     promoteDeployment: async (id) => {
       const request = buildPromoteRequest(projectId, id, teamId);
       await vercel<unknown>(request.url.replace("https://api.vercel.com", ""), token, {
@@ -570,6 +634,11 @@ async function waitUntilReady(
 }
 
 async function main(): Promise<void> {
+  if (process.argv.includes("--rollback")) {
+    throw new Error(
+      "--rollback is disabled; use scripts/deploy/rollback.ts so delivery-claim and compatibility guards run",
+    );
+  }
   const tag = argValue("--tag") ?? process.env.RELEASE_TAG;
   const sha = argValue("--sha") ?? process.env.RELEASE_SHA ?? process.env.GITHUB_SHA;
   if (!tag || !sha) {
@@ -717,6 +786,11 @@ async function main(): Promise<void> {
   ) {
     console.warn(
       `[release:vercel] note: autoAssignCustomDomains changed ${project.autoAssignCustomDomains} -> ${verified.autoAssignCustomDomains} during promotion`,
+    );
+  }
+  if (verified.autoAssignCustomDomains === true) {
+    console.warn(
+      "[release:vercel] autoAssignCustomDomains is enabled; verify Vercel production-branch auto-deploy behavior before the next production push. This workflow does not change the project setting.",
     );
   }
   const output = process.env.GITHUB_OUTPUT;

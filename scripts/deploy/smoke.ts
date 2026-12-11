@@ -12,6 +12,9 @@ import { readMigrationPlan, type MigrationPlan } from "../migrations/plan";
 import { releaseDir, updateState, type SmokeCheckResult } from "./state";
 import { createVercelApiClient, verifySmokeDeploymentTarget } from "./vercel";
 
+/** Workflow guard paired with the deployment-tool version marker. */
+export const ISS_269_SMOKE_VERIFICATION_VERSION = 1;
+
 /** The only contract this repository defers to the app-first contract workflow. */
 export const DEFERRED_BOOKING_CONTRACT = "0021_booking_valid_time_range";
 
@@ -199,8 +202,9 @@ async function main(): Promise<void> {
       const failed = {
         baseUrl,
         allowedHosts: [...allowedHosts],
-        testedDeploymentId,
-        testedSha,
+        requestedDeploymentId: testedDeploymentId,
+        requestedSha: testedSha,
+        verificationFailed: true,
         passed: false,
         checks,
       };
@@ -210,13 +214,17 @@ async function main(): Promise<void> {
         `${JSON.stringify(failed, null, 2)}\n`,
         "utf8",
       );
+      if (process.env.GITHUB_OUTPUT) {
+        fs.appendFileSync(process.env.GITHUB_OUTPUT, "target_verification_failed=true\n", "utf8");
+      }
       updateState(tag, sha, {
         smoke: {
           passed: false,
           checks,
           baseUrl,
-          testedDeploymentId,
-          testedSha,
+          requestedDeploymentId: testedDeploymentId,
+          requestedSha: testedSha,
+          verificationFailed: true,
           allowedHosts: [...allowedHosts],
         },
       });
@@ -347,10 +355,16 @@ async function main(): Promise<void> {
   }
 
   const passed = checks.every((entry) => entry.ok);
+  const verificationFailed = checks.some((entry) =>
+    entry.name === "deployment-target-before-smoke" ||
+    entry.name === "deployment-target-after-smoke"
+      ? !entry.ok
+      : false,
+  );
   fs.mkdirSync(releaseDir(tag), { recursive: true });
   fs.writeFileSync(
     path.join(releaseDir(tag), "smoke.json"),
-    `${JSON.stringify({ baseUrl, allowedHosts: [...allowedHosts], testedDeploymentId, testedSha, passed, checks }, null, 2)}\n`,
+    `${JSON.stringify({ baseUrl, allowedHosts: [...allowedHosts], testedDeploymentId, testedSha, verificationFailed, passed, checks }, null, 2)}\n`,
     "utf8",
   );
   updateState(tag, sha, {
@@ -360,9 +374,15 @@ async function main(): Promise<void> {
       baseUrl,
       testedDeploymentId,
       testedSha,
+      requestedDeploymentId: testedDeploymentId,
+      requestedSha: testedSha,
+      verificationFailed,
       allowedHosts: [...allowedHosts],
     },
   });
+  if (verificationFailed && process.env.GITHUB_OUTPUT) {
+    fs.appendFileSync(process.env.GITHUB_OUTPUT, "target_verification_failed=true\n", "utf8");
+  }
 
   for (const entry of checks) {
     const line = `[${entry.ok ? "PASS" : "FAIL"}] ${entry.name}: ${entry.detail}`;

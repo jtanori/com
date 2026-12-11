@@ -236,6 +236,7 @@ async function main(): Promise<void> {
     readyOk:
       process.env.READY_OK === undefined ? checkOk("ready") : process.env.READY_OK === "true",
     smokeFailed: state.smoke ? !state.smoke.passed : false,
+    targetVerificationFailed: state.smoke?.verificationFailed ?? false,
   };
 
   const decision = auto ? canAutoRollback(context) : canManualRollback(context);
@@ -256,22 +257,42 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const expectedCurrentId = state.deployment?.activeTargetId;
-  if (!expectedCurrentId || state.deployment?.status !== "verified") {
-    throw new Error("Release state has no verified active production target; refusing rollback");
+  const verifiedSnapshot =
+    state.deployment?.status === "verified" && Boolean(state.deployment.activeTargetId);
+  const unverifiedPromotion =
+    !auto && state.deployment?.status === "promotion-unverified" && Boolean(state.deployment.id);
+  const legacyExplicitTarget =
+    !auto &&
+    state.deployment?.status === undefined &&
+    targetArg !== "previous" &&
+    Boolean(state.deployment?.id);
+  const expectedCurrentId = verifiedSnapshot
+    ? state.deployment?.activeTargetId
+    : unverifiedPromotion || legacyExplicitTarget
+      ? state.deployment?.id
+      : undefined;
+  if (!expectedCurrentId) {
+    throw new Error(
+      "Release state has no usable active-target snapshot; unverified or legacy state requires an explicit manual target and live target reconciliation",
+    );
   }
-  const token = process.env.VERCEL_TOKEN;
-  const projectId = process.env.VERCEL_PROJECT_ID;
-  const teamId = process.env.VERCEL_ORG_ID ?? "";
-  if (!token || !projectId) {
-    throw new Error("VERCEL_TOKEN and VERCEL_PROJECT_ID are required");
+  let vercelClient: ReturnType<typeof createVercelApiClient> | undefined;
+  let projectId: string | undefined;
+  let hosts: string[] = [];
+  if (!dryRun) {
+    const token = process.env.VERCEL_TOKEN;
+    projectId = process.env.VERCEL_PROJECT_ID;
+    const teamId = process.env.VERCEL_ORG_ID ?? "";
+    if (!token || !projectId) {
+      throw new Error("VERCEL_TOKEN and VERCEL_PROJECT_ID are required");
+    }
+    hosts = expectedProductionHosts(
+      process.env.APP_URL ?? process.env.PROD_APP_URL,
+      process.env.NEXT_PUBLIC_APP_URL ?? process.env.PROD_NEXT_PUBLIC_APP_URL,
+    );
+    if (!hosts.length) throw new Error("A production hostname is required to verify rollback");
+    vercelClient = createVercelApiClient(projectId, teamId, token);
   }
-  const hosts = expectedProductionHosts(
-    process.env.APP_URL ?? process.env.PROD_APP_URL,
-    process.env.NEXT_PUBLIC_APP_URL ?? process.env.PROD_NEXT_PUBLIC_APP_URL,
-  );
-  if (!hosts.length) throw new Error("A production hostname is required to verify rollback");
-  const vercelClient = createVercelApiClient(projectId, teamId, token);
 
   const fence = await openDeliveryClaimFence();
   let freezeTouched = false;
@@ -297,6 +318,9 @@ async function main(): Promise<void> {
     if (dryRun) {
       console.log(`[release:rollback] dry-run: would promote ${targetId}`);
       return;
+    }
+    if (!vercelClient || !projectId) {
+      throw new Error("Vercel client configuration is required for a real rollback");
     }
 
     // Freeze new claims on the still-serving build before promotion. The lock
@@ -351,6 +375,11 @@ async function main(): Promise<void> {
     }
 
     await fence.setFreeze({ ...freeze, status: "promoted" });
+    if (verified.autoAssignCustomDomains === true) {
+      console.warn(
+        "[release:rollback] autoAssignCustomDomains is enabled; verify Vercel production-branch auto-deploy behavior before the next production push. This workflow does not change the project setting.",
+      );
+    }
     updateState(tag, sha, {
       rollback: {
         attempted: true,

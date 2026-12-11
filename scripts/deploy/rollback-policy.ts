@@ -4,6 +4,7 @@ export interface RollbackContext {
   healthOk: boolean;
   readyOk: boolean;
   smokeFailed: boolean;
+  targetVerificationFailed?: boolean;
 }
 
 export interface RollbackDecision {
@@ -16,6 +17,12 @@ export interface RollbackDecision {
  * release whose smoke failed while the database stayed healthy (ISS-128 §H).
  */
 export function canAutoRollback(context: RollbackContext): RollbackDecision {
+  if (context.targetVerificationFailed) {
+    return {
+      allowed: false,
+      reason: "production target verification failed; reconcile Vercel state before rollback",
+    };
+  }
   if (context.contractApplied) {
     return { allowed: false, reason: "contract migration applied; restore from backup" };
   }

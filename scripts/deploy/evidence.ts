@@ -33,6 +33,11 @@ function main(): void {
   fs.writeFileSync(jsonPath, `${JSON.stringify(state, null, 2)}\n`, "utf8");
 
   const checks = state.smoke?.checks ?? [];
+  const smokeSummary = !state.smoke
+    ? "not run"
+    : state.smoke.verificationFailed
+      ? `not run: target verification failed for requested ${state.smoke.requestedDeploymentId ?? state.smoke.testedDeploymentId ?? "unknown deployment"} (${state.smoke.requestedSha ?? state.smoke.testedSha ?? "SHA unknown"}) at ${state.smoke.baseUrl ?? "URL unknown"}`
+      : `${state.smoke.passed ? "passed" : "failed"} against ${state.smoke.testedDeploymentId ?? "unverified deployment"} (${state.smoke.testedSha ?? "SHA unknown"}) at ${state.smoke.baseUrl ?? "URL unknown"}; allowed hosts ${state.smoke.allowedHosts?.join(", ") ?? "not recorded"}`;
   const lines = [
     `# Release ${state.tag}`,
     "",
@@ -53,7 +58,7 @@ function main(): void {
     `- **Verified production aliases**: ${state.deployment?.verifiedAliases?.join(", ") ?? "not verified"}`,
     `- **Expected production hosts**: ${state.deployment?.expectedHosts?.join(", ") ?? "not recorded"}`,
     `- **autoAssignCustomDomains**: ${state.deployment?.autoAssignCustomDomainsBefore ?? "unknown"} -> ${state.deployment?.autoAssignCustomDomainsAfter ?? "unknown"}`,
-    `- **Smoke**: ${state.smoke ? `${state.smoke.passed ? "passed" : "failed"} against ${state.smoke.testedDeploymentId ?? "unverified deployment"} (${state.smoke.testedSha ?? "SHA unknown"}) at ${state.smoke.baseUrl ?? "URL unknown"}; allowed hosts ${state.smoke.allowedHosts?.join(", ") ?? "not recorded"}` : "not run"}`,
+    `- **Smoke**: ${smokeSummary}`,
     `- **Rollback**: ${state.rollback ? `${state.rollback.status} ${state.rollback.target ?? ""} (${state.rollback.testedSha ?? "SHA unknown"})${state.rollback.verifiedAliases ? `; aliases ${state.rollback.verifiedAliases.join(", ")}` : ""}` : "none"}`,
     `- **N-1**: ${
       state.n1

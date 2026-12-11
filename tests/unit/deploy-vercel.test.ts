@@ -3,6 +3,7 @@ import {
   buildCreateDeploymentRequest,
   buildRollbackRequest,
   evaluateDeploymentState,
+  expectedProductionHosts,
   assertDeploymentIdentity,
   VercelApiError,
   VercelRollbackNotAppliedError,
@@ -30,6 +31,16 @@ describe("Unit: Vercel exact-SHA deploy requests (REL2-AC-07)", () => {
       target: "production",
       gitSource: { type: "github", repoId: 456, ref: "abc123" },
     });
+  });
+
+  it("requires every configured production URL to be a valid HTTPS origin", () => {
+    expect(expectedProductionHosts("https://shop.example.com", undefined)).toEqual([
+      "shop.example.com",
+    ]);
+    expect(() => expectedProductionHosts("https://shop.example.com", "https://")).toThrow(
+      /Invalid configured production URL/,
+    );
+    expect(() => expectedProductionHosts("http://shop.example.com")).toThrow(/public HTTPS origin/);
   });
 
   it("fails when the project has no Git link", () => {
@@ -64,6 +75,13 @@ describe("Unit: Vercel exact-SHA deploy requests (REL2-AC-07)", () => {
     expect(() =>
       assertDeploymentIdentity({ ...deployment, gitSource: {} }, "prj_123", "abc123"),
     ).toThrow(/does not expose its Git SHA/);
+    expect(() =>
+      assertDeploymentIdentity(
+        { ...deployment, gitSource: { ref: "main" }, meta: { gitCommitSha: "abc123" } },
+        "prj_123",
+        "abc123",
+      ),
+    ).not.toThrow();
   });
 
   it("builds the rollback request with the team scope", () => {
@@ -204,6 +222,31 @@ describe("Unit: Vercel production promotion verification (ISS-269)", () => {
       }),
     ).rejects.toThrow(/drifted before promotion/);
     expect(promote).not.toHaveBeenCalled();
+  });
+
+  it("rejects a matching read that completes after the verification deadline", async () => {
+    let now = 0;
+    let reads = 0;
+    const client = apiClient({
+      getProject: vi.fn(async () => {
+        reads += 1;
+        if (reads === 1) return previousProject;
+        now = 6;
+        return candidateProject;
+      }),
+    });
+    await expect(
+      promoteAndVerifyProductionTarget({
+        client,
+        projectId: "prj_123",
+        candidateId: "dpl_candidate",
+        previousId: "dpl_previous",
+        expectedHosts: ["shop.example.com"],
+        timeoutMs: 5,
+        now: () => now,
+        sleep: async () => {},
+      }),
+    ).rejects.toThrow(/promotion is unverified/);
   });
 
   it("stops polling if another actor replaces the target during alias propagation", async () => {
@@ -373,6 +416,44 @@ describe("Unit: Vercel rollback target and alias verification (ISS-269)", () => 
     });
     expect(result.deploymentId).toBe("dpl_previous");
     expect(rollback).toHaveBeenCalledTimes(1);
+  });
+
+  it("restores the no-mutation path when the requested rollback target is already active but aliases are missing", async () => {
+    const targetWithoutAlias: VercelProject = {
+      ...previousProject,
+      targets: { production: { id: "dpl_previous", alias: [] } },
+    };
+    const deployment = {
+      id: "dpl_previous",
+      url: "previous.vercel.app",
+      readyState: "READY",
+      target: "production",
+      projectId: "prj_123",
+      gitSource: { sha: "abc123" },
+    };
+    const rollback = vi.fn();
+    const client = apiClient({
+      getProject: vi.fn(async () => targetWithoutAlias),
+      getDeployment: vi.fn(async () => deployment),
+      rollbackDeployment: rollback,
+    });
+    let now = 0;
+    await expect(
+      rollbackAndVerifyProductionTarget({
+        client,
+        projectId: "prj_123",
+        targetId: "dpl_previous",
+        expectedCurrentId: "dpl_candidate",
+        expectedHosts: ["shop.example.com"],
+        timeoutMs: 2,
+        pollMs: 1,
+        now: () => now,
+        sleep: async (ms) => {
+          now += ms;
+        },
+      }),
+    ).rejects.toBeInstanceOf(VercelRollbackNotAppliedError);
+    expect(rollback).not.toHaveBeenCalled();
   });
 
   it("classifies a definite rollback rejection as not applied", async () => {
