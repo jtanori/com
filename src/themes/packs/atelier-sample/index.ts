@@ -2,6 +2,7 @@ import React from "react";
 import type { ThemePack } from "../../pack-loader";
 import type { HeroSlotProps, ProductCardSlotProps } from "../../slot-contracts";
 import { warmEditorialTheme } from "../../presets";
+import { formatMoney } from "@/lib/money";
 
 const AtelierHero = (props: HeroSlotProps) => {
   return React.createElement(
@@ -66,7 +67,7 @@ const AtelierProductCard = (props: ProductCardSlotProps) => {
       React.createElement(
         "span",
         { className: "text-sm font-semibold text-brand-primary font-mono" },
-        `$${(props.priceInCents / 100).toFixed(2)} ${props.currency.toUpperCase()}`
+        props.currency ? formatMoney(props.priceInCents, props.currency, "en-US") : "Price unavailable"
       ),
       props.onAddToCart &&
         React.createElement(

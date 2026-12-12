@@ -16,6 +16,8 @@ import type { PaymentProviderName } from "@/modules/payments/types";
 import { siteUrl } from "@/modules/seo/site-url";
 import { createCheckoutSession } from "@/modules/checkout/service";
 import { requireCheckoutConsent } from "@/modules/compliance/consent";
+import { DomainError } from "@/infrastructure/errors/domain-error";
+import { InsufficientStockError } from "@/modules/inventory/types";
 import {
   ORDER_PROOF_COOKIE,
   appendProofCookie,
@@ -64,11 +66,21 @@ export async function addToCartAction(formData: FormData) {
   }
 
   const sessionId = await getOrCreateSessionId();
-  const cartId = await cartService.getOrCreateGuestCart(sessionId);
 
-  await cartService.addItem(cartId, { variantId, quantity, selectedOptions });
+  try {
+    await cartService.addItemForGuestSession(sessionId, { variantId, quantity, selectedOptions });
+  } catch (error) {
+    if (error instanceof DomainError) {
+      return { ok: false as const, code: error.code };
+    }
+    if (error instanceof InsufficientStockError) {
+      return { ok: false as const, code: "insufficient_stock" };
+    }
+    throw error;
+  }
   revalidatePath("/[locale]/cart", "page");
   revalidatePath("/[locale]", "layout");
+  return { ok: true as const };
 }
 
 export async function updateCartItemAction(formData: FormData) {
@@ -89,6 +101,16 @@ export async function removeCartItemAction(formData: FormData) {
 
   await cartService.removeItem(cartId, itemId);
   revalidatePath("/[locale]/cart", "page");
+}
+
+/** Recovery path for a legacy cart whose line currencies cannot be totaled. */
+export async function clearCartAction() {
+  const sessionId = await getOrCreateSessionId();
+  const cartId = await cartService.getOrCreateGuestCart(sessionId);
+  await cartService.clearCart(cartId);
+  revalidatePath("/[locale]/cart", "page");
+  revalidatePath("/[locale]/checkout", "page");
+  revalidatePath("/[locale]", "layout");
 }
 
 function resolveCheckoutProvider(formData: FormData): PaymentProviderName {

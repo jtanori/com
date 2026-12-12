@@ -14,6 +14,7 @@ import {
 } from "@/modules/payments/checkout";
 import {
   PaymentProviderError,
+  providerSupportsCurrency,
   type PaymentOrderInput,
   type PaymentProviderName,
   type PaymentSessionResult,
@@ -26,7 +27,7 @@ import {
   resolveCheckoutConsent,
 } from "@/modules/compliance/consent";
 import { readLegalBundle } from "@/modules/compliance/repository";
-import { shippingForSubtotal } from "@/config/policy";
+import { StoreCurrencySchema } from "@/modules/store-currency/types";
 
 /** Fresh order attempts allowed for one submit after cancelled replays. */
 const MAX_CHECKOUT_ATTEMPTS = 3;
@@ -100,8 +101,17 @@ export async function createCheckoutSession(
     throw new DomainError("not_found", "Cart is empty or not found.");
   }
 
-  const shippingInCents = shippingForSubtotal(cart.subtotalInCents);
+  const cartCurrency = StoreCurrencySchema.safeParse(cart.currency);
+  if (!cartCurrency.success) {
+    throw new DomainError("currency_unconfigured", "The cart has no validated store currency.");
+  }
   const provider = resolveProvider(input.paymentProvider);
+  if (!providerSupportsCurrency(provider, cartCurrency.data)) {
+    throw new DomainError(
+      "provider_currency_unsupported",
+      `${provider} does not support ${cartCurrency.data}.`,
+    );
+  }
   const providerConfigured = paymentService.isConfigured(provider);
   const baseKey = stableCheckoutIdempotencyKey(
     input.cartId,
@@ -119,8 +129,8 @@ export async function createCheckoutSession(
     guestEmail: input.guestEmail,
     shippingAddress,
     billingAddress,
-    // Server-side policy — never client input.
-    shippingInCents,
+    // The order transaction resolves shipping from the locked per-currency
+    // profile; neither browser nor headless callers can choose an amount.
     taxRateBps: CHECKOUT_TAX_RATE_BPS,
     // Clearing is deferred until a payment session exists (or the deterministic
     // unconfigured flow completes), keeping definitive failures retryable.
@@ -190,6 +200,17 @@ export async function createCheckoutSession(
   }
 
   const shipping = fullOrder.addresses.find((address) => address.type === "shipping");
+  const paymentItems: NonNullable<PaymentOrderInput["items"]> = fullOrder.items.map((item) => ({
+    title: item.productTitle,
+    unitPriceInCents: item.unitPriceInCents,
+    quantity: item.quantity,
+  }));
+  if (order.shippingInCents > 0) {
+    paymentItems.push({ title: "Shipping", unitPriceInCents: order.shippingInCents, quantity: 1 });
+  }
+  if (order.taxInCents > 0) {
+    paymentItems.push({ title: "Tax", unitPriceInCents: order.taxInCents, quantity: 1 });
+  }
   const paymentOrder: PaymentOrderInput = {
     id: order.id,
     orderNumber: order.orderNumber,
@@ -197,11 +218,7 @@ export async function createCheckoutSession(
     currency: order.currency,
     customerEmail: order.guestEmail ?? null,
     customerName: shipping?.fullName ?? null,
-    items: fullOrder.items.map((item) => ({
-      title: item.productTitle,
-      unitPriceInCents: item.unitPriceInCents,
-      quantity: item.quantity,
-    })),
+    items: paymentItems,
     successUrl: `${input.baseUrl}/${input.locale}/orders/${order.orderNumber}?placed=1`,
     cancelUrl: `${input.baseUrl}/${input.locale}/checkout`,
   };

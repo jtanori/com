@@ -17,12 +17,13 @@ export const CheckoutInputSchema = z.object({
   idempotencyKey: z.string().min(10).max(255),
   shippingAddress: AddressSchema,
   billingAddress: AddressSchema,
-  /** Internal server-resolved snapshot. Public checkout requires it upstream. */
+  /** Internal server-resolved consent snapshot. Public checkout requires it upstream. */
   consent: z.object({
     privacyVersion: z.string().min(1).max(255),
     termsVersion: z.string().min(1).max(255),
     consentAcceptedAt: z.date(),
   }).optional(),
+  /** Legacy field accepted for old internal callers; OrderService recomputes from the locked store profile. */
   shippingInCents: z.number().int().nonnegative().default(0),
   taxRateBps: z.number().int().nonnegative().default(0),
   /**

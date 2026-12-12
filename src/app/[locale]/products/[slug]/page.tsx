@@ -81,7 +81,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
     title: product.title,
     description: product.description ?? "",
     priceInCents: firstVariant?.priceInCents ?? 0,
-    currency: firstVariant?.currency ?? "USD",
+    currency: firstVariant?.currency ?? null,
     productType: product.productType as PdpSlotProps["product"]["productType"],
     images: images.map((image) => ({
       url: productImageUrl(product.id, image.id, image.url),
@@ -109,6 +109,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
         variantName={variant.name}
         productTitle={product.title}
         priceInCents={variant.priceInCents}
+        currency={variant.currency}
         sku={variant.sku}
       />
     );
@@ -190,7 +191,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
             title: product.title,
             description: product.description ?? "",
             priceInCents: firstVariant?.priceInCents ?? 0,
-            currency: firstVariant?.currency ?? "USD",
+            currency: firstVariant?.currency ?? null,
             productType: product.productType ?? undefined,
           },
           variants: enrichedVariants.map((variant) => ({

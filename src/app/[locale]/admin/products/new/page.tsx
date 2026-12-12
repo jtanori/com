@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/modules/auth/service";
 import { can } from "@/modules/auth/permissions";
 import { db } from "@/infrastructure/db/client";
 import { categories } from "@/infrastructure/db/schema";
+import { getStoreCurrencyProfile } from "@/modules/store-currency/service";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -24,9 +25,11 @@ export default async function NewProductPage({ params, searchParams }: NewProduc
   const { error, success } = await searchParams;
   const user = await getCurrentUser();
   if (!user || !can(user.role, "catalog:manage")) redirect(`/${locale}/login`);
-  const categoryRows = await db
-    .select({ id: categories.id, name: categories.name })
-    .from(categories);
+  const [categoryRows, currencyProfile] = await Promise.all([
+    db.select({ id: categories.id, name: categories.name }).from(categories),
+    getStoreCurrencyProfile(),
+  ]);
+  const defaultCurrency = currencyProfile?.currency ?? "";
   const t = await getTranslations({ locale, namespace: "Admin" });
 
   return (
@@ -46,6 +49,19 @@ export default async function NewProductPage({ params, searchParams }: NewProduc
       {error === "duplicate_slug" && (
         <Alert tone="danger" live="assertive" className="mt-4">
           {t("createDuplicate")}
+        </Alert>
+      )}
+      {(error === "currency_unconfigured" || !defaultCurrency) && (
+        <Alert tone="warning" className="mt-4" data-testid="product-currency-unconfigured">
+          <p>{t("currencyProfileRequired")}</p>
+          <a className="mt-2 inline-block font-semibold underline" href={`/${locale}/admin/settings/currency`}>
+            {t("openCurrencySettings")}
+          </a>
+        </Alert>
+      )}
+      {error === "currency_mismatch" && (
+        <Alert tone="danger" live="assertive" className="mt-4">
+          {t("productCurrencyMismatch")}
         </Alert>
       )}
 
@@ -128,9 +144,18 @@ export default async function NewProductPage({ params, searchParams }: NewProduc
             />
           </Field>
           <Field htmlFor="productCurrency" label={t("productCurrency")}>
-            <Select id="productCurrency" name="productCurrency">
-              <option value="USD">USD</option>
-              <option value="MXN">MXN</option>
+            <Select
+              id="productCurrency"
+              name="productCurrency"
+              required
+              defaultValue={defaultCurrency}
+              disabled={!defaultCurrency}
+            >
+              {!defaultCurrency ? (
+                <option value="">{t("currencyProfileRequiredShort")}</option>
+              ) : (
+                <option value={defaultCurrency}>{defaultCurrency}</option>
+              )}
             </Select>
           </Field>
           <Field htmlFor="productInitialStock" label={t("productInitialStock")}>
@@ -144,7 +169,7 @@ export default async function NewProductPage({ params, searchParams }: NewProduc
           </Field>
         </div>
 
-        <Button type="submit" className="w-full">
+        <Button type="submit" className="w-full" disabled={!defaultCurrency}>
           {t("createProductButton")}
         </Button>
       </form>

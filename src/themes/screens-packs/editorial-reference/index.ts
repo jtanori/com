@@ -1,6 +1,7 @@
 import React from "react";
 import type { CommerceScreensPack } from "../../screen-registry";
 import type { LandingScreenProps, CatalogScreenProps } from "../../screen-contracts";
+import { formatMoney } from "@/lib/money";
 
 const EditorialLandingScreen = (props: LandingScreenProps) => {
   return React.createElement(
@@ -17,7 +18,7 @@ const EditorialLandingScreen = (props: LandingScreenProps) => {
           props.featuredProducts.map((p) =>
             React.createElement("div", { key: p.id, className: "p-4 rounded-xl border border-border-default/50 bg-surface-card" },
               React.createElement("p", { className: "font-serif font-medium text-lg" }, p.title),
-              React.createElement("p", { className: "text-sm text-brand-primary font-mono mt-1" }, `$${(p.priceInCents / 100).toFixed(2)} ${p.currency}`)
+              React.createElement("p", { className: "text-sm text-brand-primary font-mono mt-1" }, p.currency ? formatMoney(p.priceInCents, p.currency, props.locale) : "Price unavailable")
             )
           )
         )
@@ -37,7 +38,7 @@ const EditorialCatalogScreen = (props: CatalogScreenProps) => {
       props.products.map((p) =>
         React.createElement("div", { key: p.id, className: "p-4 rounded-xl border border-border-default/50 bg-surface-card" },
           React.createElement("p", { className: "font-serif font-medium text-lg" }, p.title),
-          React.createElement("p", { className: "text-sm text-brand-primary font-mono mt-1" }, `$${(p.priceInCents / 100).toFixed(2)} ${p.currency}`)
+          React.createElement("p", { className: "text-sm text-brand-primary font-mono mt-1" }, p.currency ? formatMoney(p.priceInCents, p.currency, props.locale) : "Price unavailable")
         )
       )
     )

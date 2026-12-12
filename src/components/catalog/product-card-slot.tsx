@@ -16,7 +16,7 @@ export function ProductCardSlotFallback(props: ProductCardSlotProps) {
   const locale = (params?.locale as string) || "en";
   const t = useTranslations("Catalog");
   const availableStock = props.availableStock ?? 0;
-  const onSale = isOnSale(props.priceInCents, props.compareAtPriceInCents);
+  const onSale = Boolean(props.currency) && isOnSale(props.priceInCents, props.compareAtPriceInCents);
 
   return (
     <Link
@@ -38,13 +38,15 @@ export function ProductCardSlotFallback(props: ProductCardSlotProps) {
                 {t("sale")}
               </span>
             )}
-            {onSale && props.compareAtPriceInCents != null && (
+            {onSale && props.compareAtPriceInCents != null && props.currency && (
               <span className="block text-xs text-zinc-400 line-through">
                 {formatMoney(props.compareAtPriceInCents, props.currency as CurrencyCode, locale)}
               </span>
             )}
             <span className="block text-sm font-bold text-zinc-900">
-              {formatMoney(props.priceInCents, props.currency as CurrencyCode, locale)}
+              {props.currency
+                ? formatMoney(props.priceInCents, props.currency as CurrencyCode, locale)
+                : t("priceUnavailable")}
             </span>
           </div>
         </div>

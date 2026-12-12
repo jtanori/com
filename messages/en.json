@@ -127,7 +127,8 @@
     "pageOutOfRangeTitle": "That page is past the end of the results",
     "pageOutOfRangeHint": "Only {total} products match these filters, so page {page} has nothing to show.",
     "backToFirstPage": "Back to the first page",
-    "recoveryToFirstPage": "Back to the first page of results"
+    "recoveryToFirstPage": "Back to the first page of results",
+    "priceUnavailable": "Price unavailable"
   },
   "Cart": {
     "title": "Shopping Cart",
@@ -147,7 +148,14 @@
     "viewFullCart": "View Full Cart",
     "update": "Update quantity",
     "emptyHint": "Nothing here yet. Every product you add appears in this basket, and it stays with you while you browse.",
-    "browseCatalog": "Browse the catalog"
+    "browseCatalog": "Browse the catalog",
+    "currencyMismatch": "This cart contains prices that cannot be combined in the configured store currency. Clear the cart and add compatible items again.",
+    "currencyProfileRequired": "Store currency is not configured. Add-to-cart and checkout are unavailable until an owner reconciles the currency.",
+    "shippingPolicyUnavailable": "Shipping is not configured for the store currency. Checkout remains unavailable until the owner sets a shipping policy.",
+    "subtotalUnavailable": "Subtotal unavailable",
+    "dismissCartError": "Dismiss message",
+    "clearIncompatibleCart": "Clear this cart",
+    "providerCurrencyUnsupported": "This payment provider cannot process the store currency. Choose a supported payment option or contact the store owner."
   },
   "Checkout": {
     "title": "Checkout",
@@ -171,7 +179,11 @@
     "demoConsent": "Demo checkout: these documents are drafts. Acceptance is recorded as demo-only, not reviewed live consent.",
     "readTerms": "Read Terms and Conditions",
     "readPrivacy": "Read Privacy Notice",
-    "orderSubtotal": "Order Subtotal:"
+    "orderSubtotal": "Order Subtotal:",
+    "currencyProfileRequired": "Store currency is not configured. An owner must reconcile it before checkout.",
+    "currencyMismatch": "This cart contains prices in a different currency from the store. Clear the incompatible cart before continuing.",
+    "shippingUnavailable": "Shipping is not configured for this store currency. Checkout is unavailable until the owner adds a shipping policy.",
+    "providerCurrencyUnsupported": "The configured payment provider does not support this store currency. Checkout is unavailable until the owner configures a supported provider."
   },
   "Admin": {
     "pagination": "Pagination",
@@ -698,7 +710,36 @@
     "importInvalidFilename": "Choose a .csv, .tsv, .json, .ndjson, or .jsonl file with a valid name.",
     "importInvalidContentType": "This file content type is not supported for catalog import.",
     "importInvalidEncoding": "The catalog file must be valid UTF-8 text.",
-    "importPreviewStaleRefreshed": "The catalog changed since your preview. Review the updated preview below before importing."
+    "importPreviewStaleRefreshed": "The catalog changed since your preview. Review the updated preview below before importing.",
+    "currencySettingsTitle": "Store currency & shipping",
+    "currencySettingsDescription": "Configure one authoritative store currency and separate shipping rules for each supported currency.",
+    "currencySettingsSaved": "Currency and shipping settings saved.",
+    "currencySettingsInvalid": "Choose a supported currency and enter valid non-negative integer shipping amounts.",
+    "currencySettingsForbidden": "Only an owner can change store currency settings.",
+    "currencySettingsFailed": "Could not save currency settings. Refresh the page and try again.",
+    "currencyProfileMissing": "The currency profile row is missing. Run the database migrations before continuing.",
+    "currencyProfileRequired": "Choose a store currency before product prices, carts, or checkout can be used. Existing amounts are never inferred from locale or database defaults.",
+    "currencyProfileRequiredShort": "Configure store currency first",
+    "openCurrencySettings": "Open currency settings",
+    "productCurrencyMismatch": "A product variant currency does not match the configured store currency. Review the stored price before changing it.",
+    "storeCurrencySection": "Store currency",
+    "storeCurrencyHelp": "Currency is independent of locale and customer address. No exchange-rate conversion is performed.",
+    "currencyConfirmationHint": "Changing the store currency never converts stored prices. Review and reprice existing variants first.",
+    "currencyLockedMessage": "Store currency is locked after the store goes live; shipping policies remain editable.",
+    "currencyLockedAt": "Locked on {date}.",
+    "currencyLockedError": "Store currency is locked after go-live. Shipping policies may still be edited.",
+    "currencyConflictError": "Store currency settings changed, or price confirmation is missing. Refresh, review the current values, and try again.",
+    "confirmExistingPrices": "I reviewed existing product prices and confirm they are already expressed in the selected currency. No conversion will be applied.",
+    "chooseCurrency": "Choose a currency",
+    "shippingPoliciesTitle": "Shipping policies",
+    "shippingPoliciesHelp": "Set a separate free-shipping threshold and standard charge for each currency. Leave both values blank to keep a policy unchanged; use the clear control to remove it.",
+    "currencyPolicyHeading": "Shipping amounts ({currency})",
+    "shippingPolicyUnset": "No shipping policy is configured. Checkout in this currency stays blocked until one is set.",
+    "freeThresholdInCents": "Free-shipping threshold (minor units)",
+    "standardShippingInCents": "Standard shipping charge (minor units)",
+    "shippingMinorUnitHint": "Enter integer cents or centavos. These amounts apply only to this currency.",
+    "clearShippingPolicy": "Clear the {currency} shipping policy",
+    "saveCurrencySettings": "Save currency settings"
   },
   "Auth": {
     "signInTitle": "Sign in to your account",

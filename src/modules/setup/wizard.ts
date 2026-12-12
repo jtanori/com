@@ -19,7 +19,7 @@
  */
 import "server-only";
 import { desc, eq } from "drizzle-orm";
-import { db, type Database } from "@/infrastructure/db/client";
+import { db, type Database, type DrizzleTx } from "@/infrastructure/db/client";
 import { adminAuditLog } from "@/infrastructure/db/schema";
 import { countActiveOwners } from "@/modules/authorization/owner-governance";
 import { LEGAL_DISCLAIMER } from "@/config/legal-disclaimer";
@@ -28,6 +28,7 @@ import { readComplianceReport } from "@/modules/compliance/repository";
 import { legalSettings } from "@/infrastructure/db/schema";
 import { ADMIN_SETTINGS } from "@/modules/settings/registry";
 import { getResolvedSettings } from "@/modules/settings/service";
+import { lockStoreCurrencyForGoLive } from "@/modules/store-currency/service";
 
 /** Audit actions this wizard owns. Not reused anywhere else. */
 export const SETUP_AUDIT = {
@@ -311,7 +312,7 @@ export async function recordWentLive(
     /** True when the operator accepted despite warnings. */
     acknowledgedWarnings: boolean;
   },
-  database: Database = db,
+  database: Database | DrizzleTx = db,
 ): Promise<void> {
   await database.insert(adminAuditLog).values({
     actorUserId: input.actorUserId,
@@ -368,34 +369,40 @@ export async function goLive(
 ): Promise<{ warnings: string[] }> {
   const state = await readSetupState(database);
 
-  // Re-read rather than trusting the caller's revision: the wizard page may
-  // have been open while someone else edited settings in another tab.
-  const [settings] = await database
-    .select({ revision: legalSettings.revision, jurisdictionPacks: legalSettings.jurisdictionPacks })
-    .from(legalSettings)
-    .where(eq(legalSettings.id, 1))
-    .limit(1);
+  await database.transaction(async (tx) => {
+    // Profile lock and legal go-live commit together. An unknown legacy profile
+    // blocks the transition; no database default or product price is inferred.
+    await lockStoreCurrencyForGoLive(input.actor, tx);
 
-  await saveLegalJurisdiction(
-    input.actor,
-    {
-      expectedRevision: settings?.revision ?? 1,
-      complianceMode: "live",
-      jurisdictionPacks: (settings?.jurisdictionPacks ?? []).filter(
-        (pack): pack is "mx" => pack === "mx",
-      ),
-    },
-    database,
-  );
+    // Re-read rather than trusting the caller's revision: the wizard page may
+    // have been open while someone else edited settings in another tab.
+    const [settings] = await tx
+      .select({ revision: legalSettings.revision, jurisdictionPacks: legalSettings.jurisdictionPacks })
+      .from(legalSettings)
+      .where(eq(legalSettings.id, 1))
+      .limit(1);
 
-  await recordWentLive(
-    {
-      actorUserId: input.actorUserId,
-      warnings: state.warnings,
-      acknowledgedWarnings: state.warnings.length > 0,
-    },
-    database,
-  );
+    await saveLegalJurisdiction(
+      input.actor,
+      {
+        expectedRevision: settings?.revision ?? 1,
+        complianceMode: "live",
+        jurisdictionPacks: (settings?.jurisdictionPacks ?? []).filter(
+          (pack): pack is "mx" => pack === "mx",
+        ),
+      },
+      tx,
+    );
+
+    await recordWentLive(
+      {
+        actorUserId: input.actorUserId,
+        warnings: state.warnings,
+        acknowledgedWarnings: state.warnings.length > 0,
+      },
+      tx,
+    );
+  });
 
   return { warnings: state.warnings };
 }

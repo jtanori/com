@@ -25,6 +25,8 @@ import { CookieBanner } from "@/components/consent/cookie-banner";
 import { CookiePreferencesModal } from "@/components/consent/preferences-modal";
 import { getCurrentUser } from "@/modules/auth/service";
 import { createLogger } from "@/infrastructure/logging/logger";
+import { configuredShippingPolicy, getStoreCurrencyProfile } from "@/modules/store-currency/service";
+import { StoreCurrencySchema, type ShippingPolicy, type StoreCurrency } from "@/modules/store-currency/types";
 
 const logger = createLogger("theme");
 
@@ -80,7 +82,9 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
   // header is cosmetic, the page is not. See ADR-043.
   const statusRoute = (await headers()).get("x-status-route") === "1";
 
-  let user = null;
+  let user: Awaited<ReturnType<typeof getCurrentUser>> = null;
+  let storeCurrency: StoreCurrency | null = null;
+  let shippingPolicy: ShippingPolicy | null = null;
   let legalIdentity: ReturnType<typeof resolveLegalIdentity>;
   let statutory: ReturnType<typeof statutoryIdentityState>;
   if (statusRoute) {
@@ -91,9 +95,20 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
     legalIdentity = resolveLegalIdentity(null, {}, "live");
     statutory = { visible: true, unavailable: true, identity: legalIdentity };
   } else {
-    user = await getCurrentUser();
-    legalIdentity = await getLegalIdentity(locale);
-    statutory = statutoryIdentityState(await getLegalBundle(locale));
+    const [currentUser, identity, legalBundle, currencyProfile] = await Promise.all([
+      getCurrentUser(),
+      getLegalIdentity(locale),
+      getLegalBundle(locale),
+      getStoreCurrencyProfile(),
+    ]);
+    user = currentUser;
+    legalIdentity = identity;
+    statutory = statutoryIdentityState(legalBundle);
+    const parsedCurrency = StoreCurrencySchema.safeParse(currencyProfile?.currency);
+    if (parsedCurrency.success) {
+      storeCurrency = parsedCurrency.data;
+      shippingPolicy = configuredShippingPolicy(currencyProfile, parsedCurrency.data);
+    }
   }
   const tLegal = await getTranslations({ locale, namespace: "Legal" });
 
@@ -116,8 +131,12 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
             defaultDensity={themeSettings.density}
           >
             <CookieConsentProvider>
-              <CartProvider>
-                <StoreSlot name="PromoBar" fallback={PromoBar} slotProps={{}} />
+              <CartProvider storeCurrency={storeCurrency} shippingPolicy={shippingPolicy}>
+                <StoreSlot
+                  name="PromoBar"
+                  fallback={PromoBar}
+                  slotProps={{ currency: storeCurrency, shippingPolicy }}
+                />
                 <StoreSlot
                   name="Header"
                   fallback={HeaderFallback}

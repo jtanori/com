@@ -6,10 +6,18 @@ import { formatMoney } from "@/modules/pricing/calculator";
 import { CurrencyCode } from "@/modules/pricing/types";
 import { removeCartItemAction, updateCartItemAction } from "@/app/actions/commerce";
 import { CartEmptyState } from "@/components/cart/cart-empty-state";
+import { Alert } from "@/components/ui/alert";
+import { clearCartAction } from "@/app/actions/commerce";
+import { DomainError } from "@/infrastructure/errors/domain-error";
 
 export const dynamic = "force-dynamic";
 
-export default async function CartPage() {
+export default async function CartPage({
+  searchParams = Promise.resolve({}),
+}: {
+  searchParams?: Promise<{ error?: string }>;
+} = {}) {
+  const { error } = await searchParams;
   const t = await getTranslations("Cart");
   // `CartEmptyState` renders plain `next/link` hrefs (it takes explicit
   // destinations so the drawer can stay locale-agnostic), so the locale has to
@@ -18,18 +26,57 @@ export default async function CartPage() {
   const cookieStore = await cookies();
   const sessionId = cookieStore.get("commerce_guest_session")?.value;
 
-  const cart = sessionId
-    ? await cartService.getCart(await cartService.getOrCreateGuestCart(sessionId))
-    : null;
+  let cart: Awaited<ReturnType<typeof cartService.getCart>> = null;
+  let cartErrorCode = error ?? null;
+  if (sessionId) {
+    try {
+      cart = await cartService.getCart(await cartService.getOrCreateGuestCart(sessionId));
+    } catch (cause) {
+      if (cause instanceof DomainError && ["currency_unconfigured", "currency_mismatch"].includes(cause.code)) {
+        cartErrorCode = cause.code;
+      } else {
+        throw cause;
+      }
+    }
+  }
   const items = cart?.items ?? [];
+  const messageKey =
+    cartErrorCode === "currency_unconfigured"
+      ? "currencyProfileRequired"
+      : cartErrorCode === "shipping_unconfigured"
+        ? "shippingPolicyUnavailable"
+        : cartErrorCode === "provider_currency_unsupported"
+          ? "providerCurrencyUnsupported"
+          : cartErrorCode === "currency_mismatch"
+            ? "currencyMismatch"
+            : null;
 
-  if (items.length === 0) {
+  if (cartErrorCode === "currency_unconfigured" || cartErrorCode === "currency_mismatch") {
+    return (
+      <div className="mx-auto max-w-3xl space-y-6 py-12">
+        <h1 className="text-3xl font-extrabold text-slate-900">{t("title")}</h1>
+        <Alert tone="danger" live="assertive" data-testid="cart-currency-error">
+          {t(messageKey ?? "currencyMismatch")}
+        </Alert>
+        {sessionId && (
+          <form action={clearCartAction}>
+            <button type="submit" className="rounded-xl bg-sky-600 px-5 py-3 text-sm font-semibold text-white">
+              {t("clearIncompatibleCart")}
+            </button>
+          </form>
+        )}
+      </div>
+    );
+  }
+
+  if (!cart || items.length === 0) {
     // State 3 — empty cart. The header stays (the page is still "Shopping Cart")
     // so the region is a complete page rather than a bare message, and the
     // summary/checkout CTA are gone: an empty basket has nothing to total.
     return (
       <div className="max-w-2xl mx-auto space-y-6 py-12">
         <h1 className="text-3xl font-extrabold text-slate-900">{t("title")}</h1>
+        {messageKey && <Alert tone="warning" live="assertive">{t(messageKey)}</Alert>}
         <CartEmptyState
           title={t("empty")}
           description={t("emptyHint")}
@@ -45,6 +92,7 @@ export default async function CartPage() {
   return (
     <div className="max-w-4xl mx-auto space-y-8">
       <h1 className="text-3xl font-extrabold text-slate-900">{t("title")}</h1>
+      {messageKey && <Alert tone="warning" live="assertive">{t(messageKey)}</Alert>}
 
       <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm divide-y divide-slate-100">
         {items.map((item) => (
@@ -114,7 +162,7 @@ export default async function CartPage() {
         <div>
           <span className="text-sm text-slate-600">{t("subtotal")}:</span>
           <div className="text-2xl font-extrabold text-slate-900">
-            {formatMoney(cart?.subtotalInCents ?? 0, (cart?.currency ?? "USD") as CurrencyCode)}
+            {formatMoney(cart.subtotalInCents, cart.currency as CurrencyCode)}
           </div>
         </div>
 

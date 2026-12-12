@@ -127,7 +127,8 @@
     "pageOutOfRangeTitle": "Esa página está más allá del final de los resultados",
     "pageOutOfRangeHint": "Solo {total} productos coinciden con estos filtros, así que la página {page} no tiene nada que mostrar.",
     "backToFirstPage": "Volver a la primera página",
-    "recoveryToFirstPage": "Volver a la primera página de resultados"
+    "recoveryToFirstPage": "Volver a la primera página de resultados",
+    "priceUnavailable": "Precio no disponible"
   },
   "Cart": {
     "title": "Carrito de Compras",
@@ -147,7 +148,14 @@
     "viewFullCart": "Ver Carrito",
     "update": "Actualizar cantidad",
     "emptyHint": "Aún no hay nada aquí. Cada producto que agregues aparece en este carrito y se conserva mientras navegas.",
-    "browseCatalog": "Ver el catálogo"
+    "browseCatalog": "Ver el catálogo",
+    "currencyMismatch": "Este carrito contiene precios que no se pueden combinar en la moneda configurada. Borra el carrito y agrega artículos compatibles.",
+    "currencyProfileRequired": "La moneda de la tienda no está configurada. No se puede agregar al carrito ni pagar hasta que el propietario la reconcilie.",
+    "shippingPolicyUnavailable": "No hay envío configurado para la moneda de la tienda. El pago seguirá bloqueado hasta que el propietario agregue una regla.",
+    "subtotalUnavailable": "Subtotal no disponible",
+    "dismissCartError": "Descartar mensaje",
+    "clearIncompatibleCart": "Vaciar este carrito",
+    "providerCurrencyUnsupported": "Este proveedor de pagos no admite la moneda de la tienda. Elige otra opción compatible o contacta al propietario."
   },
   "Checkout": {
     "title": "Finalizar Compra",
@@ -171,7 +179,11 @@
     "demoConsent": "Checkout de demostración: los documentos son borradores. La aceptación se registra solo como demo, no como consentimiento de una política live revisada.",
     "readTerms": "Leer Términos y Condiciones",
     "readPrivacy": "Leer Aviso de Privacidad",
-    "orderSubtotal": "Subtotal del pedido:"
+    "orderSubtotal": "Subtotal del pedido:",
+    "currencyProfileRequired": "La moneda de la tienda no está configurada. El propietario debe reconciliarla antes de pagar.",
+    "currencyMismatch": "Este carrito contiene precios en una moneda diferente a la de la tienda. Vacía el carrito incompatible para continuar.",
+    "shippingUnavailable": "No hay envío configurado para esta moneda. El pago no estará disponible hasta que el propietario agregue una política.",
+    "providerCurrencyUnsupported": "El proveedor de pagos configurado no admite esta moneda. El propietario debe configurar un proveedor compatible."
   },
   "Admin": {
     "pagination": "Paginación",
@@ -698,7 +710,36 @@
     "importInvalidFilename": "Elige un archivo .csv, .tsv, .json, .ndjson o .jsonl con un nombre válido.",
     "importInvalidContentType": "El tipo de contenido de este archivo no es compatible con la importación de catálogo.",
     "importInvalidEncoding": "El archivo del catálogo debe ser texto UTF-8 válido.",
-    "importPreviewStaleRefreshed": "El catálogo cambió desde tu vista previa. Revisa la vista previa actualizada abajo antes de importar."
+    "importPreviewStaleRefreshed": "El catálogo cambió desde tu vista previa. Revisa la vista previa actualizada abajo antes de importar.",
+    "currencySettingsTitle": "Moneda y envíos de la tienda",
+    "currencySettingsDescription": "Configura una moneda autoritativa para la tienda y reglas de envío independientes para cada moneda admitida.",
+    "currencySettingsSaved": "Se guardaron la moneda y las reglas de envío.",
+    "currencySettingsInvalid": "Elige una moneda admitida e ingresa montos de envío enteros y no negativos.",
+    "currencySettingsForbidden": "Solo el propietario puede cambiar la configuración de moneda.",
+    "currencySettingsFailed": "No se pudo guardar la configuración de moneda. Actualiza la página e inténtalo de nuevo.",
+    "currencyProfileMissing": "Falta el registro del perfil de moneda. Ejecuta las migraciones de base de datos antes de continuar.",
+    "currencyProfileRequired": "Configura la moneda de la tienda antes de usar precios, carritos o el pago. Los montos existentes nunca se deducen del idioma ni de los valores predeterminados de la base de datos.",
+    "currencyProfileRequiredShort": "Configura primero la moneda de la tienda",
+    "openCurrencySettings": "Abrir configuración de moneda",
+    "productCurrencyMismatch": "La moneda de una variante no coincide con la moneda configurada para la tienda. Revisa el precio almacenado antes de cambiarlo.",
+    "storeCurrencySection": "Moneda de la tienda",
+    "storeCurrencyHelp": "La moneda es independiente del idioma y de la dirección del cliente. No se realiza conversión de divisas.",
+    "currencyConfirmationHint": "Cambiar la moneda de la tienda no convierte los precios almacenados. Revisa y vuelve a fijar los precios de las variantes existentes primero.",
+    "currencyLockedMessage": "La moneda de la tienda queda bloqueada cuando la tienda entra en producción; las reglas de envío siguen siendo editables.",
+    "currencyLockedAt": "Bloqueada el {date}.",
+    "currencyLockedError": "La moneda de la tienda está bloqueada desde que se publicó. Aún puedes editar las reglas de envío.",
+    "currencyConflictError": "La configuración cambió o falta confirmar los precios existentes. Actualiza la página, revisa los valores actuales e inténtalo de nuevo.",
+    "confirmExistingPrices": "Revisé los precios existentes y confirmo que ya están expresados en la moneda seleccionada. No se aplicará ninguna conversión.",
+    "chooseCurrency": "Elige una moneda",
+    "shippingPoliciesTitle": "Reglas de envío",
+    "shippingPoliciesHelp": "Configura un umbral de envío gratis y un cargo estándar independientes para cada moneda. Deja ambos valores vacíos para conservar una regla; usa la opción de borrar para quitarla.",
+    "currencyPolicyHeading": "Montos de envío ({currency})",
+    "shippingPolicyUnset": "No hay una regla de envío configurada. El pago en esta moneda seguirá bloqueado hasta que se agregue una.",
+    "freeThresholdInCents": "Umbral de envío gratis (unidades menores)",
+    "standardShippingInCents": "Cargo de envío estándar (unidades menores)",
+    "shippingMinorUnitHint": "Ingresa centavos como número entero. Estos montos solo aplican a esta moneda.",
+    "clearShippingPolicy": "Borrar la regla de envío de {currency}",
+    "saveCurrencySettings": "Guardar configuración de moneda"
   },
   "Auth": {
     "signInTitle": "Inicia sesión en tu cuenta",

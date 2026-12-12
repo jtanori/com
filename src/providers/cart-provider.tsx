@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useState, useCallback, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { addToCartAction, updateCartItemAction, removeCartItemAction } from "@/app/actions/commerce";
+import type { ShippingPolicy } from "@/modules/store-currency/types";
 import { stableSelectionsKey } from "@/modules/catalog/customizations";
 import type { SelectedOptionsInput } from "@/modules/catalog/types";
 
@@ -21,6 +22,8 @@ export interface CartItem {
   sku: string;
   unitPriceInCents: number;
   quantity: number;
+  /** Currency is display-only here; the server resolves and validates the actual variant. */
+  currency: string;
   /** Option-id -> reference selections sent to the server action (ISS-115). */
   selectedOptions?: SelectedOptionsInput;
   /** Display-only summaries resolved on the PDP from server definitions. */
@@ -36,6 +39,7 @@ export interface AddCartItemInput {
   sku: string;
   unitPriceInCents: number;
   quantity: number;
+  currency: string;
   selectedOptions?: SelectedOptionsInput;
   optionSummaries?: CartItemOptionSummary[];
   optionsDeltaInCents?: number;
@@ -45,6 +49,11 @@ interface CartContextType {
   items: CartItem[];
   itemCount: number;
   subtotalInCents: number;
+  currency: string | null;
+  currencyMismatch: boolean;
+  shippingPolicy: ShippingPolicy | null;
+  cartErrorCode: string | null;
+  clearCartError: () => void;
   isCartDrawerOpen: boolean;
   isUpdating: boolean;
   drawerReturnFocusRef: React.MutableRefObject<HTMLElement | null>;
@@ -59,11 +68,20 @@ interface CartContextType {
 const CartContext = createContext<CartContextType | undefined>(undefined);
 const STORAGE_KEY = "commerce_drawer_cart_v1";
 
-export function CartProvider({ children }: { children: React.ReactNode }) {
+export function CartProvider({
+  children,
+  storeCurrency,
+  shippingPolicy,
+}: {
+  children: React.ReactNode;
+  storeCurrency: string | null;
+  shippingPolicy: ShippingPolicy | null;
+}) {
   const router = useRouter();
   const [isCartDrawerOpen, setIsCartDrawerOpen] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
   const [items, setItems] = useState<CartItem[]>([]);
+  const [cartErrorCode, setCartErrorCode] = useState<string | null>(null);
   const drawerReturnFocusRef = React.useRef<HTMLElement | null>(null);
 
   const captureDrawerReturnFocus = useCallback(() => {
@@ -111,7 +129,22 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         "selectedOptions",
         JSON.stringify(input.selectedOptions ?? {})
       );
-      await addToCartAction(formData);
+      const actionResult = await addToCartAction(formData);
+      if (!actionResult.ok) {
+        setCartErrorCode(actionResult.code);
+        setIsCartDrawerOpen(true);
+        router.refresh();
+        return;
+      }
+      if (!storeCurrency || input.currency !== storeCurrency) {
+        // A stale server-rendered product must not be locally relabeled after a
+        // profile change. The action itself already validated the persisted cart.
+        setCartErrorCode("currency_mismatch");
+        setIsCartDrawerOpen(true);
+        router.refresh();
+        return;
+      }
+      setCartErrorCode(null);
 
       // Drawer lines merge on variant + identical customization selections
       // (ISS-115), mirroring the server-side cart line rules.
@@ -139,6 +172,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
             sku: input.sku,
             unitPriceInCents: input.unitPriceInCents,
             quantity: input.quantity,
+            currency: input.currency,
             selectedOptions: input.selectedOptions ?? {},
             optionSummaries: input.optionSummaries ?? [],
             optionsDeltaInCents: input.optionsDeltaInCents ?? 0,
@@ -192,18 +226,27 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const clearCart = useCallback(() => {
     setItems([]);
+    setCartErrorCode(null);
     try {
       sessionStorage.removeItem(STORAGE_KEY);
     } catch {
       // Ignore storage errors
     }
   }, []);
+  const clearCartError = useCallback(() => setCartErrorCode(null), []);
 
   const itemCount = items.reduce((sum, item) => sum + item.quantity, 0);
-  const subtotalInCents = items.reduce(
-    (sum, item) => sum + (item.unitPriceInCents + (item.optionsDeltaInCents ?? 0)) * item.quantity,
-    0
-  );
+  const currencies = new Set(items.map((item) => item.currency).filter(Boolean));
+  const currencyMismatch =
+    items.length > 0 &&
+    (!storeCurrency || items.some((item) => !item.currency || item.currency !== storeCurrency) || currencies.size !== 1);
+  const currency = storeCurrency;
+  const subtotalInCents = currencyMismatch
+    ? 0
+    : items.reduce(
+        (sum, item) => sum + (item.unitPriceInCents + (item.optionsDeltaInCents ?? 0)) * item.quantity,
+        0,
+      );
 
   return (
     <CartContext.Provider
@@ -211,6 +254,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         items,
         itemCount,
         subtotalInCents,
+        currency,
+        currencyMismatch,
+        shippingPolicy,
+        cartErrorCode,
+        clearCartError,
         isCartDrawerOpen,
         isUpdating,
         drawerReturnFocusRef,

@@ -28,6 +28,13 @@ export async function runSeeds(): Promise<void> {
   });
 
   try {
+    const currencyProfiles = await sql`SELECT currency FROM store_currency_settings WHERE id = 1`;
+    const storeCurrency = currencyProfiles[0]?.currency;
+    if (storeCurrency !== "USD" && storeCurrency !== "MXN") {
+      throw new Error("Configure the store currency before seeding price data.");
+    }
+
+    console.log(`[db:seed] seeding demo prices in ${storeCurrency}...`);
     console.log("[db:seed] seeding initial users...");
     const adminPasswordHash = await hashPassword("AdminSecret123!");
     const ownerPasswordHash = await hashPassword("OwnerPassword123!");
@@ -71,9 +78,9 @@ export async function runSeeds(): Promise<void> {
     await sql`
       INSERT INTO product_variants (id, product_id, sku, name, price_in_cents, currency)
       VALUES
-        (${IDS.varHoodieS}, ${IDS.prodHoodie}, 'HOODIE-S', 'Small', 5900, 'USD'),
-        (${IDS.varHoodieM}, ${IDS.prodHoodie}, 'HOODIE-M', 'Medium', 5900, 'USD'),
-        (${IDS.varHoodieL}, ${IDS.prodHoodie}, 'HOODIE-L', 'Large', 5900, 'USD')
+        (${IDS.varHoodieS}, ${IDS.prodHoodie}, 'HOODIE-S', 'Small', 5900, ${storeCurrency}),
+        (${IDS.varHoodieM}, ${IDS.prodHoodie}, 'HOODIE-M', 'Medium', 5900, ${storeCurrency}),
+        (${IDS.varHoodieL}, ${IDS.prodHoodie}, 'HOODIE-L', 'Large', 5900, ${storeCurrency})
       ON CONFLICT (sku) DO NOTHING;
     `;
 

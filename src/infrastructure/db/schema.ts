@@ -74,6 +74,44 @@ export const appSettings = pgTable("app_settings", {
 });
 
 /**
+ * Store-wide currency and denomination-specific shipping policy. The row is a
+ * singleton so checkout can lock it in the same transaction as order creation.
+ * `currency` stays nullable for legacy installs whose intended currency cannot
+ * be established from historical USD defaults or product data.
+ */
+export const storeCurrencySettings = pgTable(
+  "store_currency_settings",
+  {
+    id: integer("id").primaryKey().default(1),
+    currency: varchar("currency", { length: 3 }).$type<"USD" | "MXN" | null>(),
+    currencyLockedAt: timestamp("currency_locked_at", { withTimezone: true }),
+    shippingPolicies: jsonb("shipping_policies")
+      .$type<Record<string, { freeThresholdInCents: number; standardInCents: number }>>()
+      .notNull()
+      .default({}),
+    revision: integer("revision").notNull().default(1),
+    updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check("store_currency_settings_singleton", sql`${table.id} = 1`),
+    check(
+      "store_currency_settings_currency_check",
+      sql`${table.currency} is null or ${table.currency} in ('USD', 'MXN')`,
+    ),
+    check(
+      "store_currency_settings_locked_currency_check",
+      sql`${table.currencyLockedAt} is null or ${table.currency} is not null`,
+    ),
+    check("store_currency_settings_revision_positive", sql`${table.revision} > 0`),
+    check(
+      "store_currency_settings_shipping_object",
+      sql`jsonb_typeof(${table.shippingPolicies}) = 'object'`,
+    ),
+  ],
+);
+
+/**
  * Administrative audit trail (ISS-124). No update/delete action is exposed.
  * Contract migration 0013 adds non-superuser mutation guards; the actor FK may
  * still be nulled by user deletion. Owners/superusers can bypass these guards,
@@ -285,7 +323,7 @@ export const productVariants = pgTable(
     sku: varchar("sku", { length: 100 }).notNull().unique(),
     name: varchar("name", { length: 255 }).notNull(),
     priceInCents: integer("price_in_cents").notNull(),
-    currency: varchar("currency", { length: 3 }).notNull().default("USD"),
+    currency: varchar("currency", { length: 3 }).notNull(),
     // Sale pricing (ISS-113): display-only "was" price. Checkout and providers
     // always charge `priceInCents`; this column never feeds money movement.
     compareAtPriceInCents: integer("compare_at_price_in_cents"),
@@ -387,7 +425,9 @@ export const carts = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }),
     guestSessionId: varchar("guest_session_id", { length: 255 }),
-    currency: varchar("currency", { length: 3 }).notNull().default("USD"),
+    // Historical cart currency labels are not authoritative: older carts may
+    // have inherited the USD DB default even when their variants did not.
+    currency: varchar("currency", { length: 3 }).$type<string | null>(),
     ...timestamps,
   },
   (table) => [
@@ -437,7 +477,7 @@ export const orders = pgTable(
     }),
     guestEmail: varchar("guest_email", { length: 255 }),
     status: varchar("status", { length: 50 }).notNull().default("pending_payment"),
-    currency: varchar("currency", { length: 3 }).notNull().default("USD"),
+    currency: varchar("currency", { length: 3 }).notNull(),
     subtotalInCents: integer("subtotal_in_cents").notNull(),
     taxInCents: integer("tax_in_cents").notNull().default(0),
     shippingInCents: integer("shipping_in_cents").notNull().default(0),

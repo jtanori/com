@@ -7,6 +7,7 @@ import { useParams } from "next/navigation";
 import { useCart } from "@/providers/cart-provider";
 import { formatMoney } from "@/modules/pricing/calculator";
 import { freeShippingProgress } from "@/config/policy";
+import type { CurrencyCode } from "@/modules/pricing/types";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { CartEmptyState } from "@/components/cart/cart-empty-state";
@@ -20,6 +21,11 @@ export function CartDrawer() {
     closeCartDrawer,
     items,
     subtotalInCents,
+    currency,
+    currencyMismatch,
+    shippingPolicy,
+    cartErrorCode,
+    clearCartError,
     updateItem,
     removeItem,
     drawerReturnFocusRef,
@@ -44,7 +50,9 @@ export function CartDrawer() {
     };
   }, [isCartDrawerOpen, drawerReturnFocusRef]);
 
-  const { amountLeftInCents, percent: progressPercent } = freeShippingProgress(subtotalInCents);
+  const progress = freeShippingProgress(subtotalInCents, shippingPolicy);
+  const checkoutDisabled =
+    currencyMismatch || !currency || !shippingPolicy || items.length === 0 || Boolean(cartErrorCode);
 
   if (!isCartDrawerOpen) return null;
 
@@ -85,26 +93,50 @@ export function CartDrawer() {
             </IconButton>
           </div>
 
-          {/* Free Shipping Bar */}
+          {/* Currency-keyed shipping progress; never show another denomination's threshold. */}
           <div className="border-b border-border-subtle bg-surface-muted px-6 py-3">
-            <div className="flex justify-between text-xs font-medium text-fg-default">
-              <span>{t("freeShipping")}</span>
-              <span>
-                {amountLeftInCents > 0
-                  ? `${formatMoney(amountLeftInCents, "USD", locale)} ${t("away")}`
-                  : t("unlockedFreeShipping")}
-              </span>
-            </div>
-            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-pill bg-surface-hover">
-              <div
-                className="h-full rounded-pill bg-status-success transition-all duration-300"
-                style={{ width: `${progressPercent}%` }}
-              />
-            </div>
+            {progress && currency && !currencyMismatch ? (
+              <>
+                <div className="flex justify-between text-xs font-medium text-fg-default">
+                  <span>{t("freeShipping")}</span>
+                  <span>
+                    {progress.amountLeftInCents > 0
+                      ? `${formatMoney(progress.amountLeftInCents, currency as CurrencyCode, locale)} ${t("away")}`
+                      : t("unlockedFreeShipping")}
+                  </span>
+                </div>
+                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-pill bg-surface-hover">
+                  <div
+                    className="h-full rounded-pill bg-status-success transition-all duration-300"
+                    style={{ width: `${progress.percent}%` }}
+                  />
+                </div>
+              </>
+            ) : (
+              <p className="text-xs text-fg-muted">
+                {currencyMismatch ? t("currencyMismatch") : t("shippingPolicyUnavailable")}
+              </p>
+            )}
           </div>
 
           {/* Items */}
           <div className="flex-1 overflow-y-auto px-6 py-4">
+            {(currencyMismatch || cartErrorCode) && (
+              <div className="mb-4 rounded-control border border-status-error-border bg-status-error-bg p-3 text-sm text-status-error-fg" role="alert" data-testid="cart-currency-error">
+                <p>
+                  {cartErrorCode === "currency_unconfigured"
+                    ? t("currencyProfileRequired")
+                    : cartErrorCode === "shipping_unconfigured"
+                      ? t("shippingPolicyUnavailable")
+                      : t("currencyMismatch")}
+                </p>
+                {cartErrorCode && (
+                  <button type="button" className="mt-1 font-semibold underline" onClick={clearCartError}>
+                    {t("dismissCartError")}
+                  </button>
+                )}
+              </div>
+            )}
             {items.length === 0 ? (
               // State 3 (drawer variant): the same shared region as `/cart`, so
               // the two surfaces cannot describe an empty basket differently.
@@ -132,11 +164,13 @@ export function CartDrawer() {
                       <div className="flex justify-between text-sm font-semibold text-fg-default">
                         <h3>{item.title}</h3>
                         <p className="ml-4">
-                          {formatMoney(
-                            (item.unitPriceInCents + (item.optionsDeltaInCents ?? 0)) * item.quantity,
-                            "USD",
-                            locale
-                          )}
+                          {item.currency
+                            ? formatMoney(
+                                (item.unitPriceInCents + (item.optionsDeltaInCents ?? 0)) * item.quantity,
+                                item.currency as CurrencyCode,
+                                locale,
+                              )
+                            : t("subtotalUnavailable")}
                         </p>
                       </div>
                       <p className="mt-0.5 text-xs text-fg-muted">{item.variantName}</p>
@@ -149,9 +183,9 @@ export function CartDrawer() {
                               className="text-xs text-fg-muted"
                             >
                               {option.name}: {option.label}
-                              {option.priceDeltaInCents > 0 && (
+                              {option.priceDeltaInCents > 0 && item.currency && (
                                 <span className="ml-1 font-semibold text-status-success">
-                                  +{formatMoney(option.priceDeltaInCents, "USD", locale)}
+                                  +{formatMoney(option.priceDeltaInCents, item.currency as CurrencyCode, locale)}
                                 </span>
                               )}
                             </p>
@@ -201,7 +235,11 @@ export function CartDrawer() {
           <div className="border-t border-border-subtle px-6 py-4 bg-surface-muted">
             <div className="flex justify-between text-base font-bold text-fg-default">
               <p>{t("subtotal")}</p>
-              <p>{formatMoney(subtotalInCents, "USD", locale)}</p>
+              <p>
+                {currencyMismatch || !currency
+                  ? t("subtotalUnavailable")
+                  : formatMoney(subtotalInCents, currency as CurrencyCode, locale)}
+              </p>
             </div>
             <p className="mt-1 text-xs text-fg-muted">{t("shippingTaxes")}</p>
             <div className="mt-4 grid grid-cols-2 gap-3">
@@ -210,11 +248,17 @@ export function CartDrawer() {
                   {t("viewFullCart")}
                 </Link>
               </Button>
-              <Button asChild variant="primary" className="w-full">
-                <Link href={`/${locale}/checkout`} onClick={closeCartDrawer}>
+              {checkoutDisabled ? (
+                <Button type="button" variant="primary" className="w-full" disabled>
                   {t("checkout")}
-                </Link>
-              </Button>
+                </Button>
+              ) : (
+                <Button asChild variant="primary" className="w-full">
+                  <Link href={`/${locale}/checkout`} onClick={closeCartDrawer}>
+                    {t("checkout")}
+                  </Link>
+                </Button>
+              )}
             </div>
           </div>
         </div>

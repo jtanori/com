@@ -145,7 +145,9 @@ export default async function HomePage({ params }: HomePageProps) {
                   {product.title}
                 </h3>
                 <span className="text-sm font-semibold text-fg-default">
-                  {formatMoney(product.priceInCents, product.currency as CurrencyCode, locale)}
+                  {product.currency
+                    ? formatMoney(product.priceInCents, product.currency as CurrencyCode, locale)
+                    : tCatalog("priceUnavailable")}
                 </span>
               </div>
               <p className="mt-1 line-clamp-2 text-xs text-fg-muted">{product.description}</p>

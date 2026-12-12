@@ -171,9 +171,9 @@ export function PdpBuyBox({
                         />
                         <span>
                           {firstValue.value}
-                          {firstValue.priceDeltaInCents > 0 ? (
+                          {firstValue.priceDeltaInCents > 0 && selectedVariant ? (
                             <span className="ms-1 text-xs font-semibold text-status-success">
-                              +{formatMoney(firstValue.priceDeltaInCents, selectedVariant?.currency as CurrencyCode, locale)}
+                              +{formatMoney(firstValue.priceDeltaInCents, selectedVariant.currency as CurrencyCode, locale)}
                             </span>
                           ) : null}
                         </span>
@@ -190,7 +190,7 @@ export function PdpBuyBox({
                         <option value="">{t("choosePlaceholder")}</option>
                         {option.values.map((value) => (
                           <option key={value.id} value={value.id}>
-                            {value.value}{value.priceDeltaInCents > 0 ? ` (+${formatMoney(value.priceDeltaInCents, selectedVariant?.currency as CurrencyCode, locale)})` : ""}
+                            {value.value}{value.priceDeltaInCents > 0 && selectedVariant ? ` (+${formatMoney(value.priceDeltaInCents, selectedVariant.currency as CurrencyCode, locale)})` : ""}
                           </option>
                         ))}
                       </select>

@@ -1,8 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ user: vi.fn(), query: vi.fn() }));
+const mocks = vi.hoisted(() => ({ user: vi.fn(), query: vi.fn(), currencyProfile: vi.fn() }));
 vi.mock("@/modules/auth/service", () => ({ getCurrentUser: mocks.user }));
+vi.mock("@/modules/store-currency/service", () => ({ getStoreCurrencyProfile: mocks.currencyProfile }));
 vi.mock("@/infrastructure/db/client", () => ({ db: { select: () => ({ from: mocks.query }) } }));
 vi.mock("@/app/actions/admin", () => ({ createProductAction: vi.fn() }));
 vi.mock("next-intl/server", () => ({ getTranslations: async () => (key: string) => key }));
@@ -17,6 +18,7 @@ const params = Promise.resolve({ locale: "en" });
 beforeEach(() => {
   mocks.user.mockReset();
   mocks.query.mockReset();
+  mocks.currencyProfile.mockReset();
 });
 
 describe("product-create route", () => {
@@ -30,6 +32,7 @@ describe("product-create route", () => {
   it("renders original and new labelled fields and validation feedback", async () => {
     mocks.user.mockResolvedValue({ role: "admin" });
     mocks.query.mockResolvedValue([{ id: "category-id", name: "Category" }]);
+    mocks.currencyProfile.mockResolvedValue({ currency: "USD" });
     const html = renderToStaticMarkup(
       await NewProductPage({ params, searchParams: Promise.resolve({ error: "invalid_input" }) }),
     );

@@ -125,9 +125,9 @@ describe("RLS policy enforcement on a non-owner runtime role", () => {
       (${collaborator}, 'collab@rls.test', 'collaborator')`;
 
     // One owned row per user in each table, with children.
-    await seed`INSERT INTO orders (id, user_id, order_number, subtotal_in_cents, total_in_cents) VALUES
-      (${starOfA.order}, ${userA}, 'RLS-ORD-A', 100, 100),
-      (${starOfB.order}, ${userB}, 'RLS-ORD-B', 200, 200)`;
+    await seed`INSERT INTO orders (id, user_id, order_number, currency, subtotal_in_cents, total_in_cents) VALUES
+      (${starOfA.order}, ${userA}, 'RLS-ORD-A', 'USD', 100, 100),
+      (${starOfB.order}, ${userB}, 'RLS-ORD-B', 'USD', 200, 200)`;
     await seed`INSERT INTO order_items (order_id, product_title, variant_name, sku, unit_price_in_cents, quantity, total_price_in_cents)
       SELECT id, 'item', 'v', 'SKU-A', 100, 1, 100 FROM orders WHERE order_number = 'RLS-ORD-A'
       UNION ALL
@@ -145,8 +145,8 @@ describe("RLS policy enforcement on a non-owner runtime role", () => {
     );
     const variant = first(
       await seed<{ id: string }[]>`
-      INSERT INTO product_variants (product_id, sku, name, price_in_cents)
-      VALUES (${product.id}, ${`SKU-${randomUUID().slice(0, 8)}`}, 'v', 100)
+      INSERT INTO product_variants (product_id, sku, name, price_in_cents, currency)
+      VALUES (${product.id}, ${`SKU-${randomUUID().slice(0, 8)}`}, 'v', 100, 'USD')
       RETURNING id`,
     );
     variantId = variant.id;
@@ -744,8 +744,8 @@ describe("RLS policy enforcement on a non-owner runtime role", () => {
         asUser(
           userA,
           (tx) =>
-            tx`INSERT INTO orders (user_id, order_number, subtotal_in_cents, total_in_cents)
-             VALUES (${userB}, ${`RLS-FORGED-${randomUUID()}`}, 1, 1)`,
+            tx`INSERT INTO orders (user_id, order_number, currency, subtotal_in_cents, total_in_cents)
+             VALUES (${userB}, ${`RLS-FORGED-${randomUUID()}`}, 'USD', 1, 1)`,
         ),
       ).rejects.toThrow(/row-level security|policy/i);
     });

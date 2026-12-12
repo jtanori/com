@@ -1,8 +1,5 @@
 import { z } from "zod";
-import {
-  SelectedOptionsInputSchema,
-  type ResolvedSelectedOption,
-} from "../catalog/types";
+import { SelectedOptionsInputSchema, type ResolvedSelectedOption } from "../catalog/types";
 
 export const AddToCartSchema = z.object({
   variantId: z.string().uuid(),
@@ -16,6 +13,7 @@ export const AddToCartSchema = z.object({
 });
 
 export type AddToCartInput = z.input<typeof AddToCartSchema>;
+export type ParsedAddToCartInput = z.output<typeof AddToCartSchema>;
 
 export interface CartItemDetail {
   id: string;
@@ -43,5 +41,6 @@ export interface CartSummary {
   items: CartItemDetail[];
   itemCount: number;
   subtotalInCents: number;
-  currency: string;
+  /** Null only for an empty cart while store currency is unconfigured. */
+  currency: string | null;
 }

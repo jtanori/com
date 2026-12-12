@@ -4,9 +4,16 @@ import { ConektaAdapter } from "../../src/modules/payments/conekta";
 import {
   paymentService,
   upsertPaymentRecord,
+  validateWebhookOrderSnapshot,
   type PaymentStore,
 } from "../../src/modules/payments/service";
-import { PaymentProviderError, type PaymentOrderInput } from "../../src/modules/payments/types";
+import {
+  PaymentProviderError,
+  WebhookValidationError,
+  providerSupportsCurrency,
+  validatePaymentOrder,
+  type PaymentOrderInput,
+} from "../../src/modules/payments/types";
 import {
   CheckoutPaymentError,
   nextOrderAttemptKey,
@@ -292,6 +299,93 @@ describe("Outbound payment session creation", () => {
 
     expect(result.status).toBe("created");
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends an explicit MXN denomination to Stripe regardless of the order locale", async () => {
+    vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_mxn");
+    fetchMock.mockResolvedValue(
+      jsonResponse({ id: "cs_mxn", amount_total: 5900, currency: "mxn" }),
+    );
+    const order = { ...stripeOrder, currency: "MXN" };
+
+    const result = await stripe.createPaymentSession(order, "idem_stripe_mxn");
+    const form = new URLSearchParams(String(firstFetchCall().init.body));
+
+    expect(form.get("line_items[0][price_data][currency]")).toBe("mxn");
+    expect(result).toMatchObject({ currency: "MXN", amountInCents: 5900 });
+  });
+
+  it("rejects Conekta USD before any outbound request", async () => {
+    await expect(
+      paymentService.createPaymentSession("conekta", stripeOrder, "idem_conekta_usd"),
+    ).rejects.toMatchObject({ code: "unsupported_currency" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { missing: "amount", body: { id: "cs_missing_amount", currency: "usd" } },
+    { missing: "currency", body: { id: "cs_missing_currency", amount_total: 5900 } },
+  ])("does not infer a missing Stripe response $missing from the requested order", async ({ body }) => {
+    vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_missing_response_value");
+    fetchMock.mockResolvedValue(jsonResponse(body));
+
+    await expect(
+      stripe.createPaymentSession(stripeOrder, "idem_stripe_missing_response"),
+    ).rejects.toMatchObject({ code: "invalid_response" });
+  });
+
+  it("rejects a provider response that changes the order currency", async () => {
+    vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_response_mismatch");
+    fetchMock.mockResolvedValue(
+      jsonResponse({ id: "cs_wrong_currency", amount_total: 5900, currency: "mxn" }),
+    );
+
+    await expect(
+      paymentService.createPaymentSession("stripe", stripeOrder, "idem_stripe_response_mismatch"),
+    ).rejects.toMatchObject({ code: "invalid_response" });
+  });
+});
+
+describe("Payment currency and amount invariants", () => {
+  it("declares supported USD/MXN provider combinations", () => {
+    expect(providerSupportsCurrency("stripe", "USD")).toBe(true);
+    expect(providerSupportsCurrency("stripe", "MXN")).toBe(true);
+    expect(providerSupportsCurrency("conekta", "MXN")).toBe(true);
+    expect(providerSupportsCurrency("conekta", "USD")).toBe(false);
+  });
+
+  it("requires all provider line items, shipping and tax to reconcile exactly", () => {
+    const order: PaymentOrderInput = {
+      ...conektaOrder,
+      totalInCents: 14500 + 500 + 2320,
+      items: [
+        { title: "Consultoría", unitPriceInCents: 14500, quantity: 1 },
+        { title: "Shipping", unitPriceInCents: 500, quantity: 1 },
+        { title: "Tax", unitPriceInCents: 2320, quantity: 1 },
+      ],
+    };
+    expect(() => validatePaymentOrder("conekta", order)).not.toThrow();
+    expect(() =>
+      validatePaymentOrder("conekta", { ...order, totalInCents: order.totalInCents + 1 }),
+    ).toThrow(PaymentProviderError);
+  });
+
+  it("rejects webhook amount or currency that differs from the immutable order snapshot", () => {
+    const order = { totalInCents: 5900, currency: "USD" };
+    const matching = { provider: "stripe" as const, amountInCents: 5900, currency: "USD" };
+    expect(() => validateWebhookOrderSnapshot(matching, order)).not.toThrow();
+    expect(() =>
+      validateWebhookOrderSnapshot({ ...matching, amountInCents: 5901 }, order),
+    ).toThrow(WebhookValidationError);
+    expect(() =>
+      validateWebhookOrderSnapshot({ ...matching, currency: "MXN" }, order),
+    ).toThrow(WebhookValidationError);
+    expect(() =>
+      validateWebhookOrderSnapshot(
+        { provider: "conekta", amountInCents: 5900, currency: "USD" },
+        order,
+      ),
+    ).toThrow(WebhookValidationError);
   });
 });
 

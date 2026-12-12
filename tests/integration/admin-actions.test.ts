@@ -218,7 +218,7 @@ describe("Integration: order status actions (ISS-117 DASH-P1-AC-02)", () => {
   it("persists fulfill and cancel transitions for an admin actor", async () => {
     const [order] = await db
       .insert(orders)
-      .values({ orderNumber, status: "paid", subtotalInCents: 1000, totalInCents: 1000 })
+      .values({ orderNumber, status: "paid", currency: "USD", subtotalInCents: 1000, totalInCents: 1000 })
       .returning({ id: orders.id });
     orderId = order!.id;
 

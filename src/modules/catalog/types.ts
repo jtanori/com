@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { StoreCurrencySchema } from "@/modules/store-currency/types";
 
 // ---------------------------------------------------------------------------
 // Purchase-time customizations (ISS-115)
@@ -40,7 +41,7 @@ export const CreateProductSchema = z.object({
         name: z.string().min(1),
         sku: z.string().trim().min(1).max(100),
         priceInCents: z.number().int().nonnegative(),
-        currency: z.enum(["USD", "MXN", "EUR", "CAD"]).default("USD"),
+        currency: StoreCurrencySchema.optional(),
         options: z.record(z.string(), z.string()).default({}),
         isActive: z.boolean().default(true),
         initialStock: z.number().int().nonnegative().default(0),
@@ -134,7 +135,7 @@ export const UpdateProductSchema = z.object({
         name: z.string().min(1).max(255),
         sku: z.string().trim().min(1).max(100),
         priceInCents: z.number().int().nonnegative(),
-        currency: z.enum(["USD", "MXN", "EUR", "CAD"]).default("USD"),
+        currency: StoreCurrencySchema.optional(),
         compareAtPriceInCents: z.number().int().nonnegative().nullable().optional(),
         weightGrams: z.number().int().nonnegative().nullable().optional(),
         dimensionsJson: z.record(z.string(), z.number()).nullable().optional(),

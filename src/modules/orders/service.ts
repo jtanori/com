@@ -6,7 +6,9 @@ import { orders, orderItems, orderAddresses, users } from "../../infrastructure/
 import { cartService } from "../cart/service";
 import { inventoryService } from "../inventory/service";
 import { calculateOrderTotals } from "../pricing/calculator";
-import { CurrencyCode } from "../pricing/types";
+import { shippingForSubtotal } from "@/config/policy";
+import { configuredShippingPolicy, lockStoreCurrencyForCheckout } from "@/modules/store-currency/service";
+import type { CurrencyCode } from "../pricing/types";
 import { CheckoutInput, CheckoutInputSchema, OrderStatus } from "./types";
 
 export class OrderService {
@@ -55,14 +57,28 @@ export class OrderService {
       return existing;
     }
 
-    // 2. Load and verify active cart
-    const cart = await cartService.getCart(input.cartId);
-    if (!cart || cart.items.length === 0) {
-      throw new DomainError("not_found", "Cart is empty or not found.");
-    }
-
-    // 3. Execute atomic transaction
+    // 2. Execute atomic checkout while holding the store-currency profile lock.
+    // The profile lock is acquired before the cart row lock, matching every cart
+    // mutation and owner currency update. It remains held through order and
+    // inventory writes, so a currency change cannot split the checkout snapshot.
     return db.transaction(async (tx) => {
+      const currencyProfile = await lockStoreCurrencyForCheckout(tx);
+      const cart = await cartService.getCartInTransaction(
+        tx,
+        input.cartId,
+        currencyProfile.currency,
+      );
+      if (!cart || cart.items.length === 0) {
+        throw new DomainError("not_found", "Cart is empty or not found.");
+      }
+      const shippingPolicy = configuredShippingPolicy(currencyProfile, currencyProfile.currency);
+      if (!shippingPolicy) {
+        throw new DomainError(
+          "shipping_unconfigured",
+          `Shipping policy is not configured for ${currencyProfile.currency}.`,
+        );
+      }
+
       // ISS-163: an account that is being anonymized must not create new
       // commerce. The share lock coordinates with the deletion executor's user
       // update, so a checkout that starts after deactivation fails instead of
@@ -93,9 +109,9 @@ export class OrderService {
           unitPriceInCents: i.unitPriceInCents + i.optionsDeltaInCents,
           quantity: i.quantity,
         })),
-        shippingInCents: input.shippingInCents,
+        shippingInCents: shippingForSubtotal(cart.subtotalInCents, shippingPolicy),
         taxRateBps: input.taxRateBps,
-        currency: cart.currency as CurrencyCode,
+        currency: currencyProfile.currency as CurrencyCode,
       });
 
       // 3c. Create order record
@@ -164,7 +180,7 @@ export class OrderService {
       // 3f. Clear shopping cart unless the caller defers it. Checkout defers
       // clearing so a definitive payment failure keeps the cart retryable.
       if (input.clearCart) {
-        await cartService.clearCart(input.cartId);
+        await cartService.clearCartInTransaction(tx, input.cartId);
       }
 
       return order;

@@ -55,6 +55,7 @@ async function createBookingVariant(suffix: string) {
       sku: `PREF-${suffix}-${Date.now()}`,
       name: "Preference session",
       priceInCents: 5000,
+      currency: "USD",
       isActive: true,
     })
     .returning();

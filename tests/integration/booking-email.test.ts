@@ -74,6 +74,7 @@ beforeAll(async () => {
       orderNumber,
       guestEmail,
       status: "paid",
+      currency: "USD",
       subtotalInCents: 7500,
       totalInCents: 7500,
     })

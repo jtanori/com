@@ -1,9 +1,10 @@
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { cartService } from "@/modules/cart/service";
 import { AddToCartSchema } from "@/modules/cart/types";
 import { toCartResponse } from "@/modules/api/projections";
 import { ApiError, handleApi, json, parseJsonBody } from "../_lib/http";
-import { resolveCartId, cartResponseHeaders } from "../_lib/cart";
+import { CART_COOKIE_NAME, CART_ID_HEADER, resolveCartId, cartResponseHeaders } from "../_lib/cart";
 import { resolveApiUser } from "../_lib/auth";
 
 const UpdateItemSchema = z.object({
@@ -33,14 +34,34 @@ export const GET = handleApi(async (request) => {
 
 export const POST = handleApi(async (request) => {
   const user = await resolveApiUser(request);
-  const cartId = (await resolveCartId(request, user))!;
   const input = await parseJsonBody(request, AddToCartSchema);
+  const cartId = await resolveCartId(request, user, { create: false });
 
-  const cart = await cartService.addItem(cartId, input);
-  if (!cart) {
-    throw new ApiError(500, "cart_update_failed", "Cart could not be updated");
+  if (cartId) {
+    const cart = await cartService.addItem(cartId, input);
+    if (!cart) {
+      throw new ApiError(500, "cart_update_failed", "Cart could not be updated");
+    }
+    return json({ data: toCartResponse(cart) }, { headers: cartResponseHeaders(cartId) });
   }
-  return json({ data: toCartResponse(cart) }, { headers: cartResponseHeaders(cartId) });
+
+  // A caller-supplied id must identify an existing cart. Do not silently create
+  // a different cart if it is stale or mistyped.
+  if (!user && request.headers.has(CART_ID_HEADER)) {
+    throw new ApiError(404, "cart_not_found", "No cart exists for the supplied X-Cart-Id");
+  }
+
+  // For an identity with no cart yet, let the service validate currency and
+  // price compatibility before inserting anything. The new cart and its first
+  // line are created atomically, so an incompatible item has no side effects.
+  const guestSessionId = request.cookies.get(CART_COOKIE_NAME)?.value ?? `api_${randomUUID()}`;
+  const created = user
+    ? await cartService.addItemForUser(user.id, input)
+    : await cartService.addItemForGuestSession(guestSessionId, input);
+  return json(
+    { data: toCartResponse(created.cart) },
+    { headers: cartResponseHeaders(created.cartId) },
+  );
 });
 
 export const PATCH = handleApi(async (request) => {

@@ -2,6 +2,14 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 import { cartService } from "@/modules/cart/service";
+import { DomainError } from "@/infrastructure/errors/domain-error";
+import {
+  configuredShippingPolicy,
+  getStoreCurrencyProfile,
+} from "@/modules/store-currency/service";
+import { StoreCurrencySchema } from "@/modules/store-currency/types";
+import { paymentService } from "@/modules/payments/service";
+import { providerSupportsCurrency } from "@/modules/payments/types";
 import { formatMoney } from "@/modules/pricing/calculator";
 import { CurrencyCode } from "@/modules/pricing/types";
 import { checkoutAction } from "@/app/actions/commerce";
@@ -25,8 +33,17 @@ const PAYMENT_ERROR_CODES: readonly CheckoutPaymentErrorCode[] = [
   "payment_pending",
 ];
 
+const CHECKOUT_DOMAIN_ERROR_CODES = [
+  "currency_unconfigured",
+  "currency_mismatch",
+  "shipping_unconfigured",
+  "provider_currency_unsupported",
+] as const;
+
+type CheckoutDomainErrorCode = (typeof CHECKOUT_DOMAIN_ERROR_CODES)[number];
+
 interface CheckoutPageProps {
-  searchParams: Promise<{ payment?: string; consent?: string }>;
+  searchParams: Promise<{ payment?: string; consent?: string; error?: string }>;
 }
 
 export default async function CheckoutPage({ searchParams }: CheckoutPageProps) {
@@ -35,13 +52,40 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
   const cookieStore = await cookies();
   const sessionId = cookieStore.get("commerce_guest_session")?.value;
 
-  const cart = sessionId ? await cartService.getCart(await cartService.getOrCreateGuestCart(sessionId)) : null;
+  let cart: Awaited<ReturnType<typeof cartService.getCart>> = null;
+  try {
+    cart = sessionId ? await cartService.getCart(await cartService.getOrCreateGuestCart(sessionId)) : null;
+  } catch (error) {
+    if (
+      error instanceof DomainError &&
+      (error.code === "currency_unconfigured" || error.code === "currency_mismatch")
+    ) {
+      redirect(`/${locale}/cart?error=${error.code}`);
+    }
+    throw error;
+  }
 
   if (!cart || cart.items.length === 0) {
     redirect(`/${locale}/cart`);
   }
+  const checkoutCurrency = StoreCurrencySchema.safeParse(cart.currency);
+  if (!checkoutCurrency.success) {
+    redirect(`/${locale}/cart?error=currency_unconfigured`);
+  }
 
-  const { payment, consent } = await searchParams;
+  const { payment, consent, error } = await searchParams;
+  const checkoutError = CHECKOUT_DOMAIN_ERROR_CODES.includes(error as CheckoutDomainErrorCode)
+    ? (error as CheckoutDomainErrorCode)
+    : null;
+  const currency = checkoutCurrency.data as CurrencyCode;
+  const shippingPolicy = configuredShippingPolicy(await getStoreCurrencyProfile(), checkoutCurrency.data);
+  const checkoutProvider = paymentService.isConfigured("stripe")
+    ? "stripe"
+    : paymentService.isConfigured("conekta")
+      ? "conekta"
+      : "stripe";
+  const checkoutBlocked =
+    !shippingPolicy || !providerSupportsCurrency(checkoutProvider, checkoutCurrency.data);
   const legal = await getLegalBundle(locale);
   const paymentError = PAYMENT_ERROR_CODES.includes(payment as CheckoutPaymentErrorCode)
     ? (payment as CheckoutPaymentErrorCode)
@@ -58,6 +102,16 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
     );
     if ("error" in outcome && outcome.error instanceof LegalConsentError) {
       redirect(`/${locale}/checkout?consent=${outcome.error.code}`);
+    }
+    if (
+      "error" in outcome &&
+      outcome.error instanceof DomainError &&
+      CHECKOUT_DOMAIN_ERROR_CODES.includes(outcome.error.code as CheckoutDomainErrorCode)
+    ) {
+      if (outcome.error.code === "currency_unconfigured" || outcome.error.code === "currency_mismatch") {
+        redirect(`/${locale}/cart?error=${outcome.error.code}`);
+      }
+      redirect(`/${locale}/checkout?error=${outcome.error.code}`);
     }
     const plan = planCheckoutNavigation(outcome);
     switch (plan.kind) {
@@ -83,6 +137,30 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
   const content = (
     <div className="max-w-3xl mx-auto space-y-8">
       <h1 className="text-3xl font-extrabold text-slate-900">{t("title")}</h1>
+
+      {checkoutError && (
+        <div role="alert" data-testid="checkout-domain-error" data-code={checkoutError} className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800">
+          {t(
+            checkoutError === "currency_unconfigured"
+              ? "currencyProfileRequired"
+              : checkoutError === "currency_mismatch"
+                ? "currencyMismatch"
+                : checkoutError === "shipping_unconfigured"
+                  ? "shippingUnavailable"
+                  : "providerCurrencyUnsupported",
+          )}
+        </div>
+      )}
+      {!checkoutError && !shippingPolicy && (
+        <div role="alert" data-testid="checkout-shipping-unavailable" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800">
+          {t("shippingUnavailable")}
+        </div>
+      )}
+      {!checkoutError && shippingPolicy && !providerSupportsCurrency(checkoutProvider, checkoutCurrency.data) && (
+        <div role="alert" data-testid="checkout-provider-unsupported" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800">
+          {t("providerCurrencyUnsupported")}
+        </div>
+      )}
 
       {paymentError && (
         <div
@@ -189,13 +267,14 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
           <div>
             <div className="text-sm text-slate-500">{t("orderSubtotal")}</div>
             <div className="text-2xl font-extrabold text-slate-900">
-              {formatMoney(cart.subtotalInCents, cart.currency as CurrencyCode)}
+              {formatMoney(cart.subtotalInCents, currency)}
             </div>
           </div>
 
           <button
             type="submit"
-            className="px-8 py-3 text-base font-semibold rounded-xl bg-sky-600 text-white hover:bg-sky-700 transition"
+            disabled={checkoutBlocked}
+            className="px-8 py-3 text-base font-semibold rounded-xl bg-sky-600 text-white hover:bg-sky-700 transition disabled:cursor-not-allowed disabled:opacity-50"
           >
             {t("placeOrder")}
           </button>
@@ -218,7 +297,7 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
           priceInCents: item.unitPriceInCents + item.optionsDeltaInCents,
         })),
         subtotalInCents: cart.subtotalInCents,
-        currency: cart.currency,
+        currency,
       })}
       fallback={content}
     />

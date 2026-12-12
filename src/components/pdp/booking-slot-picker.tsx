@@ -9,10 +9,11 @@ interface BookingSlotPickerProps {
   variantName: string;
   productTitle: string;
   priceInCents: number;
+  currency: string;
   sku?: string;
 }
 
-export function BookingSlotPicker({ variantId, variantName, productTitle, priceInCents, sku }: BookingSlotPickerProps) {
+export function BookingSlotPicker({ variantId, variantName, productTitle, priceInCents, currency, sku }: BookingSlotPickerProps) {
   const [slots, setSlots] = useState<Array<{ start: string; end: string }>>([]);
   const [selectedSlot, setSelectedSlot] = useState<{ start: string; end: string } | null>(null);
   const [loading, setLoading] = useState(false);
@@ -74,6 +75,7 @@ export function BookingSlotPicker({ variantId, variantName, productTitle, priceI
       sku: sku ?? variantId,
       unitPriceInCents: priceInCents,
       quantity: 1,
+      currency,
     });
 
     setReserving(false);

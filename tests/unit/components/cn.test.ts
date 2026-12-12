@@ -45,10 +45,9 @@ describe("formatMoney (the single formatter behind the Money atom)", () => {
     expect(formatMoney(0, "USD", "en-US")).toBe("$0.00");
   });
 
-  it("degrades instead of throwing on hostile inputs", () => {
-    expect(() => formatMoney(1999, "USD", "")).not.toThrow();
+  it("uses a neutral locale fallback without relabeling currency", () => {
     expect(formatMoney(1999, "USD", "")).toBe("$19.99");
-    expect(formatMoney(1999, "us", "en-US")).toBe("$19.99");
+    expect(() => formatMoney(1999, "us", "en-US")).toThrow(RangeError);
     expect(formatMoney(Number.NaN, "USD", "en-US")).toBe("$0.00");
   });
 

@@ -195,6 +195,7 @@ export default async function AdminLayout({ children, params }: AdminLayoutProps
           testId: "nav-configuration",
         },
         { href: href("/settings/legal"), label: tAdmin("legalSettings"), testId: "nav-legal" },
+        { href: href("/settings/currency"), label: tAdmin("currencySettingsTitle"), testId: "nav-store-currency" },
         { href: href("/compliance"), label: tAdmin("compliance"), testId: "nav-compliance" },
       ]
     : [];

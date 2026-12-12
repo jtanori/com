@@ -115,6 +115,7 @@ describe("Integration: Catalog Module", () => {
       sku: `ISS113-SALE-${suffix}`,
       name: "Sale variant",
       priceInCents: 12000,
+      currency: "USD",
       compareAtPriceInCents: 15000,
       weightGrams: 450,
       dimensionsJson: { lengthCm: 30, widthCm: 25, heightCm: 5 },
@@ -124,6 +125,7 @@ describe("Integration: Catalog Module", () => {
       sku: `ISS113-PLAIN-${suffix}`,
       name: "Plain variant",
       priceInCents: 9900,
+      currency: "USD",
     });
 
     const variants = await db

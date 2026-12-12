@@ -73,6 +73,7 @@ describe("Booking Engine Integration", () => {
         sku: `SKU-${Date.now()}`,
         name: "Standard Session",
         priceInCents: 5000,
+        currency: "USD",
         isActive: true,
       })
       .returning();

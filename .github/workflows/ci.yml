@@ -94,6 +94,8 @@ jobs:
       - name: Run Database Migrations & Seed
         run: |
           npm run db:migrate
+          # The existing integration fixtures are USD-priced. Configure the disposable CI store explicitly; currency is no longer inferred from locale or price defaults.
+          docker compose exec -T db psql -v ON_ERROR_STOP=1 -U commerce -d commerce -c "UPDATE store_currency_settings SET currency = 'USD' WHERE id = 1"
           npm run db:seed
           npx tsx scripts/seed.ts
           npm run db:seed:legal

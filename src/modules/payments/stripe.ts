@@ -9,6 +9,7 @@ import {
   requireIdempotencyKey,
   toHttpPaymentError,
   toNetworkPaymentError,
+  validatePaymentOrder,
 } from "./types";
 
 const STRIPE_CHECKOUT_SESSIONS_URL = "https://api.stripe.com/v1/checkout/sessions";
@@ -18,8 +19,8 @@ interface StripeCheckoutSessionResponse {
   id?: string;
   url?: string | null;
   status?: string;
-  amount_total?: number;
-  currency?: string;
+  amount_total?: number | null;
+  currency?: string | null;
   payment_status?: string;
 }
 
@@ -140,10 +141,18 @@ export class StripeAdapter implements PaymentProviderAdapter {
     const obj = event.data.object;
     const orderId = obj.metadata?.orderId || obj.metadata?.order_id || obj.client_reference_id;
 
-    if (!orderId) {
+    if (
+      typeof event.id !== "string" ||
+      !event.id.trim() ||
+      typeof obj.id !== "string" ||
+      !obj.id.trim() ||
+      typeof orderId !== "string" ||
+      !orderId.trim()
+    ) {
       throw new WebhookValidationError();
     }
 
+    const amountInCents = obj.amount_received ?? obj.amount ?? obj.amount_total;
     let status: ParsedWebhookEvent["status"] = "pending";
     if (
       event.type === "payment_intent.succeeded" ||
@@ -168,8 +177,8 @@ export class StripeAdapter implements PaymentProviderAdapter {
       eventType: event.type,
       orderId,
       externalPaymentId: obj.id,
-      amountInCents: obj.amount_received ?? obj.amount ?? obj.amount_total ?? 0,
-      currency: (obj.currency ?? "USD").toUpperCase(),
+      amountInCents: Number.isSafeInteger(amountInCents) ? (amountInCents as number) : Number.NaN,
+      currency: typeof obj.currency === "string" ? obj.currency.trim().toUpperCase() : "",
       status,
       rawPayload: event as unknown as Record<string, unknown>,
     };
@@ -184,6 +193,7 @@ export class StripeAdapter implements PaymentProviderAdapter {
     order: PaymentOrderInput,
     idempotencyKey: string,
   ): Promise<PaymentSessionResult> {
+    validatePaymentOrder("stripe", order);
     if (!this.isConfigured()) {
       return { status: "not_configured", provider: "stripe" };
     }
@@ -221,7 +231,7 @@ export class StripeAdapter implements PaymentProviderAdapter {
           ];
 
     items.forEach((item, index) => {
-      form.set(`line_items[${index}][price_data][currency]`, order.currency.toLowerCase());
+      form.set(`line_items[${index}][price_data][currency]`, order.currency.trim().toLowerCase());
       form.set(`line_items[${index}][price_data][product_data][name]`, item.title);
       form.set(`line_items[${index}][price_data][unit_amount]`, String(item.unitPriceInCents));
       form.set(`line_items[${index}][quantity]`, String(item.quantity));
@@ -259,22 +269,28 @@ export class StripeAdapter implements PaymentProviderAdapter {
       });
     }
 
-    if (!payload.id) {
+    if (
+      typeof payload.id !== "string" ||
+      !payload.id.trim() ||
+      !Number.isSafeInteger(payload.amount_total) ||
+      typeof payload.currency !== "string" ||
+      !payload.currency.trim()
+    ) {
       throw new PaymentProviderError({
         provider: "stripe",
         code: "invalid_response",
-        message: "Stripe Checkout Session response did not include an id",
+        message: "Stripe Checkout Session response did not include an id, integer amount, and currency",
       });
     }
 
     return {
       status: "created",
       provider: "stripe",
-      externalId: payload.id,
+      externalId: payload.id.trim(),
       clientSecret: null,
       redirectUrl: payload.url ?? null,
-      amountInCents: payload.amount_total ?? order.totalInCents,
-      currency: (payload.currency ?? order.currency).toUpperCase(),
+      amountInCents: payload.amount_total as number,
+      currency: payload.currency.trim().toUpperCase(),
       providerStatus: payload.status ?? payload.payment_status ?? "unknown",
       raw: payload as Record<string, unknown>,
     };

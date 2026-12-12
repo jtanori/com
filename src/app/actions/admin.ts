@@ -6,6 +6,7 @@ import { getCurrentUser } from "@/modules/auth/service";
 import { can } from "@/modules/auth/permissions";
 import { catalogService } from "@/modules/catalog/service";
 import { isUniqueViolation } from "@/modules/catalog/errors";
+import { DomainError } from "@/infrastructure/errors/domain-error";
 import { CreateProductSchema, type UpdateProductInput } from "@/modules/catalog/types";
 
 /** Parse a JSON hidden field into an array, tolerating empty/invalid input. */
@@ -87,7 +88,7 @@ export async function createProductAction(formData: FormData): Promise<void> {
         name: String(formData.get("productVariantName") || "Default").trim() || "Default",
         sku: String(formData.get("productSku") || "").trim(),
         priceInCents,
-        currency: String(formData.get("productCurrency") || "USD").trim(),
+        currency: String(formData.get("productCurrency") || "").trim() || undefined,
         initialStock,
       },
     ],
@@ -117,6 +118,12 @@ export async function createProductAction(formData: FormData): Promise<void> {
     // fire, which is a bug that only appears on the duplicate path.
     if (isUniqueViolation(error)) {
       redirect(back("duplicate_slug"));
+    }
+    if (error instanceof DomainError && error.code === "currency_unconfigured") {
+      redirect(back("currency_unconfigured"));
+    }
+    if (error instanceof DomainError && error.code === "currency_mismatch") {
+      redirect(back("currency_mismatch"));
     }
     throw error;
   }
@@ -167,6 +174,12 @@ export async function updateProductAction(formData: FormData): Promise<void> {
     // DBSEC-03 requires us to avoid.
     if (isUniqueViolation(error)) {
       redirect(`${back}?error=slug_taken`);
+    }
+    if (error instanceof DomainError && error.code === "currency_unconfigured") {
+      redirect(`${back}?error=currency_unconfigured`);
+    }
+    if (error instanceof DomainError && error.code === "currency_mismatch") {
+      redirect(`${back}?error=currency_mismatch`);
     }
     redirect(`${back}?error=save_failed`);
   }

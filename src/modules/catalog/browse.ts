@@ -41,7 +41,7 @@ export interface CatalogRow {
   productType: string;
   categorySlug: string;
   priceInCents: number;
-  currency: CurrencyCode;
+  currency: CurrencyCode | null;
   compareAtPriceInCents: number | null;
   availableStock: number;
 }
@@ -257,7 +257,7 @@ export async function loadCatalogPage(
       productType: row.productType,
       categorySlug: row.categorySlug ?? "",
       priceInCents: row.priceInCents ?? 0,
-      currency: (row.currency ?? "USD") as CurrencyCode,
+      currency: row.currency as CurrencyCode | null,
       compareAtPriceInCents: row.compareAtPriceInCents ?? null,
       availableStock: Number(row.availableStock ?? 0),
     })),
@@ -274,7 +274,7 @@ export interface FeaturedProduct {
   description: string | null;
   productType: string;
   priceInCents: number;
-  currency: CurrencyCode;
+  currency: CurrencyCode | null;
   compareAtPriceInCents: number | null;
   availableStock: number;
 }
@@ -316,7 +316,7 @@ export async function loadFeaturedProducts(
       description: product.description,
       productType: product.productType,
       priceInCents: variant?.priceInCents ?? 0,
-      currency: (variant?.currency ?? "USD") as CurrencyCode,
+      currency: variant ? (variant.currency as CurrencyCode) : null,
       compareAtPriceInCents: variant?.compareAtPriceInCents ?? null,
       availableStock: variant?.inventoryLevel?.availableStock ?? 0,
     };

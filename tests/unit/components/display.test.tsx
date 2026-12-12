@@ -213,7 +213,7 @@ describe("VisuallyHidden", () => {
 
 describe("Money", () => {
   it("formats integer minor units for the given locale", () => {
-    expect(render(<Money amountInCents={1999} />)).toContain("$19.99");
+    expect(render(<Money amountInCents={1999} currency="USD" />)).toContain("$19.99");
     expect(render(<Money amountInCents={35000} currency="MXN" locale="es-MX" />)).toContain(
       "350.00",
     );
@@ -229,10 +229,10 @@ describe("Money", () => {
   it("never renders a float from a non-integer input", () => {
     // The formatter divides once; a fractional minor unit still renders a
     // currency string rather than raw float noise.
-    expect(render(<Money amountInCents={1999.4} />)).toContain("$19.99");
+    expect(render(<Money amountInCents={1999.4} currency="USD" />)).toContain("$19.99");
   });
 
   it("is tabular so columns of prices align", () => {
-    expect(hasClass(render(<Money amountInCents={1} />), "tabular-nums")).toBe(true);
+    expect(hasClass(render(<Money amountInCents={1} currency="USD" />), "tabular-nums")).toBe(true);
   });
 });

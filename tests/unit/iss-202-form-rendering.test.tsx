@@ -124,6 +124,7 @@ describe("ISS-202 route form markup", () => {
       <ProductDetailsForm
         productId="p1"
         locale="en"
+        defaultCurrency="USD"
         categories={[]}
         labels={labels}
         initial={{

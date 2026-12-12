@@ -104,6 +104,7 @@ export function ProductDetailClient({
       sku: selectedVariant.sku,
       unitPriceInCents: selectedVariant.priceInCents,
       quantity,
+      currency: selectedVariant.currency,
       selectedOptions,
       optionSummaries,
       optionsDeltaInCents,
