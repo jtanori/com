@@ -95,6 +95,24 @@ function check(name: string, ok: boolean, detail: string): SmokeCheckResult {
   return { name, ok, detail };
 }
 
+/**
+ * Detect a localhost *URL*, not the word in operator copy. The old check
+ * matched bare `localhost` anywhere in the HTML, so help text such as
+ * "localhost endpoints are exempt" failed every page.
+ */
+export function findLocalhostLeak(html: string): string | null {
+  const patterns = [
+    /https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?/i,
+    /\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?/i,
+    /(?:^|[\s"'(=])(?:localhost|127\.0\.0\.1):\d+/i,
+  ];
+  for (const pattern of patterns) {
+    const match = html.match(pattern);
+    if (match) return match[0];
+  }
+  return null;
+}
+
 /** A followed redirect is acceptable only if its final host is an assigned host. */
 export function responseUsesConfiguredHost(responseUrl: string, allowedHosts: string[]): boolean {
   try {
@@ -301,13 +319,15 @@ async function main(): Promise<void> {
   for (const pathname of ["/en", "/es-MX", ...LEGAL_SMOKE_PATHS]) {
     const response = await fetchWithTimeout(`${baseUrl}${pathname}`);
     const html = await response.text();
-    const leaksLocalhost = /(?:localhost|127\.0\.0\.1)/i.test(html);
+    const localhostLeak = findLocalhostLeak(html);
     const expectedStatus = contractMode ? 503 : 200;
     checks.push(
       check(
         `page:${pathname}`,
-        response.status === expectedStatus && !leaksLocalhost && sameHost(response),
-        `status ${response.status} (expected ${expectedStatus}); ${hostDetail(response)}${leaksLocalhost ? ", localhost in HTML" : ""}`,
+        response.status === expectedStatus && !localhostLeak && sameHost(response),
+        `status ${response.status} (expected ${expectedStatus}); ${hostDetail(response)}${
+          localhostLeak ? `, localhost URL in HTML (${localhostLeak.trim()})` : ""
+        }`,
       ),
     );
   }

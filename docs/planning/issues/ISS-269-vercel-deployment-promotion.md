@@ -93,3 +93,24 @@ The read-then-promote race is a valid provider/API limitation: Vercel does not o
 - No new environment or approval workflow is required.
 - Do not hard-code `bretu.dev`; derive the expected hostname from deployment configuration.
 - Do not depend on the domain-level API if the token lacks access; use the project production-target/alias response plus live checks of the configured host.
+
+## Addendum (2026-12-12, #277)
+
+The `v0.1.7` release exposed two remaining gaps after the ISS-269 implementation:
+
+1. **Smoke false positive.** `smoke.ts` matched the bare word `localhost` anywhere in
+   the HTML, so new LLM help copy containing “localhost endpoints are exempt” failed
+   every page despite `200` responses. The guard now matches only URL forms
+   (`http(s)://localhost`, `//localhost`, `localhost:port`, loopback with scheme/port).
+2. **Unsafe rollback target.** The first failed attempt left an unaliased deployment as
+   the active target. The next release recorded it as `previousId`; rollback promoted it,
+   then failed alias verification and left the target/alias split. The deploy path now
+   selects the last known-good deployment that owns every configured host, and refuses
+   to release when none exists. Promotion/rollback also refuse before mutation when
+   `autoAssignCustomDomains=false` and the target lacks the aliases.
+
+The release preflight now asserts `autoAssignCustomDomains=true` and
+`gitProviderOptions.createDeployments="disabled"` before backup/migration; both are
+recorded in evidence. The single-writer rule remains operational: do not let another
+connector or dashboard action mutate the production target or project settings during
+a release/rollback window.
