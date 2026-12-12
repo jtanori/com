@@ -22,6 +22,30 @@ before each batch. Keep partial PRs as **Refs #275**, not **Closes #275**.
    passes while a wrong or absent title fails. Run the full verifier on the
    reviewed batch before relying on its reports for subsequent steps.
 
+**Verified locally — HIGH-05, MED-07 (`f21be74`, 2026-12-12 UTC).** See the
+[before-state](BASELINE.md#275-verification-baseline-0c6222f-2026-12-12) and
+[command log and nine-row report](../../reports/GH-275-LOCAL-EVIDENCE.md).
+`+1 dirty` was an untracked issue draft, not a source edit. On the sandbox
+services below, `npm run verify 2>&1`, evidence capture and the outer process
+all exited **0**. The two reports matched. All 1,851 unit tests (including 14
+shell cases) and 513 integration tests passed. Chromium: 103 passed, 3 pack
+cases skipped; `atelier-sample` ran the slot case (2 skips),
+`editorial-reference` ran both screen cases (1 skip). Each pack ran once;
+no flaky tests reported. Two design audit warnings, intentional invalid UUID
+errors from `admin-list-pagination.spec.ts` and Mailpit's capture-only degraded
+status are retained. Docker setup and doctor still exit 1; no CI, external
+mail or payment-provider claim.
+
+- HIGH-05: a repeated browser check also exposed two retry-only passes on
+  duplicate streamed admin markup. After waiting for the stream to settle,
+  `npx playwright test tests/e2e/contact-admin.spec.ts tests/e2e/storefront.spec.ts --repeat-each=3 --retries=0`
+  passed **24/24**, exit 0. The local fixtures used distinct IP/email keys;
+  the original buckets were not cleared. The historical failure remains
+  unattributed.
+- MED-07: the same runs checked the English and Spanish home titles against
+  locale fixtures. A separate static HTML control accepted a non-starter title
+  and rejected a layout fallback, an extra suffix and a missing title.
+
 ## Independent work while currency changes are in review
 
 3. **HIGH-03 — settings concurrency.** Trace baseline reads through
