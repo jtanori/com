@@ -127,10 +127,16 @@ scripts resolve the direct URL; never run migrations from a Vercel build.
    an exact SHA through the Vercel API and needs the repository link).
 2. Set the project's Node.js version to **20.x** (matches `engines.node >= 20`).
 3. Choose a function region that matches the Neon region.
-4. **Disable automatic Git deployments** for the production branch. Keep preview
-   deployments disabled or isolated; see §7. The release workflow is the only
-   production deploy path.
-5. Add the Production environment values. Never add production secrets to
+4. **Disable automatic Git deployments** for the production branch
+   (`gitProviderOptions.createDeployments="disabled"`). Keep preview deployments
+   disabled or isolated; see §7. The release workflow is the only production deploy
+   path.
+5. **Keep custom-domain auto-assignment enabled**
+   (`autoAssignCustomDomains=true`). Explicit promotion/rollback needs it to move the
+   configured production hostnames. The release preflight asserts both settings before
+   backup or migration and records them in evidence; do not disable auto-assignment to
+   block Git deploys — `createDeployments="disabled"` is the anti-bypass control.
+6. Add the Production environment values. Never add production secrets to
    Preview or Development scope. The full matrix is in §4.
 
 The release workflow needs `VERCEL_TOKEN`, `VERCEL_ORG_ID`, and

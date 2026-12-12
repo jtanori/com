@@ -302,9 +302,12 @@ applied-migration check never runs before the migration.
 
 Release and rollback smoke require `--deployment-id`, `--tested-sha`, `--allowed-hosts`, and Vercel read credentials so the exact target is checked before and after probes. Maintenance-mode contract smoke remains separate because it does not promote a deployment. The rollback drill's `--preview` mode is deliberately separate and makes no production-target claim.
 
-The Vercel deploy step snapshots `targets.production.id` before creating a candidate;
-it does not infer the rollback target from the latest READY deployment. It validates
-the candidate project/SHA/production target and READY state, sends at most one promotion request unless the candidate and all aliases are already
+The Vercel deploy step selects a rollback target that owns every configured
+production hostname: the active target if it owns them, otherwise the newest READY
+production deployment whose aliases own them. If no such deployment exists, the release
+stops before creating a candidate; it never uses an unaliased active target as the
+rollback. It validates the candidate project/SHA/production target and READY state,
+sends at most one promotion request unless the candidate and all aliases are already
 verified, then polls the project production target and aliases for every configured
 public hostname. A timed-out or lost promotion response is reconciled through reads only;
 release smoke is not run unless the candidate and aliases are verified. If deployment
@@ -314,18 +317,25 @@ act as a cross-run lock. Drift observed by a read is treated as concurrent chang
 and not overwritten. Vercel does not provide a compare-and-swap precondition for the
 promotion request, so a dashboard or other writer can still race after that read; the
 workflow cannot prevent or undo that stale write. Serialize all production writers
-operationally and reconcile the active target after any ambiguous result. The
-`autoAssignCustomDomains` value is recorded before and after promotion for diagnostics;
-it is not explicitly changed by the workflow, though provider-side promotion behavior
-may change it. If it is enabled after a forward promotion, verify Vercel's production-
-branch auto-deploy behavior before the next production push. If manual domain
-assignment is required, pause that push and use the separately approved project-setting
-procedure; do not change the setting as part of this release workflow. The setting
-alone is not proof that a custom domain was assigned.
+operationally and reconcile the active target after any ambiguous result.
+
+Before backup or migration, the release preflight asserts
+`autoAssignCustomDomains=true` and `gitProviderOptions.createDeployments="disabled"`.
+The first is required so an explicit promotion or rollback moves the configured custom
+hosts; the second is the actual anti-bypass control for Git pushes. Both values are
+recorded in release evidence. Do not use `autoAssignCustomDomains=false` as the
+anti-bypass lever. If `autoAssignCustomDomains` is disabled, promotion moves the target
+pointer but not the custom domains, and the release must fail before mutating.
+
+The localhost smoke guard matches URL forms (`http(s)://localhost`, `//localhost`,
+`localhost:port`, `127.0.0.1` with scheme/port), not the bare word in operator prose.
 
 Rollback follows the same fail-closed rule: it verifies that the current target still
 matches the release's candidate, the rollback deployment is READY and belongs to the
-project, and the target/aliases match before rollback smoke. The manual rollback
+project, and the target/aliases match before rollback smoke. Before sending the rollback
+mutation, it requires the target to own every configured host or `autoAssignCustomDomains=true`;
+otherwise it fails without mutation. A failed post-mutation verification is recorded as
+`rollback-unverified` and quarantined for manual reconciliation. The manual rollback
 workflow downloads the exact tag's release-evidence artifact to recover that state;
 if the artifact is missing or expired, it refuses to proceed. Artifact selection is
 bound to the exact release tag/SHA and the current Vercel production target; legacy

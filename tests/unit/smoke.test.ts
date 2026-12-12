@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFERRED_BOOKING_CONTRACT,
   evaluateSmokeMigrationCount,
+  findLocalhostLeak,
   resolveSmokeMode,
   responseUsesConfiguredHost,
   redirectLocationUsesConfiguredHost,
@@ -191,5 +192,30 @@ describe("Unit: smoke migration-count expectation", () => {
     );
     expect(expectation.ok).toBe(false);
     expect(expectation.detail).toContain("21/23 applied");
+  });
+});
+
+describe("Unit: smoke localhost leak detector", () => {
+  it("does not flag the word localhost in operator prose", () => {
+    expect(
+      findLocalhostLeak(
+        "http:// is refused when an API key is set because the key would travel in cleartext (localhost endpoints are exempt).",
+      ),
+    ).toBeNull();
+    expect(findLocalhostLeak("The word localhost alone is documentation.")).toBeNull();
+  });
+
+  it("flags scheme-qualified localhost and loopback URLs", () => {
+    expect(findLocalhostLeak('<a href="http://localhost:3000/x">')).toBe("http://localhost:3000");
+    expect(findLocalhostLeak('<img src="https://127.0.0.1/logo.png">')).toBe("https://127.0.0.1");
+  });
+
+  it("flags protocol-relative and host:port forms", () => {
+    expect(findLocalhostLeak('<script src="//localhost:9000/app.js">')).toBe("//localhost:9000");
+    expect(findLocalhostLeak("connect to localhost:5432 now")).toBe(" localhost:5432");
+  });
+
+  it("does not flag bare loopback text without a URL or port", () => {
+    expect(findLocalhostLeak("127.0.0.1 is a loopback address")).toBeNull();
   });
 });

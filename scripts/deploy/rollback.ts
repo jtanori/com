@@ -13,6 +13,7 @@ import {
   expectedRollbackCurrentTarget,
 } from "./rollback-policy";
 import { hasAppliedContractMigration, readState, updateState } from "./state";
+import { evaluateProductionSettings } from "./production-settings";
 import {
   createVercelApiClient,
   expectedProductionHosts,
@@ -288,6 +289,13 @@ async function main(): Promise<void> {
     );
     if (!hosts.length) throw new Error("A production hostname is required to verify rollback");
     vercelClient = createVercelApiClient(projectId, teamId, token);
+    const project = await vercelClient.getProject();
+    const settings = evaluateProductionSettings(project);
+    if (!settings.ok) {
+      throw new Error(
+        `Production project settings are not rollback-safe: ${settings.failures.join("; ")}`,
+      );
+    }
   }
 
   const fence = await openDeliveryClaimFence();
@@ -379,6 +387,16 @@ async function main(): Promise<void> {
         // Do not automatically retry a potentially accepted mutation. Keep the
         // generation frozen until an operator reconciles target and aliases.
         updateState(tag, sha, {
+          deployment: {
+            ...(state.deployment ?? {}),
+            reconciliation: {
+              attempted: false,
+              status: "quarantined",
+              detail:
+                rollbackFailureReason ??
+                "rollback verification failed; manual reconciliation required",
+            },
+          },
           rollback: { attempted: true, status: "unknown", target: targetId, generation },
         });
       }

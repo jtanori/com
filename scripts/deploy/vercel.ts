@@ -8,6 +8,7 @@
  */
 import fs from "node:fs";
 import { isIP } from "node:net";
+import { evaluateProductionSettings } from "./production-settings";
 import { readState, updateState } from "./state";
 
 /** Workflow guard: older release checkouts must not bypass ISS-269 promotion verification. */
@@ -23,6 +24,7 @@ export interface VercelProject {
   name: string;
   link?: { repoId?: string | number; orgId?: string; type?: string };
   autoAssignCustomDomains?: boolean;
+  gitProviderOptions?: { createDeployments?: string };
   targets?: { production?: VercelProductionTarget };
 }
 
@@ -47,6 +49,7 @@ export interface VercelApiClient {
   getProject(signal?: AbortSignal): Promise<VercelProject>;
   createDeployment(request: CreateDeploymentRequest): Promise<VercelDeployment>;
   getDeployment(id: string, signal?: AbortSignal): Promise<VercelDeployment>;
+  listProductionDeployments(signal?: AbortSignal): Promise<VercelDeployment[]>;
   promoteDeployment(id: string): Promise<void>;
   rollbackDeployment(id: string): Promise<void>;
 }
@@ -205,8 +208,93 @@ export function productionTargetMatches(
 ): boolean {
   const target = activeProductionTarget(project);
   if (!target?.id || target.id !== deploymentId) return false;
-  const aliases = new Set((target.alias ?? []).map(normalizeHost).filter(Boolean));
-  return expectedHosts.every((host) => aliases.has(normalizeHost(host)));
+  return hostsOwnedByAliases(target.alias, expectedHosts);
+}
+
+export function hostsOwnedByAliases(
+  aliases: string[] | undefined,
+  expectedHosts: string[],
+): boolean {
+  const owned = new Set((aliases ?? []).map(normalizeHost).filter(Boolean));
+  return expectedHosts.every((host) => owned.has(normalizeHost(host)));
+}
+
+/**
+ * With autoAssignCustomDomains disabled, promotion moves the target pointer but
+ * not the custom domains. Refuse before mutating unless the candidate already
+ * owns every host.
+ */
+export function promotionAliasProblem(
+  project: Pick<VercelProject, "autoAssignCustomDomains">,
+  candidateAliases: string[] | undefined,
+  expectedHosts: string[],
+): string | null {
+  if (project.autoAssignCustomDomains !== false) return null;
+  if (hostsOwnedByAliases(candidateAliases, expectedHosts)) return null;
+  return `Candidate does not own ${expectedHosts.join(
+    ", ",
+  )} and autoAssignCustomDomains=false; refusing to promote an unaliased deployment`;
+}
+
+export interface KnownGoodRollbackTarget {
+  id: string;
+  aliases: string[];
+  sha: string | null;
+}
+
+/**
+ * Select a rollback target that actually owns every production hostname.
+ * The active target is not enough: a failed release can leave an unaliased
+ * deployment as the target, and using it for rollback splits target/aliases.
+ */
+export async function resolveKnownGoodRollbackTarget(options: {
+  client: VercelApiClient;
+  projectId: string;
+  project: VercelProject;
+  expectedHosts: string[];
+  limit?: number;
+}): Promise<KnownGoodRollbackTarget | null> {
+  const { client, projectId, project, expectedHosts, limit = 20 } = options;
+  if (!expectedHosts.length) throw new Error("At least one production hostname is required");
+
+  const target = activeProductionTarget(project);
+  if (!target?.id) return null;
+
+  const activeDeployment = await client.getDeployment(target.id);
+  if (productionTargetMatches(project, target.id, expectedHosts)) {
+    const sha = deploymentCommitSha(activeDeployment);
+    if (!sha) {
+      throw new Error(
+        `Active production target ${target.id} does not expose its Git SHA; cannot use it as a rollback target`,
+      );
+    }
+    return { id: target.id, aliases: target.alias ?? [], sha };
+  }
+
+  const recent = await client.listProductionDeployments();
+  for (const summary of recent.slice(0, limit)) {
+    if (!summary.id) continue;
+    let deployment: VercelDeployment;
+    try {
+      deployment = await client.getDeployment(summary.id);
+    } catch {
+      continue;
+    }
+    if (deployment.readyState !== "READY") continue;
+    if (deployment.projectId && deployment.projectId !== projectId) continue;
+    if (!hostsOwnedByAliases(deployment.alias, expectedHosts)) continue;
+    const sha = deploymentCommitSha(deployment);
+    if (!sha) continue;
+    return {
+      id: deployment.id,
+      aliases: deployment.alias ?? [],
+      sha,
+    };
+  }
+
+  throw new Error(
+    "No verified alias-owning production deployment is available as a rollback target; reconcile the Vercel production target and aliases before releasing",
+  );
 }
 
 export async function verifySmokeDeploymentTarget(options: {
@@ -503,6 +591,16 @@ export async function rollbackAndVerifyProductionTarget(
       throw new Error(`Vercel returned project ${project.id}, expected ${projectId}`);
     }
     autoAssignCustomDomainsBefore = project.autoAssignCustomDomains;
+    if (
+      project.autoAssignCustomDomains === false &&
+      !hostsOwnedByAliases(targetDeployment.alias, hosts)
+    ) {
+      throw new VercelRollbackNotAppliedError(
+        `Rollback target ${targetId} does not own ${hosts.join(
+          ", ",
+        )} and autoAssignCustomDomains=false; no rollback request was sent`,
+      );
+    }
     activeId = activeProductionTarget(project)?.id ?? null;
     if (activeId === targetId && activeId !== expectedCurrentId) {
       throw new VercelRollbackNotAppliedError(
@@ -649,6 +747,21 @@ export function createVercelApiClient(
       vercel<VercelDeployment>(`/v13/deployments/${encodeURIComponent(id)}${scope}`, token, {
         signal,
       }),
+    listProductionDeployments: async (signal) => {
+      const params = new URLSearchParams({
+        projectId,
+        target: "production",
+        state: "READY",
+        limit: "20",
+      });
+      if (teamId) params.set("teamId", teamId);
+      const result = await vercel<{ deployments?: VercelDeployment[] }>(
+        `/v6/deployments?${params.toString()}`,
+        token,
+        { signal },
+      );
+      return result.deployments ?? [];
+    },
     promoteDeployment: async (id) => {
       const request = buildPromoteRequest(projectId, id, teamId);
       await vercel<unknown>(request.url.replace("https://api.vercel.com", ""), token, {
@@ -737,7 +850,32 @@ export async function main(): Promise<void> {
   if (project.id !== projectId) {
     throw new Error(`Vercel returned project ${project.id}, expected ${projectId}`);
   }
-  const previousId = activeProductionTarget(project)?.id ?? null;
+  const settings = evaluateProductionSettings(project);
+  if (!settings.ok) {
+    throw new Error(
+      `Production project settings are not release-safe: ${settings.failures.join("; ")}`,
+    );
+  }
+  const rollbackTarget = await resolveKnownGoodRollbackTarget({
+    client,
+    projectId,
+    project,
+    expectedHosts,
+  });
+  const previousId = rollbackTarget?.id ?? null;
+  const deploymentBase = {
+    previousId,
+    previousAliases: rollbackTarget?.aliases,
+    previousVerified: Boolean(rollbackTarget),
+    previousSha: rollbackTarget?.sha ?? undefined,
+    sha,
+    expectedHosts,
+    autoAssignCustomDomainsBefore: project.autoAssignCustomDomains,
+    projectSettings: {
+      autoAssignCustomDomains: settings.autoAssignCustomDomains,
+      createDeployments: settings.createDeployments,
+    },
+  };
   const request = buildCreateDeploymentRequest(project, sha, teamId);
 
   if (process.argv.includes("--dry-run")) {
@@ -759,11 +897,8 @@ export async function main(): Promise<void> {
 
   updateState(tag, sha, {
     deployment: {
-      previousId,
-      sha,
+      ...deploymentBase,
       status: "creating",
-      expectedHosts,
-      autoAssignCustomDomainsBefore: project.autoAssignCustomDomains,
     },
   });
 
@@ -773,14 +908,11 @@ export async function main(): Promise<void> {
   } catch (error) {
     updateState(tag, sha, {
       deployment: {
-        previousId,
-        sha,
+        ...deploymentBase,
         status:
           error instanceof VercelApiError && error.status >= 400 && error.status < 500
             ? "creation-failed"
             : "creation-unknown",
-        expectedHosts,
-        autoAssignCustomDomainsBefore: project.autoAssignCustomDomains,
       },
     });
     const detail = error instanceof Error ? error.message : String(error);
@@ -796,27 +928,23 @@ export async function main(): Promise<void> {
   if (!deployment.id) throw new Error("Vercel returned a deployment without an ID");
   updateState(tag, sha, {
     deployment: {
+      ...deploymentBase,
       id: deployment.id,
       url: deployment.url,
-      previousId,
-      sha,
       status: "building",
-      expectedHosts,
-      autoAssignCustomDomainsBefore: project.autoAssignCustomDomains,
     },
   });
 
   const ready = await waitUntilReady(client, deployment, projectId, sha);
   const readyUrl = ready.url.startsWith("http") ? ready.url : `https://${ready.url}`;
+  const aliasProblem = promotionAliasProblem(project, ready.alias, expectedHosts);
+  if (aliasProblem) throw new Error(aliasProblem);
   updateState(tag, sha, {
     deployment: {
+      ...deploymentBase,
       id: ready.id,
       url: readyUrl,
-      previousId,
-      sha,
       status: "promoting",
-      expectedHosts,
-      autoAssignCustomDomainsBefore: project.autoAssignCustomDomains,
     },
   });
 
@@ -832,28 +960,30 @@ export async function main(): Promise<void> {
   } catch (error) {
     updateState(tag, sha, {
       deployment: {
+        ...deploymentBase,
         id: ready.id,
         url: readyUrl,
-        previousId,
-        sha,
         status: "promotion-unverified",
-        expectedHosts,
-        autoAssignCustomDomainsBefore: project.autoAssignCustomDomains,
+        reconciliation: {
+          attempted: false,
+          status: "quarantined",
+          detail:
+            error instanceof Error
+              ? error.message
+              : "promotion verification failed; manual reconciliation required",
+        },
       },
     });
     throw error;
   }
   updateState(tag, sha, {
     deployment: {
+      ...deploymentBase,
       id: ready.id,
       url: readyUrl,
-      previousId,
-      sha,
       status: "verified",
       activeTargetId: verified.deploymentId,
       verifiedAliases: verified.aliases,
-      expectedHosts,
-      autoAssignCustomDomainsBefore: project.autoAssignCustomDomains,
       autoAssignCustomDomainsAfter: verified.autoAssignCustomDomains,
     },
   });

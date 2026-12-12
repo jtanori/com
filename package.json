@@ -32,6 +32,7 @@
     "privacy:retention": "tsx scripts/privacy-retention.ts",
     "admin:create": "npx tsx scripts/create-admin.ts",
     "deploy:plan": "npx tsx scripts/migrations/plan.ts --json",
+    "deploy:verify-settings": "npx tsx scripts/deploy/verify-production-settings.ts",
     "deploy:ci": "npx tsx scripts/deploy/ci-assert.ts",
     "deploy:preflight": "npx tsx scripts/deploy/preflight.ts",
     "deploy:backup": "npx tsx scripts/deploy/backup.ts",

@@ -269,6 +269,13 @@ jobs:
           fi
           npx tsx scripts/deploy/preflight.ts "${ARGS[@]}"
 
+      - name: Verify production project settings
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+        run: npx tsx scripts/deploy/verify-production-settings.ts
+
       - name: Record deferred booking contract
         if: steps.preflight.outputs.defer_contract_migrations == 'true'
         run: |
