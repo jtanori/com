@@ -1,13 +1,45 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
+import en from "../../messages/en.json";
+import esMX from "../../messages/es-MX.json";
+import { setContactVisitor } from "./helpers/contact-visitor";
 import { waitForStreamedContent } from "./helpers/streaming";
 
+// Compare against the locale fixture, not the default layout title or DOM copy.
+async function expectHomeTitle(page: Page, title: string, timeout?: number) {
+  expect(title.trim()).not.toBe("");
+  await expect(page).toHaveTitle(title, { timeout });
+}
+
 test.describe("Storefront Purchasing Journey & Cart Drawer E2E", () => {
+  test("renders the localized home title in Spanish", async ({ page }) => {
+    await page.goto("/es-MX");
+    await expectHomeTitle(page, esMX.Home.heroTitle);
+  });
+
+  test("accepts a custom home title but rejects a layout fallback or missing title", async ({
+    page,
+  }) => {
+    const title = "Librería del Norte";
+    await page.setContent(`<title>${title}</title>`);
+    await expectHomeTitle(page, title);
+
+    // Negative controls on static HTML; real page assertions keep the default timeout.
+    for (const html of [
+      "<title>Commerce Starter</title>",
+      `<title>${title} — Other</title>`,
+      `<h1>${title}</h1>`,
+    ]) {
+      await page.setContent(html);
+      await expect(expectHomeTitle(page, title, 100)).rejects.toThrow(/toHaveTitle/);
+    }
+  });
+
   test("navigates landing page, views rich PDP, adds to cart (opening drawer), and visits cart", async ({
     page,
   }) => {
     // 1. Visit Rich Landing Page
     await page.goto("/en");
-    await expect(page).toHaveTitle(/Commerce/i);
+    await expectHomeTitle(page, en.Home.heroTitle);
 
     // Dismiss cookie banner if visible
     const acceptCookies = page.getByTestId("cookie-accept-all");
@@ -61,8 +93,9 @@ test.describe("Storefront Purchasing Journey & Cart Drawer E2E", () => {
 
     // Contact form submission
     await page.goto("/en/contact");
+    await waitForStreamedContent(page);
     await page.fill('input[name="name"]', "Ada Lovelace");
-    await page.fill('input[name="email"]', "ada@example.com");
+    await setContactVisitor(page);
     await page.fill('input[name="subject"]', "Architecture Question");
     await page.fill('textarea[name="message"]', "Testing the Mailpit contact form integration.");
     // ISS-127: the privacy acceptance is required server-side, so the browser's

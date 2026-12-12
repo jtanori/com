@@ -56,7 +56,7 @@ Details per domain: `docs/domains/*.md`; map in `DOMAIN-MAP.md`.
    `requireApiUser()` + `requireCapability()`; admin layout guards `/admin/*`; collaborators only
    receive operational fields for assigned work — the API projections omit every monetary field.
 5. **Documentation is part of Done** (ADR-030): update the matrix rows for every touched subsystem.
-6. **Evidence over assertions**: `bash scripts/verify.sh` (6 gates) before claiming completion.
+6. **Evidence over assertions**: `bash scripts/verify.sh` (nine stages) before claiming completion.
 
 ## 4. Request/background flow
 

@@ -208,7 +208,7 @@ jobs:
       - name: Install Playwright Browser
         run: npx playwright install --with-deps chromium
 
-      - name: Six Verification Gates
+      - name: Verification gates
         # Gate 6 runs the production build against the ephemeral Mailpit. Select
         # it only for this verification step; the production preflight below
         # still reads the real PROD_* values and must require Resend.

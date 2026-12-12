@@ -4,6 +4,42 @@ Purpose: distinguish pre-existing failures from failures introduced by later
 changes. Any new failure must be attributable; any failure recorded here must
 not be silently absorbed by later work.
 
+## #275 verification baseline (`0c6222f`, 2026-12-12)
+
+- Node 22.22.3 / npm 10.9.8, Linux x86_64. `npm run setup` exited 1 (no
+  Docker); `npm run doctor` exited 1 (Docker binary/daemon, `.env.local`,
+  PostgreSQL container/port, Mailpit and MinIO). No `.env.local` was created.
+  `npm ci --no-audit --no-fund --prefer-offline` installed 496 packages.
+- Used the [sandbox fallbacks](../guides/SANDBOX-TOOLCHAINS.md) and CI test
+  settings: owned PostgreSQL 16.16 on :5433, MinIO `RELEASE.2023-08-23T10-07-06Z`
+  on :9002, HTTP mail stub on :8026 and Playwright with Chromium 158.0.8127.0
+  (no video). Verified database identity and data directory before migrations
+  and both catalog/user and legal seeds. The older MinIO rejected lifecycle
+  setup without `Content-MD5`; the same `imports/` rule was applied with MD5
+  and read back. No claim of SMTP, real Mailpit or payment delivery.
+- In a scratch directory with recording `npm`/`npx` executables the original
+  `bash scripts/verify.sh` made **20** calls for ten planned commands. Failing
+  only the hidden `npm run test:e2e` with 17 still produced PASS, the success
+  banner and exit **0**. This is a shell reproduction, not a browser run.
+- Pre-change `npm run verify` exited **1** at integration: 1,837 unit tests
+  passed; 512 integration tests passed, one failed. `tests/integration/db.test.ts:9`
+  requires database `commerce`, not the separately seeded baseline database
+  `before275`. This is a fixture mismatch, not a product failure. Use the owned
+  `commerce` database for the full gate. The tracked report was restored.
+- `npm run build` passed separately. On the same `before275` database, ran
+  `npx playwright test tests/e2e/contact-admin.spec.ts tests/e2e/storefront.spec.ts -g 'submitting the contact|can note, reply|submits contact'`
+  twice in the same fixed ten-minute window. Run one: 3 passed, exit 0. Run
+  two: 2 passed, 1 failed, exit 1. Both storefront attempts timed out at 10s;
+  both Playwright error contexts showed **Too many messages**. The shared
+  loopback contact bucket went from 3 to 7, the fixed storefront email bucket
+  stayed at 1 and no second storefront row was stored. This proves a collision
+  in this reproduction, not the cause or enclosing exit of the historical run.
+- Separately, `set -e; exit 0` in this runner's headless Bash login shell
+  returned **1** even with no app commands. Its standard logout script runs
+  `clear_console -q` at shell level 1 (observed exit 1); `bash -ec 'exit 0'`
+  in a non-login child returned **0**. This explains a possible outer/inner
+  discrepancy, not proof of how the original run was invoked.
+
 ## ISS-190 current-branch baseline (`aed0b68`, 2026-12-09)
 
 - Active branch: `arena/aa07484b-com`, clean at issue start, based on

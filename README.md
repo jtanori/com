@@ -37,7 +37,7 @@ catalog freshness is wired as Gate 2b/2c. Details:
 - **Theme reference rule**: supplied pages are approved visual targets; theme packs should recreate as much of their visual composition as current stack contracts allow. Capture filenames do not create routes or features. Preserve stack-owned behavior, authorization, data boundaries and governed legal content; evaluate feature gaps separately, with upstream deciding shared support and downstream extensions carrying downstream risk. Custom landing/screen compositions and bespoke flows require explicit scope. See the [reference-to-pack workflow](docs/guides/THEME-REFERENCE-WORKFLOW.md).
 - **Idempotent Checkout & Multi-Provider Payments**: Point-in-time immutable order and address snapshots with unique idempotency keys across Stripe Checkout, Conekta (OXXO cash vouchers + cards), and Instant Test Provider with webhook deduplication (`processed_webhook_events`).
 - **Headless JSON API & Agent Spec**: Versioned `/api/v1/*` endpoints over the existing domain services, Bearer-token auth (cookie optional), `X-Cart-Id` carts with zero cookie dependency, strict CORS allowlist, collaborator revenue-opacity projections, and self-describing `GET /spec` (OpenAPI 3.1) + `GET /spec/agent` (Markdown build recipes).
-- **Production Release Gate**: `scripts/release-audit.sh` adds env/security/migration/debt and legal-readiness checks to the six verification gates. `.github/workflows/release.yml` is the sole production deploy path; preflight and the post-migration legal gate evaluate actual legal state and upload release evidence. The manual `npm run deploy:booking-0021-cutover` launcher dispatches its protected app-first release and, only after successful deployment smoke, the reusable 0021 contract workflow; it does not alter production settings itself. See [Database migrations](docs/guides/DATABASE-MIGRATIONS.md).
+- **Production Release Gate**: `scripts/release-audit.sh` adds env/security/migration/debt and legal-readiness checks to the nine verification stages. `.github/workflows/release.yml` is the sole production deploy path; preflight and the post-migration legal gate evaluate actual legal state and upload release evidence. The manual `npm run deploy:booking-0021-cutover` launcher dispatches its protected app-first release and, only after successful deployment smoke, the reusable 0021 contract workflow; it does not alter production settings itself. See [Database migrations](docs/guides/DATABASE-MIGRATIONS.md).
 - **Contact Inbox**: storefront enquiries persist to `contact_messages` **before** the store is notified, so a mail outage never loses a message. Notifications send from the store address with the visitor as `Reply-To` (no `From` spoofing), a hidden honeypot plus a fixed-window limit keep spam out, and `/admin/contact` exposes audited status transitions (`contact:manage`). Contract: `docs/domains/compliance.md` §Contact inbox.
 - **Durable Async Background Queue**: PostgreSQL-backed job queue leveraging `SELECT FOR UPDATE SKIP LOCKED` for concurrent workers with exponential retry backoff.
 - **Privacy / ARCO**: data-subject access export plus a staff-operated request inbox (`/admin/arco`) for access, rectification, cancellation, and opposition requests. Requests are session-scoped from accounts or recorded by staff for email/offline channels, carry 20+15 business-day anchors, enforce a state machine, and write audit rows. Account deletion is a 30-day, cancellable request that is blocked by open commerce and then anonymizes the account while preserving financial totals. Email ownership is proven with a single-use token before newsletter state is exported or the address is changed. A daily retention job defaults to dry-run, anonymizes financial records rather than deleting totals, and skips legally held entities. Legal-hold storage exists as a foundation; staff controls and retention enforcement are deferred to the retention phase. See ADR-043.
@@ -314,15 +314,22 @@ We enforce an evidence-driven verification standard where claims are backed by e
 bash scripts/verify.sh
 ```
 
+Each of the nine stages runs once. A failed command stops the run and records
+its exit code. Check the process exit as well as the [report and logs](docs/operations/OPERATIONS.md#verification).
+
 Individual verification commands:
 
 - **Static Typing**: `npm run typecheck`
 - **Linting & Style**: `npm run lint`
+- **Component catalog**: `npm run catalog:check`
+- **Design system and theme CSS**: `npm run audit:design-system -- --error` then `npm run theme:check`
 - **Unit Tests**: `npm run test:unit`
 - **Integration Tests (Live Containers)**: `npm run test:integration`
-- **E2E Playwright Suite**: `npm run test:e2e`
 - **Production Build**: `npm run build`
-- **Production Release Audit**: `bash scripts/release-audit.sh` (six gates + env/security/migration/debt/legal checks; writes `reports/release-audit.md`)
+- **E2E Playwright Suite**: `npx playwright test`
+- **Themed E2E (slot and screens packs)**: `npm run test:e2e:theme:screens`
+
+**Production Release Audit**: `bash scripts/release-audit.sh` (nine stages + env/security/migration/debt/legal checks; writes `reports/release-audit.md`)
 
 Storefront SEO & lead capture (ISS-114): runtime `sitemap.xml` / `robots.txt`
 (`src/app/sitemap.ts`, `src/app/robots.ts`), Product+Offer+BreadcrumbList JSON-LD

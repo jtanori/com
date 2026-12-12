@@ -133,9 +133,22 @@ current envelope (`reports/iss-190/benchmark-10k.json`).
 
 ## Verification
 
-`bash scripts/verify.sh` runs 6 gates: typecheck, lint, unit, integration (live Postgres/MinIO/Mailpit),
-production build, Playwright E2E. Reports go to `reports/verify-*.md` and `reports/latest.md`.
+`npm run verify` (`bash scripts/verify.sh`) runs nine stages: typecheck, lint,
+component catalog freshness, design-system audit and theme CSS freshness (both
+in 2c), unit tests, integration, production build, Playwright, and themed E2E.
+Gate 6 runs `npx playwright test` once. Gate 6b runs the slot (`atelier-sample`)
+and screens (`editorial-reference`) checks once each, on separate servers.
 Playwright needs `npx playwright install --with-deps chromium` once per machine/CI runner.
+Use disposable PostgreSQL, MinIO and Mailpit services; see the
+[service map](../guides/SANDBOX-TOOLCHAINS.md#service-map).
+
+The Markdown in `reports/FINAL_RELEASE_REPORT.md` lists only attempted gates.
+The first command failure stops the run with its exit code. The summary,
+including a failing row if applicable, is copied to `reports/latest.md`; that
+copy is cleared at startup. Report write and copy errors are fatal. Require a
+zero process exit, and check the log for skips, retries and actual services
+before making integration claims. Preserve the tracked historical report when
+capturing local evidence (see [EVIDENCE.md](EVIDENCE.md)).
 
 ## Headless API and spec (ISS-119 / ADR-031)
 
@@ -187,8 +200,8 @@ never prints a value. `OWNER_SETUP_TOKEN` is temporary and needs `--include-temp
 
 ## Production release gate (ISS-118)
 
-`scripts/release-audit.sh` is the release gate distinct from the PR test gate. It runs the six
-`verify.sh` gates (including the themed Gate 6b) plus five audit checks and writes
+`scripts/release-audit.sh` is the release gate distinct from the PR test gate. It runs the nine
+`verify.sh` stages (including the themed Gate 6b) plus five audit checks and writes
 `reports/release-audit.md`.
 
 ```bash
@@ -255,7 +268,7 @@ allowlist (`check-migration-safety.ts`), an empty `VERIFICATION-DEBT.md`
 - It is the **only** workflow permitted to deploy code; the contract and rollback workflows
   may bind the same protected `production` environment for secrets and approvals, but they
   never deploy.
-- The six verification gates run against ephemeral Docker services. Production
+- The nine verification stages run against ephemeral Docker services. Production
   preflight then receives `PROD_*` values and checks the env contract, migration
   plan/drift, verification debt and actual legal readiness. The standalone audit
   above is read-only; the ISS-128 release pipeline below deliberately performs
@@ -295,7 +308,7 @@ workflow is the sole production deploy path.
 | Smoke                        | `npx tsx scripts/deploy/smoke.ts` with deployment ID/SHA, verified aliases, and base URL | `smoke.json` with tested deployment/SHA and final response hosts |
 | Evidence                     | `npx tsx scripts/deploy/evidence.ts`                                                     | `reports/releases/<tag>.json/.md`                                |
 
-Release order is fixed: six gates → exact-SHA CI assertion → preflight → backup →
+Release order is fixed: verification → exact-SHA CI assertion → preflight → backup →
 expand migration → insert-only legal seed → applied-count check → legal compliance
 check → exact-SHA Vercel deploy → verified production-target promotion/aliases → smoke → evidence. The
 applied-migration check never runs before the migration.

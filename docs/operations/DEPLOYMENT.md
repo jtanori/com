@@ -11,10 +11,11 @@ guide covers the setup that happens **before** a release.
 
 ### Release verification fixtures
 
-The **Six Verification Gates** step runs the production build and the full
-Playwright suite against the ephemeral stack. It intentionally defines CI-only
-`BETTER_AUTH_SECRET`, `ORDER_PROOF_SECRET`, `EMAIL_PROVIDER=mailpit`, and
-`EMAIL_ALLOW_MAILPIT_IN_PRODUCTION=true`. These are not production values and
+The **Verification gates** step runs `scripts/verify.sh`, including the production
+build, Playwright suite and both themed packs, against the ephemeral stack.
+It intentionally uses CI-only `BETTER_AUTH_SECRET`, `ORDER_PROOF_SECRET`,
+`EMAIL_PROVIDER=mailpit`, and `EMAIL_ALLOW_MAILPIT_IN_PRODUCTION=true`.
+These are not production values and
 must not be confused with the `PROD_*` release contract; removing them makes
 session/order-proof issuance and the Mailpit E2E fail closed. The step has a
 20-minute bound so a wedged E2E run fails instead of holding the release.

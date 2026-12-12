@@ -2,143 +2,62 @@
 set -euo pipefail
 
 REPORT_FILE="reports/FINAL_RELEASE_REPORT.md"
+LATEST_FILE="reports/latest.md"
 mkdir -p reports
+# A failed write must not leave the last run's green summary as this run's result.
+: > "$LATEST_FILE"
+started=$(date -u '+%Y-%m-%d %H:%M:%S UTC')
+printf 'Commerce Starter verification — %s\n' "$started"
 
-echo "=========================================================="
-echo "  COMMERCE STARTER - UNIVERSAL VERIFICATION GATEKEEPER"
-echo "=========================================================="
-echo "Timestamp: $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+printf '%s\n' \
+  '# Milestone Release & Verification Report' '' \
+  "Started: $started" '' \
+  'Results reflect command exits. See the run log for skipped tests and service coverage.' '' \
+  '| Gate | Verification Level | Command | Result |' \
+  '|---|---|---|---|' > "$REPORT_FILE"
 
-log_report() {
-  echo "$1" >> "$REPORT_FILE"
+# Append literal Markdown to the current gate's command list. Only the original
+# argv is executed, never the text of a report row.
+check() {
+  printf -v commands '%s`%s`' "${commands:+$commands + }" "$*"
+  "$@"
 }
 
-cat << 'HEADER' > "$REPORT_FILE"
-# Milestone Release & Verification Report
+design_system_checks() {
+  check npm run audit:design-system -- --error && check npm run theme:check
+}
 
-~~~
-Platform: Next.js 16 App Router (React 19) + PostgreSQL 16 + Drizzle ORM
-Status: see gate results below
-~~~
+run_gate() {
+  local number=$1 title=$2 level=$3 commands='' status=0 result=PASS
+  shift 3
+  printf -- '--> Running Gate %s: %s...\n' "$number" "$title"
+  "$@" || status=$?
+  if (( status != 0 )); then
+    result="FAIL (exit $status)"
+  fi
 
-## Verification Summary Table
+  printf '| %s. %s | %s | %s | %s |\n' \
+    "$number" "$title" "$level" "$commands" "$result" >> "$REPORT_FILE"
+  if (( status != 0 )); then
+    printf 'Gate %s: %s — %s\n' "$number" "$title" "$result" >&2
+    cp "$REPORT_FILE" "$LATEST_FILE"
+    exit "$status"
+  fi
+  printf '    %s passed\n' "$title"
+}
 
-| Gate | Verification Level | Command | Result |
-|---|---|---|---|
-HEADER
+run_gate 1 'Static Typing' Static check npm run typecheck
+run_gate 2 'Code Quality' Static check npm run lint
+# Gate 2b: Component catalog freshness (ISS-207)
+run_gate 2b 'Component Catalog' Static check npm run catalog:check
+run_gate 2c 'Design System' Static design_system_checks
+run_gate 3 'Unit Tests' Unit check npm run test:unit
+run_gate 4 'Integration Tests' Integration check npm run test:integration
+run_gate 5 'Next.js App Router Build' Operational check npm run build
+run_gate 6 'End-to-End Browser Journeys' E2E check npx playwright test
+# One invocation starts both the slot and screens packs, each in its own server.
+run_gate 6b 'Themed Override E2E' E2E check npm run test:e2e:theme:screens
 
-# Gate 1: Typecheck
-echo "--> Running Gate 1: TypeScript Strict Typecheck..."
-if npm run typecheck; then
-  echo "    ✓ Typecheck Passed"
-  log_report "| 1. Static Typing | Static | `npm run typecheck` | PASS (0 errors) |"
-else
-  echo "    ❌ Typecheck Failed"
-  exit 1
-fi
-
-# Gate 2: Lint
-echo "--> Running Gate 2: ESLint..."
-if npm run lint; then
-  echo "    ✓ Lint Passed"
-  log_report "| 2. Code Quality | Static | `npm run lint` | PASS (0 warnings, 0 errors) |"
-else
-  echo "    ❌ Lint Failed"
-  exit 1
-fi
-
-# Gate 2b: Component catalog freshness (ISS-207 partial wiring; other governance gates remain separate)
-echo "--> Running Gate 2b: Component Catalog Freshness..."
-if npm run catalog:check; then
-  echo "    ✓ Component Catalog Freshness Passed"
-  log_report "| 2b. Component Catalog | Static | `npm run catalog:check` | PASS |"
-else
-  echo "    ❌ Component Catalog Freshness Failed"
-  exit 1
-fi
-
-# Gate 2c: Design-system static audit + generated CSS freshness (ISS-207)
-echo "--> Running Gate 2c: Design-System Audit + Theme CSS Freshness..."
-if npm run audit:design-system -- --error && npm run theme:check; then
-  echo "    ✓ Design-System Audit Passed"
-  log_report "| 2c. Design System | Static | `npm run audit:design-system -- --error` + `npm run theme:check` | PASS |"
-else
-  echo "    ❌ Design-System Audit Failed"
-  exit 1
-fi
-
-# Gate 3: Unit Tests
-echo "--> Running Gate 3: Vitest Unit Suite..."
-if npm run test:unit; then
-  echo "    ✓ Unit Tests Passed"
-  log_report "| 3. Unit Tests | Unit | `npm run test:unit` | PASS |"
-else
-  echo "    ❌ Unit Tests Failed"
-  exit 1
-fi
-
-# Gate 4: Integration Tests
-echo "--> Running Gate 4: Vitest Integration Suite (Live Containers)..."
-if npm run test:integration; then
-  echo "    ✓ Integration Tests Passed"
-  log_report "| 4. Integration Tests | Integration | `npm run test:integration` | PASS |"
-else
-  echo "    ❌ Integration Tests Failed"
-  exit 1
-fi
-
-# Gate 5: Production Build
-echo "--> Running Gate 5: Next.js Production Build..."
-if npm run build; then
-  echo "    ✓ Production Build Passed"
-  log_report "| 5. Next.js App Router Build | Operational | `npm run build` | PASS |"
-else
-  echo "    ❌ Production Build Failed"
-  exit 1
-fi
-
-# Gate 6: Playwright E2E Tests
-echo "--> Running Gate 6: Playwright End-to-End Suite..."
-if npx playwright test; then
-  echo "    ✓ E2E Tests Passed"
-  log_report "| 6. End-to-End Browser Journeys | E2E | `npm run test:e2e` | PASS |"
-else
-  echo "    ❌ E2E Tests Failed"
-  exit 1
-fi
-
-# Gate 6b: Themed override E2E (pays off the theme-override verification debt).
-# Both pack kinds run: the slot pack covers the hero override, the screens pack
-# covers catalog paging when an override discards the route body.
-echo "--> Running Gate 6b: Themed End-to-End Suite (slot + screens packs)..."
-if npm run test:e2e:theme:screens; then
-  echo "    ✓ Themed E2E Passed"
-  log_report "| 6b. Themed Override E2E | E2E | `npm run test:e2e:theme:screens` | PASS |"
-else
-  echo "    ❌ Themed E2E Failed"
-  exit 1
-fi
-
-cat << 'FOOTER' >> "$REPORT_FILE"
-
-## Architecture & Infrastructure Compliance
-
-- **Database**: PostgreSQL 16 with Drizzle ORM, row-level locking (`SELECT FOR UPDATE`), and durable queue processing (`SKIP LOCKED`).
-- **Object Storage**: S3-compatible MinIO adapter with presigned URL download support.
-- **Transactional Email**: Mailpit SMTP adapter with MIME parsing and verification test fixtures.
-- **Payment Providers**: Stripe & Conekta multi-provider adapter with webhook replay protection ledger (`processed_webhook_events`).
-- **AI Deliverables**: Structured OpenAI JSON schema generation with deterministic test fallbacks.
-- **Internationalization**: `next-intl` with 100% key and ICU placeholder parity between `en` and `es-MX`.
-- **E2E Browser Coverage**: Storefront, Cart, Checkout, Auth, and Admin Backoffice journeys tested in headless Chromium.
-
-~~~
-All 9 verification stages (Gates 1, 2, 2b, 2c, 3–6, and 6b) passed with zero mock substitution for real infrastructure claims.
-~~~
-FOOTER
-
-cp "$REPORT_FILE" reports/latest.md
-
-echo ""
-echo "=========================================================="
-echo "  🎉 ALL 9 VERIFICATION STAGES PASSED! Verification written to $REPORT_FILE (copied to reports/latest.md)"
-echo "=========================================================="
+cp "$REPORT_FILE" "$LATEST_FILE"
+printf 'ALL 9 VERIFICATION STAGES PASSED! Verification written to %s (copied to %s)\n' \
+  "$REPORT_FILE" "$LATEST_FILE"

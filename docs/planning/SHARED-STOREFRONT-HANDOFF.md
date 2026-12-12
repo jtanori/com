@@ -1,0 +1,145 @@
+# Shared storefront: execution order and handoff
+
+Use [#275](https://github.com/jtanori/com/issues/275) for the acceptance criteria,
+including the seven F02 checks. This is an order of work, not another issue
+checklist. Re-read the issue and compare the working revision with the evidence
+before each batch. Keep partial PRs as **Refs #275**, not **Closes #275**.
+
+## Start here
+
+1. **HIGH-05 — make the verifier trustworthy.** Record the old invocation trace
+   with disposable `npm`/`npx` executables. Drive the real Bash script in a temp
+   directory: test success, every command failing, and failures writing or
+   publishing the report. Keep nine stages (two commands in 2c), one main
+   Playwright run and both intentional pack runs inside 6b. Check the report,
+   stdout, stderr and process exit separately. Reproduce repeated contact
+   submissions on an isolated database, distinguish the email and IP buckets
+   from delivery and consent errors, and isolate browser fixtures per attempt.
+   Keep limiter behavior, timeouts, retries and success assertions intact.
+2. **MED-07 — fix the title check in the same storefront spec.** Match the
+   localized `Home.heroTitle` fixture, not a brand substring or a title read
+   back from the page. Exercise both locales and show that a valid alternative
+   passes while a wrong or absent title fails. Run the full verifier on the
+   reviewed batch before relying on its reports for subsequent steps.
+
+## Independent work while currency changes are in review
+
+3. **HIGH-03 — settings concurrency.** Trace baseline reads through
+   `SettingsForm`, action, service, cache and audit. Distinguish absence from a
+   failed read; submit only deliberate edits, including supported resets. Protect
+   first writes and compare edited keys inside the transaction. Race missing and
+   existing rows with independent PostgreSQL sessions: one winner on conflicting
+   edits, both changes on disjoint edits, no extra audit for no-ops. Exercise
+   authorization, rollback, post-commit refresh failure and refresh-only recovery.
+4. **HIGH-07 — image identity.** Trace every image writer, including import and
+   replacement. Normalize validated product UUIDs before key generation and
+   locking. Verify both row and private-prefix ownership before object access;
+   never lowercase the stored object key. Race mixed-case uploads at nine images,
+   then upload against removal/replacement. Check positions, exact legacy object
+   reads/deletes, public URLs, external redirects, archive/auth and wrong-owner
+   rejection against PostgreSQL and disposable MinIO.
+5. **HIGH-08 → MED-04 — catalog eligibility.** Normalize shared title writes
+   before validation and test admin forms, API, services and import preview/commit
+   for no partial writes. Exclude legacy blanks before the featured query limit;
+   put eight invalid rows ahead of valid ones. Apply active/category eligibility
+   before limits without changing unrelated product visibility. Render both
+   locales and the bundled packs on empty, all-ineligible, books-only and matching
+   catalogs. Follow home and footer links to actual results; keep `LandingScreen`
+   and a usable catalog link. Share these fixtures with HIGH-04.
+6. **HIGH-09 — countries (R03, not R-03).** Independent of currency. Check
+   shipping and supplied billing with one assigned alpha-2 validator before side
+   effects. Remove truncation/defaulting in the web action. Test invalid and
+   normalized inputs via API and localized web forms, unchanged cart/stock,
+   zero order/payment work, safe field recovery, consent and one corrected order.
+   Coordinate edits to `actions/commerce.ts` with the currency author.
+
+## Commerce checkpoint and order of work
+
+Review [#276](https://github.com/jtanori/com/issues/276) and the
+[PR #280 handoff](https://github.com/jtanori/com/pull/280#issuecomment-7661806467).
+`fd168b1` is a comparison point, not proof of a fix. Inspect the **final SHA**,
+lock order, cart response and W3–W6 results before overlapping edits. Reuse the
+currency/profile, stock, shipping, provider and `Money` paths. Do not introduce
+parallel locks, FX or duplicate tax/shipping lines. If the revision is not
+available, continue independent work rather than assuming the merge fixes #275.
+
+7. **HIGH-06 → MED-05 — eligibility and initial variant.** Coordinate ISS-192.
+   Enforce activity for direct adds, increases, merge and fresh transactional
+   checkout before reservation. Race deactivation both ways. Verify no side
+   effects for rejected mixed carts, removal/recovery and settled replay.
+   Align active-first ordering and tie-breaks across catalog, featured and PDP;
+   compare price/currency/stock, all-inactive display-only state and offers. No
+   PDP redesign.
+8. **HIGH-02 / F02 — cart.** First verify owner isolation, one cart per owner,
+   aggregate variant stock and normalized customization identity. Return safe
+   server snapshots with line UUIDs; reconcile on open, edits and reload. Exercise
+   **all seven F02 checks** in #275, including customized siblings, rapid edits,
+   out-of-order results, localized accessible failures and navigation. Simulate
+   a committed request losing its response; reconcile before retrying. Compare
+   drawer, cart and checkout in both directions at 9,999 / 10,000 / 10,001
+   minor units for USD and MXN fixtures. The threshold is not a new default.
+9. **R-02 → R-01 → R-03 — order and payment boundary.** Use a single locked
+   snapshot for the retry key, pricing, shipping, reservations and order or
+   reject a stale attempt. Race edits and repeated web/API submits. Compare the
+   serialized Stripe and Conekta requests to persisted amounts and currencies
+   through rounding, options, adjustments, shipping and retries. Fail closed on
+   mismatch. Delay session creation, add a line or increase an existing one,
+   then prove scoped cleanup, confirmation refetch, revisit, no-provider replay
+   and failure recovery preserve newer contents.
+10. **HIGH-04 — promises.** Use actual checkout availability, inclusive shipping
+    policy and approved facts only. Verify positive and negative cases for
+    configured, disabled and unknown facts across both locales and structured
+    data. Reuse MED-04 destination fixtures. Omit unsupported claims without
+    changing governed legal content or removing the tests.
+
+## Shared UI and URL rollout
+
+11. **HIGH-01 → MED-02 → MED-06.** Resolve the global slot preset consistently
+    across server and client. Test a conflicting cookie and setter, navigation,
+    reload, mode/density and unlocked/screens-only behavior. Measure 4:3 media
+    and badge bounds with and without images at mobile and desktop sizes. Check
+    rendered default/inverse text and focus contrast in both modes at rest,
+    hover and keyboard focus; retain token tests.
+12. **MED-03 — consent.** Separate privacy navigation from the toggle label in
+    the shared checkbox. Test contact and newsletter with pointer and keyboard,
+    both check states, accessible names/errors and server-side refusal.
+13. **I18N-01 → I18N-02.** Rebuild for the bilingual default and the four
+    single-language profiles. Validate config, locale, formatting and legal
+    selection regardless of cookies/headers. Trace all UI, mail, auth, payment
+    return, SEO and crawler URLs through one policy. Check same-origin one-hop
+    redirects with query preservation and no disabled-locale links. Preserve
+    API, assets, spec, maintenance and authorization. Coordinate #248/#254/#263.
+    **Stop for explicit approval before adapting single-language release smoke.**
+    Retain 12 default legal URLs and both underlying compliance checks. The
+    single-language proposal must exercise six canonical legal pages, legacy
+    redirects, disabled locales and a real admin-to-login redirect.
+
+## Evidence and next work outside #275
+
+- Use the [service map](../guides/SANDBOX-TOOLCHAINS.md) and
+  [baseline](BASELINE.md). Verify target ownership before migration/seed. Prefer
+  Compose (`npm run setup`, `npm run doctor`); check PostgreSQL :5433 with
+  `pg_isready` or a direct query, Mailpit :8026 `/api/v1/info` and SMTP :1026,
+  MinIO :9002 `/minio/health/live`. Playwright starts production Next on :3000
+  (`/api/health`); the pack script starts and stops each pack on :3100. Serialize
+  these runs. For the first batch, Docker was absent. Use the sandbox guide's
+  embedded PostgreSQL 16 (`commerce` database and user), isolated MinIO, and
+  Chromium 158. After the baseline, Mailpit v1.31.0 built from source replaced
+  the HTTP stub for verification (API and SMTP on loopback; no relay). Recheck
+  availability before resuming; temporary binaries and data are not persistent.
+  No customer mail, live charges or production writes; only authorized provider
+  test modes establish provider behavior.
+- Follow [the workflow](../agent-workflow/WORKFLOW.md) and ADR-030. Reuse the
+  catalog components per design-system §4.10; update manifest/catalog for UI
+  changes. Run affected unit, integration, build and browser checks first, then
+  `npm run verify` once per review-clean batch. Keep per-ID before/after evidence,
+  SHA, commands, exits, skips, redacted artifacts and limitations. Verify each
+  criterion against code and tests; distinguish blocked evidence from defects.
+- **Separate sequence:** R06 → [#83](https://github.com/jtanori/com/issues/83)
+  (agree withdrawal window and invalidation, then test warm origin, optimizer
+  and CDN); ISS-191 (full media rendering); C01 (remeasure after MED-04 before
+  optimizing); C02 (verify consumers, slot and business parity before cleanup).
+  Keep downstream selection rules, #265 and brand-specific work out of the core
+  fixes. For MED-01/MED-08 or a future theme, **request missing approved visual
+  references, specifications, licensed fonts, logos and imagery** before making
+  design decisions. Do not invent replacements or store policies.
