@@ -1380,3 +1380,668 @@ Results reflect command exits. See the run log for skipped tests and service cov
 | 6. End-to-End Browser Journeys | E2E | `npx playwright test` | PASS |
 | 6b. Themed Override E2E | E2E | `npm run test:e2e:theme:screens` | PASS |
 ```
+
+## Appended 2026-12-13T03:23:49.889Z
+
+- **command**: `git rev-parse HEAD && git status --porcelain && echo BEGIN-commerce-red.cjs && cat "$D/commerce-red.cjs" && echo END-commerce-red.cjs && node --conditions=react-server --require tsx/cjs "$D/commerce-red.cjs" 2>&1`
+- **exit**: 1
+
+```text
+3b76f8f4d043d63342914b4a84301c59f40ed687
+?? docs/planning/issues/GH-275-shared-storefront.md
+BEGIN-commerce-red.cjs
+// Diagnostic only: isolate the unfinished #275 paths from both test and application state.
+const path = require("node:path"),
+  { randomUUID: id } = require("node:crypto"),
+  assert = require("node:assert/strict");
+const repo = (file) => require(path.resolve(file));
+const { createDisposableDatabase } = repo("tests/helpers/disposable-database.ts");
+const { eq } = repo("node_modules/drizzle-orm/index.cjs");
+const schema = repo("src/infrastructure/db/schema.ts");
+const {
+  products,
+  productVariants,
+  productOptions,
+  productOptionValues,
+  inventoryLevels,
+  carts,
+  users,
+} = schema;
+const { setTimeout: pause } = require("node:timers/promises");
+const previousFetch = global.fetch;
+const env = process.env;
+const problem = (key, obs, correct) => {
+  console.log(key, JSON.stringify(obs), "invariant:", correct ? "PASS" : "FAIL");
+  if (!correct) process.exitCode = 1;
+};
+async function run() {
+  assert.equal(global.conn, undefined);
+  const fixture = await createDisposableDatabase();
+  const pg = fixture.client,
+    db = fixture.connection;
+  try {
+    await fixture.migrateThrough();
+    global.conn = pg;
+    Object.assign(env, {
+      DATABASE_URL: fixture.url,
+      DATABASE_URL_UNPOOLED: fixture.url,
+      STRIPE_SECRET_KEY: "",
+      CONEKTA_PRIVATE_KEY: "",
+      RESEND_API_KEY: "",
+      APP_URL: "https://shop.example.test",
+    });
+    const [identity] = await pg`select current_database() as name`;
+    assert.match(identity.name, /^iss126_test_[0-9a-f]{32}$/);
+    assert.equal(repo("src/infrastructure/db/client.ts").sql, pg);
+    global.fetch = async () => {
+      throw new Error("Unexpected outbound call");
+    };
+    await repo("src/modules/compliance/seed.ts").seedLegalDefaults(db);
+    const { cartService: c } = repo("src/modules/cart/service.ts");
+    const { orderService } = repo("src/modules/orders/service.ts");
+    const { createCheckoutSession } = repo("src/modules/checkout/service.ts");
+    const { stableCheckoutIdempotencyKey: key } = repo("src/modules/payments/checkout.ts");
+    const { loadCatalogPage, loadFeaturedProducts } = repo("src/modules/catalog/browse.ts");
+    const { parseCatalogFilters } = repo("src/modules/catalog/browse-filters.ts");
+    const { loadProductPageData } = repo("src/app/[locale]/products/[slug]/product-data.ts");
+    const { shippingForSubtotal: ship } = repo("src/config/policy.ts");
+    const base = {
+      baseUrl: env.APP_URL,
+      locale: "en",
+      acceptTerms: true,
+      acceptPrivacy: true,
+      guestEmail: "diagnostic@example.test",
+      shippingAddress: {
+        fullName: "Shopper",
+        line1: "Calle 1",
+        city: "Nogales",
+        state: "Sonora",
+        country: "MX",
+        postalCode: "84000",
+      },
+    };
+    const checkout = (cartId, paymentProvider = "stripe") =>
+      createCheckoutSession({ ...base, cartId, paymentProvider });
+    const guest = () => c.getOrCreateGuestCart(id());
+    const order = async (result) =>
+      (
+        await pg`select subtotal_in_cents as sub, tax_in_cents as tax, shipping_in_cents as ship, total_in_cents as total,currency,idempotency_key as key from orders where id=${result.orderId}`
+      )[0];
+    async function variant(
+      priceInCents,
+      {
+        currency = "USD",
+        isActive = true,
+        stock = 4,
+        productId = id(),
+        create = true,
+        createdAt = new Date(),
+      } = {},
+    ) {
+      if (create)
+        await db.insert(products).values({ id: productId, title: "Diagnostic", slug: productId });
+      const variantId = id();
+      await db
+        .insert(productVariants)
+        .values({
+          id: variantId,
+          productId,
+          priceInCents,
+          currency,
+          isActive,
+          sku: id(),
+          name: isActive ? "Current" : "Retired",
+          createdAt,
+        });
+      await db.insert(inventoryLevels).values({ variantId, totalStock: stock, availableStock: stock });
+      return variantId;
+    }
+    console.log(
+      "LOCAL ONLY: current branch, isolated real PostgreSQL + migrations; no #280 changes. No external fetch. Intentional nonzero on open regressions.",
+    );
+    const productId = id();
+    const off = await variant(111, {
+      productId,
+      isActive: false,
+      stock: 1,
+      createdAt: new Date("2025-01-01"),
+    });
+    const on = await variant(222, {
+      productId,
+      create: false,
+      stock: 6,
+      createdAt: new Date("2025-01-02"),
+    });
+    const cat = (await loadCatalogPage(parseCatalogFilters({}))).rows[0],
+      featured = (await loadFeaturedProducts())[0],
+      detail = (await loadProductPageData(productId)).enrichedVariants[0];
+    const pack = (v) => [v.priceInCents, v.currency, v.availableStock];
+    problem(
+      "MED-05",
+      { catalog: pack(cat), featured: pack(featured), pdp: pack(detail), pdpActive: detail.id === on },
+      detail.id === on && cat.priceInCents === 222 && featured.priceInCents === 222,
+    );
+    for (const when of ["before-add", "after-add"]) {
+      const cartId = await guest(),
+        variantId = await variant(1200, { isActive: when !== "before-add" });
+      await c.addItem(cartId, { variantId, quantity: 2 });
+      if (when === "after-add")
+        await db
+          .update(productVariants)
+          .set({ isActive: false })
+          .where(eq(productVariants.id, variantId));
+      const result = await checkout(cartId);
+      const [state] =
+        await pg`select reserved_stock,available_stock,(select count(*)::int from orders where id=${result.orderId}) as orders,(select count(*)::int from payments where order_id=${result.orderId}) as payments from inventory_levels where variant_id=${variantId}`;
+      problem(
+        "HIGH-06",
+        {
+          deactivated: when,
+          accepted: true,
+          remainingItems: (await c.getCart(cartId)).itemCount,
+          ...state,
+        },
+        state.orders === 0 && state.reserved_stock === 0,
+      );
+    }
+    const owner = id();
+    const userId = id();
+    await db.insert(users).values({ id: userId, email: "user@example.test" });
+    const owned = await c.getOrCreateGuestCart(owner);
+    const inactive = await variant(1200);
+    const add = await c.addItem(owned, { variantId: inactive, quantity: 1 });
+    await db.update(productVariants).set({ isActive: false }).where(eq(productVariants.id, inactive));
+    const inc = await c.updateItemQuantity(owned, add.items[0].id, 2);
+    await c.mergeGuestCart(owner, userId);
+    const dest = await c.getCart(await c.getOrCreateUserCart(userId));
+    problem(
+      "HIGH-06",
+      { inactiveQuantityAfterIncrease: inc.itemCount, mergedIntoUser: dest.itemCount },
+      inc.itemCount === 1 && dest.itemCount === 0,
+    );
+    const optionId = id();
+    const optionProduct = id(),
+      custom = await variant(3000, { productId: optionProduct });
+    await db
+      .insert(productOptions)
+      .values({ id: optionId, productId: optionProduct, name: "Message", type: "text" });
+    const customCart = await guest();
+    const customized = (text) => ({
+      variantId: custom,
+      quantity: 2,
+      selectedOptions: { [optionId]: { text } },
+    });
+    const first = await c.addItem(customCart, customized("A"));
+    const second = await c.addItem(customCart, customized("B"));
+    const excess = await c.updateItemQuantity(customCart, first.items[0].id, 3);
+    problem(
+      "HIGH-02 sibling stock",
+      {
+        original: second.itemCount,
+        available: 4,
+        after: excess.itemCount,
+        lines: excess.items.map((i) => i.quantity).sort(),
+      },
+      excess.itemCount <= 4,
+    );
+    for (const kind of ["guest", "user"]) {
+      const ownerKey = id();
+      if (kind === "user")
+        await db.insert(users).values({ id: ownerKey, email: "same-owner@example.test" });
+      const create = () =>
+        kind === "guest" ? c.getOrCreateGuestCart(ownerKey) : c.getOrCreateUserCart(ownerKey);
+      let tasks,
+        waiting = 0;
+      await pg.begin(async (tx) => {
+        await tx`lock table carts in share mode`;
+        tasks = Promise.allSettled([create(), create()]);
+        const deadline = Date.now() + 5000;
+        while (Date.now() < deadline) {
+          const [row] =
+            await tx`select count(distinct pid)::int as n from pg_locks where database=(select oid from pg_database where datname=current_database()) and relation='carts'::regclass and mode='RowExclusiveLock' and not granted`;
+          waiting = row.n;
+          if (waiting === 2) break;
+          await pause(20);
+        }
+      });
+      const ids = (await tasks).map((item) => {
+        assert.equal(item.status, "fulfilled");
+        return item.value;
+      });
+      assert.equal(waiting, 2);
+      const [count] =
+        kind === "guest"
+          ? await pg`select count(*)::int as n from carts where guest_session_id=${ownerKey}`
+          : await pg`select count(*)::int as n from carts where user_id=${ownerKey}`;
+      problem(
+        "HIGH-02 owner creation",
+        { kind, waiting, distinctIds: new Set(ids).size, cartRows: count.n },
+        count.n === 1 && new Set(ids).size === 1,
+      );
+    }
+    const mixedCart = await guest();
+    await c.addItem(mixedCart, { variantId: await variant(4999, { currency: "MXN" }), quantity: 1 });
+    const mixed = await c.addItem(mixedCart, { variantId: await variant(5001), quantity: 1 });
+    problem(
+      "HIGH-02 / W3",
+      {
+        lineCurrencies: mixed.items.map((i) => i.currency).sort(),
+        cartCurrency: mixed.currency,
+        subtotal: mixed.subtotalInCents,
+        policyShipping: ship(mixed.subtotalInCents),
+      },
+      new Set(mixed.items.map((i) => i.currency)).size === 1,
+    );
+    const switchCart = await guest();
+    await c.addItem(switchCart, { variantId: await variant(9999), quantity: 1 });
+    const penny = await variant(1),
+      prior = await c.addItem(switchCart, { variantId: penny, quantity: 1 });
+    let next;
+    const original = orderService.getLatestOrderByIdempotencyPrefix;
+    try {
+      orderService.getLatestOrderByIdempotencyPrefix = async (...args) => {
+        if (!next)
+          next = await c.removeItem(switchCart, prior.items.find((i) => i.variantId === penny).id);
+        return original.apply(orderService, args);
+      };
+      const row = await order(await checkout(switchCart));
+      problem(
+        "R-02 scheduled removal before order lookup",
+        {
+          first: prior.subtotalInCents,
+          second: next.subtotalInCents,
+          saved: row.sub,
+          shippingSaved: row.ship,
+          policy: ship(row.sub),
+          keyMatchesOld: row.key === key(switchCart, prior.items),
+          keyMatchesSavedLines: row.key === key(switchCart, next.items),
+        },
+        row.key === key(switchCart, next.items) && row.ship === ship(row.sub),
+      );
+    } finally {
+      orderService.getLatestOrderByIdempotencyPrefix = original;
+    }
+    const merch = id(),
+      option = id(),
+      valueId = id();
+    const item = await variant(9499, { productId: merch, stock: 30 });
+    await db
+      .insert(productOptions)
+      .values({ id: option, productId: merch, type: "select", name: "Gift" });
+    await db
+      .insert(productOptionValues)
+      .values({ id: valueId, optionId: option, value: "Wrap", priceDeltaInCents: 500 });
+    const pick = { quantity: 1, variantId: item, selectedOptions: { [option]: { valueId } } };
+    Object.assign(env, { STRIPE_SECRET_KEY: id(), CONEKTA_PRIVATE_KEY: id() });
+    for (const provider of ["stripe", "conekta"]) {
+      const cartId = await guest();
+      const snapshot = await c.addItem(cartId, pick);
+      let count = 0,
+        sent = 0,
+        currency,
+        beforeCleanup;
+      global.fetch = async (target, init) => {
+        count++;
+        assert.equal(init.method, "POST");
+        if (provider === "stripe") {
+          assert.equal(target, "https://api.stripe.com/v1/checkout/sessions");
+          const form = new URLSearchParams(init.body);
+          for (let i = 0; form.has(`line_items[${i}][quantity]`); i++) {
+            const line = `line_items[${i}]`;
+            sent +=
+              Number(form.get(`${line}[quantity]`)) *
+              Number(form.get(`${line}[price_data][unit_amount]`));
+            currency = form.get(`${line}[price_data][currency]`).toUpperCase();
+          }
+        } else {
+          assert.equal(target, "https://api.conekta.io/orders");
+          const json = JSON.parse(init.body);
+          sent = json.line_items.reduce((n, l) => n + l.quantity * l.unit_price, 0);
+          currency = json.currency;
+        }
+        await c.addItem(cartId, pick);
+        beforeCleanup = await c.addItem(cartId, { variantId: penny, quantity: 1 });
+        const url = "https://checkout.example.test/fixture";
+        return Response.json(
+          provider === "stripe" ? { id: id(), url } : { id: id(), checkout: { url } },
+        );
+      };
+      const res = await checkout(cartId, provider);
+      assert.equal(res.paymentStatus, "session_created");
+      assert.equal(count, 1);
+      const row = await order(res);
+      const after = await c.getCart(cartId);
+      problem(
+        "R-01 captured request, not a charge",
+        {
+          provider,
+          customizationDelta: snapshot.items[0].optionsDeltaInCents,
+          subtotal: row.sub,
+          tax: row.tax,
+          shipping: row.ship,
+          total: row.total,
+          savedCurrency: row.currency,
+          wireCurrency: currency,
+          wireLines: sent,
+        },
+        row.total === sent && row.currency === currency,
+      );
+      problem(
+        "R-03 edits during session creation",
+        {
+          provider,
+          ordered: snapshot.itemCount,
+          atTransportReturn: beforeCleanup.itemCount,
+          expected: 2,
+          remaining: after.itemCount,
+        },
+        after.itemCount === 2,
+      );
+    }
+    console.log("Completed checks; residual defects are expected on this pre-integration revision.");
+  } finally {
+    global.fetch = previousFetch;
+    delete global.conn;
+    await fixture.close();
+    console.log("Dropped only the test-owned database.");
+  }
+}
+run().catch((error) => {
+  console.error(
+    "Harness error",
+    error.name,
+    String(error.message)
+      .replace(/postgres(ql)?:\/\/[^\s]+/g, "[redacted]")
+      .slice(0, 167),
+    String(error.stack)
+      .split("\n")
+      .find((line) => line.includes("commerce-red.cjs")),
+  );
+  process.exitCode = 2;
+});
+END-commerce-red.cjs
+LOCAL ONLY: current branch, isolated real PostgreSQL + migrations; no #280 changes. No external fetch. Intentional nonzero on open regressions.
+MED-05 {"catalog":[222,"USD",6],"featured":[222,"USD",6],"pdp":[111,"USD",1],"pdpActive":false} invariant: FAIL
+HIGH-06 {"deactivated":"before-add","accepted":true,"remainingItems":0,"reserved_stock":2,"available_stock":2,"orders":1,"payments":0} invariant: FAIL
+HIGH-06 {"deactivated":"after-add","accepted":true,"remainingItems":0,"reserved_stock":2,"available_stock":2,"orders":1,"payments":0} invariant: FAIL
+HIGH-06 {"inactiveQuantityAfterIncrease":2,"mergedIntoUser":2} invariant: FAIL
+HIGH-02 sibling stock {"original":4,"available":4,"after":5,"lines":[2,3]} invariant: FAIL
+HIGH-02 owner creation {"kind":"guest","waiting":2,"distinctIds":2,"cartRows":2} invariant: FAIL
+HIGH-02 owner creation {"kind":"user","waiting":2,"distinctIds":2,"cartRows":2} invariant: FAIL
+HIGH-02 / W3 {"lineCurrencies":["MXN","USD"],"cartCurrency":"USD","subtotal":10000,"policyShipping":0} invariant: FAIL
+R-02 scheduled removal before order lookup {"first":10000,"second":9999,"saved":9999,"shippingSaved":0,"policy":500,"keyMatchesOld":true,"keyMatchesSavedLines":false} invariant: FAIL
+R-01 captured request, not a charge {"provider":"stripe","customizationDelta":500,"subtotal":9999,"tax":1600,"shipping":500,"total":12099,"savedCurrency":"USD","wireCurrency":"USD","wireLines":9999} invariant: FAIL
+R-03 edits during session creation {"provider":"stripe","ordered":1,"atTransportReturn":3,"expected":2,"remaining":0} invariant: FAIL
+R-01 captured request, not a charge {"provider":"conekta","customizationDelta":500,"subtotal":9999,"tax":1600,"shipping":500,"total":12099,"savedCurrency":"USD","wireCurrency":"USD","wireLines":9999} invariant: FAIL
+R-03 edits during session creation {"provider":"conekta","ordered":1,"atTransportReturn":3,"expected":2,"remaining":0} invariant: FAIL
+Completed checks; residual defects are expected on this pre-integration revision.
+Dropped only the test-owned database.
+```
+
+## Appended 2026-12-13T03:23:49.889Z
+
+- **command**: `git rev-parse HEAD && echo BEGIN-commerce-browser-red.cjs && cat "$D/commerce-browser-red.cjs" && echo END-commerce-browser-red.cjs && node --require tsx/cjs "$D/commerce-browser-red.cjs" 2>&1`
+- **exit**: 1
+
+```text
+3b76f8f4d043d63342914b4a84301c59f40ed687
+BEGIN-commerce-browser-red.cjs
+const path = require("node:path"),
+  fs = require("node:fs"),
+  net = require("node:net");
+const { randomUUID: id } = require("node:crypto"),
+  { once } = require("node:events"),
+  { spawn } = require("node:child_process");
+const { setTimeout: delay } = require("node:timers/promises"),
+  assert = require("node:assert/strict");
+const repo = (file) => require(path.resolve(file)),
+  { chromium } = repo("node_modules/playwright");
+const { products, productVariants, inventoryLevels } = repo("src/infrastructure/db/schema.ts");
+const { createDisposableDatabase } = repo("tests/helpers/disposable-database.ts");
+const { seedLegalDefaults } = repo("src/modules/compliance/seed.ts");
+const { shippingForSubtotal } = repo("src/config/policy.ts");
+const observe = (name, values, passes) => {
+  console.log(name, JSON.stringify(values), "invariant:", passes ? "PASS" : "FAIL");
+  if (!passes) process.exitCode = 1;
+};
+async function run() {
+  const fixture = await createDisposableDatabase(),
+    db = fixture.connection,
+    pg = fixture.client;
+  let server, browser, directory;
+  try {
+    await fixture.migrateThrough();
+    await seedLegalDefaults(db);
+    async function insert(slug, isActive) {
+      const productId = id(),
+        variantId = id();
+      await db.insert(products).values({ id: productId, slug, title: slug });
+      await db
+        .insert(productVariants)
+        .values({
+          id: variantId,
+          productId,
+          priceInCents: 5000,
+          currency: "USD",
+          name: "Fixture",
+          sku: id(),
+          isActive,
+        });
+      await db.insert(inventoryLevels).values({ variantId, availableStock: 4, totalStock: 4 });
+      return variantId;
+    }
+    await insert("retired-item", false);
+    fs.mkdirSync(".cache", { recursive: true });
+    directory = fs.mkdtempSync(path.resolve(".cache/gh-275-commerce-"));
+    fs.cpSync(".next", path.join(directory, ".next"), {
+      recursive: true,
+      filter: (src) => !path.relative(".next", src).split(path.sep).includes("cache"),
+    });
+    for (const file of [
+      "node_modules",
+      "src",
+      "public",
+      "messages",
+      "next.config.ts",
+      "package.json",
+      "tsconfig.json",
+    ])
+      if (fs.existsSync(file)) fs.symlinkSync(path.resolve(file), path.join(directory, file));
+    const probe = net.createServer().listen(0, "127.0.0.1");
+    await once(probe, "listening");
+    const port = probe.address().port;
+    await new Promise((res) => probe.close(res));
+    const origin = "http://localhost:" + port;
+    server = spawn(
+      process.execPath,
+      [
+        path.resolve("node_modules/next/dist/bin/next"),
+        "start",
+        directory,
+        "--hostname",
+        "0.0.0.0",
+        "--port",
+        String(port),
+      ],
+      {
+        cwd: directory,
+        env: {
+          ...process.env,
+          DATABASE_URL: fixture.url,
+          DATABASE_URL_UNPOOLED: fixture.url,
+          APP_URL: origin,
+          NEXT_PUBLIC_APP_URL: origin,
+          NEXT_PUBLIC_STOREFRONT_LOCALES: "en,es-MX",
+          NEXT_PUBLIC_LOCALE_PREFIX: "always",
+          STRIPE_SECRET_KEY: "",
+          CONEKTA_PRIVATE_KEY: "",
+          RESEND_API_KEY: "",
+          MAINTENANCE_MODE: "false",
+        },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    let serverErrors = "";
+    server.stderr.on("data", (chunk) => {
+      serverErrors = (serverErrors + String(chunk)).slice(-24000);
+    });
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("App deadline")), 30000);
+      timer.unref();
+      server.stdout.on("data", (d) => {
+        if (String(d).includes("Ready")) {
+          clearTimeout(timer);
+          resolve();
+        }
+      });
+      server.on("exit", () => reject(new Error("Local app exited")));
+    });
+    browser = await chromium.launch();
+    console.log(
+      "LOCAL ONLY: Chromium",
+      browser.version(),
+      "production bilingual Next, isolated migrated PostgreSQL, no payment providers, no contact or checkout submits",
+    );
+    console.log("Fixture shipping", [9999, 10000, 10001].map(shippingForSubtotal));
+    for (const locale of ["en", "es-MX"]) {
+      const variantId = await insert("test-" + locale, true);
+      const t = repo("messages/" + locale + ".json");
+      const context = await browser.newContext();
+      await context.route("**/*", (route) =>
+        new URL(route.request().url()).origin === origin ? route.continue() : route.abort(),
+      );
+      const page = await context.newPage();
+      page.setDefaultTimeout(10000);
+      const get = async (suffix) => {
+        const result = await page.goto(origin + "/" + locale + suffix);
+        assert.equal(result.status(), 200);
+        await page.locator('div[hidden][id^="S:"]').first().waitFor({ state: "detached" });
+        return (await page.locator("body").innerText()).toLowerCase();
+      };
+      const home = await get("");
+      const footer = (await page.locator("footer").last().innerText()).toLowerCase();
+      const accepted = page.getByTestId("cookie-accept-all");
+      if (await accepted.isVisible()) await accepted.click();
+      const faq = await get("/faq");
+      const ld = await page.locator('script[type="application/ld+json"]').allTextContents();
+      const contact = await get("/contact");
+      const pdp = await get("/products/retired-item");
+      const offers = await page.locator('script[type="application/ld+json"]').allTextContents();
+      const buy = page.getByTestId("add-to-cart-button");
+      const active = await buy.isEnabled(),
+        inStock = offers.some((s) => s.includes("schema.org/InStock"));
+      observe(
+        "HIGH-06 " + locale,
+        { allInactive: true, buttonEnabled: active, inStockOffer: inStock },
+        !active && !inStock,
+      );
+      const facts = {
+        instantDelivery: home.includes(t.Navigation.promoBar.split("·")[1].trim().toLowerCase()),
+        instantTrust: home.includes(t.Home.trust2Title.toLowerCase()),
+        returnTrust: home.includes(t.Home.trust4Title.toLowerCase()),
+        badges: ["stripe", "conekta", "oxxo"].every((b) => footer.includes(b)),
+        faqPreview: home.includes(t.Home.faq2A.toLowerCase()),
+        faq: faq.includes(t.Home.faq2A.toLowerCase()),
+        faqLd: ld.some((s) => s.includes(t.Home.faq2A)),
+        hours: contact.includes(t.Pages.contactHours.toLowerCase()),
+        dispatch: pdp.includes(t.pdp.trustFastShipping.toLowerCase()),
+        returns: pdp.includes(t.pdp.trustEasyReturns.toLowerCase()),
+      };
+      observe("HIGH-04 " + locale, facts, !Object.values(facts).some(Boolean));
+      await get("/products/test-" + locale);
+      const post = async (element) => {
+        const [r] = await Promise.all([
+          page.waitForResponse(
+            (res) => res.request().method() === "POST" && res.request().headers()["next-action"],
+          ),
+          element.click(),
+        ]);
+        await r.finished();
+        return r.status();
+      };
+      serverErrors = "";
+      const added = await post(buy);
+      const drawer = page.getByTestId("cart-drawer");
+      await drawer.waitFor({ state: "visible" });
+      const stored = () =>
+        page.evaluate(() => JSON.parse(sessionStorage.getItem("commerce_drawer_cart_v1") || "[]"));
+      const update = await post(drawer.getByRole("button", { name: t.Cart.increaseQuantity }));
+      const available = await stored();
+      const visible = await drawer.locator('span[aria-live="polite"]').textContent();
+      const shipping = (await drawer.innerText())
+        .toLowerCase()
+        .includes(t.Cart.unlockedFreeShipping.toLowerCase());
+      const [line] = await pg`select id,quantity from cart_items where variant_id=${variantId}`;
+      const signal = await drawer.locator('[role="alert"]').count();
+      const removed = await post(drawer.getByRole("button", { name: t.Cart.remove, exact: true }));
+      const remaining = (await stored()).length;
+      await get("/cart");
+      await page.reload();
+      await page.locator('div[hidden][id^="S:"]').first().waitFor({ state: "detached" });
+      const full = await page.locator("main input[name=quantity]").inputValue();
+      await get("/checkout");
+      const checkoutSubtotal = await page
+        .getByText(t.Checkout.orderSubtotal, { exact: true })
+        .evaluate((el) => el.nextElementSibling.textContent);
+      observe(
+        "HIGH-02/F02 " + locale,
+        {
+          added,
+          update,
+          removed,
+          lineMatchesDb: available[0]?.id === line.id,
+          drawerAfterUpdate: Number(visible),
+          dbAfterUpdate: line.quantity,
+          shippingUnlocked: shipping,
+          alerts: signal,
+          drawerAfterRemoval: remaining,
+          cartAfterReload: Number(full),
+          checkoutSubtotal,
+          uuidError: serverErrors.includes("invalid input syntax for type uuid"),
+        },
+        available[0]?.id === line.id && Number(visible) === line.quantity && remaining === Number(full),
+      );
+      await context.close();
+    }
+    console.log("Completed checks; nonzero means open storefront regressions.");
+  } finally {
+    if (browser) await browser.close();
+    if (server && server.exitCode === null && server.signalCode === null) {
+      const end = once(server, "exit");
+      server.kill("SIGTERM");
+      await Promise.race([end, delay(5000, undefined, { ref: false })]);
+      if (server.exitCode === null && server.signalCode === null) {
+        server.kill("SIGKILL");
+        await end;
+      }
+    }
+    await fixture.close();
+    if (directory) fs.rmSync(directory, { recursive: true, force: true });
+    console.log("Closed browser and local server; removed test-owned DB and cache.");
+  }
+}
+run().catch((error) => {
+  console.error(
+    "Harness error",
+    error.name,
+    String(error.message)
+      .replace(/postgres(ql)?:\/\/[^\s]+/g, "[redacted]")
+      .slice(0, 214),
+    String(error.stack)
+      .split("\n")
+      .find((line) => line.includes("commerce-browser-red.cjs")),
+  );
+  process.exitCode = 2;
+});
+END-commerce-browser-red.cjs
+LOCAL ONLY: Chromium 158.0.8127.0 production bilingual Next, isolated migrated PostgreSQL, no payment providers, no contact or checkout submits
+Fixture shipping [ 500, 0, 0 ]
+HIGH-06 en {"allInactive":true,"buttonEnabled":true,"inStockOffer":true} invariant: FAIL
+HIGH-04 en {"instantDelivery":true,"instantTrust":true,"returnTrust":true,"badges":true,"faqPreview":true,"faq":true,"faqLd":true,"hours":true,"dispatch":true,"returns":true} invariant: FAIL
+HIGH-02/F02 en {"added":200,"update":500,"removed":500,"lineMatchesDb":false,"drawerAfterUpdate":2,"dbAfterUpdate":1,"shippingUnlocked":true,"alerts":0,"drawerAfterRemoval":0,"cartAfterReload":1,"checkoutSubtotal":"$50.00","uuidError":true} invariant: FAIL
+HIGH-06 es-MX {"allInactive":true,"buttonEnabled":true,"inStockOffer":true} invariant: FAIL
+HIGH-04 es-MX {"instantDelivery":true,"instantTrust":true,"returnTrust":true,"badges":true,"faqPreview":true,"faq":true,"faqLd":true,"hours":true,"dispatch":true,"returns":true} invariant: FAIL
+HIGH-02/F02 es-MX {"added":200,"update":500,"removed":500,"lineMatchesDb":false,"drawerAfterUpdate":2,"dbAfterUpdate":1,"shippingUnlocked":true,"alerts":0,"drawerAfterRemoval":0,"cartAfterReload":1,"checkoutSubtotal":"USD 50.00","uuidError":true} invariant: FAIL
+Completed checks; nonzero means open storefront regressions.
+Closed browser and local server; removed test-owned DB and cache.
+```

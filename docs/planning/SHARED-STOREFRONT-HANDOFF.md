@@ -5,12 +5,13 @@ including the seven F02 checks. This is an order of work, not another issue
 checklist. Re-read the issue and compare the working revision with the evidence
 before each batch. Keep partial PRs as **Refs #275**, not **Closes #275**.
 
-**Steps 1–6, 11–12 and I18N-01 are verified locally.** Step 13's end-to-end
-URL work also passed locally. **I18N-02 profile-aware release smoke was
-approved. The new implementation is pending full verification.** See [locale verification](#locale-verification), [country checks](#country-verification)
-and [shared UI checks](#shared-ui-verification). Before steps 7–10 recheck #280
-and coordinate on the final currency revision. No hosted CI, live provider,
-release or issue closure is implied.
+**Verified locally: steps 1–6 and 11–13 (13 of 20 criteria).** This includes
+[approved release and rollback smoke](#release-and-rollback-verification),
+[locale URLs](#locale-verification), [checkout countries](#country-verification)
+and [shared UI](#shared-ui-verification). **Failed: seven commerce criteria**
+on the pre-integration branch. See the [reproductions](BASELINE.md#275-commerce-baseline-2026-12-13-utc).
+Recheck #280 and coordinate on the final currency revision before overlapping
+changes. No hosted CI, live provider, release or issue closure is implied.
 
 ## Start here
 
@@ -207,6 +208,13 @@ currency/profile, stock, shipping, provider and `Money` paths. Do not introduce
 parallel locks, FX or duplicate tax/shipping lines. If the revision is not
 available, continue independent work rather than assuming the merge fixes #275.
 
+**Checkpoint at `3b76f8f`, 2026-12-13 03:24 UTC:** #275 and #276 were open.
+#280 was still `fd168b12ea71e96d6e1a80016a366f81b523de72`, changes requested,
+full verification failing, no final W3–W6 handoff. The [two independent local
+probes](../../reports/GH-275-REVIEW.md#appended-2026-12-13t032349889z) both
+exited 1: 13 service observations and six browser observations across the
+seven criteria below. They are **not** results for the proposed currency code.
+
 7. **HIGH-06 → MED-05 — eligibility and initial variant.** Coordinate ISS-192.
    Enforce activity for direct adds, increases, merge and fresh transactional
    checkout before reservation. Race deactivation both ways. Verify no side
@@ -295,8 +303,8 @@ cases passed, 3 pack-specific cases skipped (exit 0).
 
 ### Locale verification
 
-**I18N-01 verified locally; I18N-02 application paths verified locally,
-release approval still outstanding at this revision.** Implementation `7776694a46c82848ecada32c117fd0112d900b61`.
+**I18N-01 and I18N-02 application paths verified locally** at
+`7776694a46c82848ecada32c117fd0112d900b61`. Release smoke followed separately.
 See the [before cases and test corrections](BASELINE.md#275-locale-baseline-2026-12-13-utc),
 [profile table](../../README.md#storefront-language-and-page-urls) and
 [full run, gate report and focused captures](../../reports/GH-275-VERIFICATION.md).
@@ -353,6 +361,45 @@ Only the old issue draft was untracked in the committed runs.
    pass the active language. Check new admin links, checkout recovery paths,
    provider returns and both packs against the URL matrix. Re-run the races
    and amount checks on the integrated revision, not just either branch.
+
+### Release and rollback verification
+
+**I18N-02 verified locally** at `3b76f8f4d043d63342914b4a84301c59f40ed687`.
+See the [before results and iteration failures](BASELINE.md#275-release-smoke-baseline-2026-12-13-utc),
+[gate log and report](../../reports/GH-275-VERIFICATION.md#appended-2026-12-13t031820789z),
+[matrix](../../reports/GH-275-VERIFICATION.md#appended-2026-12-13t032038950z)
+and [rollback rehearsal](../../reports/GH-275-VERIFICATION.md#appended-2026-12-13t032102919z).
+Same isolated services; only the old issue draft was untracked.
+
+- `npm run verify` started 03:12:29 UTC on 2026-12-13. All nine stages ran
+  once, exit 0: 1,955 unit (155 files), 552 integration (75 files), production
+  build, Chromium 142 passes / 3 pack skips, `atelier-sample` 6 / 2 skipped,
+  `editorial-reference` 7 / 1 skipped. Matching packs exercised each conditional
+  skip. No flaky passes. Two design warnings, intentional invalid UUID logs and
+  degraded capture-only email status remain. Reports matched; restored the
+  existing tracked release report. `npm run doctor` still exited 1 on the four
+  Docker/container/local-file checks; the profile passed.
+- Focused Vitest 55/55 included both underlying legal evaluations and failure
+  cases for deployment metadata, redirects and the login page. Then
+  `npm run test:e2e:locales` built five times, **34/34** with zero retries:
+  6 per single-language profile and 10 bilingual. Includes two real Next HTTP
+  checks per build (release and maintenance), not 34 browser interactions.
+- Two production builds of the **same SHA**, migrated disposable PostgreSQL and
+  a simulated control plane: bilingual 29 checks, rollback to `es-MX:never`
+  41 checks with the runner still bilingual, then Spanish maintenance 39 checks.
+  Verified the tested target before and after normal smoke, 12 then 6 public
+  legal URLs, aliases, disabled routes, admin 307 to the matching login page,
+  cron, readiness, four headers and 23/23 migrations. No live platform calls,
+  DNS/TLS test, backup, promotion, delivery-fence change or real rollback.
+  HTTP responses came from local servers via a reserved HTTPS origin bridge.
+- To repeat the extra rehearsal in a clean copy of the tested revision, use
+  the isolated test environment below with local PostgreSQL, no provider
+  credentials and an exported scratch directory `D`. Copy the text between
+  the `BEGIN-`/`END-` markers in the [method capture](../../reports/GH-275-VERIFICATION.md#appended-2026-12-13t032350873z)
+  to `$D/smoke-two-builds` and `$D/smoke-two-builds.cjs`. Replace the sandbox
+  environment source with your verified test environment, create `$D/3b76f8f`,
+  copy the unchanged tracked report to `$D/tracked-original.md`, and run
+  `bash "$D/smoke-two-builds"` from the repository root. Keep `.next` exclusive.
 
 ## Evidence and next work outside #275
 

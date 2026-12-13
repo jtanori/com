@@ -236,6 +236,52 @@ Earlier iteration failures (page-response type, trailing JSON comma, worker
 option inside `describe` and a workflow assertion counting a grep as a CLI
 invocation) were corrected before the final run.
 
+## #275 commerce baseline (2026-12-13 UTC)
+
+**Failed on `3b76f8f4d043d63342914b4a84301c59f40ed687`, without #280.** Separate
+from the nine passing gates. The [two diagnostics and outputs](../../reports/GH-275-REVIEW.md#appended-2026-12-13t032349889z)
+use migrated, test-owned PostgreSQL 16.16 databases. Both completed, exited 1
+and dropped only their own database. These are before cases, not the complete
+acceptance suite. Amounts below are synthetic minor units.
+
+- **HIGH-06 / MED-05:** catalog and featured picked active USD 222, stock 6;
+  product detail picked inactive 111, stock 1. An all-inactive product still
+  had an enabled purchase button and `InStock` offer in both locales. Inactive
+  before add or deactivated after add, checkout created one order, reserved two
+  of four, cleared the cart and created zero payments each time. Increase and
+  guest merge accepted the inactive line too.
+- **HIGH-02 / F02:** waiting for two independent inserts behind a table lock
+  produced two carts per owner for both guest and user. Two differently
+  customized lines grew to five units against stock four. MXN 4,999 and USD
+  5,001 were combined as USD 10,000, qualifying for free shipping. In both
+  languages add returned 200; increase and remove returned 500 (invalid UUID).
+  With no alert the drawer showed two units and free shipping, then zero units;
+  a reloaded full cart still had one and checkout showed USD 50.00.
+- **R-02:** scheduled a committed removal at the order lookup between cart
+  reads. Cart 10,000, stored order subtotal 9,999, but shipping stayed zero
+  instead of 500 and the saved key matched only the previous lines. This is a
+  deterministic interleaving, not the independent-session race required later.
+- **R-01 / R-03:** intercepted outbound `fetch` after serialization, before any
+  network call. Each adapter sent USD 9,999 in lines (including a 500 option)
+  against a saved 12,099 (tax 1,600, shipping 500). During each request an
+  increase and a new line took the cart from one to three. Zero remained after
+  cleanup, not two. No provider integration, delivery or charge was attempted.
+- **HIGH-04:** with both providers absent, English and Spanish still showed
+  provider badges and FAQ claims (including JSON-LD), instant delivery,
+  returns, dispatch and contact hours. Fixture shipping was 500 / 0 / 0 at
+  9,999 / 10,000 / 10,001. These are not proposed store defaults.
+
+To reproduce on that revision, use an isolated local test environment with
+Playwright Chromium, a bilingual production `npm run build` and no provider
+credentials. Export a scratch directory `D`; copy each script between the
+matching `BEGIN-`/`END-` lines in the capture to that directory. From the repo
+root run `node --conditions=react-server --require tsx/cjs "$D/commerce-red.cjs"`
+then `node --require tsx/cjs "$D/commerce-browser-red.cjs"`. The first service
+attempt without `react-server` failed to import a server-only module, not a
+product result. The initial browser probe searched checkout for an item name;
+the default template renders the subtotal, not the name. The capture uses the
+actual localized subtotal and reloads the cart before comparing it.
+
 ## ISS-190 current-branch baseline (`aed0b68`, 2026-12-09)
 
 - Active branch: `arena/aa07484b-com`, clean at issue start, based on
