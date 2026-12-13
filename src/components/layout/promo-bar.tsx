@@ -1,15 +1,13 @@
 "use client";
 
-import { useTranslations } from "next-intl";
-import { useParams } from "next/navigation";
+import { useLocale, useTranslations } from "next-intl";
 import { featureFlags } from "@/config/features";
 import { storePolicy } from "@/config/policy";
 import { formatMoney } from "@/modules/pricing/calculator";
 
 export function PromoBar() {
   const t = useTranslations("Navigation");
-  const params = useParams();
-  const locale = (params?.locale as string) || "en";
+  const locale = useLocale();
   if (!featureFlags.enablePromoBar) return null;
 
   const threshold = formatMoney(storePolicy.shipping.freeThresholdInCents, "USD", locale);

@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import { withListBoundary } from "../_list-boundary";
 import { PAGE_SIZE, pageNumber, paginationFooter, searchPattern } from "../_pagination";
 import { redirect } from "next/navigation";
@@ -73,7 +74,7 @@ async function AdminOrdersPage({ params, searchParams }: AdminOrdersPageProps) {
   const filtered = rows.slice(0, PAGE_SIZE);
   const footer = await paginationFooter(
     locale,
-    `/${locale}/admin/orders`,
+    localePath(locale, "/admin/orders"),
     query,
     page,
     rows.length > PAGE_SIZE,
@@ -128,7 +129,7 @@ async function AdminOrdersPage({ params, searchParams }: AdminOrdersPageProps) {
           <TableRow className="align-middle">
             <TableCell className="font-mono font-medium">
               <Link
-                href={`/${locale}/admin/orders/${order.orderNumber}`}
+                href={localePath(locale, `/admin/orders/${order.orderNumber}`)}
                 className="text-fg-link underline-offset-2 hover:text-fg-link-hover hover:underline"
                 data-testid="order-detail-link"
               >
@@ -188,7 +189,7 @@ async function AdminOrdersPage({ params, searchParams }: AdminOrdersPageProps) {
             <TableCell className="text-end">
               <Button asChild size="sm" variant="outline">
                 <Link
-                  href={`/${locale}/admin/orders/${order.orderNumber}`}
+                  href={localePath(locale, `/admin/orders/${order.orderNumber}`)}
                   className="whitespace-nowrap"
                 >
                   {t("view")}
@@ -209,6 +210,6 @@ export default async function AuthorizedAdminOrdersPage(
 ) {
   const { locale } = await props.params;
   const actor = await getCurrentUser();
-  if (!actor || !can(actor.role, "orders:view_all")) redirect(`/${locale}/admin`);
+  if (!actor || !can(actor.role, "orders:view_all")) redirect(localePath(locale, "/admin"));
   return <AuthorizedList {...props} />;
 }

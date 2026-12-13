@@ -1048,3 +1048,13 @@ audit in error mode found 195 palette utilities in 18 files, zero new errors
 and two size warnings. No new catalog entry, exception or theme token. See the
 [before measurements](BASELINE.md#275-shared-ui-baseline-2026-12-13-utc).
 These checks do not establish full site accessibility or image delivery.
+
+## 27. Page language and navigation — 2026-12-13 UTC (#275 I18N-01/02)
+
+The old switcher, hand-built prefixes and implicit formatting defaults were
+independent failure points. The header, fallback cards, checkout, consent,
+admin surfaces and bundled packs now share the page profile or consume resolved
+hrefs. Review `locale-profiles.spec.ts` against the [baseline](BASELINE.md#275-locale-baseline-2026-12-13-utc).
+The registry gained two **deployment** variables, not a UI setting or a new
+component. Locale work does not settle currency consistency or authorize a
+single-language production release.

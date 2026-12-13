@@ -1,13 +1,12 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { localePath } from "@/i18n/paths";
+import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
-import { useParams } from "next/navigation";
 
 export function HeroSection() {
   const t = useTranslations("Home");
-  const params = useParams();
-  const locale = (params?.locale as string) || "en";
+  const locale = useLocale();
 
   return (
     <section className="relative overflow-hidden border-b border-border-subtle bg-gradient-to-b from-surface-muted to-surface-page py-16 sm:py-24">
@@ -25,13 +24,13 @@ export function HeroSection() {
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-4">
               <Link
-                href={`/${locale}/catalog`}
+                href={localePath(locale, "/catalog")}
                 className="rounded-lg bg-brand-primary px-6 py-3 text-sm font-semibold text-brand-primary-fg shadow-sm transition hover:bg-brand-primary-hover"
               >
                 {t("shopCollection")}
               </Link>
               <Link
-                href={`/${locale}/about`}
+                href={localePath(locale, "/about")}
                 className="rounded-lg border border-border-default bg-surface-card px-6 py-3 text-sm font-semibold text-fg-default transition hover:bg-surface-hover"
               >
                 {t("ourStory")} →

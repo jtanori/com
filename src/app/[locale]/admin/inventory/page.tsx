@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import { withListBoundary } from "../_list-boundary";
 import { PAGE_SIZE, pageNumber, paginationFooter } from "../_pagination";
 import { getTranslations } from "next-intl/server";
@@ -42,7 +43,7 @@ async function AdminInventoryPage({
   const variants = result.slice(0, PAGE_SIZE);
   const footer = await paginationFooter(
     locale,
-    `/${locale}/admin/inventory`,
+    localePath(locale, "/admin/inventory"),
     query,
     page,
     result.length > PAGE_SIZE,
@@ -51,7 +52,7 @@ async function AdminInventoryPage({
   return (
     <AdminTemplate
       title={t("inventory")}
-      breadcrumbs={[{ label: t("dashboard"), href: `/${locale}/admin` }, { label: t("inventory") }]}
+      breadcrumbs={[{ label: t("dashboard"), href: localePath(locale, "/admin") }, { label: t("inventory") }]}
     >
       {error && (
         <Alert tone="warning" live="assertive" data-testid="inventory-error">
@@ -130,6 +131,6 @@ export default async function AuthorizedAdminInventoryPage(
 ) {
   const { locale } = await props.params;
   const actor = await getCurrentUser();
-  if (!actor || !can(actor.role, "inventory:manage")) redirect(`/${locale}/login`);
+  if (!actor || !can(actor.role, "inventory:manage")) redirect(localePath(locale, "/login"));
   return <AuthorizedList {...props} />;
 }

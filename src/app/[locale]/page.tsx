@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import type { Metadata } from "next";
@@ -66,7 +67,7 @@ export default async function HomePage({ params }: HomePageProps) {
 
   const catalogLink = (
     <Link
-      href={`/${locale}/catalog`}
+      href={localePath(locale, "/catalog")}
       className="text-sm font-semibold text-fg-link hover:underline"
     >
       {tHome("viewAllProducts")} →
@@ -82,7 +83,7 @@ export default async function HomePage({ params }: HomePageProps) {
         description={tHome("featuredEmptyHint")}
         action={
           <Button asChild variant="primary">
-            <Link href={`/${locale}/catalog`}>{tHome("featuredEmptyCta")}</Link>
+            <Link href={localePath(locale, "/catalog")}>{tHome("featuredEmptyCta")}</Link>
           </Button>
         }
       />
@@ -125,7 +126,7 @@ export default async function HomePage({ params }: HomePageProps) {
           {products.map((product) => (
             <Link
               key={product.id}
-              href={`/${locale}/products/${product.slug}`}
+              href={localePath(locale, `/products/${product.slug}`)}
               className="group flex flex-col justify-between rounded-xl border border-border-subtle bg-surface-card p-5 shadow-xs transition hover:border-border-strong hover:shadow-md"
             >
               <div>
@@ -171,9 +172,9 @@ export default async function HomePage({ params }: HomePageProps) {
           title: tHome("heroTitle"),
           subtitle: tHome("heroSubtitle"),
           ctaText: tHome("shopCollection"),
-          ctaHref: `/${locale}/catalog`,
+          ctaHref: localePath(locale, "/catalog"),
           secondaryCtaText: tHome("ourStory"),
-          secondaryCtaHref: `/${locale}/about`,
+          secondaryCtaHref: localePath(locale, "/about"),
         }}
       />
 

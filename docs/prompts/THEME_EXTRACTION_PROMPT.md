@@ -174,6 +174,8 @@ localized field errors, visible labels and focus rather than baking in a country
 
 ## Admin feature components
 
+Treat locale prefixes and language controls as deployment behavior, not brand assets. Record both language states without hardcoding a locale into a token or URL.
+
 Reuse `SettingsForm` for admin configuration. Preserve changed-field submission,
 explicit resets, conflict feedback and refresh-only recovery; these are not theme overrides.
 

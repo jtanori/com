@@ -49,7 +49,7 @@ export const test = base.extend<
   {
     legalApp: LegalApp;
     legalSettingsUnavailable: boolean;
-    appScenario: "shared" | "catalog" | "checkout" | "media" | "consent";
+    appScenario: "shared" | "catalog" | "checkout" | "media" | "consent" | "locales";
   }
 >({
   // Playwright groups files with identical worker options. A suite that
@@ -126,12 +126,15 @@ export const test = base.extend<
               STRIPE_SECRET_KEY: "",
               CONEKTA_PRIVATE_KEY: "",
               // A consent journey may send notifications, but never to a live provider.
-              ...(appScenario === "consent"
+              ...(appScenario === "consent" || appScenario === "locales"
                 ? {
                     RESEND_API_KEY: "",
                     EMAIL_PROVIDER: "mailpit",
                     MAILPIT_URL: "http://127.0.0.1:8026",
                     CONTACT_EMAIL: "support@commerce.test",
+                    // Capture signed welcome links on this disposable server only.
+                    EMAIL_ALLOW_MAILPIT_IN_PRODUCTION: "true",
+                    UNSUBSCRIBE_SECRET: randomUUID(),
                   }
                 : {}),
               DATABASE_URL: fixture.url,

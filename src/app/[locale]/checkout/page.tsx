@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
@@ -43,7 +44,7 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
     : null;
 
   if (!cart || cart.items.length === 0) {
-    redirect(`/${locale}/cart`);
+    redirect(localePath(locale, "/cart"));
   }
 
   const { payment, consent } = await searchParams;
@@ -66,7 +67,7 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
     );
     if ("fieldError" in outcome) return outcome;
     if ("error" in outcome && outcome.error instanceof LegalConsentError) {
-      redirect(`/${locale}/checkout?consent=${outcome.error.code}`);
+      redirect(localePath(locale, `/checkout?consent=${outcome.error.code}`));
     }
     const plan = planCheckoutNavigation(outcome);
     switch (plan.kind) {
@@ -78,11 +79,12 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
         if (plan.placed) query.set("placed", "1");
         if (plan.notice) query.set("payment", plan.notice);
         const suffix = query.toString();
-        redirect(suffix ? `/orders/${plan.orderNumber}?${suffix}` : `/orders/${plan.orderNumber}`);
+        const confirmation = localePath(locale, `/orders/${plan.orderNumber}`);
+        redirect(suffix ? `${confirmation}?${suffix}` : confirmation);
         break;
       }
       case "payment_error":
-        redirect(`/checkout?payment=${plan.code}`);
+        redirect(localePath(locale, `/checkout?payment=${plan.code}`));
         break;
       case "rethrow":
         throw plan.error;
@@ -124,7 +126,7 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
           <div>
             <div className="text-sm text-fg-muted">{t("orderSubtotal")}</div>
             <div className="text-2xl font-extrabold text-fg-default">
-              {formatMoney(cart.subtotalInCents, cart.currency as CurrencyCode)}
+              {formatMoney(cart.subtotalInCents, cart.currency as CurrencyCode, locale)}
             </div>
           </div>
 

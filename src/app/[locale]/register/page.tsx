@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import React from "react";
 import Link from "next/link";
 import { AuthTemplate } from "@/components/surfaces/auth-template";
@@ -24,7 +25,7 @@ export default async function RegisterPage({ params }: RegisterPageProps) {
         <p className="text-center text-sm text-fg-muted">
           {t("haveAccount")}{" "}
           <Link
-            href={`/${locale}/login`}
+            href={localePath(locale, "/login")}
             className="font-semibold text-fg-link hover:text-fg-link-hover"
           >
             {t("signInButton")}

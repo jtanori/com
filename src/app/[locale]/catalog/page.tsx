@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
@@ -148,6 +149,7 @@ export default async function CatalogPage({ params, searchParams }: CatalogPageP
               name="ProductCard"
               fallback={ProductCardSlotFallback}
               slotProps={{
+                locale,
                 id: product.id,
                 slug: product.slug,
                 title: product.title,
@@ -166,11 +168,11 @@ export default async function CatalogPage({ params, searchParams }: CatalogPageP
   );
 
   // SEO (ISS-114): ItemList structured data over the visible grid so search
-  // engines can enumerate catalog products (absolute, locale-prefixed URLs).
+  // engines can enumerate catalog products (absolute, canonical URLs).
   const catalogItemList = itemListJsonLd(
     rows.map((product) => ({
       name: product.title,
-      url: absoluteUrl(`/${locale}/products/${product.slug}`),
+      url: absoluteUrl(localePath(locale, `/products/${product.slug}`)),
     })),
   );
 

@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
@@ -73,7 +74,7 @@ async function AdminPrivacyPage({ params, searchParams }: AdminPrivacyPageProps)
     countPrivacyRequests(),
     paginationFooter(
       locale,
-      `/${locale}/admin/arco`,
+      localePath(locale, "/admin/arco"),
       { ...query, status, type },
       page,
       rows.length > PAGE_SIZE,
@@ -99,7 +100,7 @@ async function AdminPrivacyPage({ params, searchParams }: AdminPrivacyPageProps)
                   : filter === "all"
                     ? `${t("privacyFilterAll")} (${totals.total})`
                     : `${privacyStatusLabel(filter, t)} (${totals[filter]})`,
-              href: `/${locale}/admin/arco?status=${filter}${type === "all" ? "" : `&type=${type}`}`,
+              href: localePath(locale, `/admin/arco?status=${filter}${type === "all" ? "" : `&type=${type}`}`),
               current: status === filter,
               testId: `privacy-filter-${filter}`,
             }))}
@@ -121,7 +122,7 @@ async function AdminPrivacyPage({ params, searchParams }: AdminPrivacyPageProps)
             </Button>
           </form>
           <Link
-            href={`/${locale}/admin/arco/templates`}
+            href={localePath(locale, "/admin/arco/templates")}
             className="text-sm underline"
             data-testid="privacy-templates-link"
           >
@@ -197,6 +198,6 @@ export default async function AuthorizedAdminPrivacyPage(
 ) {
   const { locale } = await props.params;
   const actor = await getCurrentUser();
-  if (!actor || !can(actor.role, "privacy:manage")) redirect(`/${locale}/admin`);
+  if (!actor || !can(actor.role, "privacy:manage")) redirect(localePath(locale, "/admin"));
   return <AuthorizedList {...props} />;
 }

@@ -1,6 +1,7 @@
+import { localePath } from "@/i18n/paths";
 import { cookies } from "next/headers";
 import { getLocale, getTranslations } from "next-intl/server";
-import { Link } from "@/i18n/navigation";
+import Link from "next/link";
 import { cartService } from "@/modules/cart/service";
 import { formatMoney } from "@/modules/pricing/calculator";
 import { CurrencyCode } from "@/modules/pricing/types";
@@ -11,9 +12,7 @@ export const dynamic = "force-dynamic";
 
 export default async function CartPage() {
   const t = await getTranslations("Cart");
-  // `CartEmptyState` renders plain `next/link` hrefs (it takes explicit
-  // destinations so the drawer can stay locale-agnostic), so the locale has to
-  // be part of them here: `/cart` must not send an es-MX shopper to English.
+  // Resolve the drawer and full-page destinations from the same URL policy.
   const locale = await getLocale();
   const cookieStore = await cookies();
   const sessionId = cookieStore.get("commerce_guest_session")?.value;
@@ -35,8 +34,8 @@ export default async function CartPage() {
           description={t("emptyHint")}
           continueShoppingLabel={t("continueShopping")}
           browseCatalogLabel={t("browseCatalog")}
-          homeHref={`/${locale}`}
-          catalogHref={`/${locale}/catalog`}
+          homeHref={localePath(locale)}
+          catalogHref={localePath(locale, "/catalog")}
         />
       </div>
     );
@@ -65,7 +64,7 @@ export default async function CartPage() {
                       {option.optionName}: {option.text ?? option.valueLabel ?? ""}
                       {option.priceDeltaInCents > 0 && (
                         <span className="ml-1 font-semibold text-emerald-700">
-                          +{formatMoney(option.priceDeltaInCents, item.currency as CurrencyCode)}
+                          +{formatMoney(option.priceDeltaInCents, item.currency as CurrencyCode, locale)}
                         </span>
                       )}
                     </p>
@@ -76,7 +75,7 @@ export default async function CartPage() {
                   deltas × quantity (ISS-115). Showing the unit price here made
                   the line disagree with the cart subtotal. */}
               <p className="mt-1 text-sm font-bold text-slate-900">
-                {formatMoney(item.totalPriceInCents, item.currency as CurrencyCode)}
+                {formatMoney(item.totalPriceInCents, item.currency as CurrencyCode, locale)}
                 {item.quantity > 1 && (
                   <span className="ml-1 text-xs font-normal text-slate-500">× {item.quantity}</span>
                 )}
@@ -114,12 +113,12 @@ export default async function CartPage() {
         <div>
           <span className="text-sm text-slate-600">{t("subtotal")}:</span>
           <div className="text-2xl font-extrabold text-slate-900">
-            {formatMoney(cart?.subtotalInCents ?? 0, (cart?.currency ?? "USD") as CurrencyCode)}
+            {formatMoney(cart?.subtotalInCents ?? 0, (cart?.currency ?? "USD") as CurrencyCode, locale)}
           </div>
         </div>
 
         <Link
-          href="/checkout"
+          href={localePath(locale, "/checkout")}
           className="px-6 py-3 text-base font-semibold rounded-xl bg-sky-600 text-white hover:bg-sky-700 transition"
         >
           {t("checkout")}

@@ -39,6 +39,13 @@ its error result contains only the field name. See the
 
 ## Outbound payment sessions
 
+Success points to the canonical order path with `?placed=1`; cancel (Stripe)
+or failure (Conekta) points to the canonical checkout. `localePath` uses the
+requested language when enabled and the store's only language otherwise.
+Neither a URL nor `placed=1` proves payment or ownership. The disposable
+`locale-payment-urls.test.ts` checks both serializers at the HTTP boundary,
+not settlement, amount parity or provider acceptance.
+
 Adapters expose `createPaymentSession(order, idempotencyKey)` using native `fetch` (no provider SDKs).
 The input is a database-independent projection, `PaymentOrderInput`:
 

@@ -25,6 +25,7 @@
     "test:integration": "vitest run tests/integration",
     "test:coverage": "vitest run tests/unit --coverage",
     "test:e2e": "playwright test",
+    "test:e2e:locales": "bash scripts/i18n/e2e-profiles.sh",
     "setup": "bash scripts/setup.sh",
     "verify": "bash scripts/verify.sh",
     "doctor": "bash scripts/doctor.sh",

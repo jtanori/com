@@ -1156,6 +1156,11 @@ A refactor must not move these into a surface or component.
 
 ## 6. Theme pack standard
 
+**Routing is not a theme token.** Reuse supplied public hrefs, or `localePath`
+for a new page destination. Do not render a language control for one language.
+Number/date formatting uses the page language; `Money` still takes the actual
+currency. See [public URLs in packs](THEMING_SPEC.md#public-urls-in-packs-275).
+
 ### 6.1 Pack schema (v1)
 
 The **shipped** validator (`src/themes/pack-loader.ts`) accepts exactly this:

@@ -121,7 +121,39 @@ archive its products. See [storefront eligibility](docs/domains/catalog-inventor
 npm run dev
 ```
 
-Visit [http://localhost:3000/en](http://localhost:3000/en) for the storefront, [http://localhost:3000/en/account](http://localhost:3000/en/account) for the customer portal, or [http://localhost:3000/en/admin](http://localhost:3000/en/admin) for the admin/collaborator backoffice.
+Visit [http://localhost:3000/en](http://localhost:3000/en) for the default storefront, [http://localhost:3000/en/account](http://localhost:3000/en/account) for the customer portal, or [http://localhost:3000/en/admin](http://localhost:3000/en/admin) for the admin/collaborator backoffice.
+
+### Storefront language and page URLs
+
+The two public build settings are optional. Leave **both unset** to keep the
+starter. For Spanish without a prefix, for example, set
+`NEXT_PUBLIC_STOREFRONT_LOCALES=es-MX` and `NEXT_PUBLIC_LOCALE_PREFIX=never`.
+
+| `NEXT_PUBLIC_STOREFRONT_LOCALES` | `NEXT_PUBLIC_LOCALE_PREFIX` | Catalog | Language control |
+| --- | --- | --- | --- |
+| `en,es-MX` (default, English fallback) | `always` (default) | `/en/catalog`, `/es-MX/catalog` | Shown |
+| `en` | `always` | `/en/catalog` | Hidden |
+| `en` | `never` | `/catalog` | Hidden |
+| `es-MX` | `always` | `/es-MX/catalog` | Hidden |
+| `es-MX` | `never` | `/catalog` | Hidden |
+
+- Use exactly these identifiers and order. Surrounding whitespace is trimmed.
+  Blank, duplicate or unsupported values, and `never` with two languages,
+  fail the build. Use the same values at build and start; **rebuild** after
+  changes. This is not an admin setting, currency selector or legal exemption.
+- In one language, the enabled locale is the default regardless of cookies or
+  `Accept-Language`. With `always`, bare pages redirect to the prefix (307).
+  With `never`, `/` is home and old links like `/es-MX/catalog?q=tv` redirect
+  once to `/catalog?q=tv` (308). Disabled prefixes return 404. API, spec and
+  asset URLs do not change. Examples elsewhere use the bilingual default.
+- Run `npm run test:e2e:locales` separately on the isolated starter stack
+  (PostgreSQL, Mailpit, production Next and Chromium). It rebuilds each profile,
+  runs `tests/e2e/locale-profiles.spec.ts` with zero retries, and finishes on
+  the bilingual build. Do not share `.next` or the browser ports with another run.
+- **Not cleared for single-language production releases.** The existing release
+  smoke still requires both home pages, 12 legal URLs and `/en/admin`. See the
+  [approval boundary](docs/operations/DEPLOYMENT.md#storefront-language-rollout-275).
+  The local matrix never substitutes for smoke, `npm run verify` or both legal checks.
 
 ### 5. Headless API (optional)
 

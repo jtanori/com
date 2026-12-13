@@ -47,6 +47,17 @@ function blocking(checks: ReturnType<typeof checkEnvContract>, id: string) {
   return checks.find((entry) => entry.check === id && entry.severity === "block");
 }
 
+it("rejects invalid public URL profiles without changing the default contract", () => {
+  const status = (env: Record<string, string>) =>
+    blocking(checkEnvContract({ ...validEnv, ...env }), "storefront-locales")?.status;
+  expect(status({})).toBe("pass");
+  expect(status({ NEXT_PUBLIC_STOREFRONT_LOCALES: "" })).toBe("fail");
+  expect(status({ NEXT_PUBLIC_LOCALE_PREFIX: "never" })).toBe("fail");
+  expect(
+    status({ NEXT_PUBLIC_STOREFRONT_LOCALES: "es-MX", NEXT_PUBLIC_LOCALE_PREFIX: "never" }),
+  ).toBe("pass");
+});
+
 describe("Unit: ISS-127 production email contract", () => {
   it("blocks a missing or blank EMAIL_FROM", () => {
     expect(

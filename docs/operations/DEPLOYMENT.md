@@ -148,6 +148,8 @@ personal all-projects token.
 | `DATABASE_URL_UNPOOLED`                                                                                                                                  | —      | R      | Written to `PROD_DATABASE_URL_UNPOOLED`                                                                                |
 | `APP_URL`                                                                                                                                                | R      | R      | Canonical HTTPS origin; written to `PROD_APP_URL`                                                                      |
 | `NEXT_PUBLIC_APP_URL`                                                                                                                                    | R      | R      | Public HTTPS origin; written to `PROD_NEXT_PUBLIC_APP_URL`                                                             |
+| `NEXT_PUBLIC_STOREFRONT_LOCALES`                                                                                                                         | O      | O      | Page languages; mirrored as PROD_NEXT_PUBLIC_STOREFRONT_LOCALES. See rollout below.                                    |
+| `NEXT_PUBLIC_LOCALE_PREFIX`                                                                                                                              | O      | O      | Page prefix policy; mirrored as PROD_NEXT_PUBLIC_LOCALE_PREFIX. See rollout below.                                     |
 | `CRON_SECRET`                                                                                                                                            | R      | R      | Worker fail-closed secret; written to `PROD_CRON_SECRET`                                                               |
 | `S3_ENDPOINT`                                                                                                                                            | R      | R      | Managed S3-compatible endpoint, not MinIO                                                                              |
 | `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY`                                                                                                              | R      | R      | Never `commerce` / `commerce-dev`                                                                                      |
@@ -178,6 +180,36 @@ The local `scripts/check-env-contract.ts` severity matrix remains authoritative:
 missing database/public URL/cron/storage values block, and so does a production
 email configuration that cannot deliver (ISS-211); missing optional
 LLM/monitoring values warn.
+
+### Storefront language rollout (#275)
+
+**Decision pending. Do not release a single-language build.** Only the default
+bilingual deployment currently matches `scripts/deploy/smoke.ts`. Local matrix
+coverage is not an approved change to that script or to rollback smoke.
+
+- Use the [profile table](../../README.md#storefront-language-and-page-urls).
+  Omitted variables keep `en,es-MX` / `always`. The promotion template skips
+  empty optional values; it does **not** remove existing remote values. Next's
+  actual build environment rejects an explicitly empty string. Keep both keys
+  in sync across the build target and the `PROD_` preflight copies. Promotion
+  validates the local pair, not the contents of a previously configured remote.
+  Rebuild whenever either changes. Audit and preflight reject invalid pairs.
+- Existing smoke requests both home pages, all six legal routes per language
+  and `/en/admin`. Keep those 12 legal checks on the starter and the uncached
+  **two-language** compliance evaluation in all profiles. There is no opt-out
+  flag. Check order, backup, maintenance and rollback requirements still apply.
+- **Proposal requiring explicit approval:** use the tested deployment's profile
+  for release and rollback. For one language check its canonical home and six
+  legal pages, the old enabled-prefix redirects when omitted (same origin,
+  one 308, query intact), and disabled-prefix 404s. Request the canonical admin
+  URL without following redirects and require the correct login URL, not any
+  3xx or a locale hop. Keep verified host/HTTPS, body leak and all operational
+  checks. During a maintenance window the existing storefront 503 contract
+  takes precedence; verify normal public routing after the window.
+- Before switching, inventory outstanding confirmation, verification and opt-out
+  links: a **disabled** language is not an alias. Previously issued links under
+  that prefix stop resolving. Plan renewal or continued bilingual service where
+  needed. Account for cached permanent redirects before reversing a rollout.
 
 ### Object storage CORS, lifecycle, and CSP (ADR-045)
 

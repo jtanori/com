@@ -1,9 +1,24 @@
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
+import { readLocaleProfile } from "./src/i18n/profile";
 
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 
+// Validate before compiling and inline the defaults too: the server must not
+// pick up a runtime-only value different from the browser or Edge bundle.
+const profile = readLocaleProfile(
+  process.env.NEXT_PUBLIC_STOREFRONT_LOCALES,
+  process.env.NEXT_PUBLIC_LOCALE_PREFIX,
+);
+
 const nextConfig: NextConfig = {
+  env: {
+    NEXT_PUBLIC_STOREFRONT_LOCALES: profile.locales.join(","),
+    NEXT_PUBLIC_LOCALE_PREFIX: profile.localePrefix,
+  },
+  // Next normally groups duplicate search parameters before middleware. A
+  // single-language redirect must retain the original query, including order.
+  skipProxyUrlNormalize: profile.locales.length === 1,
   reactStrictMode: true,
   async headers() {
     return [

@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { headers } from "next/headers";
@@ -128,7 +129,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
   // Offer prices come ONLY from variant priceInCents — the display-only sale
   // price (compareAtPriceInCents) is never emitted as an offer price.
   const tNav = await getTranslations({ locale, namespace: "Navigation" });
-  const productUrl = absoluteUrl(`/${locale}/products/${product.slug}`);
+  const productUrl = absoluteUrl(localePath(locale, `/products/${product.slug}`));
   const productJsonLd = productPageJsonLd({
     product: {
       title: product.title,
@@ -143,8 +144,8 @@ export default async function ProductPage({ params }: ProductPageProps) {
       sku: firstVariant?.sku,
     },
     breadcrumb: [
-      { name: tNav("home"), url: absoluteUrl(`/${locale}`) },
-      { name: tNav("catalog"), url: absoluteUrl(`/${locale}/catalog`) },
+      { name: tNav("home"), url: absoluteUrl(localePath(locale)) },
+      { name: tNav("catalog"), url: absoluteUrl(localePath(locale, "/catalog")) },
       { name: product.title, url: productUrl },
     ],
   });

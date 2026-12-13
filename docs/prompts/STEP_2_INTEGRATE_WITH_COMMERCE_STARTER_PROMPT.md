@@ -142,6 +142,8 @@ in memory; never put addresses into a URL or log. Verify `checkout-country.spec.
 
 ## Admin feature components
 
+Keep the internal `[locale]` routes. Reuse public href props and `localePath` for new links; rebuild each profile with `npm run test:e2e:locales` outside the release smoke run.
+
 Reuse `SettingsForm` for admin configuration. Preserve changed-field submission,
 explicit resets, conflict feedback and refresh-only recovery; these are not theme overrides.
 

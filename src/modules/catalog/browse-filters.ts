@@ -12,6 +12,7 @@
  *   builder parameterizes and `searchPattern` escapes wildcards);
  * - `page` uses the shared bounded-page policy (`src/lib/pagination.ts`).
  */
+import { localePath } from "@/i18n/paths";
 import { pageNumber } from "@/lib/pagination";
 
 export const CATALOG_SORTS = ["featured", "newest", "price-asc", "price-desc"] as const;
@@ -164,12 +165,13 @@ export function catalogPageHref(
   for (const facet of filters.attributes) params.set(`attr_${facet.key}`, facet.value);
   if (page > 1) params.set("page", String(page));
   const query = params.toString();
-  return query ? `/${locale}/catalog?${query}` : `/${locale}/catalog`;
+  const catalog = catalogResetHref(locale);
+  return query ? `${catalog}?${query}` : catalog;
 }
 
 /** The unfiltered canonical catalog path (used by the clear-filters action). */
 export function catalogResetHref(locale: string): string {
-  return `/${locale}/catalog`;
+  return localePath(locale, "/catalog");
 }
 
 /** A merchant slug is a query value, never a fragment of the URL. */

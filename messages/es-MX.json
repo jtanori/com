@@ -8,6 +8,7 @@
     "contact": "Contacto",
     "breadcrumb": "Ruta de navegación",
     "admin": "Admin",
+    "toggleMenu": "Abrir o cerrar el menú",
     "switchLocale": "Cambiar idioma",
     "cart": "Carrito",
     "login": "Iniciar Sesión",
@@ -943,6 +944,9 @@
   },
   "Booking": {
     "title": "Reservar una Consulta",
+    "timeZone": "Horarios en UTC",
+    "loadingSlots": "Cargando horarios disponibles…",
+    "emptySlots": "No hay sesiones disponibles en los próximos 14 días.",
     "selectTime": "Selecciona el Horario",
     "reserveButton": "Reservar y Agregar al Carrito",
     "holdingSlot": "Apartando Horario...",

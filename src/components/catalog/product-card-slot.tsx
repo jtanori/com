@@ -1,8 +1,8 @@
 "use client";
 
+import { localePath } from "@/i18n/paths";
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { formatMoney, isOnSale } from "@/modules/pricing/calculator";
 import { CurrencyCode } from "@/modules/pricing/types";
 import type { ProductCardSlotProps } from "@/themes/slot-contracts";
@@ -12,15 +12,14 @@ import type { ProductCardSlotProps } from "@/themes/slot-contracts";
  * from the server page; cart actions are intentionally not part of the contract.
  */
 export function ProductCardSlotFallback(props: ProductCardSlotProps) {
-  const params = useParams();
-  const locale = (params?.locale as string) || "en";
+  const locale = useLocale();
   const t = useTranslations("Catalog");
   const availableStock = props.availableStock ?? 0;
   const onSale = isOnSale(props.priceInCents, props.compareAtPriceInCents);
 
   return (
     <Link
-      href={`/${locale}/products/${props.slug}`}
+      href={localePath(locale, `/products/${props.slug}`)}
       className="group flex flex-col justify-between rounded-xl border border-zinc-200 bg-white p-6 shadow-xs transition hover:border-zinc-900"
     >
       <div>

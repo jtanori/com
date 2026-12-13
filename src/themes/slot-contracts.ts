@@ -13,6 +13,8 @@ export interface HeroSlotProps {
 }
 
 export interface ProductCardSlotProps {
+  /** Active page language for display-only formatting in a slot override. */
+  locale?: string;
   id: string;
   slug: string;
   title: string;
@@ -47,7 +49,8 @@ export interface FooterSlotProps {
   /** Active category destinations supplied by the shell. Empty on /status. */
   categories?: StorefrontCategory[];
   socialLinks?: Array<{ label: string; href: string }>;
-  /** `labelKey` resolves through the `Navigation` footer catalog when present. */
+  /** Canonical public page hrefs. Do not add another locale prefix.
+   * `labelKey` resolves through the `Navigation` footer catalog when present. */
   policyLinks?: Array<{ label: string; labelKey?: string; href: string }>;
 }
 

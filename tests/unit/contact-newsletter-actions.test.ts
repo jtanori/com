@@ -24,7 +24,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/modules/auth/service", () => ({ getCurrentUser: mocks.user }));
 vi.mock("@/modules/compliance/communications-consent", () => ({
-  resolveCommunicationsConsent: async () => ({ version: "v1" }),
+  resolveCommunicationsConsent: async (locale: string) => ({ version: "v1", locale }),
 }));
 vi.mock("@/modules/contact/service", () => ({
   CONTACT_HONEYPOT_FIELD: "website",
@@ -71,13 +71,17 @@ describe("communication server action boundaries", () => {
     form.set("email", "person@example.test");
     form.set("consent", "on");
     await submitContactFormAction(form);
-    await subscribeNewsletterAction(form);
+    await subscribeNewsletterAction(form, "es-MX");
     expect(mocks.contact).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ ip: "203.0.113.7" }),
     );
     expect(mocks.newsletter).toHaveBeenCalledWith(
-      expect.objectContaining({ fingerprint: "203.0.113.7" }),
+      expect.objectContaining({
+        fingerprint: "203.0.113.7",
+        locale: "es-MX",
+        consentVersion: "v1",
+      }),
     );
   });
   for (const role of ["customer", "collaborator"]) {

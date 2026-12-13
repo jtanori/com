@@ -38,6 +38,7 @@ export const POST = handleApi(async (request) => {
     email: input.email,
     source: input.source,
     consentVersion: consent.version,
+    locale: consent.locale,
     fingerprint:
       request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
       request.headers.get("x-real-ip"),

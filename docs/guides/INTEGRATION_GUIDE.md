@@ -27,6 +27,12 @@ Commerce Starter is architected as a **modular monolith** with strict boundaries
 > [`FORK-TO-PRODUCTION.md`](./FORK-TO-PRODUCTION.md).
 
 ### Step 1: Clone & Configure Environment
+
+Keep the default bilingual page URLs unless deliberately testing a
+[one-language build](../../README.md#storefront-language-and-page-urls).
+Apply the same profile to browser links, server redirects, mail and metadata;
+never prefix a transport endpoint. Review the [release decision](../operations/DEPLOYMENT.md#storefront-language-rollout-275)
+before changing production configuration.
 1. Clone this repository into your new project directory.
 2. Copy `.env.example` to `.env.local` (never overwrite existing production secrets) and configure:
    - `DATABASE_URL`: PostgreSQL 16 connection string.

@@ -1,5 +1,6 @@
 "use client";
 
+import { useLocale, useTranslations } from "next-intl";
 import React, { useState, useEffect } from "react";
 import { getAvailableBookingSlotsAction, reserveBookingSlotAction } from "@/app/actions/booking";
 import { useCart } from "@/providers/cart-provider";
@@ -13,6 +14,8 @@ interface BookingSlotPickerProps {
 }
 
 export function BookingSlotPicker({ variantId, variantName, productTitle, priceInCents, sku }: BookingSlotPickerProps) {
+  const locale = useLocale();
+  const t = useTranslations("Booking");
   const [slots, setSlots] = useState<Array<{ start: string; end: string }>>([]);
   const [selectedSlot, setSelectedSlot] = useState<{ start: string; end: string } | null>(null);
   const [loading, setLoading] = useState(false);
@@ -82,22 +85,22 @@ export function BookingSlotPicker({ variantId, variantName, productTitle, priceI
 
   return (
     <div className="rounded-card border border-border-default/60 bg-surface-card p-5 mt-6">
-      <h3 className="text-base font-semibold text-fg-default">Select Session Time</h3>
-      <p className="text-xs text-fg-muted mt-1">Times displayed in UTC</p>
+      <h3 className="text-base font-semibold text-fg-default">{t("selectTime")}</h3>
+      <p className="text-xs text-fg-muted mt-1">{t("timeZone")}</p>
 
-      {loading && <p className="text-sm text-fg-muted py-6">Loading available slots...</p>}
+      {loading && <p className="text-sm text-fg-muted py-6">{t("loadingSlots")}</p>}
       {error && <p className="text-sm text-status-error py-2">{error}</p>}
 
       {!loading && slots.length === 0 && (
-        <p className="text-sm text-fg-muted py-4">No available sessions in the next 14 days.</p>
+        <p className="text-sm text-fg-muted py-4">{t("emptySlots")}</p>
       )}
 
       {!loading && slots.length > 0 && (
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-4 max-h-56 overflow-y-auto p-1">
           {slots.map((s) => {
             const date = new Date(s.start);
-            const timeStr = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
-            const dateStr = date.toLocaleDateString([], { month: "short", day: "numeric", timeZone: "UTC" });
+            const timeStr = date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
+            const dateStr = date.toLocaleDateString(locale, { month: "short", day: "numeric", timeZone: "UTC" });
             const isSelected = selectedSlot?.start === s.start;
 
             return (
@@ -125,7 +128,7 @@ export function BookingSlotPicker({ variantId, variantName, productTitle, priceI
         onClick={handleBookNow}
         className="mt-5 w-full rounded-pill bg-brand-primary text-fg-on-brand py-3 text-sm font-medium hover:bg-brand-primary-hover disabled:opacity-50 transition-colors"
       >
-        {reserving ? "Holding Slot..." : "Reserve & Add to Cart"}
+        {reserving ? t("holdingSlot") : t("reserveButton")}
       </button>
     </div>
   );

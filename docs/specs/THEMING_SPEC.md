@@ -364,6 +364,18 @@ confirmation, about, contact, FAQ, terms, privacy (terms and privacy render thro
   `empty` when no products match. `tests/integration/surfaces/storefront-contract.test.tsx` covers
   all ten defaults, state forwarding, slot overrides, and invariant source guards.
 
+## Public URLs in packs (#275)
+
+A pack does not own the URL profile. Hero CTA and footer policy `href`s are
+already public page paths. For a new destination, call `localePath` with the
+active locale and a route **without** a locale prefix. Keep category links on
+`catalogCategoryHref`. The header switcher belongs only in a bilingual build.
+Use `currentLocale`, screen `locale`, `useLocale()` or the catalog card's
+optional `locale` (supplied by the route) for display. Pass that and the
+provided currency to `Money`; never infer currency from a language. Check
+[all five profiles](../../README.md#storefront-language-and-page-urls) before
+shipping a navigation override.
+
 ## Legal content boundary (ISS-125)
 
 `FooterSlotProps.legalIdentity` is an optional, serializable public identity DTO resolved on the

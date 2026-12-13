@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import { cookies, headers } from "next/headers";
 import { ThemeProvider } from "@/themes/theme-provider";
 import { getDeploymentTheme } from "@/themes/activate";
@@ -44,7 +45,7 @@ interface RootLayoutProps {
 export default async function RootLayout({ children, params }: RootLayoutProps) {
   const { locale } = await params;
 
-  if (!routing.locales.includes(locale as any)) {
+  if (!routing.locales.some((value) => value === locale)) {
     notFound();
   }
 
@@ -142,7 +143,10 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
                   slotProps={{
                     brandName: brandConfig.name,
                     currentYear: new Date().getFullYear(),
-                    policyLinks: navigationConfig.footerLegalLinks,
+                    policyLinks: navigationConfig.footerLegalLinks.map((link) => ({
+                      ...link,
+                      href: localePath(locale, link.href),
+                    })),
                     categories,
                     legalIdentity,
                   }}

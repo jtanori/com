@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
@@ -58,7 +59,7 @@ export default async function AccountPage({ params, searchParams }: AccountPageP
   const { tab = "overview" } = query;
   const sessionUser = await getCurrentUser();
   if (!sessionUser) {
-    redirect(`/${locale}/login`);
+    redirect(localePath(locale, "/login"));
   }
 
   const [dbUser] = await db.select().from(users).where(eq(users.id, sessionUser.id)).limit(1);
@@ -113,7 +114,7 @@ export default async function AccountPage({ params, searchParams }: AccountPageP
     { id: "security", label: t("tabSecurity") },
   ].map((item) => ({
     ...item,
-    href: `/${locale}/account?tab=${item.id}`,
+    href: localePath(locale, `/account?tab=${item.id}`),
     current: tab === item.id,
     testId: `account-tab-${item.id}`,
   }));
@@ -128,7 +129,7 @@ export default async function AccountPage({ params, searchParams }: AccountPageP
     <>
       {can(sessionUser.role, "portal:access") && (
         <Button asChild variant="primary" size="sm">
-          <Link href={`/${locale}/admin`}>{tAuth("adminLink")}</Link>
+          <Link href={localePath(locale, "/admin")}>{tAuth("adminLink")}</Link>
         </Button>
       )}
       <form action={logoutAction}>
@@ -195,7 +196,7 @@ export default async function AccountPage({ params, searchParams }: AccountPageP
             status: order.status,
             totalInCents: order.totalInCents,
             currency: order.currency,
-            href: `/${locale}/orders/${order.orderNumber}`,
+            href: localePath(locale, `/orders/${order.orderNumber}`),
           }))}
           title={t("orderHistory")}
           emptyLabel={t("noOrders")}

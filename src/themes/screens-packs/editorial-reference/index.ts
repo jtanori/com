@@ -1,4 +1,5 @@
 import React from "react";
+import { Money } from "@/components/ui/money";
 import { FeaturedCategories } from "@/components/sections/featured-categories";
 import type { CommerceScreensPack } from "../../screen-registry";
 import type { LandingScreenProps, CatalogScreenProps } from "../../screen-contracts";
@@ -18,7 +19,15 @@ const EditorialLandingScreen = (props: LandingScreenProps) => {
           props.featuredProducts.map((p) =>
             React.createElement("div", { key: p.id, className: "p-4 rounded-xl border border-border-default/50 bg-surface-card" },
               React.createElement("p", { className: "font-serif font-medium text-lg" }, p.title),
-              React.createElement("p", { className: "text-sm text-brand-primary font-mono mt-1" }, `$${(p.priceInCents / 100).toFixed(2)} ${p.currency}`)
+              React.createElement(
+                "p",
+                { className: "text-sm text-brand-primary font-mono mt-1" },
+                React.createElement(Money, {
+                  amountInCents: p.priceInCents,
+                  currency: p.currency,
+                  locale: props.locale,
+                }),
+              )
             )
           )
         )
@@ -40,7 +49,15 @@ const EditorialCatalogScreen = (props: CatalogScreenProps) => {
       props.products.map((p) =>
         React.createElement("div", { key: p.id, className: "p-4 rounded-xl border border-border-default/50 bg-surface-card" },
           React.createElement("p", { className: "font-serif font-medium text-lg" }, p.title),
-          React.createElement("p", { className: "text-sm text-brand-primary font-mono mt-1" }, `$${(p.priceInCents / 100).toFixed(2)} ${p.currency}`)
+          React.createElement(
+            "p",
+            { className: "text-sm text-brand-primary font-mono mt-1" },
+            React.createElement(Money, {
+              amountInCents: p.priceInCents,
+              currency: p.currency,
+              locale: props.locale,
+            }),
+          )
         )
       )
     )

@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import { Suspense } from "react";
 import AdminLoading from "../_list-loading";
 import { redirect } from "next/navigation";
@@ -24,10 +25,6 @@ function formatUsd(value: number): string {
   return `$${value.toFixed(value < 1 ? 4 : 2)}`;
 }
 
-function formatTokens(value: number): string {
-  return value.toLocaleString("en-US");
-}
-
 /**
  * LLM spending view (ISS-157): today/7d/30d tokens and cost, the daily budget
  * bar, the alert threshold and the top spenders. Read-only; requires
@@ -37,6 +34,7 @@ async function LlmCostsContent({ params }: AdminLlmCostsPageProps) {
   const { locale } = await params;
 
   const t = await getTranslations({ locale, namespace: "Admin" });
+  const formatTokens = (value: number) => value.toLocaleString(locale);
   const spend = await aiDeliverablesService.getLlmSpendSummary();
   const { budget } = spend;
   // ISS-182: the module switch is an admin setting now, so this page must say
@@ -178,7 +176,7 @@ async function LlmCostsContent({ params }: AdminLlmCostsPageProps) {
 export default async function AdminLlmCostsPage(props: AdminLlmCostsPageProps) {
   const { locale } = await props.params;
   const actor = await getCurrentUser();
-  if (!actor || !can(actor.role, "jobs:manage")) redirect(`/${locale}/admin`);
+  if (!actor || !can(actor.role, "jobs:manage")) redirect(localePath(locale, "/admin"));
   return (
     <Suspense fallback={<AdminLoading />}>
       <LlmCostsContent {...props} />

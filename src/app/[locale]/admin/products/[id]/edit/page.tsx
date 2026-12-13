@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { db } from "@/infrastructure/db/client";
@@ -33,7 +34,7 @@ export default async function EditProductPage({ params, searchParams }: EditProd
 
   const actor = await getCurrentUser();
   if (!actor || !can(actor.role, "catalog:manage")) {
-    redirect(`/${locale}/admin`);
+    redirect(localePath(locale, "/admin"));
   }
 
   const product = await catalogService.getProductById(id);
@@ -183,7 +184,7 @@ export default async function EditProductPage({ params, searchParams }: EditProd
     <AdminTemplate
       title={`${t("editProduct")}: ${product.title}`}
       breadcrumbs={[
-        { label: t("products"), href: `/${locale}/admin/products` },
+        { label: t("products"), href: localePath(locale, "/admin/products") },
         { label: product.title },
       ]}
       data-testid="admin-product-edit"

@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import { withListBoundary } from "../_list-boundary";
 import { PAGE_SIZE, pageNumber, paginationFooter, type ListQuery } from "../_pagination";
 import { redirect } from "next/navigation";
@@ -29,7 +30,7 @@ async function CollaboratorSessionsPage({
 
   if (!user) return null;
   if (!(await isBookingEnabledForUser(user.id))) {
-    redirect(`/${locale}/admin`);
+    redirect(localePath(locale, "/admin"));
   }
   const query = await searchParams;
   const page = pageNumber(query.page);
@@ -40,7 +41,7 @@ async function CollaboratorSessionsPage({
   const sessions = result.slice(0, PAGE_SIZE);
   const footer = await paginationFooter(
     locale,
-    `/${locale}/admin/my-sessions`,
+    localePath(locale, "/admin/my-sessions"),
     query,
     page,
     result.length > PAGE_SIZE,

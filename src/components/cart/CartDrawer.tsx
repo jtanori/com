@@ -1,9 +1,9 @@
 "use client";
 
+import { localePath } from "@/i18n/paths";
 import React, { useEffect, useRef } from "react";
 import Link from "next/link";
-import { useTranslations } from "next-intl";
-import { useParams } from "next/navigation";
+import { useLocale, useTranslations } from "next-intl";
 import { useCart } from "@/providers/cart-provider";
 import { formatMoney } from "@/modules/pricing/calculator";
 import { freeShippingProgress } from "@/config/policy";
@@ -13,8 +13,7 @@ import { CartEmptyState } from "@/components/cart/cart-empty-state";
 
 export function CartDrawer() {
   const t = useTranslations("Cart");
-  const params = useParams();
-  const locale = (params?.locale as string) || "en";
+  const locale = useLocale();
   const {
     isCartDrawerOpen,
     closeCartDrawer,
@@ -115,8 +114,8 @@ export function CartDrawer() {
                   description={t("emptyHint")}
                   continueShoppingLabel={t("continueShopping")}
                   browseCatalogLabel={t("browseCatalog")}
-                  homeHref={`/${locale}`}
-                  catalogHref={`/${locale}/catalog`}
+                  homeHref={localePath(locale)}
+                  catalogHref={localePath(locale, "/catalog")}
                   onContinueShopping={closeCartDrawer}
                   className="border-0 bg-transparent px-0"
                 />
@@ -206,12 +205,12 @@ export function CartDrawer() {
             <p className="mt-1 text-xs text-fg-muted">{t("shippingTaxes")}</p>
             <div className="mt-4 grid grid-cols-2 gap-3">
               <Button asChild variant="outline" className="w-full">
-                <Link href={`/${locale}/cart`} onClick={closeCartDrawer}>
+                <Link href={localePath(locale, "/cart")} onClick={closeCartDrawer}>
                   {t("viewFullCart")}
                 </Link>
               </Button>
               <Button asChild variant="primary" className="w-full">
-                <Link href={`/${locale}/checkout`} onClick={closeCartDrawer}>
+                <Link href={localePath(locale, "/checkout")} onClick={closeCartDrawer}>
                   {t("checkout")}
                 </Link>
               </Button>

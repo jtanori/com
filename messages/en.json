@@ -8,6 +8,7 @@
     "contact": "Contact",
     "breadcrumb": "Breadcrumb",
     "admin": "Admin",
+    "toggleMenu": "Toggle menu",
     "switchLocale": "Switch language",
     "cart": "Cart",
     "login": "Sign In",
@@ -943,6 +944,9 @@
   },
   "Booking": {
     "title": "Book a Consultation",
+    "timeZone": "Times displayed in UTC",
+    "loadingSlots": "Loading available slots…",
+    "emptySlots": "No available sessions in the next 14 days.",
     "selectTime": "Select Session Time",
     "reserveButton": "Reserve & Add to Cart",
     "holdingSlot": "Holding Slot...",

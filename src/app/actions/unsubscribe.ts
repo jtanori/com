@@ -1,5 +1,6 @@
 "use server";
 
+import { localePath, storefrontLocale } from "@/i18n/paths";
 import { redirect } from "next/navigation";
 import { confirmUnsubscribe } from "@/modules/marketing/unsubscribe-service";
 
@@ -15,12 +16,12 @@ import { confirmUnsubscribe } from "@/modules/marketing/unsubscribe-service";
  * re-submit — the browser re-issues a GET).
  */
 export async function confirmUnsubscribeAction(formData: FormData): Promise<void> {
-  const locale = String(formData.get("locale") || "en");
+  const locale = storefrontLocale(formData.get("locale"));
   const token = formData.get("token");
 
   const result = await confirmUnsubscribe({
     token: typeof token === "string" ? token : null,
   });
 
-  redirect(`/${locale}/unsubscribe?status=${encodeURIComponent(result.outcome)}`);
+  redirect(localePath(locale, `/unsubscribe?status=${encodeURIComponent(result.outcome)}`));
 }

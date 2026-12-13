@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import { withListBoundary } from "../../_list-boundary";
 import { PAGE_SIZE, pageNumber, paginationFooter, type ListQuery } from "../../_pagination";
 import { notFound, redirect } from "next/navigation";
@@ -72,7 +73,7 @@ async function CustomerDetailContent({
   const customerOrders = ordersResult.slice(0, PAGE_SIZE);
   const customerBookings = bookingsResult.slice(0, PAGE_SIZE);
   const customerDeliverables = deliverablesResult.slice(0, PAGE_SIZE);
-  const path = `/${locale}/admin/customers/${id}`;
+  const path = localePath(locale, `/admin/customers/${id}`);
   const ordersFooter = await paginationFooter(
     locale,
     path,
@@ -106,7 +107,7 @@ async function CustomerDetailContent({
       title={customer.email}
       data-testid="admin-customer-detail"
       breadcrumbs={[
-        { label: t("customers"), href: `/${locale}/admin/customers` },
+        { label: t("customers"), href: localePath(locale, "/admin/customers") },
         { label: customer.email },
       ]}
     >
@@ -153,7 +154,7 @@ async function CustomerDetailContent({
             <TableRow>
               <TableCell className="font-mono text-xs">
                 <Link
-                  href={`/${locale}/admin/orders/${order.orderNumber}`}
+                  href={localePath(locale, `/admin/orders/${order.orderNumber}`)}
                   className="text-fg-link underline-offset-2 hover:text-fg-link-hover hover:underline"
                 >
                   {order.orderNumber}
@@ -236,7 +237,7 @@ const CustomerHistory = withListBoundary(CustomerDetailContent);
 export default async function AdminCustomerDetailPage(props: AdminCustomerDetailPageProps) {
   const { locale, id } = await props.params;
   const actor = await getCurrentUser();
-  if (!actor || !can(actor.role, "users:manage")) redirect(`/${locale}/admin`);
+  if (!actor || !can(actor.role, "users:manage")) redirect(localePath(locale, "/admin"));
   const [customer] = await db.select().from(users).where(eq(users.id, id)).limit(1);
   if (!customer) notFound();
   return <CustomerHistory {...props} customer={customer} />;

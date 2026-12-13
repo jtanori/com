@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import React from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -92,7 +93,7 @@ export default async function SetupPage({
                 exactly one place. */}
             {stepState.id === "ownership" && !stepState.complete && (
               <Link
-                href={`/${locale}/owner-setup`}
+                href={localePath(locale, "/owner-setup")}
                 className="mt-4 inline-flex rounded-md bg-brand-primary px-4 py-2 text-sm font-medium text-fg-on-brand"
                 data-testid="setup-claim-owner"
               >
@@ -125,7 +126,7 @@ export default async function SetupPage({
             {stepState.id === "legal" && (
               <div className="mt-4 flex flex-wrap gap-2">
                 <Link
-                  href={`/${locale}/admin/settings/legal`}
+                  href={localePath(locale, "/admin/settings/legal")}
                   className="rounded-md border border-border-default px-4 py-2 text-sm font-medium text-fg-default"
                   data-testid="setup-open-legal"
                 >
@@ -163,7 +164,7 @@ export default async function SetupPage({
                 )}
                 <div className="flex flex-wrap gap-2">
                   <Link
-                    href={`/${locale}/admin/settings/configuration`}
+                    href={localePath(locale, "/admin/settings/configuration")}
                     className="rounded-md border border-border-default px-4 py-2 text-sm font-medium text-fg-default"
                     data-testid="setup-open-configuration"
                   >

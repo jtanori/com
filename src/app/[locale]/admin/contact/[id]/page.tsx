@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { AdminTemplate } from "@/components/surfaces/admin/admin-template";
@@ -55,7 +56,7 @@ export default async function ContactDetailPage({ params, searchParams }: Contac
 
   const actor = await getCurrentUser();
   if (!actor || !can(actor.role, "contact:manage")) {
-    redirect(`/${locale}/admin`);
+    redirect(localePath(locale, "/admin"));
   }
 
   const [detail, staff] = await Promise.all([getContactMessageDetail(id), listAssignableStaff()]);
@@ -72,7 +73,7 @@ export default async function ContactDetailPage({ params, searchParams }: Contac
       description={`${detail.name} · ${detail.email} · ${detail.createdAt.toLocaleString(locale)}`}
       data-testid="admin-contact-detail"
       breadcrumbs={[
-        { label: t("contact"), href: `/${locale}/admin/contact` },
+        { label: t("contact"), href: localePath(locale, "/admin/contact") },
         { label: detail.subject ?? detail.email },
       ]}
     >

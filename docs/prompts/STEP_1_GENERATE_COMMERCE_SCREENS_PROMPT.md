@@ -160,6 +160,8 @@ as a focused local error, not a payment failure. Never default, infer or truncat
 
 ## Admin feature components
 
+Design navigation for optional locale prefixes. A single-language header has no language switcher. Use the supplied page language for formatting, not as a currency decision.
+
 Reuse `SettingsForm` for admin configuration. Preserve changed-field submission,
 explicit resets, conflict feedback and refresh-only recovery; these are not theme overrides.
 

@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import type { MetadataRoute } from "next";
 import { routing } from "@/i18n/routing";
 import { absoluteUrl } from "@/modules/seo/site-url";
@@ -5,13 +6,10 @@ import { absoluteUrl } from "@/modules/seo/site-url";
 /**
  * Runtime robots.txt (ISS-114, SEO-AC-04).
  *
- * Sensitive routes (admin, api, checkout, login, account, orders) are
- * locale-prefixed (`/en/admin`, …) except the API (`/api`), so each disallow
- * is expanded across every routed locale plus an unprefixed fallback.
+ * Preserve the existing unprefixed fallback and each routed prefix. In
+ * prefixless mode canonical paths and the fallback coincide.
  */
 export default function robots(): MetadataRoute.Robots {
-  const localePrefixes = routing.locales.map((locale) => `/${locale}`);
-
   const sensitiveRoutes = [
     "/admin",
     "/api",
@@ -23,10 +21,9 @@ export default function robots(): MetadataRoute.Robots {
     "/register",
   ];
 
-  // Disallow both the exact prefix and anything below it for every locale.
-  const disallow = sensitiveRoutes.flatMap((route) =>
-    [...localePrefixes, ""].map((prefix) => `${prefix}${route}`),
-  );
+  const disallow = sensitiveRoutes.flatMap((route) => [
+    ...new Set([...routing.locales.map((locale) => localePath(locale, route)), route]),
+  ]);
 
   return {
     rules: {

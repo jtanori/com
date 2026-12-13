@@ -1,5 +1,6 @@
 "use server";
 
+import { storefrontLocale } from "@/i18n/paths";
 import { headers } from "next/headers";
 
 import { subscribeToNewsletter } from "@/modules/marketing/newsletter-service";
@@ -38,7 +39,7 @@ const HONEYPOT_FIELD = "website";
 
 export async function subscribeNewsletterAction(
   formData: FormData,
-  locale: string = "en",
+  locale?: string,
 ): Promise<NewsletterSubscribeResult> {
   // Honeypot: humans never see this field; any value means "bot". Pretend
   // success and drop silently (no DB write, no log entry).
@@ -64,11 +65,12 @@ export async function subscribeNewsletterAction(
     requestHeaders.get("x-forwarded-for")?.split(",")[0]?.trim() ||
     requestHeaders.get("x-real-ip") ||
     undefined;
-  const consent = await resolveCommunicationsConsent(locale);
+  const consent = await resolveCommunicationsConsent(storefrontLocale(locale));
   return subscribeToNewsletter({
     email: rawEmail,
     fingerprint: ip,
     source,
     consentVersion: consent.version,
+    locale: consent.locale,
   });
 }

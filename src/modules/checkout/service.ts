@@ -19,7 +19,8 @@ import {
   type PaymentSessionResult,
 } from "@/modules/payments/types";
 import { AddressSchema, CheckoutInputSchema } from "@/modules/orders/types";
-import { routing } from "@/i18n/routing";
+import { SUPPORTED_LOCALES } from "@/i18n/profile";
+import { localePath } from "@/i18n/paths";
 import {
   CheckoutConsentSchema,
   requireCheckoutConsent,
@@ -47,13 +48,15 @@ export const ApiCheckoutSchema = CheckoutConsentSchema.extend({
   paymentProvider: z.enum(["stripe", "conekta"]).optional(),
   // Shipping and tax are server-side policy (CHECKOUT_* constants above); they
   // are deliberately NOT part of the request contract.
+  // Headless clients can still present either supported legal bundle. Page
+  // availability changes the return destination, not the consent contract.
   locale: z
     .string()
     .min(2)
     .max(10)
     .refine(
-      (value) => (routing.locales as readonly string[]).includes(value),
-      `Unsupported locale; expected one of: ${routing.locales.join(", ")}`,
+      (value) => SUPPORTED_LOCALES.some((locale) => locale === value),
+      `Unsupported locale; expected one of: ${SUPPORTED_LOCALES.join(", ")}`,
     )
     .default("en"),
 });
@@ -202,8 +205,8 @@ export async function createCheckoutSession(
       unitPriceInCents: item.unitPriceInCents,
       quantity: item.quantity,
     })),
-    successUrl: `${input.baseUrl}/${input.locale}/orders/${order.orderNumber}?placed=1`,
-    cancelUrl: `${input.baseUrl}/${input.locale}/checkout`,
+    successUrl: `${input.baseUrl}${localePath(input.locale, `/orders/${order.orderNumber}`)}?placed=1`,
+    cancelUrl: `${input.baseUrl}${localePath(input.locale, "/checkout")}`,
   };
 
   let paymentSession: PaymentSessionResult;

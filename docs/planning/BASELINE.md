@@ -184,6 +184,34 @@ the individual commands, not the scratch script that continued after failures.
   failed four times: `innerText` includes CSS uppercasing. Compare the visible
   version node's case-sensitive `textContent` to storage, not the styled text.
 
+## #275 locale baseline (2026-12-13 UTC)
+
+At `964b47f`, before changing runtime behavior, added the initial profile
+assertions and an isolated worker with local Mailpit. Only test setup changed.
+With the production build from `0470c59` (only evidence/docs changed since),
+recorded each child exit separately; the collecting shell itself exited 0.
+
+- Dedicated TypeScript check for the browser spec: 0. `npx vitest run
+  tests/unit/locale-profiles.test.ts --reporter verbose`: exit 1, 21 failed /
+  3 passed. Invalid combinations were ignored; one-language path, locale and
+  disabled-route expectations failed.
+- `npx playwright test tests/e2e/locale-profiles.spec.ts --retries=0`: exit 1,
+  3 failed / 5 passed. English unconfigured checkout navigated to bare
+  `/orders/<number>?placed=1&payment=payment_not_configured`, not `/en/orders/…`.
+  Spanish cart showed `$123.45` instead of the localized USD amount. The
+  Spanish signup's captured subject was English.
+- With `NEXT_PUBLIC_STOREFRONT_LOCALES=es-MX NEXT_PUBLIC_LOCALE_PREFIX=never`
+  on that **old** build (neither setting implemented), the same command exited
+  1, 4/4 failed. Home redirected; the disabled locale returned 200; `/admin`
+  redirected to `/en/admin` instead of `/login`; signup showed English copy.
+  This records missing support, not a substitute for rebuilding each profile.
+- During implementation, Next normalized `?q=tv%2Bhd&sort=newest&q=ni%C3%B1o`
+  by grouping both `q`s before `sort` (1 failed / 3 passed). Retain raw query
+  order on single-language redirects. Two later test assumptions also failed:
+  an empty checkout **should** redirect to cart (not 200 like a populated one),
+  and compliance checks **seven** documents per language, not six. The short
+  notice has no separate page. Keep the guards and test both distinctions.
+
 ## ISS-190 current-branch baseline (`aed0b68`, 2026-12-09)
 
 - Active branch: `arena/aa07484b-com`, clean at issue start, based on

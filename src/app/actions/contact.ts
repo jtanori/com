@@ -1,5 +1,6 @@
 "use server";
 
+import { localePath, storefrontLocale } from "@/i18n/paths";
 import { headers } from "next/headers";
 
 import { revalidatePath } from "next/cache";
@@ -48,7 +49,7 @@ export interface ContactFormResult {
 
 export async function submitContactFormAction(
   formData: FormData,
-  locale: string = "en",
+  locale?: string,
 ): Promise<ContactFormResult> {
   const raw = {
     name: String(formData.get("name") || "").trim(),
@@ -72,7 +73,7 @@ export async function submitContactFormAction(
   let consentVersion: string | null = null;
   if (consent) {
     try {
-      consentVersion = (await resolveCommunicationsConsent(locale)).version;
+      consentVersion = (await resolveCommunicationsConsent(storefrontLocale(locale))).version;
     } catch {
       // A legal read that throws (only possible for an unsupported locale) is
       // still not permission to store an unproven acceptance.
@@ -132,24 +133,24 @@ export async function submitContactFormAction(
  * truthful about what happened.
  */
 export async function updateContactStatusAction(formData: FormData): Promise<void> {
-  const locale = String(formData.get("locale") || "en");
+  const locale = storefrontLocale(formData.get("locale"));
   const id = String(formData.get("id") || "");
   const status = String(formData.get("status") || "");
 
   const user = await getCurrentUser();
   if (!user || !can(user.role, "contact:manage")) {
-    redirect(`/${locale}/login`);
+    redirect(localePath(locale, "/login"));
   }
 
   try {
     await updateContactMessageStatus({ id, status, actorUserId: user.id });
   } catch (error) {
     const code = error instanceof ContactError ? error.code : "error";
-    redirect(`/${locale}/admin/contact?error=${code}`);
+    redirect(localePath(locale, `/admin/contact?error=${code}`));
   }
 
   revalidatePath(`/${locale}/admin/contact`);
-  redirect(`/${locale}/admin/contact?updated=1`);
+  redirect(localePath(locale, "/admin/contact?updated=1"));
 }
 
 /**
@@ -158,12 +159,12 @@ export async function updateContactStatusAction(formData: FormData): Promise<voi
  * fix is a retry, not asking the visitor to send it again.
  */
 export async function retryContactNotificationAction(formData: FormData): Promise<void> {
-  const locale = String(formData.get("locale") || "en");
+  const locale = storefrontLocale(formData.get("locale"));
   const id = String(formData.get("id") || "");
 
   const user = await getCurrentUser();
   if (!user || !can(user.role, "contact:manage")) {
-    redirect(`/${locale}/login`);
+    redirect(localePath(locale, "/login"));
   }
 
   let outcome = "error";
@@ -171,11 +172,11 @@ export async function retryContactNotificationAction(formData: FormData): Promis
     outcome = await retryContactNotification({ id, actorUserId: user.id });
   } catch (error) {
     const code = error instanceof ContactError ? error.code : "error";
-    redirect(`/${locale}/admin/contact?error=${code}`);
+    redirect(localePath(locale, `/admin/contact?error=${code}`));
   }
 
   revalidatePath(`/${locale}/admin/contact`);
-  redirect(`/${locale}/admin/contact?retried=${outcome}`);
+  redirect(localePath(locale, `/admin/contact?retried=${outcome}`));
 }
 
 /**
@@ -183,26 +184,26 @@ export async function retryContactNotificationAction(formData: FormData): Promis
  * after an explicit second click). Audited by the service.
  */
 export async function deleteContactMessageAction(formData: FormData): Promise<void> {
-  const locale = String(formData.get("locale") || "en");
+  const locale = storefrontLocale(formData.get("locale"));
   const id = String(formData.get("id") || "");
   if (String(formData.get("confirm") || "") !== "1") {
-    redirect(`/${locale}/admin/contact?error=confirmation_required`);
+    redirect(localePath(locale, "/admin/contact?error=confirmation_required"));
   }
 
   const user = await getCurrentUser();
   if (!user || !can(user.role, "contact:manage")) {
-    redirect(`/${locale}/login`);
+    redirect(localePath(locale, "/login"));
   }
 
   try {
     await deleteContactMessage({ id, actorUserId: user.id });
   } catch (error) {
     const code = error instanceof ContactError ? error.code : "error";
-    redirect(`/${locale}/admin/contact?error=${code}`);
+    redirect(localePath(locale, `/admin/contact?error=${code}`));
   }
 
   revalidatePath(`/${locale}/admin/contact`);
-  redirect(`/${locale}/admin/contact?deleted=1`);
+  redirect(localePath(locale, "/admin/contact?deleted=1"));
 }
 
 /**
@@ -210,54 +211,54 @@ export async function deleteContactMessageAction(formData: FormData): Promise<vo
  * server-side; the generated reply is visible only after the provider accepts.
  */
 export async function replyContactMessageAction(formData: FormData): Promise<void> {
-  const locale = String(formData.get("locale") || "en");
+  const locale = storefrontLocale(formData.get("locale"));
   const id = String(formData.get("id") || "");
   const body = String(formData.get("body") || "");
 
   const user = await getCurrentUser();
   if (!user || !can(user.role, "contact:manage")) {
-    redirect(`/${locale}/login`);
+    redirect(localePath(locale, "/login"));
   }
 
   try {
     await replyToContactMessage({ id, actorUserId: user.id, body });
   } catch (error) {
     const code = error instanceof ContactError ? error.code : "error";
-    redirect(`/${locale}/admin/contact/${id}?error=${code}`);
+    redirect(localePath(locale, `/admin/contact/${id}?error=${code}`));
   }
 
-  redirect(`/${locale}/admin/contact/${id}?updated=reply`);
+  redirect(localePath(locale, `/admin/contact/${id}?updated=reply`));
 }
 
 /** Internal note. Never emailed; audited by the service. */
 export async function addContactNoteAction(formData: FormData): Promise<void> {
-  const locale = String(formData.get("locale") || "en");
+  const locale = storefrontLocale(formData.get("locale"));
   const id = String(formData.get("id") || "");
   const body = String(formData.get("body") || "");
 
   const user = await getCurrentUser();
   if (!user || !can(user.role, "contact:manage")) {
-    redirect(`/${locale}/login`);
+    redirect(localePath(locale, "/login"));
   }
 
   try {
     await addContactInternalNote({ id, actorUserId: user.id, body });
   } catch (error) {
     const code = error instanceof ContactError ? error.code : "error";
-    redirect(`/${locale}/admin/contact/${id}?error=${code}`);
+    redirect(localePath(locale, `/admin/contact/${id}?error=${code}`));
   }
 
-  redirect(`/${locale}/admin/contact/${id}?updated=note`);
+  redirect(localePath(locale, `/admin/contact/${id}?updated=note`));
 }
 
 export async function assignContactMessageAction(formData: FormData): Promise<void> {
-  const locale = String(formData.get("locale") || "en");
+  const locale = storefrontLocale(formData.get("locale"));
   const id = String(formData.get("id") || "");
   const raw = String(formData.get("assignee") || "").trim();
 
   const user = await getCurrentUser();
   if (!user || !can(user.role, "contact:manage")) {
-    redirect(`/${locale}/login`);
+    redirect(localePath(locale, "/login"));
   }
 
   try {
@@ -268,14 +269,14 @@ export async function assignContactMessageAction(formData: FormData): Promise<vo
     });
   } catch (error) {
     const code = error instanceof ContactError ? error.code : "error";
-    redirect(`/${locale}/admin/contact/${id}?error=${code}`);
+    redirect(localePath(locale, `/admin/contact/${id}?error=${code}`));
   }
 
-  redirect(`/${locale}/admin/contact/${id}?updated=assignment`);
+  redirect(localePath(locale, `/admin/contact/${id}?updated=assignment`));
 }
 
 export async function setContactMessageTagsAction(formData: FormData): Promise<void> {
-  const locale = String(formData.get("locale") || "en");
+  const locale = storefrontLocale(formData.get("locale"));
   const id = String(formData.get("id") || "");
   const tags = String(formData.get("tags") || "")
     .split(",")
@@ -284,37 +285,37 @@ export async function setContactMessageTagsAction(formData: FormData): Promise<v
 
   const user = await getCurrentUser();
   if (!user || !can(user.role, "contact:manage")) {
-    redirect(`/${locale}/login`);
+    redirect(localePath(locale, "/login"));
   }
 
   try {
     await setContactMessageTags({ id, actorUserId: user.id, tags });
   } catch (error) {
     const code = error instanceof ContactError ? error.code : "error";
-    redirect(`/${locale}/admin/contact/${id}?error=${code}`);
+    redirect(localePath(locale, `/admin/contact/${id}?error=${code}`));
   }
 
-  redirect(`/${locale}/admin/contact/${id}?updated=tags`);
+  redirect(localePath(locale, `/admin/contact/${id}?updated=tags`));
 }
 
 /** Bulk status/spam/restore/delete over the selected inbox rows. */
 export async function bulkContactMessagesAction(formData: FormData): Promise<void> {
-  const locale = String(formData.get("locale") || "en");
+  const locale = storefrontLocale(formData.get("locale"));
   const action = String(formData.get("action") || "");
   const ids = formData
     .getAll("ids")
     .map((value) => String(value))
     .filter(Boolean);
   if (!["read", "spam", "open", "delete"].includes(action)) {
-    redirect(`/${locale}/admin/contact?error=invalid_input`);
+    redirect(localePath(locale, "/admin/contact?error=invalid_input"));
   }
   if (action === "delete" && String(formData.get("confirm") || "") !== "1") {
-    redirect(`/${locale}/admin/contact?error=confirmation_required`);
+    redirect(localePath(locale, "/admin/contact?error=confirmation_required"));
   }
 
   const user = await getCurrentUser();
   if (!user || !can(user.role, "contact:manage")) {
-    redirect(`/${locale}/login`);
+    redirect(localePath(locale, "/login"));
   }
 
   let result = { updated: 0, skipped: 0 };
@@ -326,14 +327,16 @@ export async function bulkContactMessagesAction(formData: FormData): Promise<voi
     });
   } catch (error) {
     const code = error instanceof ContactError ? error.code : "error";
-    redirect(`/${locale}/admin/contact?error=${code}`);
+    redirect(localePath(locale, `/admin/contact?error=${code}`));
   }
 
   const requested = String(formData.get("returnTo") || "");
-  const base = requested.startsWith(`/${locale}/admin/contact`)
-    ? requested.split("?")[0]
-    : `/${locale}/admin/contact`;
-  const params = new URLSearchParams(requested.split("?")[1] ?? "");
+  // The bulk return target is always this inbox. Keep only its query state;
+  // never accept a caller-supplied path, origin or disabled locale.
+  const base = localePath(locale, "/admin/contact");
+  const params = new URLSearchParams(
+    requested.startsWith(`${base}?`) ? requested.slice(base.length + 1) : "",
+  );
   params.set("updated", "bulk");
   params.set("count", String(result.updated));
   params.set("skipped", String(result.skipped));

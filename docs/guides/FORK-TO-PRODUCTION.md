@@ -286,6 +286,11 @@ GitHub `PROD_*` audit copies.
 
 ## 5. Fill `.env.production` and push the secrets
 
+Keep the bilingual default for release. The single-language profiles are
+available for local testing, **not** cleared for release smoke. See the
+[deployment decision](../operations/DEPLOYMENT.md#storefront-language-rollout-275).
+Skipping blank template entries does not clear settings from a previous build.
+
 ### 5.1 Fill the file
 
 ```bash

@@ -97,6 +97,14 @@ people silently.
 
 ### Welcome email
 
+The web action forwards the resolved consent locale to the newsletter service.
+`POST /api/v1/newsletter` also forwards its validated document locale (default
+`en`). The welcome template uses that language. Its signed link uses the public
+page profile: `/es-MX/unsubscribe` with the Spanish prefix, `/unsubscribe` when
+omitted, and always the enabled page language for a single-language store.
+The language is not an authority to unsubscribe. The token, expiry and explicit
+confirmation POST are unchanged.
+
 Sent after the subscribe commits, best-effort (a mail outage costs a greeting,
 never the opt-in). It carries a **visible** signed unsubscribe link in both the
 HTML and text parts and, deliberately, **no** `List-Unsubscribe` headers — the

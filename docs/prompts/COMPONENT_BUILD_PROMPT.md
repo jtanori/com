@@ -147,6 +147,8 @@ hint, focused inline error and editable fields. Keep `LegalConsent` separate fro
 
 ## Admin feature components
 
+For a new page link use `localePath(locale, path)` with a locale-less path, or reuse the supplied href. Format amounts with the active language and the supplied currency.
+
 Reuse `SettingsForm` for admin configuration. Preserve changed-field submission,
 explicit resets, conflict feedback and refresh-only recovery; these are not theme overrides.
 

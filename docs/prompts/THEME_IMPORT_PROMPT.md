@@ -146,6 +146,8 @@ correction without resetting editable fields or putting the address in the URL.
 
 ## Admin feature components
 
+Use the shell’s resolved public hrefs verbatim. Use `localePath` for new page paths, and derive switcher visibility from enabled languages, not the imported theme.
+
 Reuse `SettingsForm` for admin configuration. Preserve changed-field submission,
 explicit resets, conflict feedback and refresh-only recovery; these are not theme overrides.
 

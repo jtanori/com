@@ -1,13 +1,12 @@
 "use client";
 
+import { localePath } from "@/i18n/paths";
 import Link from "next/link";
-import { useTranslations } from "next-intl";
-import { useParams } from "next/navigation";
+import { useLocale, useTranslations } from "next-intl";
 
 export function FaqPreview() {
   const t = useTranslations("Home");
-  const params = useParams();
-  const locale = (params?.locale as string) || "en";
+  const locale = useLocale();
 
   const faqs = [
     { q: t("faq1Q"), a: t("faq1A") },
@@ -23,7 +22,7 @@ export function FaqPreview() {
             <h2 className="text-2xl font-bold text-zinc-900">{t("faqTitle")}</h2>
             <p className="mt-1 text-sm text-zinc-600">{t("faqSubtitle")}</p>
           </div>
-          <Link href={`/${locale}/faq`} className="text-sm font-semibold text-zinc-900 hover:underline">
+          <Link href={localePath(locale, "/faq")} className="text-sm font-semibold text-zinc-900 hover:underline">
             {t("faqViewAll")} →
           </Link>
         </div>

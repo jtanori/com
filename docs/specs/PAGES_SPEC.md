@@ -12,6 +12,25 @@ This specification defines the **route structure, required data contracts, layou
 
 ---
 
+### Public URL contract (#275, ADR-017)
+
+`/[locale]` in this specification describes the **internal** App Router tree.
+The [deployment profile](../../README.md#storefront-language-and-page-urls)
+determines the public URL. In the default profile the header can change language;
+with one language it hides that control, ignores language cookies/negotiation
+and rejects the disabled prefix. `never` rewrites canonical bare pages internally
+and redirects legacy enabled prefixes with their original query, not another
+locale. Eligibility checks (empty cart → cart, signed-out account/admin → login)
+still run on the canonical destination.
+
+Use `localePath(locale, "/catalog")` from `@/i18n/paths` for `next/link`,
+router destinations, actions, email and SEO. Pass an **unprefixed** path and
+encode dynamic parts. Do not add a second prefix to resolved props or feed a
+public URL back to `next-intl`'s localized Link. Keep internal `revalidatePath`
+keys, API/spec paths, assets and external URLs separate. Use the route locale
+or next-intl context, not the browser's locale or the first URL segment, for
+`lang`, translations, number/date formatting and the legal document version.
+
 ## 2. Global Storefront Shell (`src/app/[locale]/layout.tsx`)
 
 Every public and customer-facing route is wrapped in the localized root shell:
@@ -431,7 +450,7 @@ visibility flags to a token preset.
 ## 6. SEO, Structured Data & Discovery (`ISS-114`)
 
 Search/discovery is a first-class storefront concern. Everything below is
-locale-aware (routing uses `localePrefix: "always"`, locales `en` + `es-MX`) and
+locale-aware (by default `/en` and `/es-MX`; see the public URL contract) and
 honors the canonical base URL from `siteUrl()` (`APP_URL` → `NEXT_PUBLIC_APP_URL`
 → `http://localhost:3000`, no trailing slash) in `src/modules/seo/site-url.ts`
 — the single source of truth for absolute URLs (SEO-AC-06).
@@ -440,12 +459,12 @@ honors the canonical base URL from `siteUrl()` (`APP_URL` → `NEXT_PUBLIC_APP_U
 
 - **Shared builder:** `buildPageMetadata({ locale, path, title, description?, images?, type? })`
   in `src/modules/seo/metadata.ts` returns a Next `Metadata` object with:
-  - `alternates.canonical` — absolute, locale-prefixed URL for the current locale.
+  - `alternates.canonical` — absolute public URL for the current locale.
   - `alternates.languages` — one hreflang entry per routed locale **plus**
     `x-default` (pointing at the default locale).
   - `openGraph` — `type` (default `website`), `url`, `siteName` (from
-    `storeConfig.brand.name`), `title`, `description`, `locale` (e.g. `es_MX`),
-    and absolutized `images`.
+    `brandConfig.name`), `title`, `description`, `locale` (e.g. `es_MX`),
+    `alternateLocale` for other enabled locales only, and absolutized `images`.
   - `twitter` — `card` switches to `summary_large_image` when images exist,
     otherwise `summary`; plus `title`, `description`, `images`.
 - **PDP** (`/[locale]/products/[slug]`): title = product title, description =
@@ -473,19 +492,19 @@ imports). All emit an explicit `@context: "https://schema.org"`.
   `availability` is `InStock` when `availableStock > 0`, else `OutOfStock`
   (SEO-AC-02).
 - **Catalog** uses `itemListJsonLd(products)` → an **ItemList** over the visible
-  grid with sequential `position` and absolute, locale-prefixed product URLs.
+  grid with sequential `position` and absolute, canonical product URLs.
 
 ### 6.3 Sitemap & robots
 
 - **`src/app/sitemap.ts`** (`MetadataRoute.Sitemap`): DB-driven at runtime.
-  Emits static `/[locale]` + `/[locale]/catalog` entries and one entry per
+  Emits the home, catalog, institutional and six legal URLs plus one entry per
   **non-archived** product PDP for **every** routed locale, each with
   `lastModified` from `products.updated_at` (product routes only) and
   `alternates.languages` hreflang parity (SEO-AC-01).
 - **`src/app/robots.ts`** (`MetadataRoute.Robots`): allows `/`, disallows the
   sensitive routes (`/admin`, `/api`, `/checkout`, `/login`, `/account`,
   `/orders`, `/cart`, `/register`) expanded across every routed locale **and**
-  an unprefixed fallback (these are locale-prefixed except `/api`), and
+  an unprefixed fallback (deduplicated when `never`), and
   references the sitemap. Never exposes admin/API/order/booking internals.
 
 ### 6.4 Newsletter lead capture

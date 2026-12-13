@@ -86,6 +86,12 @@ Registration, credential login, session cookie issuance/validation, MFA settings
 
 ## Email ownership (ISS-163)
 
+Verification and email-change links use the canonical origin and the active
+page profile (`/account/verify-email` when the prefix is omitted). Following
+the link does not consume the token; the confirmation action redirects to the
+canonical account or login page. Only a valid session and server-side
+capability checks grant access, never a locale or a language cookie.
+
 - `users.email_verified_at` is set only by confirming a single-use token sent to
   the address; registration and ordinary sign-in do not set it.
 - `email_verification_tokens` stores a SHA-256 hash, purpose (`verify` /

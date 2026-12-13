@@ -10,6 +10,14 @@ Server Actions or third-party cookies.
 
 ## Configuration
 
+The [page language profile](../../README.md#storefront-language-and-page-urls)
+does not prefix `/api/v1`, `/spec`, `/spec/agent`, storage paths or webhooks.
+Checkout, contact and newsletter clients can still pass either supported
+legal locale (`en` by default, or `es-MX`). Pass the language actually shown.
+Transactional page links (verification, unsubscribe and checkout returns)
+use the enabled storefront language when there is only one. This does not
+make a suppressed page reachable in API-only mode.
+
 | Variable                          | Default                 | Purpose                                                                                                                                                                                                                           |
 | --------------------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `CORS_ALLOWED_ORIGINS`            | empty                   | Comma-separated browser origins allowed to call `/api/v1` and `/spec`. Empty = **no `Origin` check at all**, not "same-origin only": no CORS headers are emitted, but sibling origins can still send state-changing requests.     |

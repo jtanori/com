@@ -114,7 +114,11 @@ it cannot overwrite DB rows or self-publish.
    sections, the selected version and its actual date. Privacy/Terms screen
    overrides receive rendered children; the draft banner is outside overrides.
 
-Routes remain `/[locale]/{privacy,terms,cookies,shipping,refunds,accessibility}`.
+Internal routes remain `/[locale]/{privacy,terms,cookies,shipping,refunds,accessibility}`.
+The [public profile](../../README.md#storefront-language-and-page-urls) may omit
+that segment. Web consent and document selection use the resolved locale, not
+a parsed path. Narrowing public languages never narrows `LEGAL_LOCALES`,
+review history, or the two evaluations of all seven document keys.
 Simplified privacy is registry/editor data, not a seventh route. Cookie
 preferences retain the existing banner and preference control.
 
@@ -172,6 +176,8 @@ still precedes migration/seed; the strict post-migration gate decides before
 deploy. Standalone checker/audit never defer. All six public legal routes in both
 locales are mandatory smoke (no `LEGAL_ROUTES_ENABLED` opt-in). A dry-run is not
 clearance; no out-of-band manual migration/provisioning is prescribed.
+Single-language releases are [blocked pending approval](../operations/DEPLOYMENT.md#storefront-language-rollout-275),
+not a reason to skip a failed smoke check.
 
 Known-demo remains nonblocking under any runtime. **Production acceptance of
 unreviewed demo orders is an open owner/product/legal decision**, not implicitly

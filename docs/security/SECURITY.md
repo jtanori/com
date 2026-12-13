@@ -46,6 +46,14 @@ Evidence lives in the referenced modules and their tests; this document records 
 
 ## Input validation
 
+For page navigation, only enabled locale identifiers can become prefixes.
+Form-provided locale hints fall back to the deployment default, not an arbitrary
+path. Legacy redirect handling replaces the pathname on the request URL; it
+does not resolve user text as a destination origin. Reserved API/spec and
+asset roots are not page aliases. Locale handling does not grant access or
+replace maintenance, CORS, CSP, session or role checks. Do not log query
+strings from signed links when testing redirects.
+
 - Zod schemas for checkout, product creation, cart input, and AI job payloads.
 - Integer minor units for all money; no floating-point currency math.
 

@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import React, { type FormEventHandler, type ReactNode } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
@@ -57,9 +58,9 @@ export function PdpBuyBox({
     <section className="flex flex-col justify-between lg:col-span-5" data-surface="pdp-buy-box">
       <div>
         <nav aria-label={tNavigation("breadcrumb")} className="mb-3 text-xs font-medium text-fg-muted">
-          <Link href={`/${locale}`} className="hover:text-fg-default">{tNavigation("home")}</Link>
+          <Link href={localePath(locale)} className="hover:text-fg-default">{tNavigation("home")}</Link>
           <span className="mx-2" aria-hidden="true">/</span>
-          <Link href={`/${locale}/catalog`} className="hover:text-fg-default">{tNavigation("catalog")}</Link>
+          <Link href={localePath(locale, "/catalog")} className="hover:text-fg-default">{tNavigation("catalog")}</Link>
           <span className="mx-2" aria-hidden="true">/</span>
           <span className="text-fg-default" aria-current="page">{product.title}</span>
         </nav>

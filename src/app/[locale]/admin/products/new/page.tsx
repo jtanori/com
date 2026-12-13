@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import React from "react";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/modules/auth/service";
@@ -23,7 +24,7 @@ export default async function NewProductPage({ params, searchParams }: NewProduc
   const { locale } = await params;
   const { error, success } = await searchParams;
   const user = await getCurrentUser();
-  if (!user || !can(user.role, "catalog:manage")) redirect(`/${locale}/login`);
+  if (!user || !can(user.role, "catalog:manage")) redirect(localePath(locale, "/login"));
   const categoryRows = await db
     .select({ id: categories.id, name: categories.name })
     .from(categories);

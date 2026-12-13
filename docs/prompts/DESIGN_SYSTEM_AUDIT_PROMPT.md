@@ -126,6 +126,8 @@ errors, keyboard focus, accessible descriptions, retained entries and no address
 
 ## Admin feature components
 
+Check both mobile and desktop page links on prefixed and bare routes. Flag disabled-language links, a single-language switcher, double prefixes and browser-default formatting.
+
 Reuse `SettingsForm` for admin configuration. Preserve changed-field submission,
 explicit resets, conflict feedback and refresh-only recovery; these are not theme overrides.
 

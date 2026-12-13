@@ -1,8 +1,8 @@
 "use client";
 
+import { localePath } from "@/i18n/paths";
 import Link from "next/link";
-import { useTranslations } from "next-intl";
-import { useParams } from "next/navigation";
+import { useLocale, useTranslations } from "next-intl";
 import { catalogCategoryHref } from "@/modules/catalog/browse-filters";
 import type { FooterSlotProps } from "@/themes/slot-contracts";
 import type { LegalIdentity } from "@/modules/compliance/types";
@@ -16,8 +16,7 @@ export function Footer({
   categories = [],
 }: { legalIdentity: LegalIdentity } & Pick<FooterSlotProps, "categories">) {
   const t = useTranslations("Navigation");
-  const params = useParams();
-  const locale = (params?.locale as string) || "en";
+  const locale = useLocale();
   const { openPreferences } = useCookieConsent();
   // Literal keys keep the i18n scanner exhaustive (no dynamic key lookups).
   const footerLinkLabels: Record<string, string> = {
@@ -66,7 +65,7 @@ export function Footer({
               {navigationConfig.footerShopLinks.map((link) => (
                 <li key={link.href}>
                   <Link
-                    href={`/${locale}${link.href}`}
+                    href={localePath(locale, link.href)}
                     className="text-sm text-fg-muted hover:text-fg-default"
                   >
                     {footerLinkLabels[link.labelKey] ?? link.label}
@@ -93,7 +92,7 @@ export function Footer({
               {navigationConfig.footerCompanyLinks.map((link) => (
                 <li key={link.href}>
                   <Link
-                    href={`/${locale}${link.href}`}
+                    href={localePath(locale, link.href)}
                     className="text-sm text-fg-muted hover:text-fg-default"
                   >
                     {footerLinkLabels[link.labelKey] ?? link.label}
@@ -110,7 +109,7 @@ export function Footer({
               {navigationConfig.footerLegalLinks.map((link) => (
                 <li key={link.href}>
                   <Link
-                    href={`/${locale}${link.href}`}
+                    href={localePath(locale, link.href)}
                     className="text-sm text-fg-muted hover:text-fg-default"
                   >
                     {footerLinkLabels[link.labelKey] ?? link.label}

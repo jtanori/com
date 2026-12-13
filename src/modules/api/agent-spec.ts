@@ -1,9 +1,12 @@
+import { localePath, storefront } from "@/i18n/paths";
+
 /**
  * Markdown "agent builder pack" served at `/spec/agent` (ISS-119 / ADR-031).
  * Pure string builder: no DB, no Next imports. The base URL is injected by the
  * route from the request origin or `NEXT_PUBLIC_APP_URL`.
  */
 export function buildAgentSpec(baseUrl: string): string {
+  const adminUrl = `${baseUrl}${localePath(storefront.defaultLocale, "/admin")}`;
   return `# Commerce Starter — Headless Agent Builder Pack
 
 Base URL: \`${baseUrl}\`
@@ -168,7 +171,7 @@ returned by this API.
 ### Option 1 — Public storefront only
 
 Build the catalog, product detail, cart, booking availability, checkout, contact, and
-account pages. Staff use the built-in admin at \`${baseUrl}/en/admin\`.
+account pages. Staff use the built-in admin at \`${adminUrl}\`.
 
 1. \`GET /api/v1/catalog/products\` and \`GET /api/v1/catalog/products/{slug}\`.
 2. \`GET|POST|PATCH|DELETE /api/v1/cart\` with \`X-Cart-Id\`.
@@ -184,7 +187,7 @@ Everything in Option 1, plus:
 - \`GET /api/v1/account/orders\` and \`/account/orders/{orderNumber}\`.
 - \`GET /api/v1/account/bookings\`, \`POST .../cancel\`, \`POST .../reschedule\`.
 - \`GET /api/v1/account/deliverables/{id}/download\` for presigned asset URLs.
-- Admin remains the built-in UI at \`${baseUrl}/en/admin\`.
+- Admin remains the built-in UI at \`${adminUrl}\`.
 
 ### Option 3 — Full public + customer + admin UI
 

@@ -215,6 +215,12 @@ No inline `<style>`, no theme script, no `dark:` toggle.
 
 ## 6. How theming actually works
 
+For a page link, reuse the supplied public href or use `localePath(locale,
+"/catalog")` with `next/link`. Never split the pathname to detect language.
+Review mobile and desktop links in both prefixed and omitted builds. The
+[profile matrix](../../README.md#storefront-language-and-page-urls) covers
+search, pagination, checkout, legal notices, account and admin navigation.
+
 - The server renders `<html data-theme="…" data-mode="light|dark|system" data-density="comfortable|compact">`
   from cookies.
 - `src/themes/generated/themes.css` contains every bundled preset/pack block, with `color-scheme`.

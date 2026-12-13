@@ -80,6 +80,19 @@ if [ -f .env.local ]; then
   esac
 fi
 
+echo "== doctor: storefront URLs (rebuild after changing NEXT_PUBLIC_*) =="
+if [ -x node_modules/.bin/tsx ]; then
+  env_args=()
+  [ ! -f .env.local ] || env_args+=(--env-file=.env.local)
+  if node_modules/.bin/tsx "${env_args[@]}" -e 'import { storefront } from "./src/i18n/paths"; console.log("  languages:", storefront.locales.join(","), "prefix:", storefront.localePrefix)' 2>/dev/null; then
+    pass "storefront locale profile"
+  else
+    fail "check NEXT_PUBLIC_STOREFRONT_LOCALES and NEXT_PUBLIC_LOCALE_PREFIX (never requires one language)"
+  fi
+else
+  skip "install dependencies to validate the storefront locale profile"
+fi
+
 echo "== doctor: headless api =="
 if [ -f .env.local ]; then
   CORS_ALLOWED="$(grep -E '^CORS_ALLOWED_ORIGINS=' .env.local 2>/dev/null | head -n 1 | cut -d= -f2- | tr -d '\r' | sed 's/[[:space:]]*$//')"

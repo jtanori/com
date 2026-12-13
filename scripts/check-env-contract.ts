@@ -1,4 +1,5 @@
 import { isIP } from "node:net";
+import { readLocaleProfile } from "../src/i18n/profile";
 import { isPooledDatabaseUrl } from "../src/infrastructure/db/urls";
 import { finishChecker, type AuditCheck } from "./release-audit/types";
 import { resolveEmailTransport } from "../src/modules/email/transport";
@@ -119,6 +120,14 @@ export function checkDatabaseSecurityContract(env: EnvMap): AuditCheck[] {
  */
 export function checkEnvContract(env: EnvMap = process.env): AuditCheck[] {
   const checks: AuditCheck[] = [];
+
+  try {
+    readLocaleProfile(env.NEXT_PUBLIC_STOREFRONT_LOCALES, env.NEXT_PUBLIC_LOCALE_PREFIX);
+    checks.push(check("storefront-locales", "block", "pass", "Valid build-time locale profile"));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Invalid storefront locale profile";
+    checks.push(check("storefront-locales", "block", "fail", message));
+  }
 
   // --- Database -----------------------------------------------------------
   const databaseUrl = value(env, "DATABASE_URL");

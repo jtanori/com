@@ -1,5 +1,6 @@
 "use server";
 
+import { localePath, storefrontLocale } from "@/i18n/paths";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
@@ -45,21 +46,21 @@ async function requestIpHash(): Promise<string | null> {
 }
 
 export async function acceptDisclaimerAction(formData: FormData): Promise<void> {
-  const locale = String(formData.get("locale") ?? "en");
+  const locale = storefrontLocale(formData.get("locale"));
   const actor = requireOwner(await getCurrentUser());
 
   await acceptDisclaimer({ actorUserId: actor.id, ipHash: await requestIpHash() });
   revalidatePath(`/${locale}/admin/setup`);
-  redirect(`/${locale}/admin/setup?step=legal`);
+  redirect(localePath(locale, "/admin/setup?step=legal"));
 }
 
 export async function reviewEditorsAction(formData: FormData): Promise<void> {
-  const locale = String(formData.get("locale") ?? "en");
+  const locale = storefrontLocale(formData.get("locale"));
   const actor = requireOwner(await getCurrentUser());
 
   await recordEditorsReviewed({ actorUserId: actor.id });
   revalidatePath(`/${locale}/admin/setup`);
-  redirect(`/${locale}/admin/setup?step=configuration`);
+  redirect(localePath(locale, "/admin/setup?step=configuration"));
 }
 
 /**
@@ -67,7 +68,7 @@ export async function reviewEditorsAction(formData: FormData): Promise<void> {
  * The counts are persisted so the audit trail shows what was actually on screen.
  */
 export async function reviewConfigurationAction(formData: FormData): Promise<void> {
-  const locale = String(formData.get("locale") ?? "en");
+  const locale = storefrontLocale(formData.get("locale"));
   const actor = requireOwner(await getCurrentUser());
 
   const state = await readSetupState();
@@ -77,7 +78,7 @@ export async function reviewConfigurationAction(formData: FormData): Promise<voi
     fromAdmin: state.configuration.fromAdmin,
   });
   revalidatePath(`/${locale}/admin/setup`);
-  redirect(`/${locale}/admin/setup?step=live`);
+  redirect(localePath(locale, "/admin/setup?step=live"));
 }
 
 /**
@@ -86,12 +87,12 @@ export async function reviewConfigurationAction(formData: FormData): Promise<voi
  * row so "went live with unresolved warnings" stays visible afterwards.
  */
 export async function goLiveAction(formData: FormData): Promise<void> {
-  const locale = String(formData.get("locale") ?? "en");
+  const locale = storefrontLocale(formData.get("locale"));
   const actor = requireOwner(await getCurrentUser());
 
   await goLive({ actor, actorUserId: actor.id });
   revalidatePath(`/${locale}/admin/setup`);
   revalidatePath(`/${locale}/admin/compliance`);
   revalidatePath("/[locale]", "layout");
-  redirect(`/${locale}/admin/setup?step=done`);
+  redirect(localePath(locale, "/admin/setup?step=done"));
 }

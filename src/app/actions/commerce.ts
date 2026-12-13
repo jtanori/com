@@ -1,5 +1,6 @@
 "use server";
 
+import { localePath, storefrontLocale } from "@/i18n/paths";
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
@@ -204,10 +205,10 @@ export async function adjustInventoryAction(formData: FormData) {
   // already guard themselves, so reaching here unauthenticated means a stale
   // tab or a crafted POST; either way the honest answer is a redirect, not a
   // crash.
-  const locale = String(formData.get("locale") || "en");
+  const locale = storefrontLocale(formData.get("locale"));
   const user = await getCurrentUser();
   if (!user || !can(user.role, "inventory:manage")) {
-    redirect(`/${locale}/login`);
+    redirect(localePath(locale, "/login"));
   }
 
   const variantId = String(formData.get("variantId") || "");
@@ -220,7 +221,7 @@ export async function adjustInventoryAction(formData: FormData) {
   const adjustment = Number.parseInt(String(rawAdjustment ?? ""), 10);
 
   if (!variantId || !Number.isFinite(adjustment)) {
-    redirect(`/${locale}/admin/inventory?error=invalid_adjustment`);
+    redirect(localePath(locale, "/admin/inventory?error=invalid_adjustment"));
   }
 
   let updated;
@@ -228,17 +229,17 @@ export async function adjustInventoryAction(formData: FormData) {
     updated = await inventoryService.adjustStock(variantId, adjustment);
   } catch (error) {
     if (error instanceof StockBelowReservedError) {
-      redirect(`/${locale}/admin/inventory?error=stock_below_reserved`);
+      redirect(localePath(locale, "/admin/inventory?error=stock_below_reserved"));
     }
     if (error instanceof StockOutOfRangeError) {
-      redirect(`/${locale}/admin/inventory?error=stock_out_of_range`);
+      redirect(localePath(locale, "/admin/inventory?error=stock_out_of_range"));
     }
     throw error;
   }
   if (!updated) {
     // adjustStock returns null when the variant has no inventory row; that is
     // a real miss, not a silent no-op.
-    redirect(`/${locale}/admin/inventory?error=unknown_variant`);
+    redirect(localePath(locale, "/admin/inventory?error=unknown_variant"));
   }
 
   revalidatePath("/[locale]/admin/inventory", "page");

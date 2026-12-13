@@ -1,7 +1,7 @@
 # Settings Matrix — Secrets, Config Vars and Admin Settings
 
 **Issue:** ISS-182 · **Decision record:** [ADR-035](../adr/ADR-035-settings-classification-and-runtime-configuration.md)
-**Last audited:** 2026-12-06 · **Registry:** `src/modules/settings/registry.ts`
+**Last audited:** 2026-12-13 UTC · **Registry:** `src/modules/settings/registry.ts`
 
 This is the audit of every runtime setting in the application: where its value
 comes from, why it lives there, and what an operator has to do to change it.
@@ -93,7 +93,7 @@ how the integration works.
 
 ---
 
-## 2. Config vars (26) — environment only, redeploy to change
+## 2. Config vars (28) — environment only, redeploy to change
 
 ### Edge-runtime and build-time constraints (cannot be DB reads)
 
@@ -104,6 +104,17 @@ how the integration works.
 | `CORS_ALLOWED_ORIGINS`     | Read in `src/middleware.ts` to answer preflight before routing.                                                                        |
 | `SPEC_PUBLIC_ENABLED`      | Read in `src/middleware.ts`.                                                                                                           |
 | `NEXT_PUBLIC_APP_URL`      | `NEXT_PUBLIC_*` is inlined into the client bundle at build time.                                                                       |
+
+**Public page profile** ([five valid combinations](../../README.md#storefront-language-and-page-urls)):
+
+| Variable | Default when unset | Why build-time only |
+| --- | --- | --- |
+| `NEXT_PUBLIC_STOREFRONT_LOCALES` | `en,es-MX` | The browser, page renderer and middleware must agree on enabled languages before any DB read. |
+| `NEXT_PUBLIC_LOCALE_PREFIX` | `always` | Affects public links, internal rewrites, canonical URLs and signed-link destinations. `never` requires one language. |
+
+Rebuild and redeploy together. Neither key is editable under Configuration;
+no override, secret, migration or per-request language choice can change the
+profile. Single-language release smoke is pending approval.
 
 ### Order proofs (ISS-181)
 

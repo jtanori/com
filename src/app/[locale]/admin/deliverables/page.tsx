@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import { withListBoundary } from "../_list-boundary";
 import { PAGE_SIZE, pageNumber, paginationFooter, type ListQuery } from "../_pagination";
 import { redirect } from "next/navigation";
@@ -70,7 +71,7 @@ async function AdminDeliverablesPage({
   const failedGenerationJobs = failedResult.slice(0, PAGE_SIZE);
   const footer = await paginationFooter(
     locale,
-    `/${locale}/admin/deliverables`,
+    localePath(locale, "/admin/deliverables"),
     query,
     page,
     result.length > PAGE_SIZE,
@@ -79,7 +80,7 @@ async function AdminDeliverablesPage({
   );
   const failedFooter = await paginationFooter(
     locale,
-    `/${locale}/admin/deliverables`,
+    localePath(locale, "/admin/deliverables"),
     query,
     failedPage,
     failedResult.length > PAGE_SIZE,
@@ -144,7 +145,7 @@ async function AdminDeliverablesPage({
                 <TableCell className="font-mono text-xs">
                   {orderNumber ? (
                     <a
-                      href={`/${locale}/admin/orders/${orderNumber}`}
+                      href={localePath(locale, `/admin/orders/${orderNumber}`)}
                       className="text-fg-link underline-offset-2 hover:text-fg-link-hover hover:underline"
                     >
                       {orderNumber}
@@ -160,7 +161,7 @@ async function AdminDeliverablesPage({
                   </span>
                 </TableCell>
                 <TableCell className="text-end font-mono text-xs text-fg-muted">
-                  {tokens.toLocaleString("en-US")}
+                  {tokens.toLocaleString(locale)}
                 </TableCell>
                 <TableCell className="text-end font-mono text-xs text-fg-muted">
                   ${costUsd.toFixed(costUsd < 1 ? 4 : 2)}
@@ -235,6 +236,6 @@ const AuthorizedList = withListBoundary(AdminDeliverablesPage);
 export default async function AuthorizedAdminDeliverablesPage(props: AdminDeliverablesPageProps) {
   const { locale } = await props.params;
   const actor = await getCurrentUser();
-  if (!actor || !can(actor.role, "orders:view_all")) redirect(`/${locale}/admin`);
+  if (!actor || !can(actor.role, "orders:view_all")) redirect(localePath(locale, "/admin"));
   return <AuthorizedList {...props} canRetry={can(actor.role, "jobs:manage")} />;
 }

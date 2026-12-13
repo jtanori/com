@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import * as React from "react";
 import Link from "next/link";
 import { cn } from "@/lib/cn";
@@ -67,7 +68,7 @@ export function ConsentCheckbox({
           </Label>
           <Link
             id={policyId}
-            href={`/${locale}/privacy`}
+            href={localePath(locale, "/privacy")}
             className={cn(
               "block w-fit min-h-6 font-semibold text-fg-link underline underline-offset-2 hover:text-fg-link-hover",
               focusRing,
