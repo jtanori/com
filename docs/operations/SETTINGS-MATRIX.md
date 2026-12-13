@@ -28,8 +28,8 @@ invariants.
 ## 1. Admin settings (14) — editable at runtime, no redeploy
 
 Stored in `app_settings` under the `configuration` key. The environment variable
-supplies the **default** that seeds the value; once set in admin, the database
-wins. Every change writes an `admin_audit_log` row with before and after.
+supplies a **default** for each key without a valid stored override. A valid
+admin value wins. Every change writes an `admin_audit_log` row with before and after.
 
 Labels and help text are **translated**, not embedded in the registry: each
 definition carries copy _keys_ (`Settings.<slug>Label` / `Settings.<slug>Help`)
@@ -72,7 +72,7 @@ catalog keys on dots.
 | `llm.costAlertPct`         | `LLM_COST_ALERT_PCT`   | `80`                    | Share of the daily budget that triggers one alert per day.     |
 | `llm.alertEmail`           | `LLM_ALERT_EMAIL`      | _(empty)_               | Recorded only; no alert email is sent (§6.4b).                  |
 | `email.fromAddress`        | `EMAIL_FROM`           | `orders@commerce.local` | From address on transactional mail.                            |
-| `legal.smokeRoutesEnabled` | `LEGAL_ROUTES_ENABLED` | `true`                  | Whether post-deploy smoke checks /privacy and /terms.          |
+| `legal.smokeRoutesEnabled` | `LEGAL_ROUTES_ENABLED` | `true`                  | Recorded only; release smoke always checks all 12 legal URLs.          |
 
 ### Developer
 
@@ -88,13 +88,12 @@ how the integration works.
 | `llm.responseFormat` | `LLM_RESPONSE_FORMAT` | `auto`                      | `auto` / `json_schema` / `json_object` / `none`.               |
 | `llm.authScheme`     | `LLM_AUTH_SCHEME`     | `bearer`                    | How the API key is presented.                                  |
 
-> `LLM_PROVIDER` is no longer read: the provider is inferred from `llm.baseUrl`
-> (`inferProvider`) unless `LLM_PROVIDER` is set explicitly, which only the pure
-> resolver does for compatibility. Set `llm.baseUrl` and the inference follows.
+> `getLlmConfig` takes an explicit nonblank `LLM_PROVIDER` before inferring a
+> provider name from `llm.baseUrl`. The name does not authorize a remote call.
 
 ---
 
-## 2. Config vars (16) — environment only, redeploy to change
+## 2. Config vars (26) — environment only, redeploy to change
 
 ### Edge-runtime and build-time constraints (cannot be DB reads)
 
@@ -112,6 +111,17 @@ how the integration works.
 | ------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ORDER_PROOF_TTL_SECONDS` | `15552000` (180 days) | How long a guest order link stays valid. Shortening it is the safer direction; links already sent stop working. A config var, not an admin setting, because `issueOrderProof`/`verifyOrderProof` are synchronous and run on every guest order page — see §6.12. |
 
+### Operator controls and email routing
+
+| Variable | Why not an admin setting |
+| --- | --- |
+| `RETENTION_MODE`, `RETENTION_BATCH_SIZE`, `RETENTION_AUDIT_PURGE` | Control retention runs and the separate privileged audit purge. |
+| `SESSION_TOKEN_LEGACY_ACCEPT` | Session format migration switch. |
+| `EMAIL_PROVIDER`, `EMAIL_ALLOW_MAILPIT_IN_PRODUCTION` | Shared transport and release decision, including the staging exception (§6.1). |
+| `MAILPIT_URL` | Capture endpoint for the Mailpit transport. |
+| `EMAIL_REPLY_TO` | Deployment default, subordinate to a per-message Reply-To. |
+| `CONTACT_EMAIL`, `CONTACT_ACKNOWLEDGMENT` | Contact notification recipient and whether to send the visitor a receipt. |
+
 ### Infrastructure identity
 
 | Variable                                                            | Why not an admin setting                                                                                                                                                                   |
@@ -119,13 +129,13 @@ how the integration works.
 | `APP_URL`                                                           | Absolute origin for payment redirects; a deployment property.                                                                                                                              |
 | `COOKIE_DOMAIN`                                                     | A cookie domain that disagrees with the host logs everyone out.                                                                                                                            |
 | `S3_BUCKET_NAME`, `S3_REGION`, `S3_ENDPOINT`, `S3_FORCE_PATH_STYLE` | Provisioning identity, paired with credentials that are secrets.                                                                                                                           |
-| `SMTP_HOST`, `SMTP_PORT`                                            | Read by `modules/email/transport.ts` to decide whether a selected provider can deliver. No longer required by the gate; selected transport must be `resend` in production (ISS-211, §6.1). |
-| `JITSI_BASE_URL`                                                    | Third-party service identity. _Read by code, absent from every template — see §6.3._                                                                                                       |
+| `SMTP_HOST`, `SMTP_PORT`                                            | Read by `modules/email/transport.ts`; setting them does not install an SMTP transport (ISS-211, §6.1). |
+| `JITSI_BASE_URL`                                                    | Third-party service identity. See §6.10 for the template and manifest fix.                                                                                                       |
 | `OWNER_SETUP_EMAIL`                                                 | Bootstrap allowlist that must be enforced before an owner exists.                                                                                                                          |
 
 ---
 
-## 3. Secrets (14) — environment only, never stored or displayed
+## 3. Secrets (15) — environment only, never stored or displayed
 
 | Variable                                        | Protects                                                                                                                       |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -137,6 +147,8 @@ how the integration works.
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`    | Stripe API and webhook verification.                                                                                           |
 | `CONEKTA_PRIVATE_KEY`, `CONEKTA_WEBHOOK_SECRET` | Conekta API and webhook verification (`CONEKTA_SECRET_KEY` honored as legacy alias).                                           |
 | `RESEND_API_KEY`                                | Resend transport.                                                                                                              |
+| `UNSUBSCRIBE_SECRET` | Signs newsletter unsubscribe links. |
+| `ORDER_PROOF_SECRET` | Signs guest order links and catalog import previews; falls back to `BETTER_AUTH_SECRET` when unset. |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`      | Object storage.                                                                                                                |
 | `LLM_API_KEY`                                   | LLM provider (`OPENAI_API_KEY` alias). Unset **refuses** at a remote endpoint; local endpoints need no key (ISS-229).          |
 
@@ -159,8 +171,8 @@ not a new option in the settings form.
 
 ## 5. Variables outside the runtime registry
 
-These are operational tooling, not application settings. They are listed so the
-audit is complete.
+These include deployment tooling, compatibility aliases and unclassified
+runtime inputs. The audit warns on runtime reads it cannot classify.
 
 | Variable                                                                                                                                                                                 | Consumed by                                 | Notes                                                                                                                                                                                                                                            |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -170,13 +182,12 @@ audit is complete.
 | `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `NEON_API_KEY`, `NEON_PROJECT_ID`                                                                                                  | deploy scripts                              | Deployment credentials, GitHub-only.                                                                                                                                                                                                             |
 | `BACKUP_PASSPHRASE`                                                                                                                                                                      | `scripts/deploy/backup.ts`                  | Encrypts backups.                                                                                                                                                                                                                                |
 | `RELEASE_GATE_ENABLED`                                                                                                                                                                   | GitHub repository variable                  | Release kill switch.                                                                                                                                                                                                                             |
-| `MAILPIT_URL`                                                                                                                                                                            | `src/modules/email/mailpit.ts`              | Dev/CI mail capture.                                                                                                                                                                                                                             |
 | `ALLOW_DEMO_SEED`                                                                                                                                                                        | `src/infrastructure/db/production-guard.ts` | Must never be true in production.                                                                                                                                                                                                                |
 | `GITHUB_SHA`, `GITHUB_TOKEN`, `GITHUB_REPOSITORY`, `GITHUB_OUTPUT`, `GITHUB_STEP_SUMMARY`, `GITHUB_REF_NAME`, `GITHUB_ACTOR`                                                             | CI only                                     | Injected by Actions.                                                                                                                                                                                                                             |
 | `PROD_APP_URL`, `RELEASE_TAG`, `RELEASE_SHA`, `RELEASE_STATE_DIR`, `HEALTH_OK`, `READY_OK`, `CONTRACT_APPLIED`, `MIGRATION_FAILED`, `RESTORE_TARGET_URL`, `RESTORE_SCRATCH_URL`, `DRILL` | deploy/drill scripts                        | Script-local.                                                                                                                                                                                                                                    |
 | `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`                                                                                                                                      | `llm-config.ts` fallbacks                   | Accepted as aliases, intentionally undeclared.                                                                                                                                                                                                   |
 | `LLM_HTTP_REFERER`, `LLM_APP_NAME`                                                                                                                                                       | `llm-config.ts` (OpenRouter headers)        | Intentionally undeclared; optional.                                                                                                                                                                                                              |
-| `PLAYWRIGHT_TEST_BASE_URL`, `THEME_PACKS`                                                                                                                                                | E2E tests                                   | Test-only.                                                                                                                                                                                                                                       |
+| `PLAYWRIGHT_TEST_BASE_URL`, `THEME_PACKS` | E2E tests; `src/themes/activate.ts` | `THEME_PACKS` also selects bundled packs at runtime. |
 
 ---
 
@@ -228,14 +239,10 @@ deploy manifest; read by nothing. It is now the transport selector, read at
 runtime and by the release gate, and required in production. The historical
 value `smtp` is still accepted and keeps its local meaning (Mailpit).
 
-### 6.3 `JITSI_BASE_URL` is read but never declared — **Medium**
+### 6.3 `JITSI_BASE_URL` was read but never declared — **Fixed (see §6.10)**
 
-`src/modules/booking/jitsi.ts:10` reads it; it appears in no env template and in
-no `env-manifest` entry, so it is never promoted to Vercel. Production therefore
-always uses the public default. Now documented as a config var.
-
-**Recommendation:** add it to `.env.production.example` and the manifest if
-self-hosted Jitsi is intended.
+The booking integration used the public default until both templates and the
+promotion manifest listed the override.
 
 ### 6.4 `SENTRY_DSN` / `ANALYTICS_ID` are promoted but unread — **Medium**
 
@@ -326,7 +333,7 @@ on `LLM_API_KEY` presence. Now the switch the runtime actually obeys; see
 1. `admin/settings/configuration` → Business → the generated-deliverables switch → **On** → Save.
 2. Set _Daily token budget_ and _Token cap per order_ on the same screen.
 3. Confirm `LLM_API_KEY` is present in Vercel (shown as configured; the value is never displayed).
-4. The next request obeys the new policy. `/admin/llm-costs` shows the module state.
+4. If refresh is pending, retry it as described in §1. Check the module state at `/admin/llm-costs`.
 
 **Review the defaults a deployment shipped with**
 
@@ -357,4 +364,3 @@ Then read §6 and confirm every recorded finding is still accurate. A finding
 that has been fixed gets marked addressed with its commit — per the audit
 procedure, findings are never deleted, because the history is the evidence
 that the audit worked.
-| `ORDER_PROOF_SECRET` | Signs guest order links (ISS-181); falls back to `BETTER_AUTH_SECRET`. |
