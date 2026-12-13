@@ -14,7 +14,7 @@ async function addHoodieToCart(page: Page) {
 }
 
 test.describe("Checkout payment states (ISS-105 client half)", () => {
-  test("renders the translated payment_failed banner and keeps the form retryable", async ({
+  test("renders payment_failed while checkout remains blocked without a provider", async ({
     page,
   }) => {
     await addHoodieToCart(page);
@@ -24,8 +24,7 @@ test.describe("Checkout payment states (ISS-105 client half)", () => {
     await expect(banner).toBeVisible();
     await expect(banner).toHaveAttribute("data-code", "payment_failed");
     await expect(banner).toContainText("start the payment");
-    // A definitive failure keeps the cart intact: the buyer can retry checkout.
-    await expect(page.locator('button[type="submit"]')).toBeVisible();
+    await expect(page.locator('button[type="submit"]')).toBeDisabled();
   });
 
   test("renders the translated payment_pending banner", async ({ page }) => {
