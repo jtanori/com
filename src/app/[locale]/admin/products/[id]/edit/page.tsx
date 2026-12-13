@@ -3,17 +3,17 @@ import { getTranslations } from "next-intl/server";
 import { getCurrentUser } from "@/modules/auth/service";
 import { can } from "@/modules/auth/permissions";
 import { catalogService } from "@/modules/catalog/service";
-import { categoryName, listCategoryChoices } from "@/modules/catalog/categories";
-import { buildMarketingPrompts, type PromptLocale } from "@/modules/catalog/marketing-prompts";
+import type { PromptLocale } from "@/modules/catalog/marketing-prompts";
 import { productImageUrl } from "@/modules/catalog/image-upload";
 import { AdminTemplate } from "@/components/surfaces/admin/admin-template";
 import { Alert } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import Link from "next/link";
 import { ProductEditTabs } from "./product-edit-tabs";
 import { ProductDetailsForm } from "./product-details-form";
 import { PromptsPanel } from "./prompts-panel";
 import { ProductImagesPanel } from "./product-images-panel";
+import { CategoryPrerequisite } from "../../_category-prerequisite";
+import { loadProductCategoryOptions } from "../../_category-options";
+import { buildEditMarketingPrompts } from "../../_product-prompts";
 
 export const dynamic = "force-dynamic";
 
@@ -41,67 +41,28 @@ export default async function EditProductPage({ params, searchParams }: EditProd
   if (!product) notFound();
 
   const t = await getTranslations({ locale, namespace: "Admin" });
-  const { assignable, hasAny } = await listCategoryChoices();
-  const categoryRows = assignable.map((category) => ({
-    id: category.id,
-    name: categoryName(category, locale),
-  }));
-
-  // A category deactivated outside this release (or legacy data) must still be
-  // visible so the product can be reassigned. Saving it unchanged is rejected.
-  if (product.category && !categoryRows.some((row) => row.id === product.categoryId)) {
-    categoryRows.push({
-      id: product.category.id,
-      name: `${categoryName(product.category, locale)} (${t("inactive")})`,
-    });
-  }
+  const {
+    rows: categoryRows,
+    hasAny,
+    noneAssignable,
+  } = await loadProductCategoryOptions({
+    locale,
+    currentCategory: product.category,
+    currentCategoryId: product.categoryId,
+    inactiveLabel: t("inactive"),
+  });
 
   const promptLocale: PromptLocale = locale === "es-MX" ? "es-MX" : "en";
 
-  if (assignable.length === 0) {
+  if (noneAssignable) {
     return (
       <AdminTemplate title={`${t("editProduct")}: ${product.title}`} className="max-w-2xl">
-        <Alert tone="warning" className="mt-4">
-          <p className="font-medium">
-            {hasAny ? t("categoryActivatePrerequisiteTitle") : t("categoryPrerequisiteTitle")}
-          </p>
-          <p className="mt-1">
-            {hasAny ? t("categoryActivatePrerequisiteBody") : t("categoryPrerequisiteBody")}
-          </p>
-        </Alert>
-        <Button asChild variant="primary" className="mt-4">
-          <Link
-            href={
-              hasAny ? `/${locale}/admin/categories?active=0` : `/${locale}/admin/categories/new`
-            }
-          >
-            {hasAny ? t("activateCategory") : t("addCategory")}
-          </Link>
-        </Button>
+        <CategoryPrerequisite locale={locale} hasAny={hasAny} t={t} />
       </AdminTemplate>
     );
   }
 
-  const drafts = buildMarketingPrompts(
-    {
-      title: product.title,
-      description: product.description,
-      attributes: product.attributes,
-      productType: product.productType,
-      variants: (product.variants ?? []).map((v) => ({
-        name: v.name,
-        priceInCents: v.priceInCents,
-        compareAtPriceInCents: v.compareAtPriceInCents,
-        currency: v.currency,
-      })),
-      customOptions: (product.options ?? []).map((o) => ({
-        name: o.name,
-        type: o.type as "select" | "text" | "checkbox",
-        values: o.values.map((val) => val.value),
-      })),
-    },
-    promptLocale,
-  );
+  const drafts = buildEditMarketingPrompts(product, promptLocale);
 
   const initial = {
     title: product.title,

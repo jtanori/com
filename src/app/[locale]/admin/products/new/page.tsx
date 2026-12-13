@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Alert } from "@/components/ui/alert";
+import { CategoryPrerequisite } from "../_category-prerequisite";
 import { AdminTemplate } from "@/components/surfaces/admin/admin-template";
 import { getTranslations } from "next-intl/server";
 import { createProductAction } from "@/app/actions/admin";
@@ -30,24 +31,12 @@ export default async function NewProductPage({ params, searchParams }: NewProduc
   if (categoryRows.length === 0) {
     return (
       <AdminTemplate title={t("newProduct")} className="max-w-2xl">
-        <Alert tone="warning" className="mt-4">
-          <p className="font-medium">
-            {hasAny ? t("categoryActivatePrerequisiteTitle") : t("categoryPrerequisiteTitle")}
-          </p>
-          <p className="mt-1">
-            {hasAny ? t("categoryActivatePrerequisiteBody") : t("categoryPrerequisiteBody")}
-          </p>
-        </Alert>
-        <Button asChild variant="primary" className="mt-4">
-          <Link
-            href={
-              hasAny ? `/${locale}/admin/categories?active=0` : `/${locale}/admin/categories/new`
-            }
-            data-testid="category-prerequisite-cta"
-          >
-            {hasAny ? t("activateCategory") : t("addCategory")}
-          </Link>
-        </Button>
+        <CategoryPrerequisite
+          locale={locale}
+          hasAny={hasAny}
+          testId="category-prerequisite-cta"
+          t={t}
+        />
       </AdminTemplate>
     );
   }

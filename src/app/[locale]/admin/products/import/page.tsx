@@ -7,6 +7,7 @@ import { categoryName, listCategoryChoices } from "@/modules/catalog/categories"
 import { AdminTemplate } from "@/components/surfaces/admin/admin-template";
 import { CatalogImportWizard } from "@/components/catalog/catalog-import-wizard";
 import { Alert } from "@/components/ui/alert";
+import { CategoryPrerequisite } from "../_category-prerequisite";
 import { Button } from "@/components/ui/button";
 
 export default async function ImportProductsPage({
@@ -29,24 +30,12 @@ export default async function ImportProductsPage({
   if (categories.length === 0) {
     return (
       <AdminTemplate title={t("importProducts")} description={t("importSubtitle")}>
-        <Alert tone="warning">
-          <p className="font-medium">
-            {hasAny ? t("categoryActivatePrerequisiteTitle") : t("categoryPrerequisiteTitle")}
-          </p>
-          <p className="mt-1">
-            {hasAny ? t("categoryActivatePrerequisiteBody") : t("categoryPrerequisiteBody")}
-          </p>
-        </Alert>
-        <Button asChild variant="primary" className="mt-4">
-          <Link
-            href={
-              hasAny ? `/${locale}/admin/categories?active=0` : `/${locale}/admin/categories/new`
-            }
-            data-testid="import-category-prerequisite-cta"
-          >
-            {hasAny ? t("activateCategory") : t("addCategory")}
-          </Link>
-        </Button>
+        <CategoryPrerequisite
+          locale={locale}
+          hasAny={hasAny}
+          testId="import-category-prerequisite-cta"
+          t={t}
+        />
       </AdminTemplate>
     );
   }
