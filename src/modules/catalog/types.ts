@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { PRODUCT_IMAGE_MAX_COUNT } from "./image-upload";
+import { CurrencyCodeSchema } from "@/modules/pricing/types";
+import { StoreCurrencySchema } from "@/modules/store-currency/types";
 
 // ---------------------------------------------------------------------------
 // Purchase-time customizations (ISS-115)
@@ -57,7 +59,7 @@ export const CreateProductSchema = z.object({
         name: z.string().min(1),
         sku: z.string().trim().min(1).max(100),
         priceInCents: z.number().int().nonnegative(),
-        currency: z.enum(["USD", "MXN", "EUR", "CAD"]).default("USD"),
+        currency: StoreCurrencySchema.optional(),
         options: z.record(z.string(), z.string()).default({}),
         isActive: z.boolean().default(true),
         initialStock: z.number().int().nonnegative().default(0),
@@ -148,11 +150,15 @@ export const UpdateProductSchema = z.object({
   variants: z
     .array(
       z.object({
-        id: z.string().uuid().optional(),
+        // Match PostgreSQL's UUID spelling in the locked variant/currency map.
+        id: z.string().uuid().toLowerCase().optional(),
         name: z.string().min(1).max(255),
         sku: z.string().trim().min(1).max(100),
         priceInCents: z.number().int().nonnegative(),
-        currency: z.enum(["USD", "MXN", "EUR", "CAD"]).default("USD"),
+        // Existing inactive variants may carry a historical EUR/CAD snapshot.
+        // The service permits only an unchanged inactive row to preserve it;
+        // new variants are still checked against the active store currency.
+        currency: CurrencyCodeSchema.optional(),
         compareAtPriceInCents: z.number().int().nonnegative().nullable().optional(),
         weightGrams: z.number().int().nonnegative().nullable().optional(),
         dimensionsJson: z.record(z.string(), z.number()).nullable().optional(),

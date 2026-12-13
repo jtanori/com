@@ -14,20 +14,27 @@ const variantId = randomUUID();
 beforeAll(async () => {
   fixture = await createDisposableDatabase();
   await fixture.migrateThrough();
+  // Both adapters accept MXN; Conekta does not accept the legacy USD default.
+  await fixture.configureCheckout("MXN");
   const db = fixture.connection;
   await seedLegalDefaults(db);
   const id = randomUUID();
-  await db
-    .insert(products)
-    .values({
-      id,
-      title: "Return URL fixture",
-      slug: `return-${id}`,
-      categoryId: await fixtureCategoryId(db),
-    });
+  await db.insert(products).values({
+    id,
+    title: "Return URL fixture",
+    slug: `return-${id}`,
+    categoryId: await fixtureCategoryId(db),
+  });
   await db
     .insert(productVariants)
-    .values({ id: variantId, productId: id, name: "Book", sku: id, priceInCents: 12000 });
+    .values({
+      id: variantId,
+      productId: id,
+      name: "Book",
+      sku: id,
+      priceInCents: 12000,
+      currency: "MXN",
+    });
   await db.insert(inventoryLevels).values({ variantId, availableStock: 50, totalStock: 50 });
   // Select the isolated, migrated PostgreSQL target, not the process-global pool.
   vi.doMock("@/infrastructure/db/client", () => ({ db, sql: fixture.client }));
@@ -107,12 +114,22 @@ for (const [languages, mode, locale, prefix] of [
         ) {
           const fields = new URLSearchParams(init.body);
           captured.push({ success: fields.get("success_url"), cancel: fields.get("cancel_url") });
-          return Response.json({ id: randomUUID(), url: redirectUrl });
+          return Response.json({
+            id: randomUUID(),
+            url: redirectUrl,
+            amount_total: 13_920,
+            currency: "mxn",
+          });
         }
         if (target === "https://api.conekta.io/orders" && paymentProvider === "conekta") {
           const { checkout } = JSON.parse(init.body);
           captured.push({ success: checkout.success_url, cancel: checkout.failure_url });
-          return Response.json({ id: randomUUID(), checkout: { url: redirectUrl } });
+          return Response.json({
+            id: randomUUID(),
+            checkout: { url: redirectUrl },
+            amount: 13_920,
+            currency: "MXN",
+          });
         }
         throw new Error("Unexpected transport");
       });

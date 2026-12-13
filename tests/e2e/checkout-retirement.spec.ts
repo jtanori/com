@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
-import { expect, test } from "../helpers/legal-app";
+import { expect, test, submitAndReturn } from "../helpers/legal-app";
 import { fixtureCategoryId } from "../helpers/catalog-fixtures";
 import { waitForStreamedContent } from "./helpers/streaming";
 import {
@@ -33,14 +33,12 @@ for (const [locale, messages, notice, link] of [
     const target = randomUUID();
     const other = randomUUID();
     const sku = `Retired-${target.slice(0, 8)}`;
-    await db
-      .insert(products)
-      .values({
-        id: productId,
-        title: "Two variants",
-        slug: `test-${productId}`,
-        categoryId: await fixtureCategoryId(db),
-      });
+    await db.insert(products).values({
+      id: productId,
+      title: "Two variants",
+      slug: `test-${productId}`,
+      categoryId: await fixtureCategoryId(db),
+    });
     await db.insert(productVariants).values([
       { id: target, productId, name: "Former", sku, priceInCents: 1400, currency: "USD" },
       {
@@ -90,7 +88,7 @@ for (const [locale, messages, notice, link] of [
         where: eq(orders.guestEmail, fields.email),
         with: { items: true },
       }),
-      payments: await db.select({ id: payments.id }).from(payments),
+      payments: await db.select({ id: payments.id }).from(payments).orderBy(payments.id),
     });
     const before = await snapshot();
     const url = `${legalApp.url}/${locale}/checkout`;
@@ -153,8 +151,7 @@ for (const [locale, messages, notice, link] of [
     await waitForStreamedContent(page);
     await expect(form.getByRole("alert")).toHaveCount(0);
     await fill();
-    await submit.click();
-    await page.waitForURL(/\/orders\/ORD-/);
+    await submitAndReturn(page, submit, `/${locale}`);
     await waitForStreamedContent(page);
     const after = await snapshot();
     expect(after.orders).toMatchObject([{ items: [{ variantId: other, quantity: 1 }] }]);
@@ -167,7 +164,14 @@ for (const [locale, messages, notice, link] of [
       availableStock: 3,
       reservedStock: 1,
     });
-    expect(after.payments).toEqual([]);
+    expect(after.payments).toHaveLength(before.payments.length + 1);
+    const sessions = await db.query.payments.findMany({
+      where: eq(payments.orderId, after.orders[0]!.id),
+      columns: { status: true, provider: true, amountInCents: true, currency: true },
+    });
+    expect(sessions).toEqual([
+      { status: "pending", provider: "stripe", amountInCents: 1_080, currency: "USD" },
+    ]);
     expect(errors).toEqual([]);
   });
 }

@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import type { Page } from "@playwright/test";
-import { test, expect } from "../helpers/legal-app";
+import { test, expect, submitAndReturn } from "../helpers/legal-app";
 import { fixtureCategoryId } from "../helpers/catalog-fixtures";
 import {
   inventoryLevels,
@@ -220,9 +220,11 @@ for (const [locale, other, messages] of [
         await form.locator(`[name="${name}"]`).fill(value);
       await form.locator('[name="acceptTerms"]').check();
       await form.locator('[name="acceptPrivacy"]').check();
-      await form.getByRole("button", { name: messages.Checkout.placeOrder }).click();
-      await page.waitForURL((url) => url.pathname.startsWith(`${prefix}/orders/ORD-`));
-      await expect(page.getByTestId("payment-notice")).toBeVisible();
+      await submitAndReturn(
+        page,
+        form.getByRole("button", { name: messages.Checkout.placeOrder }),
+        prefix,
+      );
       const [order] = await db
         .select({ number: orders.orderNumber, privacy: orders.privacyVersion })
         .from(orders)

@@ -8,6 +8,18 @@ export class WebhookValidationError extends Error {
 
 export type PaymentProviderName = "stripe" | "conekta";
 
+/** Enabled provider/currency pairs for this product; unsupported requests fail before order side effects. */
+export const PROVIDER_SUPPORTED_CURRENCIES = {
+  stripe: ["USD", "MXN"],
+  conekta: ["MXN"],
+} as const satisfies Record<PaymentProviderName, readonly string[]>;
+
+export function providerSupportsCurrency(provider: PaymentProviderName, currency: string): boolean {
+  return (PROVIDER_SUPPORTED_CURRENCIES[provider] as readonly string[]).includes(
+    currency.trim().toUpperCase(),
+  );
+}
+
 export type PaymentStatus = "pending" | "succeeded" | "failed" | "refunded";
 
 export interface ParsedWebhookEvent {
@@ -16,9 +28,13 @@ export interface ParsedWebhookEvent {
   eventType: string;
   orderId: string;
   externalPaymentId: string;
+  /** Provider IDs explicitly linked by the signed event (Stripe session/intent/charge aliases). */
+  externalPaymentAliases?: string[];
   amountInCents: number;
   currency: string;
   status: PaymentStatus;
+  /** Declines that can be retried on the same order keep its reservation alive. */
+  retryableFailure?: boolean;
   rawPayload: Record<string, unknown>;
 }
 
@@ -45,6 +61,8 @@ export interface PaymentOrderItem {
   title: string;
   unitPriceInCents: number;
   quantity: number;
+  /** Keeps shipping/tax visible when Stripe product lines need compaction. */
+  kind?: "product" | "shipping" | "tax";
 }
 
 export interface PaymentSessionCreated {
@@ -93,6 +111,71 @@ export class PaymentProviderError extends Error {
     this.code = params.code;
     this.statusCode = params.statusCode;
     this.retryable = params.retryable ?? false;
+  }
+}
+
+/** Validate that one provider request expresses exactly one supported, explicit order amount. */
+export function validatePaymentOrder(
+  provider: PaymentProviderName,
+  order: PaymentOrderInput,
+): void {
+  if (!providerSupportsCurrency(provider, order.currency)) {
+    throw new PaymentProviderError({
+      provider,
+      code: "unsupported_currency",
+      message: `${provider} does not support ${order.currency} for this order`,
+    });
+  }
+
+  if (!Number.isSafeInteger(order.totalInCents) || order.totalInCents < 0) {
+    throw new PaymentProviderError({
+      provider,
+      code: "invalid_order_amount",
+      message: "Payment order total must be a non-negative integer number of minor units",
+    });
+  }
+
+  const items =
+    order.items && order.items.length > 0
+      ? order.items
+      : [
+          {
+            title: `Order ${order.orderNumber}`,
+            unitPriceInCents: order.totalInCents,
+            quantity: 1,
+          },
+        ];
+  let lineTotal = 0;
+  for (const item of items) {
+    if (
+      !Number.isSafeInteger(item.unitPriceInCents) ||
+      item.unitPriceInCents < 0 ||
+      !Number.isSafeInteger(item.quantity) ||
+      item.quantity < 1
+    ) {
+      throw new PaymentProviderError({
+        provider,
+        code: "invalid_order_amount",
+        message:
+          "Payment line items must use non-negative integer prices and positive integer quantities",
+      });
+    }
+    lineTotal += item.unitPriceInCents * item.quantity;
+    if (!Number.isSafeInteger(lineTotal)) {
+      throw new PaymentProviderError({
+        provider,
+        code: "invalid_order_amount",
+        message: "Payment line-item total is outside the supported integer range",
+      });
+    }
+  }
+
+  if (lineTotal !== order.totalInCents) {
+    throw new PaymentProviderError({
+      provider,
+      code: "invalid_order_amount",
+      message: "Payment line items must add up to the immutable order total",
+    });
   }
 }
 

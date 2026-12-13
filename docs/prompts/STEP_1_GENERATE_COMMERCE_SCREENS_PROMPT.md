@@ -114,8 +114,9 @@ RULES
 - Tokens only: no palette classes, no hex, no dark: variants, no themeable inline styles. Use the
   semantic utilities (bg-surface-card, text-fg-muted, border-border-subtle, text-status-error-fg, …).
 - Money is integer minor units: render through the shared formatter (`Money` from
-  `@/components/ui/money`), never `toFixed` or a float. Note that the bundled `editorial-reference`
-  pack in this repository violates this rule — do not copy it.
+  `@/components/ui/money`), never `toFixed` or a float. `currency` is required; for a nullable product
+  currency, show unavailable-price copy or omit the amount instead of using a fallback. Note that the
+  bundled `editorial-reference` pack in this repository violates this rule — do not copy it.
 - Accessibility: labelled controls, aria-invalid + aria-describedby errors, visible focus ring,
   keyboard operation, semantic landmarks, 24x24 minimum targets, AA contrast from tokens.
 - i18n: receive strings via props where the contract provides them; do not hardcode English copy.

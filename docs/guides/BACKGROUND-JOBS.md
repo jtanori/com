@@ -2,7 +2,10 @@
 
 `/api/jobs/process` drains durable queues and runs booking maintenance:
 
-1. `processExpiredPendingBookings()` — cancels `pending` bookings older than 15 minutes.
+1. `processExpiredPendingBookings()` — scans up to 50 `pending` holds older than 15 minutes
+   with no order or a cancelled order. It locks the linked cart before the booking, rechecks
+   eligibility and removes the linked line when cancelling. A `pending_payment` order is
+   not an abandoned hold. See [booking lifecycle](../domains/booking.md#reservation-and-lifecycle).
 2. `processUpcomingBookingReminders()` — sends 24h and 1h reminders once, stamped via
    `bookings.reminder_24h_sent_at` / `reminder_1h_sent_at`.
 3. `executeDueAccountDeletions()` — the safety net for account-deletion requests whose 30-day
@@ -66,8 +69,8 @@ scale-to-zero and duplicates across instances. Schedule an external trigger:
 - **Vercel Pro**: `vercel.json` cron, e.g. `{ "crons": [{ "path": "/api/jobs/process", "schedule": "* * * * *" }] }`
 - **Free tiers**: external pinger (cron-job.org, Upstash QStash) every 1–5 minutes.
 
-Cadence trade-off: at a 5-minute cadence, expired slots are released within ~20 minutes rather
-than 15; reminder windows may also fire up to 5 minutes late. Document the chosen cadence.
+At a 5-minute cadence an eligible hold normally releases after 15–20 minutes, longer with a
+backlog or failed sweep. Reminders may also run late. Document the chosen cadence.
 
 Avoid GitHub Actions as a per-minute scheduler on private repositories — billed minutes add up.
 

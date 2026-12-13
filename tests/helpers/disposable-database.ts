@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import postgres from "postgres";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import * as schema from "../../src/infrastructure/db/schema";
@@ -63,6 +64,18 @@ export async function createDisposableDatabase() {
       } finally {
         fs.rmSync(folder, { recursive: true, force: true });
       }
+    },
+    /** Only for suites exercising prices on this disposable, migrated store.
+     * A real fresh store starts in MXN without a reviewed MXN shipping policy. */
+    async configureCheckout(currency: "USD" | "MXN") {
+      const policy = { freeThresholdInCents: 10_000, standardInCents: 500 };
+      const profile = schema.storeCurrencySettings;
+      const rows = await connection
+        .update(profile)
+        .set({ currency, shippingPolicies: { [currency]: policy } })
+        .where(eq(profile.id, 1))
+        .returning({ id: profile.id });
+      if (rows.length !== 1) throw new Error("Missing disposable store currency profile");
     },
     async close() {
       await client.end({ timeout: 2 });

@@ -13,7 +13,7 @@ export interface ProductCardSource {
   slug: string;
   title: string;
   priceInCents: number;
-  currency: string;
+  currency: string | null;
   thumbnailUrl?: string | null;
   productType?: string;
 }
@@ -76,7 +76,7 @@ export function toProductDetailScreenProps(input: {
     title: string;
     description: string;
     priceInCents: number;
-    currency: string;
+    currency: string | null;
     productType?: string;
   };
   variants?: Array<{

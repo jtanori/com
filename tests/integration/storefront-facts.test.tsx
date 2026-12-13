@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider } from "next-intl";
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
-import { carts, inventoryLevels, products, productVariants } from "@/infrastructure/db/schema";
+import { inventoryLevels, orders, products, productVariants } from "@/infrastructure/db/schema";
 import { seedLegalDefaults } from "@/modules/compliance/seed";
 import { createDisposableDatabase } from "../helpers/disposable-database";
 import { fixtureCategoryId } from "../helpers/catalog-fixtures";
@@ -18,6 +18,7 @@ beforeAll(async () => {
   vi.resetModules();
   fixture = await createDisposableDatabase();
   await fixture.migrateThrough();
+  await fixture.configureCheckout("MXN");
   const db = fixture.connection;
   await seedLegalDefaults(db);
   const [product] = await db
@@ -81,21 +82,33 @@ it.each([
       endpoints.push(url);
       const hosted = "https://payment.example.test/checkout";
       if (url === "https://api.stripe.com/v1/checkout/sessions")
-        return Response.json({ id: randomUUID(), url: hosted });
+        return Response.json({
+          id: randomUUID(),
+          url: hosted,
+          amount_total: 11_600,
+          currency: "mxn",
+        });
       if (url === "https://api.conekta.io/orders")
-        return Response.json({ id: randomUUID(), checkout: { url: hosted } });
+        return Response.json({
+          id: randomUUID(),
+          checkout: { url: hosted },
+          amount: 11_600,
+          currency: "MXN",
+        });
       throw new Error("Unexpected outbound request");
     });
     for (const language of ["en", "es-MX"]) {
       const bundle = await readLegalBundle(language);
       expect(bundle.mode).toBe("demo");
-      expect(shoppingInfo(bundle)).toEqual({ checkoutProvider: expected, policies: [] });
+      expect(shoppingInfo(bundle, "MXN")).toEqual({ checkoutProvider: expected, policies: [] });
+      expect(shoppingInfo(bundle, "USD").checkoutProvider).toBe(stripe.trim() ? "Stripe" : null);
+      expect(shoppingInfo(bundle, null).checkoutProvider).toBeNull();
       for (const disabled of [
         { mode: "live" as const },
         { settingsAvailable: false },
         { databaseAvailable: false },
       ]) {
-        expect(shoppingInfo({ ...bundle, ...disabled })).toEqual({
+        expect(shoppingInfo({ ...bundle, ...disabled }, "MXN")).toEqual({
           checkoutProvider: null,
           policies: [],
         });
@@ -105,9 +118,8 @@ it.each([
     const session = randomUUID();
     cookies.set("commerce_guest_session", { value: session });
     const cartId = await cartService.getOrCreateGuestCart(session);
-    // Explicit fixture denomination. Do not rely on or change a store default.
-    await fixture.connection.update(carts).set({ currency: "MXN" }).where(eq(carts.id, cartId));
-    await cartService.addItem(cartId, { variantId, quantity: 1 });
+    const before = await cartService.addItem(cartId, { variantId, quantity: 1 });
+    expect(before.currency).toBe("MXN");
     const form = new FormData();
     for (const [key, value] of Object.entries({
       acceptPrivacy: "on",
@@ -121,10 +133,26 @@ it.each([
       country: "MX",
     }))
       form.set(key, value);
-    expect(await checkoutAction(form)).toMatchObject({
-      provider: expected?.toLowerCase() ?? "stripe",
-      paymentStatus: expected ? "session_created" : "not_configured",
-    });
+    if (expected) {
+      expect(await checkoutAction(form)).toMatchObject({
+        provider: expected.toLowerCase(),
+        paymentStatus: "session_created",
+      });
+    } else {
+      const db = fixture.connection;
+      const state = async () => ({
+        cart: await cartService.getCart(cartId),
+        orders: await db.select({ id: orders.id }).from(orders).orderBy(orders.id),
+        stock: await db
+          .select()
+          .from(inventoryLevels)
+          .where(eq(inventoryLevels.variantId, variantId)),
+      });
+      const unchanged = await state();
+      await expect(checkoutAction(form)).rejects.toMatchObject({ code: "payment_not_configured" });
+      expect(await state()).toEqual(unchanged);
+      expect(cookies.has("commerce_order_proofs")).toBe(false);
+    }
     expect(endpoints).toEqual(
       !expected
         ? []

@@ -72,10 +72,12 @@ curl -s http://localhost:3000/api/v1/cart \
   -d '{"variantId":"<variant-uuid>","quantity":1}'
 ```
 
+- `data.currency` is the configured store currency, or `null` on an empty cart with no
+  configured profile. Never infer it from locale. Populated carts require compatible lines.
 - `PATCH /api/v1/cart` — `{ itemId, quantity }`
 - `DELETE /api/v1/cart` — `{ itemId }`, or `{ clear: true }`
-- `selectedOptions` (ISS-115) accepts option-id references only; labels and price deltas are
-  resolved server-side.
+- `selectedOptions` (ISS-115) is keyed by option ID and contains value references or free text;
+  labels and price deltas are resolved server-side.
 
 ## Booking: slots → hold → checkout
 
@@ -87,9 +89,20 @@ curl -s http://localhost:3000/api/v1/booking/reserve \
   -d '{"variantId":"<variant-uuid>","scheduledStartAt":"2026-12-10T15:00:00Z","scheduledEndAt":"2026-12-10T15:30:00Z"}'
 ```
 
-`reserve` creates a 15-minute `pending` hold for the authenticated customer.
-This is not a confirmed booking. The current cart API does not attach a booking
-number to a line; do not assume a SKU purchase confirms a particular hold.
+`reserve` creates a provisional `pending` hold, **not** a confirmation. Before
+its 15-minute expiry, attach the returned `data.bookingNumber` as the same
+signed-in customer, for the same variant and quantity **one**:
+
+```bash
+curl -s http://localhost:3000/api/v1/cart \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'content-type: application/json' \
+  -d '{"variantId":"<variant-uuid>","quantity":1,"bookingNumber":"<booking-number>"}'
+```
+
+Keep the authenticated session for checkout. A SKU alone cannot identify a slot.
+Check current cart and booking state after a failed or uncertain attachment;
+do not assume every failure released the hold. See [booking lifecycle](../domains/booking.md).
 
 ## Checkout
 
@@ -136,19 +149,31 @@ is blocked for a new order. It creates no order or inventory reservation. For lo
 but versions are marked `demo:` and are not reviewed live consent. See
 [Legal compliance](LEGAL-COMPLIANCE.md) for owner review and production readiness.
 
-| `paymentStatus`   | Meaning |
-| ----------------- | ------- |
-| `session_created` | A session was recorded. `redirectUrl` can be null. This is not proof of payment. |
-| `not_configured`  | The selected provider was unconfigured. No provider request was made on this attempt. |
-| `already_settled` | A matching order was already settled. |
+| `paymentStatus`   | Meaning                                             |
+| ----------------- | --------------------------------------------------- |
+| `session_created` | Provider session exists; redirect to `redirectUrl`. |
+| `already_settled` | Order was already paid/settled.                     |
 
-`409 payment_pending` keeps the order and reservation. `402 payment_failed`
-can mean cancellation and stock release, including for malformed 2xx replies.
-A 500 can also follow a provider response. **Do not automatically repeat an
-uncertain submit:** reconcile the order and provider outcome first. The current
-checkout can create a new attempt after a cart edit and can clear later additions.
-See [payment limitations](../domains/payments.md#configured-provider-failures).
-Provider payloads and client secrets are not returned.
+`paymentProvider` is a preference on new orders, not a way to force an unsupported
+currency. Do not submit a price, currency, shipping or tax override. Stripe accepts
+USD/MXN, Conekta MXN. An unconfigured profile, mixed currency or missing policy
+can block checkout (`409 currency_unconfigured`, `currency_mismatch` or
+`shipping_unconfigured`). Correct store configuration or the incompatible lines,
+never relabel the amount.
+
+A new attempt with no configured provider returns `402 payment_not_configured` before creating an
+order or reserving stock; an existing pending order remains bound to its original provider and
+reservation. If configured providers cannot process the store currency, checkout returns
+`422 provider_currency_unsupported`. A cart change between the initial read and locked order
+snapshot returns `409 cart_changed` before order creation or reservation; refresh the cart and retry.
+Definitive provider failures return `402 payment_failed` and release the order reservation, while
+ambiguous failures return `409 payment_pending` and keep it. Failed attempts leave current cart
+contents available. After a provider session is persisted, checkout removes only unchanged lines
+captured by its snapshot; later additions or edits remain in the cart. Provider payloads/client
+secrets are never returned. A session is not proof of payment. An `internal_error` can
+coexist with a pending order, including on simultaneous submissions or a JSON `null`
+provider response. Reconcile an uncertain submit before changing the cart or starting
+a new attempt; see [retry semantics](../domains/payments.md#retry-semantics).
 
 ## Account and admin
 
@@ -257,9 +282,12 @@ prompt drafts.
 | Browser preflight fails   | Origin is in `CORS_ALLOWED_ORIGINS` exactly (scheme + host, no trailing slash). |
 | `401 unauthorized`        | Bearer token expired/logged out; call `/auth/login` again.                      |
 | `404` on storefront pages | `HEADLESS_STOREFRONT_ONLY=true`; use the admin/API/spec paths.                  |
-| `402 payment_failed`      | Check order status and reconcile any uncertain provider response before retry.   |
-| `409 payment_pending`     | Pending outcome; keep the cart ID and check settlement before another submit.    |
+| `402 payment_not_configured` | Configure the provider; a pending order needs its original provider.          |
+| `402 payment_failed`      | Definitive provider rejection; the order was cancelled and stock released.      |
+| `409 cart_changed`        | Refresh the cart and retry; no new order or reservation was created.            |
+| `409 payment_pending`     | Reconcile pending payment before retrying the same cart.                      |
 | `409 variant_inactive`    | Match the variant and offer line removal, not a payment retry.                  |
+| `422 provider_currency_unsupported` | Configure a provider compatible with the store currency.              |
 | `422 consent_required`    | Present both legal controls and send literal true booleans after acceptance.    |
 | `503 legal_unavailable`   | Owner legal readiness/DB availability; do not bypass consent or invent demo.    |
 | `/spec` returns `401`     | `SPEC_PUBLIC_ENABLED=false`; send a staff Bearer token or a session cookie.     |

@@ -5,14 +5,13 @@ Sources: `modules/collaborators/service.ts`, `modules/auth/permissions.ts`,
 
 ## Roles and capabilities
 
-Roles: `customer`, `collaborator`, `admin`. Capabilities are explicit (`permissions.ts`):
-`portal:access`, `orders:view_assigned`, `orders:update_assigned`, `orders:view_all`, `orders:assign`,
-`bookings:manage_own_schedule`, `bookings:conduct_session`, `bookings:manage_all`, `catalog:manage`,
-`inventory:manage`, `users:manage`, `jobs:manage`.
+`modules/auth/permissions.ts` defines four roles:
 
 - `customer`: no portal capabilities.
 - `collaborator`: portal access, assigned orders, own schedule and session conduct.
-- `admin`: full set (assignment, catalog, inventory, users, jobs, all orders/bookings).
+- `admin`: staff operations including assignment, catalog, inventory, users, jobs and settings.
+- `owner`: admin capabilities plus `legal:manage` and `owners:manage`. The currency page
+  and profile write require `legal:manage`; `settings:manage` alone is insufficient.
 
 Server actions call `assertCan(actor, capability)`; admin routes are additionally guarded by the admin layout.
 
@@ -36,6 +35,9 @@ retry cleanup, or `settings:manage` to refresh runtime configuration.
 
 `collaborator_profiles(display_name, bio, timezone, is_accepting_bookings)`;
 weekly windows in `collaborator_availability`; exceptions in `availability_exceptions`.
+Automatic and explicit slot assignment require an active user accepting bookings. A
+[provisional hold](booking.md#reservation-and-lifecycle) blocks overlapping sessions
+but does not establish payment or grant access to order totals.
 
 ## Tests
 

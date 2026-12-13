@@ -20,7 +20,7 @@ export interface LandingScreenProps extends CommerceScreenBaseProps {
     slug: string;
     title: string;
     priceInCents: number;
-    currency: string;
+    currency: string | null;
     thumbnailUrl?: string | null;
   }>;
   categories?: Array<{
@@ -37,7 +37,7 @@ export interface CatalogScreenProps extends CommerceScreenBaseProps {
     slug: string;
     title: string;
     priceInCents: number;
-    currency: string;
+    currency: string | null;
     thumbnailUrl?: string | null;
     productType?: string;
   }>;
@@ -53,7 +53,7 @@ export interface ProductDetailScreenProps extends CommerceScreenBaseProps {
     title: string;
     description: string;
     priceInCents: number;
-    currency: string;
+    currency: string | null;
     productType?: "physical" | "digital" | "service" | "booking";
     variants?: Array<{
       id: string;

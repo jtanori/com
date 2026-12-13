@@ -9,15 +9,24 @@ import {
   requireIdempotencyKey,
   toHttpPaymentError,
   toNetworkPaymentError,
+  validatePaymentOrder,
 } from "./types";
 
 const CONEKTA_ORDERS_URL = "https://api.conekta.io/orders";
 const PROVIDER_TIMEOUT_MS = 30_000;
 
+function isSecureProviderUrl(value: string): boolean {
+  try {
+    return new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 interface ConektaOrderResponse {
   id?: string;
-  amount?: number;
-  currency?: string;
+  amount?: number | null;
+  currency?: string | null;
   payment_status?: string;
   checkout?: { url?: string | null } | null;
 }
@@ -109,6 +118,8 @@ export class ConektaAdapter implements PaymentProviderAdapter {
           id: string;
           amount?: number;
           currency?: string;
+          payment_intent?: string | null;
+          latest_charge?: string | null;
           metadata?: Record<string, string>;
         };
       };
@@ -117,7 +128,16 @@ export class ConektaAdapter implements PaymentProviderAdapter {
     const obj = event.data.object;
     const orderId = obj.metadata?.orderId || obj.metadata?.order_id;
 
-    if (!orderId) {
+    if (
+      typeof event.id !== "string" ||
+      !event.id.trim() ||
+      typeof event.type !== "string" ||
+      !event.type.trim() ||
+      typeof obj.id !== "string" ||
+      !obj.id.trim() ||
+      typeof orderId !== "string" ||
+      !orderId.trim()
+    ) {
       throw new WebhookValidationError();
     }
 
@@ -134,9 +154,18 @@ export class ConektaAdapter implements PaymentProviderAdapter {
       eventType: event.type,
       orderId,
       externalPaymentId: obj.id,
-      amountInCents: obj.amount ?? 0,
-      currency: (obj.currency ?? "MXN").toUpperCase(),
+      externalPaymentAliases: [
+        ...new Set(
+          [obj.payment_intent, obj.latest_charge].filter(
+            (value): value is string =>
+              typeof value === "string" && Boolean(value.trim()) && value !== obj.id,
+          ),
+        ),
+      ],
+      amountInCents: Number.isSafeInteger(obj.amount) ? (obj.amount as number) : Number.NaN,
+      currency: typeof obj.currency === "string" ? obj.currency.trim().toUpperCase() : "",
       status,
+      retryableFailure: false,
       rawPayload: event as unknown as Record<string, unknown>,
     };
   }
@@ -150,6 +179,7 @@ export class ConektaAdapter implements PaymentProviderAdapter {
     order: PaymentOrderInput,
     idempotencyKey: string,
   ): Promise<PaymentSessionResult> {
+    validatePaymentOrder("conekta", order);
     const apiKey = process.env.CONEKTA_PRIVATE_KEY?.trim();
     if (!apiKey) {
       return { status: "not_configured", provider: "conekta" };
@@ -178,7 +208,7 @@ export class ConektaAdapter implements PaymentProviderAdapter {
     if (order.customerEmail) customerInfo.email = order.customerEmail;
 
     const payload = {
-      currency: order.currency.toUpperCase(),
+      currency: order.currency.trim().toUpperCase(),
       customer_info: customerInfo,
       line_items: lineItems,
       metadata: {
@@ -223,26 +253,37 @@ export class ConektaAdapter implements PaymentProviderAdapter {
         provider: "conekta",
         code: "invalid_response",
         message: "Conekta returned a response that was not valid JSON",
+        retryable: true,
         cause: error,
       });
     }
 
-    if (!body.id) {
+    if (
+      typeof body.id !== "string" ||
+      !body.id.trim() ||
+      !Number.isSafeInteger(body.amount) ||
+      typeof body.currency !== "string" ||
+      !body.currency.trim() ||
+      typeof body.checkout?.url !== "string" ||
+      !isSecureProviderUrl(body.checkout.url)
+    ) {
       throw new PaymentProviderError({
         provider: "conekta",
         code: "invalid_response",
-        message: "Conekta order response did not include an id",
+        message:
+          "Conekta order response did not include a usable id, amount, currency, and HTTPS checkout URL",
+        retryable: true,
       });
     }
 
     return {
       status: "created",
       provider: "conekta",
-      externalId: body.id,
+      externalId: body.id.trim(),
       clientSecret: null,
       redirectUrl: body.checkout?.url ?? null,
-      amountInCents: body.amount ?? order.totalInCents,
-      currency: (body.currency ?? order.currency).toUpperCase(),
+      amountInCents: body.amount as number,
+      currency: body.currency.trim().toUpperCase(),
       providerStatus: body.payment_status ?? "unknown",
       raw: body as Record<string, unknown>,
     };

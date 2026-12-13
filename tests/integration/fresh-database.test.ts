@@ -39,6 +39,42 @@ describe("fresh-database detection (release bootstrap)", () => {
     expect(check?.detail).toContain("fresh empty database");
   }, 60_000);
 
+  it("defaults a pristine install with only the governance bootstrap row to MXN", async () => {
+    const fresh = await createDisposableDatabase();
+    try {
+      await fresh.migrateThrough("0025_store_currency_profile");
+      const [profile] = await fresh.client`
+        select currency from store_currency_settings where id = 1
+      `;
+      const [governance] = await fresh.client`
+        select value from app_settings where key = 'owner_governance'
+      `;
+
+      expect(governance?.value).toEqual({});
+      expect(profile?.currency).toBe("MXN");
+    } finally {
+      await fresh.close();
+    }
+  }, 60_000);
+
+  it("leaves a database with pre-existing settings unconfigured for owner reconciliation", async () => {
+    const legacy = await createDisposableDatabase();
+    try {
+      await legacy.migrateThrough("0021_booking_valid_time_range");
+      await legacy.client`
+        insert into app_settings (key, value) values ('legacy_setting', '{}'::jsonb)
+      `;
+      await legacy.migrateThrough("0025_store_currency_profile");
+      const [profile] = await legacy.client`
+        select currency from store_currency_settings where id = 1
+      `;
+
+      expect(profile?.currency).toBeNull();
+    } finally {
+      await legacy.close();
+    }
+  }, 60_000);
+
   it("recognizes a database with no journal and no public relations", async () => {
     expect(await isFreshEmptyDatabaseUrl(fixture.url)).toBe(true);
   });

@@ -21,6 +21,16 @@ Sources: `modules/catalog/*`, `modules/inventory/*`, `modules/pricing/*`, table 
   deduped by a `lower(email)` unique index; the address is never logged. See
   `docs/specs/PAGES_SPEC.md` §6.4 for the capture contract.
 
+## Variant denomination
+
+`catalogService` and import validation use the store profile, not the shopper locale.
+Preview reads the configured currency; commit locks it. `isVariantCurrencyWriteAllowed`
+requires the store currency for new and active prices. A legacy variant in another
+supported currency may stay only as inactive with the same base price and currency.
+Product edits normalize variant UUIDs to lowercase before matching the locked rows;
+changing UUID case must not turn a stored variant into a new price. See
+`tests/integration/catalog.test.ts` and `tests/integration/catalog-import.test.ts`.
+
 ## Titles and storefront eligibility
 
 - `CreateProductSchema` and `UpdateProductSchema` share one title rule: trim the ends,

@@ -206,6 +206,8 @@ jobs:
       - name: Run Database Migrations & Seed (ephemeral)
         run: |
           npm run db:migrate
+          # Existing ephemeral browser fixtures are USD-priced; make that test policy explicit.
+          docker compose exec -T db psql -v ON_ERROR_STOP=1 -U commerce -d commerce -c "UPDATE store_currency_settings SET currency = 'USD' WHERE id = 1"
           npm run db:seed
           npx tsx scripts/seed.ts
           npm run db:seed:legal

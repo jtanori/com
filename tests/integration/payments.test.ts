@@ -2,7 +2,13 @@ import { describe, it, expect, beforeAll } from "vitest";
 import { testCategoryId } from "./helpers/catalog-fixtures";
 import { eq } from "drizzle-orm";
 import { db } from "../../src/infrastructure/db/client";
-import { orders, payments, processedWebhookEvents, inventoryLevels } from "../../src/infrastructure/db/schema";
+import {
+  orders,
+  orderItems,
+  payments,
+  processedWebhookEvents,
+  inventoryLevels,
+} from "../../src/infrastructure/db/schema";
 import { catalogService } from "../../src/modules/catalog/service";
 import { cartService } from "../../src/modules/cart/service";
 import { orderService } from "../../src/modules/orders/service";
@@ -106,10 +112,7 @@ describe("Integration: Payment Webhooks & Replay Protection Ledger", () => {
     expect(updatedOrder?.status).toBe("paid");
 
     // 5. Verify payment row created
-    const [paymentRecord] = await db
-      .select()
-      .from(payments)
-      .where(eq(payments.orderId, order.id));
+    const [paymentRecord] = await db.select().from(payments).where(eq(payments.orderId, order.id));
     expect(paymentRecord).toBeDefined();
     if (!paymentRecord) throw new Error("Expected paymentRecord to exist");
     expect(paymentRecord.status).toBe("succeeded");
@@ -142,52 +145,33 @@ describe("Integration: Payment Webhooks & Replay Protection Ledger", () => {
     expect(ledgerEntry).toBeDefined();
   });
 
-  it("processes failed Conekta payment, cancels order, and releases reserved stock back to available", async () => {
-    // 1. Create cart and order
-    const guestSessionId = `conekta_guest_${Date.now()}`;
-    const cartId = await cartService.getOrCreateGuestCart(guestSessionId);
-    await cartService.addItem(cartId, { variantId: testVariantId, quantity: 2 });
+  it("processes a failed Conekta webhook against an MXN order snapshot", async () => {
+    const token = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const amountInCents = 14_500;
+    const [order] = await db
+      .insert(orders)
+      .values({
+        orderNumber: `ORD-CONEKTA-${token}`,
+        guestEmail: `conekta_payer_${token}@commerce.local`,
+        status: "pending_payment",
+        currency: "MXN",
+        paymentProvider: "conekta",
+        subtotalInCents: amountInCents,
+        taxInCents: 0,
+        shippingInCents: 0,
+        totalInCents: amountInCents,
+        idempotencyKey: `idem_conekta_${token}`,
+      })
+      .returning();
+    if (!order) throw new Error("Failed to create MXN Conekta order fixture");
 
-    const order = await orderService.checkout({
-      cartId,
-      guestEmail: "conekta_payer@commerce.local",
-      idempotencyKey: `idem_conekta_${Date.now()}`,
-      shippingAddress: {
-        fullName: "Carlos Ruiz",
-        line1: "Insurgentes Sur 456",
-        city: "CDMX",
-        state: "CDMX",
-        postalCode: "01000",
-        country: "MX",
-      },
-      billingAddress: {
-        fullName: "Carlos Ruiz",
-        line1: "Insurgentes Sur 456",
-        city: "CDMX",
-        state: "CDMX",
-        postalCode: "01000",
-        country: "MX",
-      },
-    });
-
-    const [stockBeforeFailure] = await db
-      .select()
-      .from(inventoryLevels)
-      .where(eq(inventoryLevels.variantId, testVariantId));
-    expect(stockBeforeFailure).toBeDefined();
-    if (!stockBeforeFailure) throw new Error("Expected stockBeforeFailure to exist");
-
-    const availableBefore = stockBeforeFailure.availableStock;
-    const reservedBefore = stockBeforeFailure.reservedStock;
-
-    // 2. Synthesize failed Conekta event (order.canceled)
-    const eventId = `evt_conekta_${Date.now()}`;
+    const eventId = `evt_conekta_${token}`;
     const rawBody = JSON.stringify({
       id: eventId,
       type: "order.canceled",
       data: {
         object: {
-          id: `ord_conekta_${Date.now()}`,
+          id: `ord_conekta_${token}`,
           amount: order.totalInCents,
           currency: "mxn",
           metadata: { orderId: order.id },
@@ -195,8 +179,6 @@ describe("Integration: Payment Webhooks & Replay Protection Ledger", () => {
       },
     });
     const signatureHeader = ConektaAdapter.generateSignatureHeader(rawBody, webhookSecret);
-
-    // 3. Process webhook
     const result = await paymentService.processWebhook({
       provider: "conekta",
       rawBody,
@@ -206,20 +188,158 @@ describe("Integration: Payment Webhooks & Replay Protection Ledger", () => {
 
     expect(result.status).toBe("processed");
     expect(result.paymentStatus).toBe("failed");
-
-    // 4. Verify order cancelled
     const updatedOrder = await orderService.getOrderById(order.id);
     expect(updatedOrder?.status).toBe("cancelled");
+    expect(updatedOrder?.currency).toBe("MXN");
+    expect(updatedOrder?.payments).toHaveLength(1);
+    expect(updatedOrder?.payments[0]).toMatchObject({
+      provider: "conekta",
+      status: "failed",
+      amountInCents,
+      currency: "MXN",
+    });
+  });
 
-    // 5. Verify reserved stock was released back to availableStock
+  it.each(["wrong_currency", "wrong_amount"] as const)(
+    "leaves Conekta order, payment, replay ledger and inventory unchanged for a signed %s success event",
+    async (mismatch) => {
+      const token = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const amountInCents = 14_500;
+      const [order] = await db
+        .insert(orders)
+        .values({
+          orderNumber: `ORD-CONEKTA-MISMATCH-${token}`,
+          guestEmail: `conekta_mismatch_${token}@commerce.local`,
+          status: "pending_payment",
+          currency: "MXN",
+          paymentProvider: "conekta",
+          subtotalInCents: amountInCents,
+          taxInCents: 0,
+          shippingInCents: 0,
+          totalInCents: amountInCents,
+          idempotencyKey: `idem_conekta_mismatch_${token}`,
+        })
+        .returning();
+      if (!order) throw new Error("Failed to create MXN Conekta mismatch fixture");
+
+      const eventId = `evt_conekta_mismatch_${token}`;
+      try {
+        await db.insert(orderItems).values({
+          orderId: order.id,
+          variantId: testVariantId,
+          productTitle: "Webhook mismatch fixture",
+          variantName: "Standard",
+          sku: `SKU-CONEKTA-MISMATCH-${token}`,
+          unitPriceInCents: amountInCents,
+          quantity: 1,
+          totalPriceInCents: amountInCents,
+        });
+        const [orderBefore] = await db.select().from(orders).where(eq(orders.id, order.id));
+        const [stockBefore] = await db
+          .select()
+          .from(inventoryLevels)
+          .where(eq(inventoryLevels.variantId, testVariantId));
+        const rawBody = JSON.stringify({
+          id: eventId,
+          type: "order.paid",
+          data: {
+            object: {
+              id: `ord_conekta_mismatch_${token}`,
+              amount: mismatch === "wrong_amount" ? order.totalInCents + 1 : order.totalInCents,
+              currency: mismatch === "wrong_currency" ? "usd" : "mxn",
+              metadata: { orderId: order.id },
+            },
+          },
+        });
+        const signatureHeader = ConektaAdapter.generateSignatureHeader(rawBody, webhookSecret);
+
+        await expect(
+          paymentService.processWebhook({
+            provider: "conekta",
+            rawBody,
+            signatureHeader,
+            secret: webhookSecret,
+          }),
+        ).rejects.toMatchObject({ name: "WebhookValidationError" });
+
+        const [orderAfter] = await db.select().from(orders).where(eq(orders.id, order.id));
+        const [stockAfter] = await db
+          .select()
+          .from(inventoryLevels)
+          .where(eq(inventoryLevels.variantId, testVariantId));
+        const paymentRows = await db.select().from(payments).where(eq(payments.orderId, order.id));
+        const replayRows = await db
+          .select()
+          .from(processedWebhookEvents)
+          .where(eq(processedWebhookEvents.eventId, eventId));
+
+        expect(orderAfter).toEqual(orderBefore);
+        expect(stockAfter).toEqual(stockBefore);
+        expect(paymentRows).toHaveLength(0);
+        expect(replayRows).toHaveLength(0);
+      } finally {
+        await db.delete(processedWebhookEvents).where(eq(processedWebhookEvents.eventId, eventId));
+        await db.delete(orders).where(eq(orders.id, order.id));
+      }
+    },
+  );
+
+  it("releases a Stripe reservation on an explicit checkout-session expiry", async () => {
+    const guestSessionId = `stripe_expired_${Date.now()}`;
+    const cartId = await cartService.getOrCreateGuestCart(guestSessionId);
+    await cartService.addItem(cartId, { variantId: testVariantId, quantity: 1 });
+    const address = {
+      fullName: "Stripe Expiry Test",
+      line1: "123 Main St",
+      city: "Austin",
+      state: "TX",
+      postalCode: "78701",
+      country: "US",
+    };
+    const order = await orderService.checkout({
+      cartId,
+      guestEmail: `stripe_expiry_${Date.now()}@commerce.local`,
+      idempotencyKey: `idem_stripe_expiry_${Date.now()}`,
+      paymentProvider: "stripe",
+      shippingAddress: address,
+      billingAddress: address,
+    });
+
+    const [stockBeforeFailure] = await db
+      .select()
+      .from(inventoryLevels)
+      .where(eq(inventoryLevels.variantId, testVariantId));
+    if (!stockBeforeFailure) throw new Error("Expected stockBeforeFailure to exist");
+
+    const rawBody = JSON.stringify({
+      id: `evt_stripe_expired_${Date.now()}`,
+      type: "checkout.session.expired",
+      data: {
+        object: {
+          id: `cs_expired_${Date.now()}`,
+          amount_total: order.totalInCents,
+          currency: order.currency.toLowerCase(),
+          metadata: { orderId: order.id },
+        },
+      },
+    });
+    const signatureHeader = StripeAdapter.generateSignatureHeader(rawBody, webhookSecret);
+    const result = await paymentService.processWebhook({
+      provider: "stripe",
+      rawBody,
+      signatureHeader,
+      secret: webhookSecret,
+    });
+
+    expect(result.status).toBe("processed");
+    expect(result.paymentStatus).toBe("failed");
+    const updatedOrder = await orderService.getOrderById(order.id);
+    expect(updatedOrder?.status).toBe("cancelled");
     const [stockAfterFailure] = await db
       .select()
       .from(inventoryLevels)
       .where(eq(inventoryLevels.variantId, testVariantId));
-    expect(stockAfterFailure).toBeDefined();
-    if (!stockAfterFailure) throw new Error("Expected stockAfterFailure to exist");
-
-    expect(stockAfterFailure.availableStock).toBe(availableBefore + 2);
-    expect(stockAfterFailure.reservedStock).toBe(reservedBefore - 2);
+    expect(stockAfterFailure?.availableStock).toBe(stockBeforeFailure.availableStock + 1);
+    expect(stockAfterFailure?.reservedStock).toBe(stockBeforeFailure.reservedStock - 1);
   });
 });

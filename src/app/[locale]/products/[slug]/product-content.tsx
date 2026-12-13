@@ -15,13 +15,7 @@ import { productImageUrl } from "@/modules/catalog/image-upload";
 import { getShoppingInfo } from "../../shopping-info";
 import { loadProductPageData } from "./product-data";
 
-export async function ProductPageContent({
-  locale,
-  slug,
-}: {
-  locale: string;
-  slug: string;
-}) {
+export async function ProductPageContent({ locale, slug }: { locale: string; slug: string }) {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const data = await loadProductPageData(slug);
   if (!data) notFound();
@@ -35,7 +29,7 @@ export async function ProductPageContent({
     title: product.title,
     description: product.description ?? "",
     priceInCents: firstVariant?.priceInCents ?? 0,
-    currency: firstVariant?.currency ?? "USD",
+    currency: firstVariant?.currency ?? null,
     productType: product.productType as PdpSlotProps["product"]["productType"],
     images: images.map((image) => ({
       url: productImageUrl(product.id, image.id, image.url),
@@ -54,32 +48,39 @@ export async function ProductPageContent({
   // Mount only the selected booking slot. Never substitute the first
   // variant when the shopper changes choices or a variant disappears.
   const bookingVariants = new Map(
-    product.productType === "booking" ? activeVariants.map((v) => [v.id, v] as const) : [],
+    product.productType === "booking"
+      ? activeVariants.filter((v) => v.currency).map((v) => [v.id, v] as const)
+      : [],
   );
   const BookingSlotFallback = ({ variantId }: { variantId: string; durationMinutes: number }) => {
     const variant = bookingVariants.get(variantId);
-    if (!variant) return null;
+    if (!variant?.currency) return null;
     return (
       <BookingSlotPicker
         variantId={variantId}
         variantName={variant.name}
         productTitle={product.title}
         priceInCents={variant.priceInCents}
+        currency={variant.currency}
         sku={variant.sku}
       />
     );
   };
 
   const bookingPickers = Object.fromEntries(
-    Array.from(bookingVariants.keys(), (variantId) => [
-      variantId,
-      <StoreSlot
-        key={variantId}
-        name="BookingSlotPicker"
-        fallback={BookingSlotFallback}
-        slotProps={{ variantId, durationMinutes: 30 }}
-      />,
-    ] as const),
+    Array.from(
+      bookingVariants.keys(),
+      (variantId) =>
+        [
+          variantId,
+          <StoreSlot
+            key={variantId}
+            name="BookingSlotPicker"
+            fallback={BookingSlotFallback}
+            slotProps={{ variantId, durationMinutes: 30 }}
+          />,
+        ] as const,
+    ),
   );
 
   // SEO (ISS-114, SEO-AC-02): Product + Offer + BreadcrumbList structured data.
@@ -150,7 +151,7 @@ export async function ProductPageContent({
             title: product.title,
             description: product.description ?? "",
             priceInCents: firstVariant?.priceInCents ?? 0,
-            currency: firstVariant?.currency ?? "USD",
+            currency: firstVariant?.currency ?? null,
             productType: product.productType ?? undefined,
           },
           variants: activeVariants.map((variant) => ({

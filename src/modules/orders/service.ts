@@ -1,13 +1,48 @@
 import { DomainError } from "@/infrastructure/errors/domain-error";
 import { randomBytes } from "node:crypto";
-import { and, desc, eq, or, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
 import { db, DrizzleTx } from "../../infrastructure/db/client";
-import { orders, orderItems, orderAddresses, users } from "../../infrastructure/db/schema";
+import {
+  orders,
+  bookings,
+  orderItems,
+  orderAddresses,
+  payments,
+  users,
+} from "../../infrastructure/db/schema";
 import { cartService } from "../cart/service";
 import { inventoryService } from "../inventory/service";
 import { calculateOrderTotals } from "../pricing/calculator";
-import { CurrencyCode } from "../pricing/types";
+import { shippingForSubtotal } from "@/config/policy";
+import {
+  configuredShippingPolicy,
+  lockStoreCurrencyForCheckout,
+} from "@/modules/store-currency/service";
+import type { CurrencyCode } from "../pricing/types";
+import { BOOKING_PROVISIONAL_HOLD_TTL_MS } from "@/modules/booking/constants";
+import { providerSupportsCurrency, type PaymentProviderName } from "@/modules/payments/types";
 import { CheckoutInput, CheckoutInputSchema, OrderStatus } from "./types";
+
+const POSTGRES_INTEGER_MAX = 2_147_483_647;
+type CheckoutCartSnapshot = ReadonlyArray<{ id: string; quantity: number }>;
+
+function matchesCheckoutCartSnapshot(
+  actual: Array<{ id: string; quantity: number }>,
+  expected: CheckoutCartSnapshot,
+): boolean {
+  if (actual.length !== expected.length) return false;
+  const expectedById = new Map(expected.map((line) => [line.id, line.quantity]));
+  return (
+    expectedById.size === expected.length &&
+    actual.every((line) => expectedById.get(line.id) === line.quantity)
+  );
+}
+
+function assertPostgresMoney(value: number, field: string): void {
+  if (!Number.isSafeInteger(value) || value < 0 || value > POSTGRES_INTEGER_MAX) {
+    throw new DomainError("money_out_of_range", `${field} does not fit a PostgreSQL integer.`);
+  }
+}
 
 export class OrderService {
   /**
@@ -35,7 +70,7 @@ export class OrderService {
    * Atomically executes checkout with concurrency-safe inventory holds,
    * price verification, address recording, and item point-in-time snapshots.
    */
-  async checkout(rawInput: CheckoutInput) {
+  async checkout(rawInput: CheckoutInput, expectedCartSnapshot?: CheckoutCartSnapshot) {
     const input = CheckoutInputSchema.parse(rawInput);
 
     if (!input.userId && !input.guestEmail) {
@@ -55,14 +90,104 @@ export class OrderService {
       return existing;
     }
 
-    // 2. Load and verify active cart
-    const cart = await cartService.getCart(input.cartId);
-    if (!cart || cart.items.length === 0) {
-      throw new DomainError("not_found", "Cart is empty or not found.");
-    }
-
-    // 3. Execute atomic transaction
+    // 2. Execute atomic checkout while holding the store-currency profile lock.
+    // The profile lock is acquired before the cart row lock, matching every cart
+    // mutation and owner currency update. It remains held through order and
+    // inventory writes, so a currency change cannot split the checkout snapshot.
     return db.transaction(async (tx) => {
+      const currencyProfile = await lockStoreCurrencyForCheckout(tx);
+      // The selected provider is checked against the currency protected by
+      // this transaction, not the earlier storefront read. Reject before cart
+      // mutation, inventory reservation, or order insertion.
+      if (
+        input.paymentProvider &&
+        !providerSupportsCurrency(input.paymentProvider, currencyProfile.currency)
+      ) {
+        throw new DomainError(
+          "provider_currency_unsupported",
+          `${input.paymentProvider} does not support ${currencyProfile.currency}.`,
+        );
+      }
+      const cart = await cartService.getCartInTransaction(
+        tx,
+        input.cartId,
+        currencyProfile.currency,
+      );
+      if (!cart || cart.items.length === 0) {
+        throw new DomainError("not_found", "Cart is empty or not found.");
+      }
+      if (
+        expectedCartSnapshot &&
+        !matchesCheckoutCartSnapshot(
+          cart.items.map((item) => ({ id: item.id, quantity: item.quantity })),
+          expectedCartSnapshot,
+        )
+      ) {
+        throw new DomainError(
+          "cart_changed",
+          "The cart changed while checkout was being prepared. Review it and try again.",
+        );
+      }
+      const shippingPolicy = configuredShippingPolicy(currencyProfile, currencyProfile.currency);
+      if (!shippingPolicy) {
+        throw new DomainError(
+          "shipping_unconfigured",
+          `Shipping policy is not configured for ${currencyProfile.currency}.`,
+        );
+      }
+
+      const bookingHolds = new Map<string, string>();
+      for (const item of cart.items) {
+        if (item.productType !== "booking") {
+          if (item.bookingId) {
+            throw new DomainError(
+              "booking_conflict",
+              "A booking hold is linked to a non-booking cart line.",
+            );
+          }
+          continue;
+        }
+        if (!item.bookingId || item.quantity !== 1 || !input.userId) {
+          throw new DomainError(
+            "booking_conflict",
+            "A payable booking line requires one valid, customer-owned slot hold.",
+          );
+        }
+        const [booking] = await tx
+          .select()
+          .from(bookings)
+          .where(eq(bookings.id, item.bookingId))
+          .for("update")
+          .limit(1);
+        if (
+          !booking ||
+          booking.cartItemId !== item.id ||
+          booking.variantId !== item.variantId ||
+          booking.userId !== input.userId ||
+          booking.status !== "pending" ||
+          booking.createdAt.getTime() < Date.now() - BOOKING_PROVISIONAL_HOLD_TTL_MS
+        ) {
+          throw new DomainError(
+            "booking_conflict",
+            "The booking slot hold expired or is no longer available.",
+          );
+        }
+        if (booking.orderId) {
+          const [priorOrder] = await tx
+            .select({ status: orders.status })
+            .from(orders)
+            .where(eq(orders.id, booking.orderId))
+            .limit(1);
+          if (priorOrder?.status !== "cancelled") {
+            throw new DomainError(
+              "booking_conflict",
+              "The booking is already attached to an active order.",
+            );
+          }
+        }
+        bookingHolds.set(item.id, booking.id);
+      }
+
       // ISS-163: an account that is being anonymized must not create new
       // commerce. The share lock coordinates with the deletion executor's user
       // update, so a checkout that starts after deactivation fails instead of
@@ -79,24 +204,35 @@ export class OrderService {
         }
       }
 
-      // 3a. Reserve inventory with row locks
-      await inventoryService.reserveStock(
-        cart.items.map((i) => ({ variantId: i.variantId, quantity: i.quantity })),
-        tx,
-      );
-
-      // 3b. Calculate server-authoritative totals. Customization deltas
-      // (ISS-115) were resolved server-side when the cart was read; the
-      // effective unit price is base + per-unit deltas.
+      // Validate every persisted money field before any inventory reservation.
+      // PostgreSQL `integer` is signed 32-bit; a JS-safe value can still fail
+      // at the database boundary and leave an avoidable checkout error.
+      assertPostgresMoney(cart.subtotalInCents, "Cart subtotal");
+      const shippingInCents = shippingForSubtotal(cart.subtotalInCents, shippingPolicy);
+      assertPostgresMoney(shippingInCents, "Shipping amount");
+      for (const item of cart.items) {
+        assertPostgresMoney(item.unitPriceInCents + item.optionsDeltaInCents, "Line unit price");
+        assertPostgresMoney(item.totalPriceInCents, "Line total");
+      }
       const totals = calculateOrderTotals({
         items: cart.items.map((i) => ({
           unitPriceInCents: i.unitPriceInCents + i.optionsDeltaInCents,
           quantity: i.quantity,
         })),
-        shippingInCents: input.shippingInCents,
+        shippingInCents,
         taxRateBps: input.taxRateBps,
-        currency: cart.currency as CurrencyCode,
+        currency: currencyProfile.currency as CurrencyCode,
       });
+      assertPostgresMoney(totals.subtotalInCents, "Order subtotal");
+      assertPostgresMoney(totals.taxInCents, "Order tax");
+      assertPostgresMoney(totals.shippingInCents, "Order shipping");
+      assertPostgresMoney(totals.totalInCents, "Order total");
+
+      // Only a valid, persistable order reaches inventory reservation.
+      await inventoryService.reserveStock(
+        cart.items.map((i) => ({ variantId: i.variantId, quantity: i.quantity })),
+        tx,
+      );
 
       // 3c. Create order record
       const orderNumber = this.generateOrderNumber();
@@ -108,6 +244,7 @@ export class OrderService {
           guestEmail: input.guestEmail,
           status: "pending_payment",
           currency: totals.currency,
+          paymentProvider: input.paymentProvider ?? null,
           subtotalInCents: totals.subtotalInCents,
           taxInCents: totals.taxInCents,
           shippingInCents: totals.shippingInCents,
@@ -122,17 +259,39 @@ export class OrderService {
       // 3d. Snapshot order line items immutably (including resolved
       // customization selections — ISS-115 options_snapshot)
       for (const item of cart.items) {
-        await tx.insert(orderItems).values({
-          orderId: order.id,
-          variantId: item.variantId,
-          productTitle: item.productTitle,
-          variantName: item.variantName,
-          sku: item.sku,
-          unitPriceInCents: item.unitPriceInCents + item.optionsDeltaInCents,
-          quantity: item.quantity,
-          totalPriceInCents: item.totalPriceInCents,
-          optionsSnapshot: item.selectedOptions,
-        });
+        const [orderItem] = await tx
+          .insert(orderItems)
+          .values({
+            orderId: order.id,
+            variantId: item.variantId,
+            productTitle: item.productTitle,
+            variantName: item.variantName,
+            sku: item.sku,
+            unitPriceInCents: item.unitPriceInCents + item.optionsDeltaInCents,
+            quantity: item.quantity,
+            totalPriceInCents: item.totalPriceInCents,
+            optionsSnapshot: item.selectedOptions,
+          })
+          .returning({ id: orderItems.id });
+        if (!orderItem) throw new Error("Failed to create order item");
+
+        const bookingId = bookingHolds.get(item.id);
+        if (bookingId) {
+          const [linkedBooking] = await tx
+            .update(bookings)
+            .set({ orderId: order.id, orderItemId: orderItem.id, updatedAt: new Date() })
+            .where(
+              and(
+                eq(bookings.id, bookingId),
+                eq(bookings.cartItemId, item.id),
+                eq(bookings.status, "pending"),
+              ),
+            )
+            .returning({ id: bookings.id });
+          if (!linkedBooking) {
+            throw new DomainError("booking_conflict", "The booking hold changed during checkout.");
+          }
+        }
       }
 
       // 3e. Snapshot shipping and billing addresses
@@ -164,10 +323,97 @@ export class OrderService {
       // 3f. Clear shopping cart unless the caller defers it. Checkout defers
       // clearing so a definitive payment failure keeps the cart retryable.
       if (input.clearCart) {
-        await cartService.clearCart(input.cartId);
+        await cartService.clearCartInTransaction(tx, input.cartId, currencyProfile.currency);
       }
 
       return order;
+    });
+  }
+
+  /** Atomically bind a pending order before any remote provider request. */
+  async bindPaymentProvider(
+    orderId: string,
+    preferredProvider: PaymentProviderName,
+  ): Promise<PaymentProviderName> {
+    return db.transaction(async (tx) => {
+      const [order] = await tx
+        .select({
+          id: orders.id,
+          status: orders.status,
+          currency: orders.currency,
+          totalInCents: orders.totalInCents,
+          paymentProvider: orders.paymentProvider,
+        })
+        .from(orders)
+        .where(eq(orders.id, orderId))
+        .for("update")
+        .limit(1);
+      if (!order) throw new DomainError("not_found", "Order not found for provider binding.");
+
+      // Orders created by the previous release may already have a payment row
+      // but no provider binding. Preserve that ownership on retry. Multiple
+      // same-provider rows can be historical Stripe aliases; mismatched money
+      // snapshots or providers require explicit reconciliation.
+      const existingPayments = await tx
+        .select({
+          provider: payments.provider,
+          amountInCents: payments.amountInCents,
+          currency: payments.currency,
+        })
+        .from(payments)
+        .where(eq(payments.orderId, orderId))
+        .for("update");
+      let historicalProvider: PaymentProviderName | null = null;
+      for (const payment of existingPayments) {
+        if (
+          (payment.provider !== "stripe" && payment.provider !== "conekta") ||
+          payment.amountInCents !== order.totalInCents ||
+          payment.currency.trim().toUpperCase() !== order.currency.trim().toUpperCase() ||
+          (historicalProvider !== null && historicalProvider !== payment.provider)
+        ) {
+          throw new DomainError(
+            "payment_snapshot_conflict",
+            "Existing payment rows disagree with the order snapshot or provider binding.",
+          );
+        }
+        historicalProvider = payment.provider;
+      }
+
+      const storedProvider = order.paymentProvider as PaymentProviderName | null;
+      if (storedProvider && historicalProvider && storedProvider !== historicalProvider) {
+        throw new DomainError(
+          "payment_snapshot_conflict",
+          "The bound provider disagrees with the order's existing payment rows.",
+        );
+      }
+      const provider = storedProvider ?? historicalProvider ?? preferredProvider;
+
+      if (!providerSupportsCurrency(provider, order.currency)) {
+        throw new DomainError(
+          "provider_currency_unsupported",
+          `${provider} does not support the order currency ${order.currency}.`,
+        );
+      }
+
+      // Settled legacy orders need no new provider session. Pending orders bind
+      // exactly once under this row lock; competing provider preferences cannot
+      // open sessions for the same order.
+      if (order.status !== "pending_payment") return provider;
+      if (storedProvider === provider) return provider;
+
+      const [bound] = await tx
+        .update(orders)
+        .set({ paymentProvider: provider, updatedAt: new Date() })
+        .where(and(eq(orders.id, orderId), isNull(orders.paymentProvider)))
+        .returning({ paymentProvider: orders.paymentProvider });
+      const result = (bound?.paymentProvider ?? provider) as PaymentProviderName;
+      if (result !== provider) {
+        throw new DomainError(
+          "payment_snapshot_conflict",
+          "The order was concurrently bound to a different provider.",
+        );
+      }
+      return result;
     });
   }
 

@@ -47,7 +47,10 @@ test("existing detail records still render after the pre-stream lookup", async (
     .returning();
   const [category] = await legalApp.database
     .insert(categories)
-    .values({ name: `Recovery category ${randomUUID()}`, slug: `recovery-category-${randomUUID()}` })
+    .values({
+      name: `Recovery category ${randomUUID()}`,
+      slug: `recovery-category-${randomUUID()}`,
+    })
     .returning({ id: categories.id });
   categoryId = category!.id;
   const [product] = await legalApp.database

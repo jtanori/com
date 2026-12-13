@@ -41,8 +41,8 @@ Every public and customer-facing route is wrapped in the localized root shell:
 | `NextIntlClientProvider`              | `next-intl`                                           | Supplies bilingual translations (`en`, `es-MX`)                                                                                                                                                                |
 | Generated theme CSS + `ThemeProvider` | `src/app/layout.tsx`, `src/themes/theme-provider.tsx` | Root layout loads the checked-in preset CSS; the locale layout server-renders allowlisted `data-theme`, `data-mode`, and `data-density`. Activated pack presets override cookie and client selection; screens alone do not. |
 | `CookieConsentProvider`               | `src/components/consent/*`                            | Manages GDPR/Privacy consent state (`commerce_cookie_consent`)                                                                                                                                                 |
-| `CartProvider`                        | `src/providers/cart-provider.tsx`                     | Manages client cart items, quantities, and slide-over drawer state                                                                                                                                             |
-| `PromoBar` (Slot)                     | `src/components/layout/promo-bar.tsx`                   | Optional inclusive shipping announcement with explicit currency                                                                                                                                                 |
+| `CartProvider`                        | `src/providers/cart-provider.tsx`                     | Manages display-only drawer state; persisted lines require an explicit currency and legacy unconfirmed storage is discarded                                                                                    |
+| `PromoBar` (Slot)                     | `src/components/layout/promo-bar.tsx`                 | Receives nullable store currency and its shipping policy; hides the threshold when either is unavailable                                                                                                       |
 | `Header` (Slot)                       | `src/components/layout/header.tsx`                    | `[BrandLogo] <-> [Nav Menu] <-> [Search, Locale, Cart, AccountPopover]`                                                                                                                                        |
 | `CartDrawer`                          | `src/components/cart/CartDrawer.tsx`                  | Slide-over cart with free-shipping progress bar & checkout trigger                                                                                                                                             |
 | `Footer` (Slot)                       | `src/components/layout/footer.tsx`                    | Shop, company, policy, identity and copyright. Static labels use `Navigation`; category links use live merchant names. On `/status` the shell skips catalog reads.                                   |
@@ -82,8 +82,8 @@ Every public and customer-facing route is wrapped in the localized root shell:
 #### Public shopping information
 
 - `getShoppingInfo(locale)` provides the **name** of the configured checkout
-  integration if legal checks allow checkout. No configured provider or unknown
-  legal state means no badge. Do not infer card brands, cash vouchers or test
+  integration if legal checks allow checkout **and** the store has a matching
+  currency, shipping policy and compatible provider. Otherwise show no badge. Do not infer card brands, cash vouchers or test
   adapters. `/status` skips these shell reads. Keep permanent policy links and
   the statutory identity region outside optional promotions as specified above.
 - The landing preview, FAQ page and `FAQPage` JSON-LD use `getStorefrontFaq`.
@@ -101,9 +101,9 @@ Every public and customer-facing route is wrapped in the localized root shell:
 - `PromoBar` is silent without both the explicit currency and its matching
   policy. For an enabled, confirmed offer, show the threshold with `Money`,
   including equality. No minimum if standard shipping or the threshold is zero.
-  The current root passes no policy: untagged cents do not establish a store
-  currency. The existing drawer progress is still client-derived and cannot
-  serve as proof of shipping eligibility (HIGH-02 / HIGH-04, #276).
+  The root passes the validated pair from the store profile, not untagged cents
+  or a locale default. `/status` skips the profile read. The drawer still uses
+  client state for progress; this is not proof of shipping eligibility (#285, #287).
 
 ### 3.2 Filterable Catalog Page (`/[locale]/catalog`)
 
@@ -170,6 +170,9 @@ Every public and customer-facing route is wrapped in the localized root shell:
 - **Sale pricing (ISS-113):** Cards receive optional `compareAtPriceInCents` (display-only —
   checkout and providers always charge `priceInCents`). When strictly above the current price the
   fallback renders a `Catalog.sale` badge plus the strikethrough "was" price.
+- **Currency display:** Product-card and PDP slot contracts may carry `currency: null`. Theme packs
+  must render their localized unavailable-price state (or omit the price) instead of using USD,
+  locale, or another product's currency. A formatted monetary value always has an explicit currency.
 - **Required Empty State (state 2 — no results):** Two variants, because they need different next steps
   (DESIGN-SYSTEM_SPEC §5.4.1). With **any** active filter (`q`, `category`, `inStock=1`, or an `attr_`
   facet) the grid renders `Catalog.emptyFilteredTitle` / `emptyFilteredHint` with a
@@ -209,6 +212,7 @@ Every public and customer-facing route is wrapped in the localized root shell:
   out the stock badge. Overrides own their layout. Booking products render
   `<StoreSlot name="BookingSlotPicker">` with `{ variantId, durationMinutes }` per active
   choice. Only the selected picker mounts; switching choices resets any slot selection.
+  The fallback formats the selected variant's explicit currency, never a locale default.
 - **Component inventory:** The generated `docs/specs/COMPONENT-CATALOG.md` records shared component
   layer, ownership, and token consumption. For example, `ProductDetailClient`'s root `gap-12` maps to
   the `space-12` token; this is styling metadata, not a page-specific layout override.
@@ -234,6 +238,13 @@ Every public and customer-facing route is wrapped in the localized root shell:
   (`data-testid="cart-drawer-empty"`), so the two surfaces cannot describe an empty basket
   differently. `/checkout` never renders an empty-cart state; it redirects here (DESIGN-SYSTEM_SPEC
   §5.3 Cart region order).
+- **Currency and recovery:** the cart service validates populated carts against the locked store
+  currency; an empty cart has `currency: null` when the profile is unconfigured. Checkout redirect
+  query errors are notices only when a fresh cart read succeeds. Only a current currency validation
+  failure replaces the lines with recovery UI. Clearing an incompatible cart clears the server rows,
+  resets drawer/session storage only after success, and navigates back to the clean localized cart URL.
+  Drawer storage is versioned and entries without an explicit supported currency are discarded, never
+  relabelled from the current profile.
 
 ### 3.4 Checkout & Order Confirmation (`/[locale]/checkout` & `/[locale]/orders/[orderNumber]`)
 
@@ -257,10 +268,15 @@ Every public and customer-facing route is wrapped in the localized root shell:
     (option name, purchased label/text, frozen price delta) during the checkout transaction;
     order totals include the server-computed deltas via the effective unit price. The order
     confirmation page and the confirmation email render the snapshot lines per item.
-  - **Booking limitation (#275 HIGH-06):** the signed-in PDP picker reserves a
-    `pending` hold **before** adding the SKU. It currently does not pass the
-    booking number to the cart. Do not promise confirmation, meeting links or
-    an email on checkout. See [booking lifecycle](../domains/booking.md).
+  - **Booking:** the signed-in PDP picker passes the provisional booking number
+    with the matching variant. Each attached hold is a distinct quantity-one
+    line. The order transaction checks ownership, linkage, state and age.
+    A hold or redirect does not guarantee confirmation, a meeting link or an
+    email. See [booking lifecycle](../domains/booking.md).
+  - `CheckoutForm` shows the explicit currency subtotal. For a new attempt with
+    missing shipping policy or no compatible configured provider, show the
+    translated blocker and disable submit. The server independently enforces
+    these checks. Never hide the required consent controls or preselect them.
 - **Payment Navigation Contract (ISS-105):** Successful `checkoutAction` results and thrown
   `CheckoutPaymentError`s resolve through `planCheckoutNavigation`
   (`src/modules/payments/checkout.ts`). A created provider session redirects the buyer to the
@@ -269,16 +285,17 @@ Every public and customer-facing route is wrapped in the localized root shell:
   `Checkout.paymentPending` banner (allowlisted codes only). The buyer can
   review the retained cart. Reconcile pending or unknown outcomes before
   resubmitting. See [payment limitations](../domains/payments.md#configured-provider-failures).
-  The unconfigured deterministic flow lands on
-  `/orders/<n>?placed=1&payment=payment_not_configured`, where the order page renders the
-  `Checkout.paymentNotConfigured` notice. A `session_created` result without a `redirectUrl`
+  `payment_not_configured` returns to checkout, not to a placed order. Pending
+  retries retain their original provider; settled replay goes to confirmation.
+  A `session_created` result without a `redirectUrl`
   routes to the order page _without_ `placed=1` — an order that could not be sent for payment is
   never presented as placed.
 - **Open cleanup risk (#275 R-03, TBD):** `?placed=1` mounts `ClearCartOnMount`
   on an authorized confirmation page, including revisits. This clears the local
   drawer, not the database. It is not proof that the current cart was purchased.
-  The server's separate whole-cart clear can also erase edits made while waiting
-  for a payment session. Keep the existing ownership and order-proof checks.
+  After session persistence the server removes only unchanged snapshot lines.
+  A changed quantity stays in full, not just the increment. Keep the existing
+  ownership and order-proof checks. See [retry semantics](../domains/payments.md#retry-semantics).
 
 ### 3.5 Institutional & Legal Pages
 
@@ -431,7 +448,11 @@ owner editor/consent scope.
     - `/admin/my-orders`: Strictly operational view of assigned orders (**zero revenue or financial fields exposed**).
     - `/admin/my-calendar`: Weekly recurring availability editor (Mon–Sun) and vacation/date exception manager. Hidden/redirects when the per-user booking preference is off.
     - `/admin/my-profile`: Specialist display name, bio, and specialties editor; hosts the always-reachable booking-preference toggle.
-  - **Administrator Views (`role === "admin"`):**
+  - **Owner only (`legal:manage`):** `/admin/settings/currency` edits the store denomination
+    and per-currency shipping policies using the profile revision. GO LIVE locks the currency;
+    a later change requires explicit authorization and confirmation of price review.
+    Shipping policies remain editable. No conversion is performed.
+  - **Administrator Views (admin or owner):**
     - `/admin`: Store KPIs, revenue metrics, and inventory adjustment controls.
     - `/admin/categories`: Category list/search and create/edit/deactivate forms. Categories carry a canonical name plus optional `es-MX` translation, a slug, parent, sort order, and active state; products require one. A category with products cannot be deactivated (`category_in_use`); the list count includes archived products. Product edit shows a legacy inactive current category for recovery but rejects saving it unchanged.
     - `/admin/products/new`: Create `physical`, `digital`, `booking`, or `service` products with a **required active** category, initial variant/stock, and optional JSON attributes, metadata, images, and purchase-time options. With zero categories the route renders a create-category prerequisite instead of the form; with only inactive categories it renders an activate-category prerequisite that links to `/admin/categories?active=0`. Booking duration, buffer, and assignee configuration are not provided by this form.
@@ -450,7 +471,7 @@ Navigation is grouped **Overview → Catalog → Sales & Bookings → Customers 
 Communication → Operations (collapsible) → Account**, with owner governance in a
 labelled secondary group; the client nav list marks the current route with
 `aria-current` (ISS-215).
-All 24 admin screen pages use `AdminTemplate` (`page-header` → optional
+Admin screen pages use `AdminTemplate` (`page-header` → optional
 `toolbar` → `content`); `/admin/bookings` is a redirect-only alias, not a screen.
 Create forms and the first-run wizard keep their route-specific content inside
 that shared page contract. Routes own capability checks, data, query windows and

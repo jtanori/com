@@ -5,10 +5,16 @@ import { and, count, eq, inArray } from "drizzle-orm";
 import { db, type DrizzleTx } from "@/infrastructure/db/client";
 import {
   adminAuditLog,
+  carts,
+  cartItems,
   legalDocuments,
   legalDocumentVersions,
   legalSettings,
+  orders,
+  payments,
+  productVariants,
   sessions,
+  storeCurrencySettings,
   users,
 } from "@/infrastructure/db/schema";
 import {
@@ -22,6 +28,10 @@ import {
   saveLegalJurisdiction,
 } from "@/modules/compliance/editor";
 import { seedLegalDefaults } from "@/modules/compliance/seed";
+import {
+  lockStoreCurrencyForGoLive,
+  updateStoreCurrencyProfile,
+} from "@/modules/store-currency/service";
 import { readLegalBundle, readComplianceReport } from "@/modules/compliance/repository";
 import type { CurrentUser } from "@/modules/auth/service";
 import { legalContentFixture, legalIdentityFixture } from "../helpers/legal-fixtures";
@@ -101,6 +111,9 @@ describe("ISS-126 real session owner-only access matrix", () => {
           "legal:manage",
         );
       }
+      await expect(
+        updateStoreCurrencyProfile({ actor, raw: { expectedRevision: 1 } }),
+      ).rejects.toMatchObject({ code: "forbidden" });
     },
   );
   it("accepts an active owner session, but immediately observes demotion, inactivity and expiry", async () => {
@@ -130,7 +143,341 @@ describe("ISS-126 real session owner-only access matrix", () => {
   });
 });
 
+describe("PR #280 store-currency owner workflow", () => {
+  it("allows the configured currency to lock for go-live without an active shipping policy", async () =>
+    rollbackTest(async (tx) => {
+      const [profile] = await tx
+        .select()
+        .from(storeCurrencySettings)
+        .where(eq(storeCurrencySettings.id, 1));
+      expect(profile).toBeDefined();
+
+      await tx
+        .update(storeCurrencySettings)
+        .set({
+          currency: "MXN",
+          currencyLockedAt: null,
+          revision: 1,
+          shippingPolicies: {
+            USD: { freeThresholdInCents: 0, standardInCents: 0 },
+          },
+        })
+        .where(eq(storeCurrencySettings.id, 1));
+
+      const locked = await lockStoreCurrencyForGoLive(owner(), tx);
+      expect(locked.currency).toBe("MXN");
+      expect(locked.currencyLockedAt).toBeInstanceOf(Date);
+      expect(locked.shippingPolicies).not.toHaveProperty("MXN");
+    }));
+
+  it("lets the owner enter a shipping policy without unlocking or gating the live currency", async () =>
+    rollbackTest(async (tx) => {
+      const lockedAt = new Date("2026-11-04T07:08:09.000Z");
+      const testPolicy = { freeThresholdInCents: 1, standardInCents: 0 };
+      await tx
+        .update(storeCurrencySettings)
+        .set({
+          currency: "MXN",
+          currencyLockedAt: lockedAt,
+          revision: 3,
+          shippingPolicies: { USD: testPolicy },
+        })
+        .where(eq(storeCurrencySettings.id, 1));
+
+      const updated = await updateStoreCurrencyProfile({
+        actor: owner(),
+        database: tx,
+        raw: {
+          expectedRevision: 3,
+          shippingPolicies: { MXN: testPolicy },
+        },
+      });
+
+      expect(updated).toMatchObject({
+        currency: "MXN",
+        currencyLockedAt: lockedAt,
+        revision: 4,
+        shippingPolicies: { USD: testPolicy, MXN: testPolicy },
+      });
+      const [audit] = await tx
+        .select()
+        .from(adminAuditLog)
+        .where(
+          and(
+            eq(adminAuditLog.actorUserId, owner().id),
+            eq(adminAuditLog.action, "store.shipping_policy.updated"),
+            eq(adminAuditLog.entityId, "1:MXN"),
+          ),
+        );
+      expect(audit?.before).toMatchObject({ currency: "MXN", policy: null });
+      expect(audit?.after).toMatchObject({ currency: "MXN", policy: testPolicy });
+    }));
+
+  it("backfills empty cart currency labels when the owner configures a profile", async () =>
+    rollbackTest(async (tx) => {
+      const [profile] = await tx
+        .select()
+        .from(storeCurrencySettings)
+        .where(eq(storeCurrencySettings.id, 1));
+      if (!profile) throw new Error("Expected the store currency profile");
+      const targetCurrency = profile.currency === "MXN" ? "USD" : "MXN";
+      const guestSessionId = `currency-empty-cart-${randomUUID()}`;
+      const [cart] = await tx
+        .insert(carts)
+        .values({ guestSessionId, currency: null })
+        .returning({ id: carts.id });
+      const [variant] = await tx.select({ id: productVariants.id }).from(productVariants).limit(1);
+      if (!cart || !variant) throw new Error("Expected the cart and variant fixtures");
+      const [populatedCart] = await tx
+        .insert(carts)
+        .values({ guestSessionId: `${guestSessionId}-populated`, currency: null })
+        .returning({ id: carts.id });
+      if (!populatedCart) throw new Error("Expected the populated cart fixture");
+      await tx.insert(cartItems).values({ cartId: populatedCart.id, variantId: variant.id });
+
+      await updateStoreCurrencyProfile({
+        actor: owner(),
+        database: tx,
+        raw: {
+          expectedRevision: profile.revision,
+          currency: targetCurrency,
+          confirmExistingPrices: true,
+          confirmPostLiveCurrencyChange: true,
+        },
+      });
+
+      const [updatedCart] = await tx
+        .select({ currency: carts.currency })
+        .from(carts)
+        .where(eq(carts.id, cart.id));
+      const [unchangedPopulatedCart] = await tx
+        .select({ currency: carts.currency })
+        .from(carts)
+        .where(eq(carts.id, populatedCart.id));
+      expect(updatedCart?.currency).toBe(targetCurrency);
+      expect(unchangedPopulatedCart?.currency).toBeNull();
+    }));
+
+  it("requires an audited owner override and price review while preserving historical order/payment money", async () =>
+    rollbackTest(async (tx) => {
+      const lockedAt = new Date("2026-11-05T12:34:56.000Z");
+      const expectedRevision = 7;
+      const usdTestPolicy = { freeThresholdInCents: 1, standardInCents: 0 };
+
+      await tx
+        .update(storeCurrencySettings)
+        .set({
+          currency: "USD",
+          currencyLockedAt: lockedAt,
+          revision: expectedRevision,
+          shippingPolicies: { USD: usdTestPolicy },
+        })
+        .where(eq(storeCurrencySettings.id, 1));
+
+      const [order] = await tx
+        .insert(orders)
+        .values({
+          orderNumber: `CURRENCY-OVERRIDE-${randomUUID()}`,
+          status: "pending_payment",
+          currency: "USD",
+          subtotalInCents: 1,
+          taxInCents: 0,
+          shippingInCents: 0,
+          totalInCents: 1,
+        })
+        .returning();
+      const [payment] = await tx
+        .insert(payments)
+        .values({
+          orderId: order!.id,
+          provider: "stripe",
+          externalId: `currency-override-${randomUUID()}`,
+          status: "pending",
+          amountInCents: 1,
+          currency: "USD",
+        })
+        .returning();
+
+      const orderBefore = await tx.select().from(orders).where(eq(orders.id, order!.id));
+      const paymentBefore = await tx.select().from(payments).where(eq(payments.id, payment!.id));
+      const change = {
+        actor: owner(),
+        database: tx,
+        raw: {
+          currency: "MXN",
+          expectedRevision,
+        },
+      };
+
+      await expect(
+        updateStoreCurrencyProfile({
+          ...change,
+          raw: { ...change.raw, confirmPostLiveCurrencyChange: true },
+        }),
+      ).rejects.toMatchObject({ code: "currency_conflict" });
+      await expect(
+        updateStoreCurrencyProfile({
+          ...change,
+          raw: { ...change.raw, confirmExistingPrices: true },
+        }),
+      ).rejects.toMatchObject({ code: "currency_locked" });
+      await expect(
+        updateStoreCurrencyProfile({
+          ...change,
+          raw: {
+            ...change.raw,
+            confirmExistingPrices: true,
+            confirmPostLiveCurrencyChange: true,
+          },
+        }),
+      ).resolves.toMatchObject({
+        currency: "MXN",
+        currencyLockedAt: lockedAt,
+        revision: expectedRevision + 1,
+        shippingPolicies: { USD: usdTestPolicy },
+      });
+
+      const [profileAfter] = await tx
+        .select()
+        .from(storeCurrencySettings)
+        .where(eq(storeCurrencySettings.id, 1));
+      expect(profileAfter?.shippingPolicies).toEqual({ USD: usdTestPolicy });
+
+      const orderAfter = await tx.select().from(orders).where(eq(orders.id, order!.id));
+      const paymentAfter = await tx.select().from(payments).where(eq(payments.id, payment!.id));
+      expect(orderAfter).toEqual(orderBefore);
+      expect(paymentAfter).toEqual(paymentBefore);
+
+      const [audit] = await tx
+        .select()
+        .from(adminAuditLog)
+        .where(
+          and(
+            eq(adminAuditLog.actorUserId, owner().id),
+            eq(adminAuditLog.action, "store.currency.changed_after_live"),
+            eq(adminAuditLog.entityId, "1"),
+          ),
+        );
+      expect(audit?.before).toMatchObject({
+        currency: "USD",
+        lockedAt: lockedAt.toISOString(),
+        revision: expectedRevision,
+      });
+      expect(audit?.after).toMatchObject({
+        currency: "MXN",
+        lockedAt: lockedAt.toISOString(),
+        revision: expectedRevision + 1,
+        confirmedExistingPrices: true,
+        confirmedPostLiveCurrencyChange: true,
+      });
+    }));
+
+  it("serializes concurrent post-live changes so only one revision can commit", async () => {
+    const [original] = await db
+      .select()
+      .from(storeCurrencySettings)
+      .where(eq(storeCurrencySettings.id, 1));
+    if (!original) throw new Error("Store currency profile fixture is missing");
+
+    const expectedRevision = original.revision + 1;
+    const lockedAt = new Date("2026-11-06T08:09:10.000Z");
+    const testPolicy = { freeThresholdInCents: 1, standardInCents: 0 };
+    const auditFilter = and(
+      eq(adminAuditLog.actorUserId, owner().id),
+      eq(adminAuditLog.action, "store.currency.changed_after_live"),
+      eq(adminAuditLog.entityId, "1"),
+    );
+
+    try {
+      await db
+        .update(storeCurrencySettings)
+        .set({
+          currency: "USD",
+          currencyLockedAt: lockedAt,
+          revision: expectedRevision,
+          shippingPolicies: { USD: testPolicy },
+          updatedBy: owner().id,
+          updatedAt: new Date(),
+        })
+        .where(eq(storeCurrencySettings.id, 1));
+      const [auditsBefore] = await db
+        .select({ total: count() })
+        .from(adminAuditLog)
+        .where(auditFilter);
+      const raw = {
+        currency: "MXN",
+        expectedRevision,
+        confirmExistingPrices: true,
+        confirmPostLiveCurrencyChange: true,
+      };
+
+      const results = await Promise.allSettled([
+        updateStoreCurrencyProfile({ actor: owner(), raw }),
+        updateStoreCurrencyProfile({ actor: owner(), raw }),
+      ]);
+      const successes = results.filter((result) => result.status === "fulfilled");
+      const failures = results.filter((result) => result.status === "rejected");
+      expect(successes).toHaveLength(1);
+      expect(failures).toHaveLength(1);
+      if (failures[0]?.status !== "rejected")
+        throw new Error("Expected one stale revision rejection");
+      expect(failures[0].reason).toMatchObject({ code: "currency_conflict" });
+
+      const [after] = await db
+        .select()
+        .from(storeCurrencySettings)
+        .where(eq(storeCurrencySettings.id, 1));
+      expect(after).toMatchObject({
+        currency: "MXN",
+        currencyLockedAt: lockedAt,
+        revision: expectedRevision + 1,
+      });
+      const [auditsAfter] = await db
+        .select({ total: count() })
+        .from(adminAuditLog)
+        .where(auditFilter);
+      expect(auditsAfter!.total).toBe(auditsBefore!.total + 1);
+    } finally {
+      await db
+        .update(storeCurrencySettings)
+        .set({
+          currency: original.currency,
+          currencyLockedAt: original.currencyLockedAt,
+          revision: original.revision,
+          shippingPolicies: original.shippingPolicies,
+          updatedBy: original.updatedBy,
+          updatedAt: original.updatedAt,
+        })
+        .where(eq(storeCurrencySettings.id, 1));
+      await db.delete(adminAuditLog).where(auditFilter);
+    }
+  });
+});
+
 describe("ISS-126 real PostgreSQL editing / audit / history", () => {
+  it("locks the configured currency when legal settings enable live mode directly", async () =>
+    rollbackTest(async (tx) => {
+      const { settings } = await fixture(tx);
+      await tx
+        .update(storeCurrencySettings)
+        .set({ currency: "MXN", currencyLockedAt: null, revision: 1 })
+        .where(eq(storeCurrencySettings.id, 1));
+
+      const live = await saveLegalJurisdiction(
+        owner(),
+        { expectedRevision: settings.revision, jurisdictionPacks: [], complianceMode: "live" },
+        tx,
+      );
+      const [profile] = await tx
+        .select()
+        .from(storeCurrencySettings)
+        .where(eq(storeCurrencySettings.id, 1));
+
+      expect(live.complianceMode).toBe("live");
+      expect(profile?.currency).toBe("MXN");
+      expect(profile?.currencyLockedAt).toBeInstanceOf(Date);
+    }));
+
   it("persists identity with before/after, rejects invalid MX identity and stale settings without audit", async () =>
     rollbackTest(async (tx) => {
       const { settings } = await fixture(tx);

@@ -77,7 +77,7 @@ export async function createProductAction(formData: FormData): Promise<void> {
     slug: String(formData.get("productSlug") || "").trim(),
     description: String(formData.get("productDescription") || "").trim(),
     productType: String(formData.get("productType") || "physical"),
-    categoryId: String(formData.get("categoryId") || "").trim(),
+    categoryId: String(formData.get("categoryId") || "").trim() || undefined,
     attributes: parseOptionalCreateJson(
       formData.get("productAttributes") ?? formData.get("attributes"),
     ),
@@ -89,7 +89,7 @@ export async function createProductAction(formData: FormData): Promise<void> {
         name: String(formData.get("productVariantName") || "Default").trim() || "Default",
         sku: String(formData.get("productSku") || "").trim(),
         priceInCents,
-        currency: String(formData.get("productCurrency") || "USD").trim(),
+        currency: String(formData.get("productCurrency") || "").trim() || undefined,
         initialStock,
       },
     ],
@@ -119,6 +119,12 @@ export async function createProductAction(formData: FormData): Promise<void> {
     // fire, which is a bug that only appears on the duplicate path.
     if (isUniqueViolation(error)) {
       redirect(back("duplicate_slug"));
+    }
+    if (error instanceof DomainError && error.code === "currency_unconfigured") {
+      redirect(back("currency_unconfigured"));
+    }
+    if (error instanceof DomainError && error.code === "currency_mismatch") {
+      redirect(back("currency_mismatch"));
     }
     if (error instanceof DomainError && error.code === "invalid_category") {
       redirect(back("invalid_category"));
@@ -172,6 +178,12 @@ export async function updateProductAction(formData: FormData): Promise<void> {
     // DBSEC-03 requires us to avoid.
     if (isUniqueViolation(error)) {
       redirect(`${back}?error=slug_taken`);
+    }
+    if (error instanceof DomainError && error.code === "currency_unconfigured") {
+      redirect(`${back}?error=currency_unconfigured`);
+    }
+    if (error instanceof DomainError && error.code === "currency_mismatch") {
+      redirect(`${back}?error=currency_mismatch`);
     }
     if (error instanceof DomainError && error.code === "invalid_category") {
       redirect(`${back}?error=invalid_category`);

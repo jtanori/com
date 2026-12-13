@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import {
   ParsedWebhookEvent,
   PaymentOrderInput,
+  PaymentOrderItem,
   PaymentProviderAdapter,
   PaymentProviderError,
   WebhookValidationError,
@@ -9,17 +10,72 @@ import {
   requireIdempotencyKey,
   toHttpPaymentError,
   toNetworkPaymentError,
+  validatePaymentOrder,
 } from "./types";
 
 const STRIPE_CHECKOUT_SESSIONS_URL = "https://api.stripe.com/v1/checkout/sessions";
 const PROVIDER_TIMEOUT_MS = 30_000;
 
+function isSecureProviderUrl(value: string): boolean {
+  try {
+    return new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+const STRIPE_MAX_LINE_ITEMS = 100;
+
+/** Keep shipping and tax explicit while compacting oversized product carts. */
+function stripeLineItems(order: PaymentOrderInput): PaymentOrderItem[] {
+  const items =
+    order.items && order.items.length > 0
+      ? order.items
+      : [
+          {
+            title: `Order ${order.orderNumber}`,
+            unitPriceInCents: order.totalInCents,
+            quantity: 1,
+          },
+        ];
+  if (items.length <= STRIPE_MAX_LINE_ITEMS) return items;
+
+  const nonProductItems = items.filter((item) => item.kind === "shipping" || item.kind === "tax");
+  const productItems = items.filter((item) => item.kind !== "shipping" && item.kind !== "tax");
+  const productTotalInCents = productItems.reduce(
+    (total, item) => total + item.unitPriceInCents * item.quantity,
+    0,
+  );
+  const compacted: PaymentOrderItem[] = [
+    ...(productItems.length > 0
+      ? [
+          {
+            title: `Products (${productItems.length} lines)`,
+            unitPriceInCents: productTotalInCents,
+            quantity: 1,
+            kind: "product" as const,
+          },
+        ]
+      : []),
+    ...nonProductItems,
+  ];
+
+  if (compacted.length > STRIPE_MAX_LINE_ITEMS) {
+    throw new PaymentProviderError({
+      provider: "stripe",
+      code: "invalid_order_amount",
+      message: "Stripe Checkout cannot represent this order within its line-item limit",
+    });
+  }
+  return compacted;
+}
+
 interface StripeCheckoutSessionResponse {
   id?: string;
   url?: string | null;
   status?: string;
-  amount_total?: number;
-  currency?: string;
+  amount_total?: number | null;
+  currency?: string | null;
   payment_status?: string;
 }
 
@@ -129,10 +185,14 @@ export class StripeAdapter implements PaymentProviderAdapter {
           amount?: number;
           amount_received?: number;
           amount_total?: number;
+          amount_refunded?: number;
+          refunded?: boolean;
           currency?: string;
           payment_status?: string;
           metadata?: Record<string, string>;
           client_reference_id?: string;
+          payment_intent?: string | null;
+          latest_charge?: string | null;
         };
       };
     };
@@ -140,10 +200,30 @@ export class StripeAdapter implements PaymentProviderAdapter {
     const obj = event.data.object;
     const orderId = obj.metadata?.orderId || obj.metadata?.order_id || obj.client_reference_id;
 
-    if (!orderId) {
+    if (
+      typeof event.id !== "string" ||
+      !event.id.trim() ||
+      typeof event.type !== "string" ||
+      !event.type.trim() ||
+      typeof obj.id !== "string" ||
+      !obj.id.trim() ||
+      typeof orderId !== "string" ||
+      !orderId.trim()
+    ) {
       throw new WebhookValidationError();
     }
 
+    // Stripe event objects carry different monetary fields. A failed
+    // PaymentIntent has amount_received === 0 even though its attempted amount
+    // is `amount`; Checkout Sessions use amount_total. Never validate a failed
+    // attempt against zero or borrow the local order total.
+    const amountInCents = event.type.startsWith("checkout.session.")
+      ? obj.amount_total
+      : event.type === "payment_intent.succeeded"
+        ? (obj.amount_received ?? obj.amount)
+        : event.type === "payment_intent.payment_failed" || event.type.startsWith("charge.")
+          ? obj.amount
+          : (obj.amount_received ?? obj.amount ?? obj.amount_total);
     let status: ParsedWebhookEvent["status"] = "pending";
     if (
       event.type === "payment_intent.succeeded" ||
@@ -159,7 +239,15 @@ export class StripeAdapter implements PaymentProviderAdapter {
     ) {
       status = "failed";
     } else if (event.type === "charge.refunded") {
-      status = "refunded";
+      // Stripe emits charge.refunded for partial as well as full refunds.
+      // Preserve the settled status after a partial refund; only an explicit
+      // full-refund signal may make this payment terminally refunded.
+      const fullRefund =
+        obj.refunded === true ||
+        (Number.isSafeInteger(obj.amount) &&
+          Number.isSafeInteger(obj.amount_refunded) &&
+          (obj.amount_refunded as number) >= (obj.amount as number));
+      status = fullRefund ? "refunded" : "succeeded";
     }
 
     return {
@@ -168,9 +256,19 @@ export class StripeAdapter implements PaymentProviderAdapter {
       eventType: event.type,
       orderId,
       externalPaymentId: obj.id,
-      amountInCents: obj.amount_received ?? obj.amount ?? obj.amount_total ?? 0,
-      currency: (obj.currency ?? "USD").toUpperCase(),
+      externalPaymentAliases: [
+        ...new Set(
+          [obj.payment_intent, obj.latest_charge].filter(
+            (value): value is string =>
+              typeof value === "string" && Boolean(value.trim()) && value !== obj.id,
+          ),
+        ),
+      ],
+      amountInCents: Number.isSafeInteger(amountInCents) ? (amountInCents as number) : Number.NaN,
+      currency: typeof obj.currency === "string" ? obj.currency.trim().toUpperCase() : "",
       status,
+      retryableFailure:
+        event.type === "payment_intent.payment_failed" || event.type === "charge.failed",
       rawPayload: event as unknown as Record<string, unknown>,
     };
   }
@@ -184,6 +282,7 @@ export class StripeAdapter implements PaymentProviderAdapter {
     order: PaymentOrderInput,
     idempotencyKey: string,
   ): Promise<PaymentSessionResult> {
+    validatePaymentOrder("stripe", order);
     if (!this.isConfigured()) {
       return { status: "not_configured", provider: "stripe" };
     }
@@ -209,19 +308,10 @@ export class StripeAdapter implements PaymentProviderAdapter {
     form.set("payment_intent_data[metadata][orderNumber]", order.orderNumber);
     if (order.customerEmail) form.set("customer_email", order.customerEmail);
 
-    const items =
-      order.items && order.items.length > 0
-        ? order.items
-        : [
-            {
-              title: `Order ${order.orderNumber}`,
-              unitPriceInCents: order.totalInCents,
-              quantity: 1,
-            },
-          ];
+    const items = stripeLineItems(order);
 
     items.forEach((item, index) => {
-      form.set(`line_items[${index}][price_data][currency]`, order.currency.toLowerCase());
+      form.set(`line_items[${index}][price_data][currency]`, order.currency.trim().toLowerCase());
       form.set(`line_items[${index}][price_data][product_data][name]`, item.title);
       form.set(`line_items[${index}][price_data][unit_amount]`, String(item.unitPriceInCents));
       form.set(`line_items[${index}][quantity]`, String(item.quantity));
@@ -255,26 +345,37 @@ export class StripeAdapter implements PaymentProviderAdapter {
         provider: "stripe",
         code: "invalid_response",
         message: "Stripe returned a response that was not valid JSON",
+        retryable: true,
         cause: error,
       });
     }
 
-    if (!payload.id) {
+    if (
+      typeof payload.id !== "string" ||
+      !payload.id.trim() ||
+      !Number.isSafeInteger(payload.amount_total) ||
+      typeof payload.currency !== "string" ||
+      !payload.currency.trim() ||
+      typeof payload.url !== "string" ||
+      !isSecureProviderUrl(payload.url)
+    ) {
       throw new PaymentProviderError({
         provider: "stripe",
         code: "invalid_response",
-        message: "Stripe Checkout Session response did not include an id",
+        message:
+          "Stripe Checkout Session response did not include a usable id, amount, currency, and HTTPS URL",
+        retryable: true,
       });
     }
 
     return {
       status: "created",
       provider: "stripe",
-      externalId: payload.id,
+      externalId: payload.id.trim(),
       clientSecret: null,
       redirectUrl: payload.url ?? null,
-      amountInCents: payload.amount_total ?? order.totalInCents,
-      currency: (payload.currency ?? order.currency).toUpperCase(),
+      amountInCents: payload.amount_total as number,
+      currency: payload.currency.trim().toUpperCase(),
       providerStatus: payload.status ?? payload.payment_status ?? "unknown",
       raw: payload as Record<string, unknown>,
     };

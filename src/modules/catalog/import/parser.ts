@@ -409,7 +409,7 @@ function parseDelimitedCatalog(
       });
     }
 
-    let currency = "USD";
+    let currency: string | undefined;
     if (variantPresence.currency) {
       const currencyValue = valueAt(row, headerIndex(header, ["currency"]));
       if (!currencyValue) {
@@ -777,7 +777,7 @@ function parseJsonProduct(value: unknown, row: number, issues: ImportIssue[]): R
       });
     }
 
-    let currency = "USD";
+    let currency: string | undefined;
     if (presence.currency) {
       if (typeof item.currency !== "string" || !item.currency.trim()) {
         issues.push({

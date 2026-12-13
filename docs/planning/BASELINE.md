@@ -4,6 +4,16 @@ Purpose: distinguish pre-existing failures from failures introduced by later
 changes. Any new failure must be attributable; any failure recorded here must
 not be silently absorbed by later work.
 
+## #275 currency integration baseline (`f7ae3b0` + `873d4fd`)
+
+The last pre-merge `npm run verify` on `f7ae3b0` passed nine stages after a fresh
+run (an earlier run failed admin list pagination). It used 25 migrations, not the
+29 after #280. `npm run setup` and `npm run doctor` still exit 1 without Docker and
+`.env.local`. Follow the [sandbox guide](../guides/SANDBOX-TOOLCHAINS.md): isolated
+PostgreSQL 16 on 55483, MinIO 9002, Mailpit HTTP 8026 and Chromium, with the
+CI-only USD fixture selection after migration and before seeding. Do not reuse
+pre-merge acceptance evidence for payment or cart races.
+
 ## #275 verification baseline (`0c6222f`, 2026-12-12)
 
 - Node 22.22.3 / npm 10.9.8, Linux x86_64. `npm run setup` exited 1 (no

@@ -327,8 +327,9 @@ remains available. The status route intentionally supplies no category promotion
 not resolve i18n.
 
 The locale layout resolves `PromoBar` and `CartDrawer` through typed `<StoreSlot>` calls.
-The drawer reads cart context. `PromoBar` accepts optional `currency` and `shippingPolicy`;
-without a matched pair the fallback returns nothing. The shell currently passes neither.
+`CartDrawer` takes no props and reads shared client context. `PromoBar` receives nullable
+`currency` and `shippingPolicy` from the store profile; without a matched pair the fallback
+returns nothing. `/status` deliberately skips the read.
 Never choose a currency from the locale or advertise untagged cents. `Footer` and `TrustStrip`
 get at most a configured `checkoutProvider` name, not a list of accepted payment methods.
 `TrustStrip` also gets reviewed policy destinations. `FaqPreview` gets the route's `faqs`
@@ -345,12 +346,16 @@ Three integrations are worth calling out:
   and receives only serializable product fields. Both `ProductCard` and `FeaturedGrid`
   omit `availableStock` for a display-only price. Zero means an active option with no
   stock. Never infer availability from the presence of a price or a link.
+  Product-card and PDP product contracts can carry `currency: null`. Omit the amount
+  or show the localized unavailable-price state, never a USD or locale fallback.
 - `PdpMediaGallery` is resolved on the server and passed into the client PDP component as a React node.
   The fallback keeps the current letter placeholder; the stock badge stays client-side.
 - `BookingSlotPicker` renders on `productType === "booking"` and wraps the existing client picker
   (`src/components/pdp/booking-slot-picker.tsx`) with the `{ variantId, durationMinutes }` slot contract.
   The route resolves slots for active variants only. The controller mounts the one matching
   the selected ID. Do not keep the previous variant's time selection when IDs change.
+  The picker fallback also receives the selected variant's required explicit `currency`; it must not
+  use a currency fallback when formatting the booking price.
 
 ### 5.2 Shipped screen wiring (ISS-204 defaults and slots)
 

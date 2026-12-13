@@ -80,6 +80,8 @@ RUNTIME
 - Themes: <html data-theme data-mode data-density> from activation and cookies; build-time CSS; no inline <style>,
   no theme script.
 - Components consume semantic tokens only. No palette classes, hex, dark:, or themeable inline styles.
+- Money requires explicit integer minor units and currency. Product/slot `currency: null` means render
+  unavailable-price copy or omit the amount; never infer USD from locale or database defaults.
 
 MUST PRESERVE (reject a pack that breaks these)
 - Legal: LegalConsent or equivalent unchecked terms/privacy, links outside labels + aria-describedby,

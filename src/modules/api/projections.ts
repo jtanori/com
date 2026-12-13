@@ -94,6 +94,8 @@ export function toCartResponse(cart: CartSummary) {
     items: cart.items.map((item) => ({
       id: item.id,
       variantId: item.variantId,
+      productType: item.productType,
+      ...(item.bookingNumber ? { bookingNumber: item.bookingNumber } : {}),
       quantity: item.quantity,
       productTitle: item.productTitle,
       variantName: item.variantName,

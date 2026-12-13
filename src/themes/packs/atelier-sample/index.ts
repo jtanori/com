@@ -67,11 +67,13 @@ const AtelierProductCard = (props: ProductCardSlotProps) => {
       React.createElement(
         "span",
         { className: "text-sm font-semibold text-brand-primary font-mono" },
-        React.createElement(Money, {
-          amountInCents: props.priceInCents,
-          currency: props.currency,
-          locale: props.locale,
-        })
+        props.currency
+          ? React.createElement(Money, {
+              amountInCents: props.priceInCents,
+              currency: props.currency,
+              locale: props.locale,
+            })
+          : null
       ),
       props.onAddToCart &&
         React.createElement(

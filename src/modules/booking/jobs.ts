@@ -1,28 +1,89 @@
 import { db } from "@/infrastructure/db/client";
-import { bookings } from "@/infrastructure/db/schema";
-import { and, eq, gt, isNull, lt, lte } from "drizzle-orm";
+import { bookings, cartItems, carts, orders } from "@/infrastructure/db/schema";
+import { and, eq, gt, isNull, lt, lte, or } from "drizzle-orm";
+import { BOOKING_PROVISIONAL_HOLD_TTL_MS } from "./constants";
 import { sendBookingEmail, BookingEmailNotification } from "./email";
 
 const BATCH_LIMIT = 50;
 
 export async function processExpiredPendingBookings(): Promise<number> {
-  const expirationThreshold = new Date(Date.now() - 15 * 60 * 1000);
-
+  const expirationThreshold = new Date(Date.now() - BOOKING_PROVISIONAL_HOLD_TTL_MS);
   const expired = await db
-    .select({ id: bookings.id })
+    .select({
+      id: bookings.id,
+      cartItemId: bookings.cartItemId,
+      orderId: bookings.orderId,
+    })
     .from(bookings)
-    .where(and(eq(bookings.status, "pending"), lt(bookings.createdAt, expirationThreshold)));
+    .leftJoin(orders, eq(bookings.orderId, orders.id))
+    .where(
+      and(
+        eq(bookings.status, "pending"),
+        or(isNull(bookings.orderId), eq(orders.status, "cancelled")),
+        lt(bookings.createdAt, expirationThreshold),
+      ),
+    )
+    .limit(BATCH_LIMIT);
 
-  if (expired.length === 0) return 0;
-
+  let processed = 0;
   for (const item of expired) {
-    await db
-      .update(bookings)
-      .set({ status: "cancelled", updatedAt: new Date() })
-      .where(eq(bookings.id, item.id));
+    const cancelled = await db.transaction(async (tx) => {
+      // Match checkout's cart → booking lock order. If checkout links the hold
+      // to an order first, its cart line and booking survive this expiry pass.
+      if (item.cartItemId) {
+        const [cartItem] = await tx
+          .select({ cartId: cartItems.cartId })
+          .from(cartItems)
+          .where(eq(cartItems.id, item.cartItemId))
+          .limit(1);
+        if (cartItem) {
+          await tx
+            .select({ id: carts.id })
+            .from(carts)
+            .where(eq(carts.id, cartItem.cartId))
+            .for("update")
+            .limit(1);
+        }
+      }
+
+      const [booking] = await tx
+        .select()
+        .from(bookings)
+        .where(eq(bookings.id, item.id))
+        .for("update")
+        .limit(1);
+      if (
+        !booking ||
+        booking.status !== "pending" ||
+        booking.orderId !== item.orderId ||
+        booking.cartItemId !== item.cartItemId ||
+        booking.createdAt >= expirationThreshold
+      ) {
+        return false;
+      }
+      if (booking.orderId) {
+        const [linkedOrder] = await tx
+          .select({ status: orders.status })
+          .from(orders)
+          .where(eq(orders.id, booking.orderId))
+          .limit(1);
+        if (linkedOrder?.status !== "cancelled") return false;
+      }
+
+      if (booking.cartItemId) {
+        await tx.delete(cartItems).where(eq(cartItems.id, booking.cartItemId));
+      }
+      const [updated] = await tx
+        .update(bookings)
+        .set({ status: "cancelled", updatedAt: new Date() })
+        .where(and(eq(bookings.id, booking.id), eq(bookings.status, "pending")))
+        .returning({ id: bookings.id });
+      return Boolean(updated);
+    });
+    if (cancelled) processed += 1;
   }
 
-  return expired.length;
+  return processed;
 }
 
 type ReminderType = Extract<

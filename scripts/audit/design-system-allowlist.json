@@ -272,6 +272,14 @@
     "expires": "2027-03-31"
   },
   {
+    "file": "src/app/[locale]/admin/settings/currency/page.tsx",
+    "rule": "raw-element",
+    "max": 2,
+    "reason": "Only hidden locale/revision metadata remains native for the server action; interactive currency controls use shared atoms.",
+    "reviewedAt": "2026-12-12",
+    "expires": "2027-03-31"
+  },
+  {
     "file": "src/app/[locale]/admin/settings/legal/legal-sections.tsx",
     "rule": "raw-element",
     "max": 8,

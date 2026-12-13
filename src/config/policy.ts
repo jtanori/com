@@ -3,13 +3,14 @@
  * or customer promises. This is not a theme token and must never be writable by
  * a client request.
  */
+export interface ShippingPolicy {
+  /** Subtotal at or above which standard shipping is free. */
+  freeThresholdInCents: number;
+  /** Flat standard shipping charged below the threshold. */
+  standardInCents: number;
+}
+
 export interface StorePolicy {
-  shipping: {
-    /** Subtotal at or above which standard shipping is free. */
-    freeThresholdInCents: number;
-    /** Flat standard shipping charged below the threshold. */
-    standardInCents: number;
-  };
   returns: {
     windowDays: number;
   };
@@ -22,10 +23,6 @@ export interface StorePolicy {
 }
 
 export const storePolicy: StorePolicy = {
-  shipping: {
-    freeThresholdInCents: 10_000,
-    standardInCents: 500,
-  },
   returns: {
     windowDays: 30,
   },
@@ -38,19 +35,28 @@ export const storePolicy: StorePolicy = {
 };
 
 /** The one shipping calculation used by checkout and order totals. */
-export function shippingForSubtotal(subtotalInCents: number): number {
+export function shippingForSubtotal(
+  subtotalInCents: number,
+  policy: ShippingPolicy,
+): number {
   const subtotal = Number.isFinite(subtotalInCents) ? Math.max(0, Math.trunc(subtotalInCents)) : 0;
-  if (subtotal >= storePolicy.shipping.freeThresholdInCents) return 0;
-  return storePolicy.shipping.standardInCents;
+  if (subtotal >= policy.freeThresholdInCents) return 0;
+  return policy.standardInCents;
 }
 
 /** Display-only progress used by the cart drawer and promo copy. */
-export function freeShippingProgress(subtotalInCents: number): {
+export function freeShippingProgress(
+  subtotalInCents: number,
+  policy: ShippingPolicy | null | undefined,
+): {
   thresholdInCents: number;
   amountLeftInCents: number;
   percent: number;
-} {
-  const threshold = storePolicy.shipping.freeThresholdInCents;
+} | null {
+  // `null` means this currency has no reviewed shipping policy. Do not display
+  // a threshold expressed in another denomination.
+  if (!policy) return null;
+  const threshold = policy.freeThresholdInCents;
   if (threshold <= 0) {
     return { thresholdInCents: 0, amountLeftInCents: 0, percent: 100 };
   }

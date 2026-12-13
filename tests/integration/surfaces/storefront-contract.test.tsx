@@ -308,8 +308,10 @@ describe("storefront invariant source guards (ISS-204 AC-05/06)", () => {
 
   it("keeps checkout on the shared action and consent boundary", () => {
     const checkout = source("src/app/[locale]/checkout/page.tsx");
+    const checkoutForm = source("src/components/checkout/checkout-form.tsx");
     expect(checkout).toContain("checkoutAction(formData)");
-    expect(checkout).toContain("<LegalConsent");
+    expect(checkout).toContain("<CheckoutForm");
+    expect(checkoutForm).toContain("<LegalConsent");
     expect(checkout).not.toMatch(/from\s+["']@\/modules\/orders\/service["']/);
   });
 });

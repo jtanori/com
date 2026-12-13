@@ -52,11 +52,11 @@ installed.
 
 For storefront display, the [configured checkout identity](../domains/payments.md#public-checkout-identity-275-high-04)
 is a nullable **name**, not a list of badges or payment methods. Derive it from
-the same configured default as checkout. Do not advertise the internal
-`not_configured` fallback. Rendering it never calls the provider; only an
-authorized sandbox can verify enabled methods and currencies.
+the same configured default as checkout, only with legal readiness and a
+matching currency/shipping policy. Rendering it never calls the provider;
+only an authorized sandbox can verify enabled methods and currencies.
 
-A missing or blank API key for the **selected** provider returns `not_configured`
+At the adapter boundary, a missing or blank key returns `not_configured`
 before any network call. When configured, both adapters require a non-empty
 idempotency key and use a 30-second timeout. Transport and HTTP errors raise
 `PaymentProviderError`; neither adapter switches to a test provider.
@@ -67,24 +67,36 @@ use `APP_URL`, then `NEXT_PUBLIC_APP_URL`. Without either, the web action uses
 (`getBaseUrl`). Both append the canonical public order and checkout paths.
 For example, Spanish-only `never` uses `/orders/<number>?placed=1` and `/checkout`.
 The provider's own hosted URL is not a storefront page; never prefix it.
-A new order still reserves stock if the selected provider is unconfigured.
-This deterministic path supports local development, CI and Playwright; it
-does not settle the order. CI does not configure outbound payment keys.
 
-Provider idempotency is scoped per order (`checkout_<orderId>`). Replaying the
-same pending order reuses that key. A changed attempt key can create another
-order, including when a cart changes between reads. See [retry semantics](../domains/payments.md#retry-semantics)
-and the [remaining payment risks](../planning/GH-275-ACCEPTANCE-REVIEW.md#payment-totals).
+Stripe supports `USD` and `MXN`; Conekta supports `MXN` only. New attempts require a
+configured, compatible provider. Without credentials, checkout stops **before** creating
+an order or reserving inventory (`402 payment_not_configured` in the API); credentials
+without currency support yield `422 provider_currency_unsupported`. There is no successful
+unconfigured checkout. Compatibility is rechecked against the locked currency profile.
+Pending orders retain their provider binding and reservation even if credentials disappear.
 
-Checkout and webhooks share an **update-or-insert by `payments.external_id`** path. The created
-session is stored with `payments.payload` as the only home for `clientSecret` / `redirectUrl`; no
-schema columns are added.
+Provider idempotency is scoped per order (`checkout_<orderId>`). A definitive failure cancels the
+order and releases stock, and the next submit creates a fresh order attempt and provider key.
+Ambiguous failures—including timeout/network/5xx/429, incomplete 2xx responses, or a response whose
+amount/currency cannot be reconciled—keep the order pending and reservation intact; retry with the
+same order and key rather than creating another attempt or releasing stock. An API 500
+can also leave a pending order, including a JSON `null` session reply. See
+[response classification](../domains/payments.md#configured-provider-failures) and
+[retry and cleanup limits](../domains/payments.md#retry-semantics).
 
-**Implemented:** order → provider session → `payments.payload` → redirect/cancel URL.
-For a pending payment, retryable provider errors retain the hold; non-retryable
-errors trigger cancellation and release. [Some ambiguous 2xx replies](../domains/payments.md#configured-provider-failures)
-are misclassified. Neither a 2xx nor a redirect proves amount agreement.
-The checkout page consumes `redirectUrl` (ISS-105 client half; PR #34).
+Checkout and webhooks lock the order and validate provider plus amount/currency against its immutable
+snapshot. `payments.external_id` is unique globally; historical orders may retain separate rows for
+related provider identifiers. The service links only explicit identifiers/aliases from the signed
+Stripe session/event (session, PaymentIntent, or charge) and never chooses an unrelated row by
+order/provider alone. It preserves external IDs and money snapshots, rejects conflicting rows, and
+does not require a one-row-per-order migration in this rollout. The created session and verified
+aliases live in `payments.payload`; that is also the only home for `clientSecret` / `redirectUrl`.
+
+**Implemented:** locked order → provider binding → remote session → `payments.payload` →
+redirect/cancel URL, with definitive failures cancelling/releasing stock and ambiguous failures
+keeping the reservation. The webhook snapshot gate rejects mismatched money before recording the
+event. The checkout page consumes `redirectUrl` (ISS-105 client half; PR #34).
+
 After consent but before cart or provider work, the shared address schema
 validates shipping and supplied billing countries against assigned ISO 3166-1
 alpha-2 codes (see [payments](../domains/payments.md#address-validation-before-payment-275-high-09)).
@@ -92,12 +104,12 @@ An invalid code returns a field name on web or `400 validation_error` via API,
 not a payment failure. Do not send addresses through redirect parameters or logs.
 
 [Inactive variants](../domains/payments.md#retired-variants-before-a-new-hold-275-high-06)
-stop **new** reservations in PostgreSQL before calling Stripe or Conekta. The
+stop **new checkout stock** reservations before calling Stripe or Conekta.
+This does not guard an earlier [booking slot hold](../domains/booking.md#reservation-and-lifecycle). The
 storefront offers a localized return to the cart. API `409 variant_inactive`
 identifies the affected variant, not a pending payment. Do not route the
 shopper to a provider or issue another session to recover. Existing holds
-may still settle or release after retirement, in variant UUID order. This
-does not verify the drawer, retry and cleanup races or the [outbound amount](../domains/payments.md#retired-variants-before-a-new-hold-275-high-06).
+may still settle or release after retirement, in variant UUID order.
 
 ## Headless API Transport (ADR-031)
 

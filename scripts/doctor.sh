@@ -97,6 +97,7 @@ fi
 # Public support hours are reviewed brand copy, not secret/env settings. Do
 # not log public identity or payment keys, or claim a provider account is ready.
 echo "  Storefront: optional support hours are per language in src/config/brand.ts."
+echo "  Currency and shipping are DB-backed. Check Admin > Settings > Currency before checkout."
 echo "  Check payment methods with the provider; key presence is not capability verification."
 
 echo "== doctor: headless api =="

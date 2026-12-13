@@ -22,11 +22,13 @@ const EditorialLandingScreen = (props: LandingScreenProps) => {
               React.createElement(
                 "p",
                 { className: "text-sm text-brand-primary font-mono mt-1" },
-                React.createElement(Money, {
-                  amountInCents: p.priceInCents,
-                  currency: p.currency,
-                  locale: props.locale,
-                }),
+                p.currency
+                  ? React.createElement(Money, {
+                      amountInCents: p.priceInCents,
+                      currency: p.currency,
+                      locale: props.locale,
+                    })
+                  : null,
               )
             )
           )
@@ -52,11 +54,13 @@ const EditorialCatalogScreen = (props: CatalogScreenProps) => {
           React.createElement(
             "p",
             { className: "text-sm text-brand-primary font-mono mt-1" },
-            React.createElement(Money, {
-              amountInCents: p.priceInCents,
-              currency: p.currency,
-              locale: props.locale,
-            }),
+            p.currency
+              ? React.createElement(Money, {
+                  amountInCents: p.priceInCents,
+                  currency: p.currency,
+                  locale: props.locale,
+                })
+              : null,
           )
         )
       )

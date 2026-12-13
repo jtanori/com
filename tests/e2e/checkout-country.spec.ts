@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
-import { expect, test } from "../helpers/legal-app";
+import { expect, test, submitAndReturn } from "../helpers/legal-app";
 import { fixtureCategoryId } from "../helpers/catalog-fixtures";
 import {
   cartItems,
@@ -31,19 +31,24 @@ for (const [locale, messages, corrected, expected] of [
     const guestSessionId = `guest_${id}`;
     const cartId = randomUUID();
     const variantId = randomUUID();
-    await db
-      .insert(products)
-      .values({
-        id,
-        slug: `country-${id}`,
-        title: "Country validation fixture",
-        categoryId: await fixtureCategoryId(db),
-      });
+    await db.insert(products).values({
+      id,
+      slug: `country-${id}`,
+      title: "Country validation fixture",
+      categoryId: await fixtureCategoryId(db),
+    });
     await db
       .insert(productVariants)
-      .values({ id: variantId, productId: id, name: "Standard", sku: id, priceInCents: 800 });
+      .values({
+        id: variantId,
+        productId: id,
+        name: "Standard",
+        sku: id,
+        priceInCents: 800,
+        currency: "USD",
+      });
     await db.insert(inventoryLevels).values({ variantId, totalStock: 4, availableStock: 4 });
-    await db.insert(carts).values({ id: cartId, guestSessionId });
+    await db.insert(carts).values({ id: cartId, guestSessionId, currency: "USD" });
     await db.insert(cartItems).values({ cartId, variantId, quantity: 2 });
     await page
       .context()
@@ -69,7 +74,7 @@ for (const [locale, messages, corrected, expected] of [
         .select({ id: orders.id })
         .from(orders)
         .where(eq(orders.guestEmail, values.email)),
-      payments: await db.select({ id: payments.id }).from(payments),
+      payments: await db.select({ id: payments.id }).from(payments).orderBy(payments.id),
     });
     const before = await snapshot();
     let leaked = false;
@@ -134,7 +139,9 @@ for (const [locale, messages, corrected, expected] of [
       expect(result.status()).toBe(200);
       expect((await result.text()).includes(personal)).toBe(false);
       if (raw === undefined)
-        await page.locator("#country").evaluate((el) => el.setAttribute("name", "country"));
+        await page
+          .locator("#checkout-country")
+          .evaluate((el) => el.setAttribute("name", "country"));
       await assertCountryError();
       if (raw !== undefined) await expect(country).toHaveValue(raw);
     }
@@ -144,13 +151,18 @@ for (const [locale, messages, corrected, expected] of [
     await country.fill(corrected);
     await terms.check();
     await privacy.check();
-    await submit.click();
-    await page.waitForURL(/\/orders\/ORD-/);
+    await submitAndReturn(page, submit, `/${locale}`);
     await waitForStreamedContent(page);
-    await expect(page.getByTestId("payment-notice")).toBeVisible();
     const after = await snapshot();
     expect(after.orders).toHaveLength(1);
-    expect(after.payments).toEqual([]);
+    expect(after.payments).toHaveLength(before.payments.length + 1);
+    const sessions = await db.query.payments.findMany({
+      where: eq(payments.orderId, after.orders[0]!.id),
+      columns: { status: true, provider: true, amountInCents: true, currency: true },
+    });
+    expect(sessions).toEqual([
+      { status: "pending", provider: "stripe", amountInCents: 2_356, currency: "USD" },
+    ]);
     expect(after.items).toEqual([]);
     expect(after.stock).toMatchObject([{ availableStock: 2, reservedStock: 2 }]);
     const order = await db.query.orders.findFirst({

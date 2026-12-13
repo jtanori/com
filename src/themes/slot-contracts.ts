@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
-import type { StorePolicy } from "@/config/policy";
 import type { StorefrontCategory } from "@/modules/catalog/browse";
 import type { LegalIdentity } from "@/modules/compliance/types";
+import type { ShippingPolicy } from "@/modules/store-currency/types";
 
 export interface HeroSlotProps {
   title?: string;
@@ -21,7 +21,7 @@ export interface ProductCardSlotProps {
   title: string;
   description?: string | null;
   priceInCents: number;
-  currency: string;
+  currency: string | null;
   /** Display-only "was" price (ISS-113). Never feeds checkout or providers. */
   compareAtPriceInCents?: number | null;
   thumbnailUrl?: string | null;
@@ -81,7 +81,7 @@ export interface PdpSlotProps {
     title: string;
     description: string;
     priceInCents: number;
-    currency: string;
+    currency: string | null;
     productType?: "physical" | "digital" | "service" | "booking";
     images?: Array<{ url: string; altText: string }>;
   };
@@ -90,7 +90,7 @@ export interface PdpSlotProps {
 
 export type SlotPropsMap = {
   /** An explicit, matched pair supplied by the server, never inferred from locale. */
-  PromoBar: { currency?: string | null; shippingPolicy?: StorePolicy["shipping"] | null };
+  PromoBar: { currency?: string | null; shippingPolicy?: ShippingPolicy | null };
   Header: NavbarSlotProps;
   Footer: FooterSlotProps;
   HeroSection: HeroSlotProps;
@@ -101,7 +101,7 @@ export type SlotPropsMap = {
       title: string;
       description?: string | null;
       priceInCents: number;
-      currency: string;
+      currency: string | null;
       thumbnailUrl?: string | null;
       /** As on ProductCard, no inactive inventory is offered. */
       availableStock?: number;

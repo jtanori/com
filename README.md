@@ -86,6 +86,29 @@ npm run db:seed
 npm run db:seed:legal # explicit demo settings/legal drafts required for checkout
 ```
 
+### Store currency and legacy upgrades
+
+Migration `0025_store_currency_profile` creates the singleton store-currency profile. A genuinely
+fresh database (including the untouched `{}` `owner_governance` bootstrap row) starts in MXN, so the
+normal migration-then-seed flow works. Existing databases are deliberately left unconfigured when
+legacy records exist: the USD database defaults and stored product prices are not reliable evidence
+of the intended currency. After migrating a legacy store, an owner must open **Admin → Settings →
+Currency**, reconcile the existing prices without automatic conversion, and save a denomination before
+running price-sensitive seeds/imports or adding items to carts. The currency is required for GO LIVE.
+New checkouts also need a compatible payment provider and a shipping policy for that currency.
+The initial policy is **USD only**; configure MXN shipping explicitly. The USD override in the
+CI and release test jobs is for disposable fixtures **before seeding**, not a store upgrade step.
+
+The profile is authoritative for new variant prices, populated-cart totals, currency-specific
+shipping, and the immutable currency snapshot on each order. Empty cart summaries return the
+configured currency, or `null` if unconfigured. Never infer a denomination from the locale or
+a database default. Go-live locks the currency while leaving shipping policies editable. An owner can make
+an audited post-live currency change only after explicit authorization and price-review confirmation;
+amounts are never converted and the lock remains in place. See
+[`docs/guides/DATABASE-MIGRATIONS.md`](docs/guides/DATABASE-MIGRATIONS.md) for the expand rollout:
+legacy cart/product/order defaults remain only for N-1 writer compatibility and must be removed, if
+still needed, in a separately approved contract release after those writers are retired.
+
 ### Two commerce seeders, different fixtures
 
 ```bash
@@ -133,9 +156,9 @@ Use `src/config/brand.ts` → `contactHours` only for approved, localized hours
 The contact route uses the public identity, not a second list of starter addresses.
 Keep shipping and refund text in the legal editor. A template's return-window
 number or list of logos is not a merchant promise. See the [display rules](docs/specs/PAGES_SPEC.md#public-shopping-information).
-The configured checkout provider name is not a list of accepted methods. The
-legacy shipping figures lack a currency: do not enable an amount announcement
-from those numbers. #275 still needs server cart and #276 currency integration.
+The checkout provider name is not a list of accepted methods. The shell reads the
+currency and matching shipping policy from `store_currency_settings`; `PromoBar`
+hides an unknown threshold. The drawer uses local display state, not a server quote.
 
 ### Storefront language and page URLs
 
@@ -282,10 +305,11 @@ The CLI uses the direct/unpooled migration URL and never accepts a password.
 
 `/[locale]/admin/setup` walks the owner through four resumable steps: claim
 ownership (the flow above), read our software disclaimer, review the legal
-editors, and go live. **Nothing in it blocks.** Going live shows what is still
-unresolved — draft copy, missing identity fields, disabled jurisdiction packs —
-records that you were shown it, and proceeds. Draft notices stay visible on the
-storefront until you replace the draft copy.
+editors, and go live. Legal-readiness warnings do not block publication: going
+live shows what is still unresolved — draft copy, missing identity fields,
+disabled jurisdiction packs — records that you were shown it, and proceeds. An
+explicit store currency is a separate go-live prerequisite. Draft notices stay
+visible on the storefront until you replace the draft copy.
 
 You can stay in `demo` indefinitely, and you can return to `demo` after going
 live. Enforcing a transition would not protect anyone: any gate can be
@@ -433,7 +457,8 @@ Metadata contract details: `docs/specs/PAGES_SPEC.md` §6.
 │   │   ├── orders/               # Immutable snapshots & status state machine
 │   │   ├── collaborators/        # Specialist profiles & operational-only order/session queries
 │   │   ├── booking/              # Weekly slot engine, slot locking, state machine, Jitsi, reminders
-│   │   ├── payments/             # Stripe, Conekta & Test adapters, webhooks
+│   │   ├── payments/             # Stripe and Conekta adapters, webhooks
+│   │   ├── store-currency/       # Owner-managed currency and shipping policies
 │   │   ├── storage/              # S3/MinIO presigned object storage
 │   │   ├── email/                # Transport resolver (ISS-211) + Resend / Mailpit HTTP senders
 │   │   ├── jobs/                 # SKIP LOCKED durable PostgreSQL queue & worker
@@ -504,7 +529,9 @@ see [docs/guides/EMAIL-PROVIDERS.md](docs/guides/EMAIL-PROVIDERS.md)).
 
 The **newsletter** stores consent with every signup and unsubscribes through a signed, stateless link (`/[locale]/unsubscribe`) that only mutates on POST, so a mail scanner following the link cannot opt anyone out. The **contact form** persists the enquiry before notifying the store, records the visitor's privacy acceptance, sends a best-effort acknowledgement, and is rate limited per IP/address through a database-backed counter shared with the newsletter. See [docs/domains/communications.md](docs/domains/communications.md).
 
-Payment keys and the optional LLM module are intentionally not configured by default; the application reports them as `not_configured` rather than pretending they work.
+Payment keys and the optional LLM module are intentionally unconfigured by default. Without
+payment credentials a new checkout cannot place an order. The API returns `402 payment_not_configured`
+after input, cart and legal checks; there is no test-provider fallback. See [payments](docs/domains/payments.md).
 
 ---
 

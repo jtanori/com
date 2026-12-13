@@ -83,7 +83,8 @@ IMPLEMENT
 - Server/client: server by default; add "use client" only for state/effects/handlers/browser APIs.
   Never import @/modules, @/app, @/infrastructure, server-only, env, or the DB into a client atom.
 - i18n: atoms receive strings; they do not call useTranslations. Money uses integer minor units and
-  the shared formatter (src/lib/money.ts).
+  the shared formatter (src/lib/money.ts); `currency` is required, and unknown currency renders an
+  unavailable-price state instead of a USD or locale fallback.
 - Size: split a component over 250 lines; extract a surface/organism from a page over 250 lines.
 
 STATES (every data-bearing component)

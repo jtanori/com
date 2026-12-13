@@ -2,6 +2,7 @@ import { localePath } from "@/i18n/paths";
 import React from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { Alert } from "@/components/ui/alert";
 import { AdminTemplate } from "@/components/surfaces/admin/admin-template";
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
@@ -23,22 +24,19 @@ export const metadata = {
 export const dynamic = "force-dynamic";
 
 /**
- * First-run setup wizard (ISS-131).
- *
- * Four steps, resumable, and none of them can fail closed on legal content.
- * The page shows what is still missing at the point of going live and then lets
- * the operator decide — see src/modules/setup/wizard.ts for why enforcement was
- * rejected.
+ * First-run setup wizard (ISS-131). Legal review is resumable and advisory;
+ * GO LIVE also requires configured currency, rechecked and locked by the action.
+ * See setup/wizard.ts for the distinction between legal warnings and the money gate.
  */
 export default async function SetupPage({
   params,
   searchParams,
 }: {
   params: Promise<{ locale: string }>;
-  searchParams: Promise<{ step?: string }>;
+  searchParams: Promise<{ step?: string; error?: string }>;
 }) {
   const { locale } = await params;
-  const { step } = await searchParams;
+  const { step, error } = await searchParams;
   const user = await getCurrentUser();
   if (!user || !can(user.role, "legal:manage")) notFound();
 
@@ -52,6 +50,17 @@ export default async function SetupPage({
       className="max-w-3xl gap-8"
       data-testid="setup-wizard"
     >
+      {error === "currency_unconfigured" && (
+        <Alert tone="danger" live="assertive" data-testid="setup-currency-error">
+          <p>{t("currencyPrerequisite")}</p>
+          <Link
+            className="mt-2 inline-block font-semibold underline"
+            href={localePath(locale, "/admin/settings/currency")}
+          >
+            {t("openCurrencySettings")}
+          </Link>
+        </Alert>
+      )}
       {state.complete && (
         <p className="text-sm font-medium text-status-success-fg" data-testid="setup-complete">
           {t("complete")}
@@ -88,9 +97,7 @@ export default async function SetupPage({
               </span>
             </div>
 
-            {/* Step 1 is owned by the existing owner-setup flow; linking rather
-                than reimplementing keeps the token/allowlist/zero-owner lock in
-                exactly one place. */}
+            {/* Ownership stays in owner-setup so its allowlist and zero-owner lock remain single-sourced. */}
             {stepState.id === "ownership" && !stepState.complete && (
               <Link
                 href={localePath(locale, "/owner-setup")}
@@ -185,6 +192,17 @@ export default async function SetupPage({
             {stepState.id === "live" && !stepState.complete && (
               <div className="mt-4 space-y-4" data-testid="setup-golive">
                 <p className="text-sm text-fg-default">{t("liveMeans")}</p>
+                {!state.currencyConfigured && (
+                  <Alert tone="warning" data-testid="setup-currency-prerequisite">
+                    <p>{t("currencyPrerequisite")}</p>
+                    <Link
+                      className="mt-2 inline-block font-semibold underline"
+                      href={localePath(locale, "/admin/settings/currency")}
+                    >
+                      {t("openCurrencySettings")}
+                    </Link>
+                  </Alert>
+                )}
                 {state.warnings.length > 0 ? (
                   <>
                     <p className="text-sm font-medium text-status-warning-fg">
@@ -203,12 +221,18 @@ export default async function SetupPage({
                 ) : (
                   <p className="text-sm text-status-success-fg">{t("noWarnings")}</p>
                 )}
-                <form action={goLiveAction}>
-                  <input type="hidden" name="locale" value={locale} />
-                  <Button type="submit" data-testid="setup-go-live">
+                {state.currencyConfigured ? (
+                  <form action={goLiveAction}>
+                    <input type="hidden" name="locale" value={locale} />
+                    <Button type="submit" data-testid="setup-go-live">
+                      {t("goLive")}
+                    </Button>
+                  </form>
+                ) : (
+                  <Button type="button" disabled data-testid="setup-go-live">
                     {t("goLive")}
                   </Button>
-                </form>
+                )}
               </div>
             )}
           </li>

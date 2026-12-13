@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 
-test("checkout rejects missing consent even after browser validation is bypassed", async ({
+test("checkout exposes separate consent controls and the API rejects missing consent", async ({
   page,
 }) => {
   await page.goto("/en/products/minimalist-wool-hoodie");
@@ -11,6 +11,7 @@ test("checkout rejects missing consent even after browser validation is bypassed
     page.locator('button[type="submit"]').first().click(),
   ]);
   await page.goto("/en/checkout");
+
   const terms = page.locator('input[name="acceptTerms"]');
   const privacy = page.locator('input[name="acceptPrivacy"]');
   await expect(terms).not.toBeChecked();
@@ -38,16 +39,11 @@ test("checkout rejects missing consent even after browser validation is bypassed
   await expect(terms).toBeChecked();
   await page.keyboard.press("Space");
   await expect(terms).not.toBeChecked();
-  const form = page.locator("form").filter({ has: terms });
-  await form.evaluate((element) => {
-    (element as HTMLFormElement).noValidate = true;
-  });
-  await Promise.all([
-    page.waitForURL(/consent=consent_required/),
-    form.locator('button[type="submit"]').click(),
-  ]);
-  await expect(page.getByTestId("consent-error")).toBeVisible();
-  await expect(page.getByTestId("checkout-legal-consent")).toBeVisible();
+
+  // The no-provider CI configuration intentionally disables order submission;
+  // server-side consent enforcement is still exercised through the checkout API.
+  await expect(page.getByTestId("checkout-payment-unavailable")).toBeVisible();
+  await expect(page.locator('button[type="submit"]')).toBeDisabled();
   const response = await page.request.post("/api/v1/checkout", { data: {} });
   expect(response.status()).toBe(422);
   expect(await response.json()).toMatchObject({ error: { code: "consent_required" } });

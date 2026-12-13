@@ -18,7 +18,8 @@ import { createDisposableDatabase } from "../helpers/disposable-database";
 import { fixtureCategoryId } from "../helpers/catalog-fixtures";
 
 // Real migrations, catalog writers, API handlers, cart, order and inventory services.
-// Only the connection target is redirected. No payment traffic leaves this process.
+// Eligible checkout requires a configured provider. Only the HTTP session reply
+// is synthetic; no payment traffic leaves this process.
 let fixture: Awaited<ReturnType<typeof createDisposableDatabase>>;
 const actorId = randomUUID();
 const address = {
@@ -35,6 +36,7 @@ beforeAll(async () => {
   vi.resetModules();
   fixture = await createDisposableDatabase();
   await fixture.migrateThrough();
+  await fixture.configureCheckout("USD");
   const db = fixture.connection;
   await seedLegalDefaults(db);
   await db.insert(users).values({ id: actorId, role: "admin", email: "editor@merchant.test" });
@@ -68,6 +70,24 @@ afterAll(async () => {
   vi.resetModules();
   await fixture?.close();
 });
+
+/** Exercise the real adapter and persistence against the expected USD checkout total. */
+function captureCheckout(expectedTotal: number) {
+  vi.stubEnv("STRIPE_SECRET_KEY", "fixture-only");
+  const transport = vi.fn(async (url: string, init: RequestInit) => {
+    if (url !== "https://api.stripe.com/v1/checkout/sessions" || init.method !== "POST") {
+      throw new Error("Unexpected provider request");
+    }
+    return Response.json({
+      id: `cs_test_${randomUUID()}`,
+      amount_total: expectedTotal,
+      currency: "usd",
+      url: "https://checkout.example.test/session",
+    });
+  });
+  vi.stubGlobal("fetch", transport);
+  return transport;
+}
 
 async function prepare(mixed = true) {
   const db = fixture.connection;
@@ -231,9 +251,11 @@ it.each([false, true])(
       before.lines.filter((line) => line.id !== itemId),
     );
     if (mixed) {
-      vi.stubEnv("STRIPE_SECRET_KEY", "");
+      const transport = captureCheckout(1200 + 192 + 500);
       const accepted = await cart.submit();
       expect(accepted.status).toBe(200);
+      expect((await accepted.json()).data.paymentStatus).toBe("session_created");
+      expect(transport).toHaveBeenCalledTimes(1);
       const after = await cart.snapshot();
       expect(after.purchases).toHaveLength(1);
       expect(after.lines).toEqual([]);
@@ -281,7 +303,11 @@ it.each(["paid", "cancelled"] as const)(
       availableStock: remaining,
       reservedStock: 0,
     });
+    // No credentials needed for settled replay. Retired cancelled attempts
+    // must fail eligibility even with a compatible provider available.
+    const transport = status === "cancelled" ? captureCheckout(3600 + 576 + 500) : null;
     const response = await cart.submit();
+    if (transport) expect(transport).not.toHaveBeenCalled();
     if (status === "paid") {
       expect(response.status).toBe(200);
       expect((await response.json()).data).toMatchObject({
@@ -334,6 +360,7 @@ for (const writer of ["admin", "import"] as const) {
     it.each(["retirement", "checkout"] as const)("%s commits first", async (winner) => {
       const cart = await prepare();
       const retire = await planRetirement(writer, cart);
+      const transport = captureCheckout(3600 + 576 + 500);
       const before = await cart.snapshot();
       const tasks: Promise<void>[] = [];
       const errors: unknown[] = [];
@@ -381,12 +408,14 @@ for (const writer of ["admin", "import"] as const) {
         { id: cart.target.id, active: false },
       ]);
       if (winner === "retirement") {
+        expect(transport).not.toHaveBeenCalled();
         await expectBlocked(response!, cart);
         expect(await cart.snapshot()).toEqual(before);
       } else {
         expect(response!.status).toBe(200);
         const result = (await response!.json()).data;
-        expect(result.paymentStatus).toBe("not_configured");
+        expect(result.paymentStatus).toBe("session_created");
+        expect(transport).toHaveBeenCalledTimes(1);
         const after = await cart.snapshot();
         expect(after.purchases).toMatchObject([{ orderNumber: result.orderNumber }]);
         expect(after.lines).toEqual([]);

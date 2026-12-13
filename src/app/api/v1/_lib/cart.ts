@@ -20,9 +20,8 @@ const CartIdSchema = z.string().uuid();
  *   guest cart cookie   -> the cookie-backed guest cart
  *   no identifier       -> a fresh anonymous cart id
  *
- * The cart id is always returned to the caller in the response body and in the
- * `X-Cart-Id` response header, so cross-origin SPAs never need third-party
- * cookies.
+ * Successful cart and checkout responses return the `X-Cart-Id` header.
+ * The cart body also includes `data.cartId`; checkout returns an order summary.
  */
 export async function resolveCartId(
   request: NextRequest,
@@ -32,7 +31,13 @@ export async function resolveCartId(
   const create = options.create ?? true;
 
   if (user) {
-    return cartService.getOrCreateUserCart(user.id);
+    const [existing] = await db
+      .select({ id: carts.id })
+      .from(carts)
+      .where(eq(carts.userId, user.id))
+      .limit(1);
+    if (existing) return existing.id;
+    return create ? cartService.getOrCreateUserCart(user.id) : null;
   }
 
   const headerCartId = request.headers.get(CART_ID_HEADER);
@@ -61,7 +66,13 @@ export async function resolveCartId(
 
   const cookieSession = request.cookies.get(CART_COOKIE_NAME)?.value;
   if (cookieSession) {
-    return cartService.getOrCreateGuestCart(cookieSession);
+    const [existing] = await db
+      .select({ id: carts.id })
+      .from(carts)
+      .where(eq(carts.guestSessionId, cookieSession))
+      .limit(1);
+    if (existing) return existing.id;
+    return create ? cartService.getOrCreateGuestCart(cookieSession) : null;
   }
 
   if (!create) return null;

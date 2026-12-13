@@ -4,6 +4,12 @@ import { getTranslations } from "next-intl/server";
 import { brandConfig } from "@/config/brand";
 import { getLegalBundle } from "@/config/legal";
 import { localePath } from "@/i18n/paths";
+import { createLogger } from "@/infrastructure/logging/logger";
+import {
+  configuredShippingPolicy,
+  getStoreCurrencyProfile,
+} from "@/modules/store-currency/service";
+import { StoreCurrencySchema, type StoreCurrency } from "@/modules/store-currency/types";
 import { configuredCheckoutProvider } from "@/modules/checkout/service";
 import { isPlaceholder, statutoryIdentityState } from "@/modules/compliance/identity";
 import { interpolateLegalDocument } from "@/modules/compliance/interpolate";
@@ -14,12 +20,24 @@ import type { ShoppingInfo, StorefrontFaq } from "@/themes/slot-contracts";
 
 const providerNames = { stripe: "Stripe", conekta: "Conekta" } as const;
 
+// Share only the public, per-render projection. Checkout always re-reads and
+// locks the authoritative profile; /status skips this database read entirely.
+export const getStorefrontCurrency = cache(async () => {
+  const profile = await getStoreCurrencyProfile().catch(() => {
+    createLogger("theme").warn("Store currency profile unavailable; hiding monetary claims");
+    return null;
+  });
+  const parsed = StoreCurrencySchema.safeParse(profile?.currency);
+  const currency = parsed.success ? parsed.data : null;
+  return { currency, shippingPolicy: configuredShippingPolicy(profile, currency) };
+});
+
 /** Use the same readiness decision as checkout. Demo drafts can allow a test
  * checkout, but are never a source of promises. Don't parse prose for windows,
  * guarantees or product eligibility: point to the reviewed policy itself. */
-export function shoppingInfo(bundle: LegalBundle): ShoppingInfo {
+export function shoppingInfo(bundle: LegalBundle, currency: StoreCurrency | null): ShoppingInfo {
   const { ready, canRelease } = evaluateCompliance(bundle);
-  const provider = canRelease ? configuredCheckoutProvider() : null;
+  const provider = canRelease && currency ? configuredCheckoutProvider(currency) : null;
   const policies =
     bundle.mode === "live" && ready
       ? (["shipping", "refunds"] as const).map((key) => ({
@@ -32,9 +50,13 @@ export function shoppingInfo(bundle: LegalBundle): ShoppingInfo {
 }
 
 // Per-render memoization; the existing legal tag owns publication invalidation.
-export const getShoppingInfo = cache(async (locale: string) =>
-  shoppingInfo(await getLegalBundle(locale)),
-);
+export const getShoppingInfo = cache(async (locale: string) => {
+  const [bundle, { currency, shippingPolicy }] = await Promise.all([
+    getLegalBundle(locale),
+    getStorefrontCurrency(),
+  ]);
+  return shoppingInfo(bundle, shippingPolicy ? currency : null);
+});
 
 /** Single list for the preview, FAQ page and its JSON-LD. */
 export async function getStorefrontFaq(locale: string): Promise<StorefrontFaq[]> {

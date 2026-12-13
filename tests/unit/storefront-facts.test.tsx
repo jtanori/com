@@ -4,20 +4,16 @@ import { describe, expect, it } from "vitest";
 import { PromoBar } from "@/components/layout/promo-bar";
 import { featureFlags } from "@/config/features";
 import { formatMoney } from "@/lib/money";
-import { shippingForSubtotal, storePolicy } from "@/config/policy";
+import { shippingForSubtotal } from "@/config/policy";
 import en from "../../messages/en.json";
 import es from "../../messages/es-MX.json";
 
 const shippingPolicy = { freeThresholdInCents: 10_000, standardInCents: 500 };
 
 it("applies the existing checkout rule inclusively to the explicit 10,000 fixture", () => {
-  const original = storePolicy.shipping;
-  try {
-    storePolicy.shipping = shippingPolicy;
-    expect([9_999, 10_000, 10_001].map(shippingForSubtotal)).toEqual([500, 0, 0]);
-  } finally {
-    storePolicy.shipping = original;
-  }
+  expect(
+    [9_999, 10_000, 10_001].map((amount) => shippingForSubtotal(amount, shippingPolicy)),
+  ).toEqual([500, 0, 0]);
 });
 
 for (const [locale, messages] of [

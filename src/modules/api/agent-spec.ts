@@ -21,8 +21,9 @@ three build recipes. Fetch \`${baseUrl}/spec\` for the full OpenAPI 3.1 document
 - Errors use \`{ "error": { "code": string, "message": string, "details"?: unknown } }\`.
 - Auth accepts **either** \`Authorization: Bearer <sessionToken>\` **or** the existing
   \`commerce_session_user\` cookie. Bearer is the only cross-origin-safe option.
-- Carts accept \`X-Cart-Id: <cartUuid>\`. Every cart/checkout response returns the
-  current cart id in the body and in the \`X-Cart-Id\` response header.
+- Guest carts accept \`X-Cart-Id: <cartUuid>\`. Cart and checkout successes return
+  the \`X-Cart-Id\` header. Only cart bodies include \`data.cartId\`; keep it across errors.
+  An empty cart reports the configured currency or \`null\`, never a locale default.
 - No endpoint requires a cookie. External SPAs/SSR apps can operate with Bearer + \`X-Cart-Id\`.
 
 ## Authentication
@@ -130,7 +131,14 @@ curl -s ${baseUrl}/api/v1/booking/reserve \\
   -H 'content-type: application/json' \\
   -d '{"variantId":"<variant-uuid>","scheduledStartAt":"2026-12-10T15:00:00Z","scheduledEndAt":"2026-12-10T15:30:00Z"}'
 
-# 3. Add the booking variant to the cart, then check out
+# 3. Add the reserved slot to this customer's cart (booking holds expire after 15 minutes)
+curl -s ${baseUrl}/api/v1/cart \\
+  -H "Authorization: Bearer $TOKEN" \\
+  -H "X-Cart-Id: $CART_ID" \\
+  -H 'content-type: application/json' \\
+  -d '{"variantId":"<variant-uuid>","quantity":1,"bookingNumber":"<bookingNumber-from-reserve>"}'
+
+# 4. Check out before the hold expires
 curl -s ${baseUrl}/api/v1/checkout \\
   -H "Authorization: Bearer $TOKEN" \\
   -H "X-Cart-Id: $CART_ID" \\
@@ -165,13 +173,9 @@ Checkout semantics (ISS-105 contract):
 | \`paymentStatus\` | Meaning | Client action |
 |---|---|---|
 | \`session_created\` | Provider session exists | Redirect to \`redirectUrl\` |
-| \`not_configured\` | No provider keys configured | Show the order confirmation; no payment was taken |
 | \`already_settled\` | Order already paid/settled | Show the order confirmation |
 
-A definitive provider failure cancels the order and releases stock (\`402\`); an ambiguous
-failure keeps the order \`pending_payment\` and returns \`409\`. The cart is cleared only after a
-session/order outcome is reached. Provider payloads (including client secrets) are never
-returned by this API.
+When no provider is configured, checkout returns \`402 payment_not_configured\` before creating an order or reserving stock; the cart remains unchanged. If configured providers cannot process the store currency, the response is \`422 provider_currency_unsupported\`. A definitive provider failure also returns \`402 payment_failed\` and releases the order reservation. A cart change between the initial read and locked order snapshot returns HTTP 409 cart_changed before order or reservation creation; refresh and retry. An ambiguous failure keeps the order \`pending_payment\` and returns \`409 payment_pending\`. After a provider session is persisted, checkout removes only unchanged lines captured by its snapshot; later additions or edits remain in the cart. Provider payloads (including client secrets) are never returned by this API.
 
 ## Recipes
 
@@ -182,8 +186,9 @@ account pages. Staff use the built-in admin at \`${adminUrl}\`.
 
 1. \`GET /api/v1/catalog/products\` and \`GET /api/v1/catalog/products/{slug}\`.
 2. \`GET|POST|PATCH|DELETE /api/v1/cart\` with \`X-Cart-Id\`.
-3. \`GET /api/v1/booking/slots\`, then \`POST /api/v1/booking/reserve\` when authenticated.
-4. \`POST /api/v1/checkout\` and handle the three \`paymentStatus\` states.
+3. \`GET /api/v1/booking/slots\`, reserve while authenticated and attach the returned
+   \`bookingNumber\` via \`POST /api/v1/cart\` before checkout.
+4. \`POST /api/v1/checkout\` and handle the two successful \`paymentStatus\` states plus structured errors.
 5. \`POST /api/v1/auth/login\` for the customer portal.
 6. \`POST /api/v1/newsletter\` and \`POST /api/v1/contact\` for lead capture.
 
@@ -220,12 +225,13 @@ inventory, and reassignment endpoints return \`403\` for collaborators.
 |---|---|---|
 | 400 | \`validation_error\` / \`invalid_json\` | Zod/shape failure |
 | 401 | \`unauthorized\` / \`mfa_required\` / \`invalid_totp\` | Missing/expired token or MFA |
-| 402 | \`payment_failed\` | Definitive provider failure |
+| 402 | \`payment_not_configured\` / \`payment_failed\` | No provider configured or definitive provider failure |
 | 403 | \`forbidden\` | Missing RBAC capability |
 | 404 | \`not_found\` / \`*_not_found\` | Missing or non-owned resource |
-| 409 | \`payment_pending\` / \`insufficient_stock\` | Ambiguous payment or stock conflict |
+| 409 | \`cart_changed\` / \`payment_pending\` / \`insufficient_stock\` / \`booking_conflict\` | Cart snapshot, ambiguous payment, stock, or booking conflict |
+| 409 | \`currency_unconfigured\` / \`currency_mismatch\` / \`shipping_unconfigured\` | Missing store policy or incompatible cart denomination |
 | 409 | \`variant_inactive\` | A selected variant was retired before a new order |
-| 422 | \`consent_required\` | Terms/privacy acceptance missing or false |
+| 422 | \`consent_required\` / \`provider_currency_unsupported\` | Acceptance missing or provider cannot process the currency |
 | 502 | \`payment_provider_error\` | Provider rejected the request |
 | 503 | \`legal_unavailable\` | Legal state unknown or live policies not ready |
 
@@ -256,6 +262,8 @@ export interface AuthSession {
 export interface CartItem {
   id: string;
   variantId: string;
+  productType: "physical" | "digital" | "booking" | "service";
+  bookingNumber?: string;
   quantity: number;
   productTitle: string;
   variantName: string;
@@ -271,7 +279,7 @@ export interface CartItem {
 export interface Cart {
   cartId: string;
   userId: string | null;
-  currency: string;
+  currency: string | null;
   itemCount: number;
   subtotalInCents: number;
   items: CartItem[];
@@ -280,7 +288,7 @@ export interface Cart {
 export interface CheckoutResult {
   orderNumber: string;
   redirectUrl: string | null;
-  paymentStatus: "session_created" | "not_configured" | "already_settled";
+  paymentStatus: "session_created" | "already_settled";
   provider: "stripe" | "conekta";
   order: OrderSummary | null;
 }

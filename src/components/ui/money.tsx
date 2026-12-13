@@ -17,7 +17,8 @@ import { formatMoney } from "@/lib/money";
 export interface MoneyProps extends Omit<React.HTMLAttributes<HTMLElement>, "children"> {
   /** Amount in integer minor units (cents). Never a float major-unit value. */
   amountInCents: number;
-  currency?: string;
+  /** Required ISO 4217 denomination; omit Money and show unavailable copy if unknown. */
+  currency: string;
   locale?: string;
   /** Element to render; defaults to a `<span>` inside surrounding copy. */
   as?: "span" | "data";
@@ -25,7 +26,7 @@ export interface MoneyProps extends Omit<React.HTMLAttributes<HTMLElement>, "chi
 
 export function Money({
   amountInCents,
-  currency = "USD",
+  currency,
   locale = "en-US",
   as: Element = "span",
   className,

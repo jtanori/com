@@ -25,9 +25,10 @@ import { CartDrawer } from "@/components/cart/CartDrawer";
 import { CookieBanner } from "@/components/consent/cookie-banner";
 import { CookiePreferencesModal } from "@/components/consent/preferences-modal";
 import { getCurrentUser } from "@/modules/auth/service";
-import { getShoppingInfo } from "./shopping-info";
+import { getShoppingInfo, getStorefrontCurrency } from "./shopping-info";
 import { getCategoryPromotions } from "./category-promotions";
 import { createLogger } from "@/infrastructure/logging/logger";
+import type { ShippingPolicy, StoreCurrency } from "@/modules/store-currency/types";
 
 const logger = createLogger("theme");
 
@@ -83,7 +84,9 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
   // header is cosmetic, the page is not. See ADR-043.
   const statusRoute = (await headers()).get("x-status-route") === "1";
 
-  let user = null;
+  let user: Awaited<ReturnType<typeof getCurrentUser>> = null;
+  let storeCurrency: StoreCurrency | null = null;
+  let shippingPolicy: ShippingPolicy | null = null;
   let legalIdentity: ReturnType<typeof resolveLegalIdentity>;
   let statutory: ReturnType<typeof statutoryIdentityState>;
   if (statusRoute) {
@@ -94,9 +97,17 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
     legalIdentity = resolveLegalIdentity(null, {}, "live");
     statutory = { visible: true, unavailable: true, identity: legalIdentity };
   } else {
-    user = await getCurrentUser();
-    legalIdentity = await getLegalIdentity(locale);
-    statutory = statutoryIdentityState(await getLegalBundle(locale));
+    const [currentUser, identity, legalBundle, pricing] = await Promise.all([
+      getCurrentUser(),
+      getLegalIdentity(locale),
+      getLegalBundle(locale),
+      getStorefrontCurrency(),
+    ]);
+    user = currentUser;
+    legalIdentity = identity;
+    statutory = statutoryIdentityState(legalBundle);
+    storeCurrency = pricing.currency;
+    shippingPolicy = pricing.shippingPolicy;
   }
   const categories = statusRoute ? [] : await getCategoryPromotions(locale);
   const checkoutProvider = statusRoute ? null : (await getShoppingInfo(locale)).checkoutProvider;
@@ -128,10 +139,12 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
             defaultDensity={themeSettings.density}
           >
             <CookieConsentProvider>
-              <CartProvider>
-                {/* Untagged cents are not a store currency. Only supply PromoBar
-                    props as a verified currency/policy pair. */}
-                <StoreSlot name="PromoBar" fallback={PromoBar} slotProps={{}} />
+              <CartProvider storeCurrency={storeCurrency} shippingPolicy={shippingPolicy}>
+                <StoreSlot
+                  name="PromoBar"
+                  fallback={PromoBar}
+                  slotProps={{ currency: storeCurrency, shippingPolicy }}
+                />
                 <StoreSlot
                   name="Header"
                   fallback={HeaderFallback}
@@ -163,9 +176,15 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
                 {statutory.visible && (
                   <StatutoryIdentity
                     identity={statutory.unavailable ? statutory.identity : legalIdentity}
-                    label={statutory.unavailable ? tLegal("identityUnavailableTitle") : tLegal("statutoryIdentity")}
+                    label={
+                      statutory.unavailable
+                        ? tLegal("identityUnavailableTitle")
+                        : tLegal("statutoryIdentity")
+                    }
                     pending={tLegal("identityPending")}
-                    unavailableNotice={statutory.unavailable ? tLegal("identityUnavailable") : undefined}
+                    unavailableNotice={
+                      statutory.unavailable ? tLegal("identityUnavailable") : undefined
+                    }
                   />
                 )}
                 <StoreSlot name="CartDrawer" fallback={CartDrawer} slotProps={{}} />

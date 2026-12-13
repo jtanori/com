@@ -9,6 +9,9 @@
  *
  *   npx tsx scripts/migrations/plan.ts --json
  *   npx tsx scripts/migrations/plan.ts --json --applied 7
+ *
+ * CLI only: an omitted --applied count means 0 (fresh-database plan); this
+ * planner does not connect to PostgreSQL. Release preflight reads the live count.
  */
 import fs from "node:fs";
 import path from "node:path";

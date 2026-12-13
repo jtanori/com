@@ -9,7 +9,7 @@ Sources: `modules/booking/{slots,service,state-machine,jobs,email,jitsi}.ts`, `a
   `availability_exceptions(starts_at, ends_at, type, reason)`
 - `booking_configs(variant_id unique, duration_minutes, buffer_minutes, assignee_mode, collaborator_id,
 max_advance_days, min_lead_hours, reschedule_cutoff_hours)`
-- `bookings(booking_number unique, order_id, order_item_id, variant_id, user_id, customer_email/name,
+- `bookings(booking_number unique, cart_item_id nullable unique, order_id, order_item_id, variant_id, user_id, customer_email/name,
 collaborator_id, scheduled_start_at, scheduled_end_at, duration_minutes, status, meeting_provider,
 meeting_room_name, meeting_url, voice_only_url, notes, reminder_24h_sent_at, reminder_1h_sent_at)`
 
@@ -23,12 +23,23 @@ and honours duration/buffer.
 
 - `0021_booking_valid_time_range.sql` is a **contract migration**: it requires a positive scheduled window and prevents half-open time-range overlaps for `pending` / `confirmed` bookings assigned to the same collaborator. Adjacent sessions are allowed; completed/cancelled sessions do not occupy the exclusion range. Its deployment is gated from automatic expand releases because legacy builds do not translate the new database refusal to the booking-conflict response. Deploy compatible application code first, then apply 0021 in the approved maintenance window; do not roll back to a build that cannot translate the named constraint violation.
 - Availability generation is bounded by the exact requested UTC window, including the requested UTC date when revalidating a slot around midnight. Reservation rejects a duration that differs from the variant's configured duration before loading availability, resolves explicit collaborator IDs to their canonical database value, and revalidates explicit and automatic assignments alike.
-- `reserveSlotForCheckout` inserts a `pending` booking holding the slot; a sweep cancels `pending` rows older
-  than 15 minutes (`processExpiredPendingBookings`, called from `/api/jobs/process`).
-- A hold is not confirmation. The current PDP action returns `bookingNumber`,
-  but the picker adds only the SKU to the cart. The checkout reservation guard
-  does not cover an earlier booking hold. Activity at hold/attach and the
-  association with the paid order still need the coordinated #275/#276 changes.
+- `reserveSlotForCheckout` locks the currency profile and checks the variant's denomination
+  before inserting a `pending` hold. This is **not** a stock reservation or an active-variant
+  check. A retired variant may still get a hold (#286).
+- The PDP picker passes `bookingNumber` to `addToCartAction`. `cartService` verifies the
+  authenticated owner, matching variant and unlinked pending hold within 15 minutes. Each
+  booking gets a distinct quantity-one line. Deleting the line clears `cart_item_id`, not the
+  booking. Only a verified rollback **after** hold validation triggers the add-failure
+  compensation path. Do not assume an early rejection or lost response released a slot.
+- For a new order, `orderService.checkout` locks the cart before the booking and rechecks
+  ownership, age, state and line linkage. A hold on another order is ineligible unless that
+  order was cancelled. The order and order-item links commit with the new order.
+- A session or browser return is not confirmation. On payment settlement,
+  `confirmPendingBookingsForOrder` confirms linked pending bookings and saves meeting links
+  in the settlement transaction. Confirmation notices are best-effort after commit.
+- `processExpiredPendingBookings` cancels pending holds older than 15 minutes only when
+  unlinked from an order or linked to a cancelled one. The [sweep](../guides/BACKGROUND-JOBS.md)
+  removes any linked line in the same transaction. It does not resolve unpaid orders.
 - Reminders: `processUpcomingBookingReminders` sweeps confirmed bookings entering the 24h and 1h windows,
   stamped via `reminder_24h_sent_at` / `reminder_1h_sent_at` (idempotent). Bookings created inside the 1h
   window receive only the 1h reminder.
@@ -68,10 +79,10 @@ booking preference; it defaults to true and is not a global store switch.
 
 ## Headless API (ADR-031)
 
-`GET /api/v1/booking/slots` and `POST /api/v1/booking/reserve` expose the same slot engine and
-15-minute pending hold. Reservation requires a Bearer/cookie session and uses the existing
-`reserveSlotForCheckout`; account cancellation/reschedule routes verify booking ownership before
-calling the state machine. No new booking tables or lifecycle rules were added.
+`GET /api/v1/booking/slots` is public. `POST /api/v1/booking/reserve` requires a Bearer or
+cookie session. Attach the number using `POST /api/v1/cart`, then check out as the same
+customer. See the [API example](../guides/HEADLESS-API.md#booking-slots--hold--checkout).
+Account cancellation/reschedule routes verify booking ownership before calling the state machine.
 
 ## Scheduling requirement
 
@@ -81,11 +92,9 @@ See `docs/guides/BACKGROUND-JOBS.md`.
 
 ## Tests
 
-`tests/unit/booking-slots.test.ts` (2), `tests/unit/booking-state-machine.test.ts` (3),
-`tests/unit/jitsi.test.ts` (3), `tests/integration/booking-engine.test.ts` (1),
-`tests/integration/booking-expiry.test.ts` (1), `tests/integration/booking-reminders.test.ts` (1),
-`tests/integration/booking-email.test.ts` (2 — Mailpit delivery for confirm/reschedule/cancel +
-recipient precedence, ISS-103).
+See `tests/unit/{booking-slots,booking-state-machine,jitsi}.test.ts` and
+`tests/integration/{booking-engine,booking-expiry,booking-reminders,booking-email,headless-api}.test.ts`.
+The settlement fixtures exercise local application behavior, not a live payment provider.
 
 ## Admin query windows (ISS-203)
 

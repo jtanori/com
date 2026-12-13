@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { getCurrentUser } from "@/modules/auth/service";
 import { can } from "@/modules/auth/permissions";
+import { getStoreCurrencyProfile } from "@/modules/store-currency/service";
 import { catalogService } from "@/modules/catalog/service";
 import type { PromptLocale } from "@/modules/catalog/marketing-prompts";
 import { productImageUrl } from "@/modules/catalog/image-upload";
@@ -12,9 +13,16 @@ import { ProductEditTabs } from "./product-edit-tabs";
 import { ProductDetailsForm } from "./product-details-form";
 import { PromptsPanel } from "./prompts-panel";
 import { ProductImagesPanel } from "./product-images-panel";
+import { ProductCurrencyNotices } from "./currency-notices";
 import { CategoryPrerequisite } from "../../_category-prerequisite";
 import { loadProductCategoryOptions } from "../../_category-options";
 import { buildEditMarketingPrompts } from "../../_product-prompts";
+import {
+  PRODUCT_DETAILS_LABEL_KEYS,
+  PRODUCT_IMAGE_LABEL_KEYS,
+  PRODUCT_PROMPT_LABEL_KEYS,
+  translateAdminLabels,
+} from "./product-edit-labels";
 
 export const dynamic = "force-dynamic";
 
@@ -42,23 +50,36 @@ export default async function EditProductPage({ params, searchParams }: EditProd
   if (!product) notFound();
 
   const t = await getTranslations({ locale, namespace: "Admin" });
-  const {
-    rows: categoryRows,
-    hasAny,
-    noneAssignable,
-  } = await loadProductCategoryOptions({
-    locale,
-    currentCategory: product.category,
-    currentCategoryId: product.categoryId,
-    inactiveLabel: t("inactive"),
-  });
-
+  const [categoryOptions, currencyProfile] = await Promise.all([
+    loadProductCategoryOptions({
+      locale,
+      currentCategory: product.category,
+      currentCategoryId: product.categoryId,
+      inactiveLabel: t("inactive"),
+    }),
+    getStoreCurrencyProfile(),
+  ]);
+  const { rows: categoryRows, hasAny, noneAssignable } = categoryOptions;
+  const defaultCurrency = currencyProfile?.currency ?? null;
   const promptLocale: PromptLocale = locale === "es-MX" ? "es-MX" : "en";
+  const currencyNoticeProps = {
+    locale,
+    error,
+    isCurrencyConfigured: Boolean(defaultCurrency),
+    canManageCurrency: can(actor.role, "legal:manage"),
+    labels: {
+      profileRequired: t("currencyProfileRequired"),
+      openSettings: t("openCurrencySettings"),
+      contactOwner: t("contactOwnerToConfigureCurrency"),
+      mismatch: t("productCurrencyMismatch"),
+    },
+  };
 
   if (noneAssignable) {
     return (
       <AdminTemplate title={`${t("editProduct")}: ${product.title}`} className="max-w-2xl">
         <CategoryPrerequisite locale={locale} hasAny={hasAny} t={t} />
+        <ProductCurrencyNotices {...currencyNoticeProps} />
       </AdminTemplate>
     );
   }
@@ -98,86 +119,9 @@ export default async function EditProductPage({ params, searchParams }: EditProd
     })),
   };
 
-  const detailsLabels = {
-    save: t("saveProduct"),
-    saving: t("savingProduct"),
-    detailsSection: t("detailsSection"),
-    title: t("productTitle"),
-    slug: t("productSlug"),
-    description: t("productDescription"),
-    productType: t("productType"),
-    category: t("category"),
-    selectCategory: t("selectCategory"),
-    noCategory: t("noCategory"),
-    attributesSection: t("attributesSection"),
-    attributesHint: t("attributesHint"),
-    attrKey: t("attrKey"),
-    attrValue: t("attrValue"),
-    addAttribute: t("addAttribute"),
-    remove: t("remove"),
-    variantsSection: t("variantsSection"),
-    variantsHint: t("variantsHint"),
-    variantName: t("variantName"),
-    sku: t("productSku"),
-    price: t("productPrice"),
-    currency: t("productCurrency"),
-    compareAt: t("compareAtPrice"),
-    weightGrams: t("weightGrams"),
-    dimensions: t("dimensions"),
-    active: t("active"),
-    inactive: t("inactive"),
-    initialStock: t("initialStockLabel"),
-    addVariant: t("addVariant"),
-    optionsSection: t("optionsSection"),
-    optionsHint: t("optionsHint"),
-    optionName: t("optionName"),
-    optionType: t("optionType"),
-    required: t("required"),
-    addValue: t("addValue"),
-    addOption: t("addOption"),
-    valueLabel: t("valueLabel"),
-    valueDelta: t("valueDelta"),
-    typeSelect: t("typeSelect"),
-    typeText: t("typeText"),
-    typeCheckbox: t("typeCheckbox"),
-  };
-
-  const imageLabels = {
-    sectionTitle: t("imagesSectionTitle"),
-    sectionHint: t("imagesSectionHint"),
-    savedBanner: t("imageUploaded"),
-    removedBanner: t("imageRemoved"),
-    cleanupPending: t("imageCleanupPending"),
-    removeFailed: t("imageRemoveFailed"),
-    dropHere: t("imageDropHere"),
-    browse: t("imageBrowse"),
-    limits: t("imageLimits"),
-    altLabel: t("imageAltLabel"),
-    altPlaceholder: t("imageAltPlaceholder"),
-    upload: t("imageUpload"),
-    uploading: t("imageUploading"),
-    remove: t("remove"),
-    removeLabel: t("clearRejections"),
-    retry: t("imageRetry"),
-    emptyTitle: t("noFiles"),
-    emptyHint: t("noFilesHint"),
-    rejectType: t("imageRejectType"),
-    rejectSize: t("imageRejectSize"),
-    rejectCount: t("imageRejectCount"),
-    rejectEmpty: t("imageRejectEmpty"),
-    rejectDuplicate: t("imageRejectDuplicate"),
-    rejectAltLength: t("imageRejectAltLength"),
-    rejectUploadFailed: t("imageRejectUploadFailed"),
-  };
-
-  const promptsLabels = {
-    heading: t("promptsHeading"),
-    description: t("promptsDescription"),
-    copy: t("copyPrompt"),
-    copied: t("copiedPrompt"),
-    download: t("downloadPrompt"),
-    copyHintLabel: t("copyHintLabel"),
-  };
+  const detailsLabels = translateAdminLabels(t, PRODUCT_DETAILS_LABEL_KEYS);
+  const imageLabels = translateAdminLabels(t, PRODUCT_IMAGE_LABEL_KEYS);
+  const promptsLabels = translateAdminLabels(t, PRODUCT_PROMPT_LABEL_KEYS);
 
   return (
     <AdminTemplate
@@ -193,7 +137,8 @@ export default async function EditProductPage({ params, searchParams }: EditProd
           {t("productSaved")}
         </Alert>
       )}
-      {error && (
+      <ProductCurrencyNotices {...currencyNoticeProps} />
+      {error && error !== "currency_unconfigured" && error !== "currency_mismatch" && (
         <Alert tone="danger" live="assertive" data-testid="product-save-error">
           {error === "slug_taken"
             ? t("slugTakenError")
@@ -212,6 +157,7 @@ export default async function EditProductPage({ params, searchParams }: EditProd
               <ProductDetailsForm
                 productId={product.id}
                 locale={locale}
+                defaultCurrency={defaultCurrency}
                 categories={categoryRows}
                 initial={initial}
                 labels={detailsLabels}

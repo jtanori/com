@@ -694,28 +694,28 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
 
 **Atom inventory (v1)**
 
-| Atom                                                              | Variants / notes                                                         |
-| ----------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `Button`                                                          | primary/secondary/outline/ghost/destructive/link; sm/md/lg/icon; loading |
-| `IconButton`                                                      | `aria-label` required; size icon-sm/md/lg                                |
-| `Input`                                                           | text/email/password/number/search; invalid; start/end adornment          |
-| `Textarea`                                                        | rows, invalid, resize                                                    |
-| `Select`                                                          | native select first; custom listbox later                                |
-| `Checkbox` / `Radio` / `Switch`                                   | label association, invalid, disabled                                     |
-| `Label`                                                           | required indicator, `htmlFor`                                            |
-| `Field`                                                           | label + control + hint + error; owns `id`/`aria-describedby`             |
-| `FieldError` / `HelpText`                                         | live region for errors                                                   |
-| `Card`                                                            | surface, padding, interactive/selected                                   |
-| `Badge` / `StatusBadge` / `StockBadge` / `SaleBadge`              | tone + size                                                              |
-| `Alert`                                                           | tone, title, action, dismissible                                         |
-| `Spinner` / `Skeleton`                                            | size, label for screen readers                                           |
-| `Separator` / `AspectRatio` / `VisuallyHidden`                    | utilities                                                                |
-| `Money` / `Price`                                                 | formatted integer minor units; locale + currency                         |
-| `Kbd` / `Avatar` / `Progress`                                     | future-ready                                                             |
-| `Table` primitives                                                | `Table`, `THead`, `TBody`, `TR`, `TH`, `TD`, `Caption`                   |
-| `Dialog` / `Sheet` / `Popover` / `Tooltip` / `Tabs` / `Accordion` | behavior-heavy; adopt a headless primitive (see §10)                     |
-| `EmptyState` / `ErrorState`                                       | icon, title, description, action                                         |
-| `PageHeader`                                                      | title, description, actions, breadcrumbs                                 |
+| Atom                                                              | Variants / notes                                                                             |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `Button`                                                          | primary/secondary/outline/ghost/destructive/link; sm/md/lg/icon; loading                     |
+| `IconButton`                                                      | `aria-label` required; size icon-sm/md/lg                                                    |
+| `Input`                                                           | text/email/password/number/search; invalid; start/end adornment                              |
+| `Textarea`                                                        | rows, invalid, resize                                                                        |
+| `Select`                                                          | native select first; custom listbox later                                                    |
+| `Checkbox` / `Radio` / `Switch`                                   | label association, invalid, disabled                                                         |
+| `Label`                                                           | required indicator, `htmlFor`                                                                |
+| `Field`                                                           | label + control + hint + error; owns `id`/`aria-describedby`                                 |
+| `FieldError` / `HelpText`                                         | live region for errors                                                                       |
+| `Card`                                                            | surface, padding, interactive/selected                                                       |
+| `Badge` / `StatusBadge` / `StockBadge` / `SaleBadge`              | tone + size                                                                                  |
+| `Alert`                                                           | tone, title, action, dismissible                                                             |
+| `Spinner` / `Skeleton`                                            | size, label for screen readers                                                               |
+| `Separator` / `AspectRatio` / `VisuallyHidden`                    | utilities                                                                                    |
+| `Money` / `Price`                                                 | formatted integer minor units; locale + required explicit ISO currency; no currency fallback |
+| `Kbd` / `Avatar` / `Progress`                                     | future-ready                                                                                 |
+| `Table` primitives                                                | `Table`, `THead`, `TBody`, `TR`, `TH`, `TD`, `Caption`                                       |
+| `Dialog` / `Sheet` / `Popover` / `Tooltip` / `Tabs` / `Accordion` | behavior-heavy; adopt a headless primitive (see §10)                                         |
+| `EmptyState` / `ErrorState`                                       | icon, title, description, action                                                             |
+| `PageHeader`                                                      | title, description, actions, breadcrumbs                                                     |
 
 **Implemented inventory (ISS-201).** Every row above that is not behaviour-heavy is built under
 `src/components/ui/` with a manifest entry and unit tests; the catalog is the record. Where the
@@ -729,7 +729,7 @@ implementation makes a decision this section left open, it is recorded here:
 | `Select`                   | Stays native. A custom listbox is behaviour-heavy and waits for the headless-primitive decision.                                                                                                                                                                                                                                                 |
 | `Alert` liveness           | `live="polite"` renders `role="status"`, `live="assertive"` renders `role="alert"`, `live="off"` renders no live region (static content must not be re-announced).                                                                                                                                                                               |
 | `Table` naming             | `caption` or `aria-label`/`aria-labelledby` is required in practice: the primitive reports `data-labelled="false"` when neither is present so a test can catch an unnamed table.                                                                                                                                                                 |
-| `Money` and §4.8           | The formatter lives in `src/lib/money.ts` because an atom may not import `@/modules/*`; `@/modules/pricing/calculator` re-exports it so there is still exactly one implementation.                                                                                                                                                               |
+| `Money` and §4.8           | The formatter lives in `src/lib/money.ts` because an atom may not import `@/modules/*`; `@/modules/pricing/calculator` re-exports it so there is still exactly one implementation. `currency` is required; unknown currency means unavailable-price copy, never a USD fallback.                                                                  |
 | `cn()` and token utilities | `cn()` extends tailwind-merge with the §3.4 value families; stock tailwind-merge does not know `shadow-overlay`, `max-w-prose`, or `h-control-md`, and would emit both sides of a conflict.                                                                                                                                                      |
 | Molecule placement         | `EmptyState`, `ErrorState`, and `PageHeader` are molecules by §2.1, so the manifest records `layer: "molecule"` even though their files are in `ui/`. The layer is metadata, not a directory; molecules and organisms use the existing domain or surface folder that owns the role.                                                              |
 
@@ -755,6 +755,7 @@ implementation makes a decision this section left open, it is recorded here:
 | `Breadcrumbs`                      | trail + current                                                                   |
 | `FileUpload`                       | dropzone + file list + errors — implemented as `ImageDropzone` (§5.4.1, state 10) |
 | `CartEmptyState`                   | empty cart: explanation + continue shopping + browse catalog                      |
+| `CartRecoveryButton`               | clear an incompatible server cart; reset local drawer state only after success    |
 | `DatePicker` / `Combobox`          | future-ready; headless primitive                                                  |
 
 > The built `Field` atom owns label/control/hint/error composition; do not create a separate
@@ -765,23 +766,23 @@ implementation makes a decision this section left open, it is recorded here:
 
 **Definition:** a section with a stable, replaceable contract. May receive server actions as props; must not import route actions/services directly.
 
-| Organism                                      | Notes                                           |
-| --------------------------------------------- | ----------------------------------------------- |
-| `Header`                                      | brand, nav, locale, account, cart; reads no DB  |
-| `Footer`                                      | nav groups, legal identity, policy links        |
-| `PromoBar`                                    | optional currency-aware shipping message       |
-| `ProductCard` / `ProductGrid`                 | catalog presentation; serializable product data |
-| `CartDrawer`                                  | lines, summary, checkout CTA, empty state       |
-| `PdpMediaGallery` / `PdpBuyBox`               | media and purchase controls, separate organisms |
-| `BookingSlotPicker`                           | slot grid + selection + timezone                |
-| `CheckoutForm` / `CheckoutSummary`            | form regions and totals/consent                 |
-| `OrderTimeline`                               | status history                                  |
-| `AdminShell` / `AdminSidebar` / `AdminTopbar` | admin chrome                                    |
-| `AdminDataTable`                              | toolbar + table + empty + pagination            |
-| `LegalEditor` / `ReadinessPanel`              | owner-only compliance UI                        |
-| `CookieBanner` / `PreferencesModal`           | consent                                         |
-| `ContactContent` / `NewsletterSection`              | marketing surfaces                              |
-| `CommandMenu` / `NotificationCenter`          | future-ready                                    |
+| Organism                                      | Notes                                                                               |
+| --------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `Header`                                      | brand, nav, locale, account, cart; reads no DB                                      |
+| `Footer`                                      | nav groups, legal identity, policy links                                            |
+| `PromoBar`                                    | currency-keyed free-shipping message; hidden when currency or policy is unavailable |
+| `ProductCard` / `ProductGrid`                 | catalog presentation; serializable product data                                     |
+| `CartDrawer`                                  | lines, summary, checkout CTA, empty state                                           |
+| `PdpMediaGallery` / `PdpBuyBox`               | media and purchase controls, separate organisms                                     |
+| `BookingSlotPicker`                           | slot grid + selection + timezone; requires the selected variant's explicit currency |
+| `CheckoutForm` / `CheckoutSummary`            | address and SKU recovery, explicit subtotal, consent, blocked submit                 |
+| `OrderTimeline`                               | status history                                                                      |
+| `AdminShell` / `AdminSidebar` / `AdminTopbar` | admin chrome                                                                        |
+| `AdminDataTable`                              | toolbar + table + empty + pagination                                                |
+| `LegalEditor` / `ReadinessPanel`              | owner-only compliance UI                                                            |
+| `CookieBanner` / `PreferencesModal`           | consent                                                                             |
+| `ContactContent` / `NewsletterSection`        | marketing surfaces                                                                  |
+| `CommandMenu` / `NotificationCenter`          | future-ready                                                                        |
 
 `ContactContent` and `NewsletterSection` share `ConsentCheckbox`. Use a complete
 localized string as the `Label`, a separate notice link and `aria-describedby`
@@ -856,6 +857,7 @@ the focused cart link in `action`. Do not rely on a transient toast.
 - Atoms receive strings; they never call `useTranslations`.
 - Molecules/organisms may call `useTranslations`/`getTranslations` when they own a label set; pass `locale` explicitly rather than `useParams` where possible.
 - Money uses integer minor units and a single formatter (`formatMoney`); never floats or ad-hoc `toFixed`.
+- Every monetary render receives an explicit, validated currency from its product/order/profile snapshot. `Money.currency` is required; when a product/slot currency is `null`, omit the monetary component or show localized unavailable-price copy. Never infer USD from locale, an old database default, or a missing prop.
 - Dates/times use `Intl` with the active locale and timezone; never hardcoded month names.
 - No hardcoded English in atoms; domain organisms must use the message catalogs.
 

@@ -27,7 +27,7 @@ describe("future RLS transaction context on isolated application tables", () => 
     fixture = await createDisposableDatabase();
     await fixture.migrateThrough();
     await fixture.client`INSERT INTO users (id, email, role) VALUES (${a}, 'rls-a@example.test', 'customer'), (${b}, 'rls-b@example.test', 'customer')`;
-    await fixture.client`INSERT INTO orders (user_id, order_number, subtotal_in_cents, total_in_cents) VALUES (${a}, 'RLS-A', 1, 1), (${b}, 'RLS-B', 1, 1)`;
+    await fixture.client`INSERT INTO orders (user_id, order_number, currency, subtotal_in_cents, total_in_cents) VALUES (${a}, 'RLS-A', 'USD', 1, 1), (${b}, 'RLS-B', 'USD', 1, 1)`;
     await fixture.client.unsafe(
       `CREATE ROLE "${role}" LOGIN PASSWORD '${rolePassword}' NOSUPERUSER NOBYPASSRLS`,
     );

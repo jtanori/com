@@ -40,7 +40,7 @@ Do not describe them as working code; either implement them or remove them in a 
 `ai-deliverables`, `api` (transport projections/spec), `auth`, `authorization`, `booking`, `cart`,
 `catalog`, `checkout` (headless orchestration), `collaborators`, `compliance` (legal documents), `contact`, `deliverables`, `email`,
 `identity`, `inventory`, `jobs`, `marketing` (newsletter), `orders`, `payments`, `pricing`, `seo`,
-`storage`.
+`storage`, `store-currency` (profile and shipping policies).
 
 Details per domain: `docs/domains/*.md`; map in `DOMAIN-MAP.md`.
 
@@ -49,7 +49,7 @@ Details per domain: `docs/domains/*.md`; map in `DOMAIN-MAP.md`.
 1. **Schema is the source of truth** (`schema.ts`, ADR-029). Migrations are generated with `drizzle-kit` and
    applied by the journaled migrator; hand-written DDL in batch scripts is prohibited.
 2. **Server-authoritative commerce**: cart and checkout go through server actions and PostgreSQL; the client
-   provider mirrors server state, it does not own it.
+   drawer is a display cache, not the source for order lines or a payment amount.
 3. **Row locking for money/stock**: inventory reservations use `SELECT ... FOR UPDATE`; the job queue uses
    `SELECT ... FOR UPDATE SKIP LOCKED`.
 4. **RBAC at the action boundary**: `assertCan` in server actions; `/api/v1` uses
@@ -75,7 +75,11 @@ Details per domain: `docs/domains/*.md`; map in `DOMAIN-MAP.md`.
   [worker](../guides/BACKGROUND-JOBS.md#detached-product-images) coordinate
   through the job row and the existing gallery lock. No new queue backend.
 - AI deliverables: job -> provider adapter or deterministic fallback -> PDF -> MinIO -> presigned URL.
-- Payments: order created `pending_payment` -> provider webhook (HMAC + replay ledger) -> paid/cancelled + stock.
+- Checkout: lock the store profile and cart, verify the attempt snapshot and any booking
+  holds, then price and reserve the order. Persist the bound provider's session before
+  removing unchanged lines. Webhook settlement commits inventory and confirms linked
+  pending bookings. The [expiry sweep](../guides/BACKGROUND-JOBS.md) must not cancel
+  a hold on a payable order. See [payment and retry limits](../domains/payments.md).
 
 ### Storefront browsing data access (ISS-190 / #176)
 

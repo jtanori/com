@@ -1,6 +1,7 @@
 import { DomainError } from "@/infrastructure/errors/domain-error";
 import { eq, and, inArray, ilike, or, sql, type SQL } from "drizzle-orm";
 import { db } from "../../infrastructure/db/client";
+import { lockStoreCurrencyForProductWrite } from "@/modules/store-currency/service";
 import {
   categories,
   products,
@@ -24,6 +25,7 @@ import {
   CategoryInactiveError,
   CategoryNotFoundError,
 } from "./categories";
+import { isVariantCurrencyWriteAllowed } from "./variant-currency";
 
 type CatalogTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -147,8 +149,11 @@ export class CatalogService {
    * Loads the purchase-time customization definitions (ISS-115) for a
    * product, ordered for deterministic validation and rendering.
    */
-  async loadOptionDefinitions(productId: string): Promise<OptionDefinition[]> {
-    const options = await db.query.productOptions.findMany({
+  async loadOptionDefinitions(
+    productId: string,
+    database: typeof db | CatalogTransaction = db,
+  ): Promise<OptionDefinition[]> {
+    const options = await database.query.productOptions.findMany({
       where: (o, { eq }) => eq(o.productId, productId),
       orderBy: (o, { asc }) => [asc(o.sortOrder)],
       with: {
@@ -183,6 +188,15 @@ export class CatalogService {
     input: ReturnType<typeof CreateProductSchema.parse>,
     tx: CatalogTransaction,
   ) {
+    const { currency: storeCurrency } = await lockStoreCurrencyForProductWrite(tx);
+    for (const variant of input.variants) {
+      if (variant.currency !== undefined && variant.currency !== storeCurrency) {
+        throw new DomainError(
+          "currency_mismatch",
+          `Variant currency ${variant.currency} does not match store currency ${storeCurrency}.`,
+        );
+      }
+    }
     try {
       await assertAssignableCategory(input.categoryId, tx);
     } catch (error) {
@@ -215,7 +229,7 @@ export class CatalogService {
           sku: variantInput.sku,
           name: variantInput.name,
           priceInCents: variantInput.priceInCents,
-          currency: variantInput.currency,
+          currency: variantInput.currency ?? storeCurrency,
           options: variantInput.options,
           isActive: variantInput.isActive,
           compareAtPriceInCents: variantInput.compareAtPriceInCents ?? null,
@@ -288,6 +302,8 @@ export class CatalogService {
     const input = UpdateProductSchema.parse(rawInput);
 
     const execute = async (tx: CatalogTransaction) => {
+      const { currency: storeCurrency } = await lockStoreCurrencyForProductWrite(tx);
+
       // Gallery upload/delete use the same per-product advisory lock. Take it
       // before the product row lock so all image writers share one lock order.
       await tx.execute(productGalleryLock(id));
@@ -307,6 +323,46 @@ export class CatalogService {
           throw new DomainError("invalid_category", error.message);
         }
         throw error;
+      }
+
+      // Validate denominations and find omitted variants in one locked snapshot.
+      // Take every variant lock in checkout's UUID order before any form-order writes.
+      const existingRows = await tx
+        .select({
+          id: productVariants.id,
+          currency: productVariants.currency,
+          priceInCents: productVariants.priceInCents,
+          isActive: productVariants.isActive,
+        })
+        .from(productVariants)
+        .where(eq(productVariants.productId, id))
+        .orderBy(productVariants.id)
+        .for("update");
+      const variantById = new Map(existingRows.map((variant) => [variant.id, variant]));
+      for (const variant of input.variants) {
+        const storedVariant = variant.id ? variantById.get(variant.id) : undefined;
+        const targetCurrency = variant.currency ?? storedVariant?.currency ?? storeCurrency;
+        if (
+          !isVariantCurrencyWriteAllowed({
+            storeCurrency,
+            targetCurrency,
+            targetPriceInCents: variant.priceInCents,
+            targetIsActive: variant.isActive,
+            ...(storedVariant
+              ? {
+                  storedVariant: {
+                    currency: storedVariant.currency,
+                    priceInCents: storedVariant.priceInCents,
+                  },
+                }
+              : {}),
+          })
+        ) {
+          throw new DomainError(
+            "currency_mismatch",
+            `Variant currency ${targetCurrency} does not match store currency ${storeCurrency}.`,
+          );
+        }
       }
 
       const [product] = await tx
@@ -329,16 +385,6 @@ export class CatalogService {
 
       if (!product) throw new DomainError("not_found", "Product not found");
 
-      // Reuse the omission read to lock *before* updating in form order.
-      // Checkout takes shared locks in this same UUID order; taking them
-      // one at a time in input order can deadlock a multi-variant purchase.
-      const existingRows = await tx
-        .select({ id: productVariants.id, isActive: productVariants.isActive })
-        .from(productVariants)
-        .where(eq(productVariants.productId, id))
-        .orderBy(productVariants.id)
-        .for("update");
-
       // --- Variants: update existing (by id) or insert new -----------------
       const existingVariantIds = new Set<string>();
       for (const variantInput of input.variants) {
@@ -349,7 +395,10 @@ export class CatalogService {
               name: variantInput.name,
               sku: variantInput.sku,
               priceInCents: variantInput.priceInCents,
-              currency: variantInput.currency,
+              currency:
+                variantInput.currency ??
+                variantById.get(variantInput.id)?.currency ??
+                storeCurrency,
               ...(variantInput.options !== undefined ? { options: variantInput.options } : {}),
               compareAtPriceInCents: variantInput.compareAtPriceInCents ?? null,
               weightGrams: variantInput.weightGrams ?? null,
@@ -371,7 +420,7 @@ export class CatalogService {
               name: variantInput.name,
               sku: variantInput.sku,
               priceInCents: variantInput.priceInCents,
-              currency: variantInput.currency,
+              currency: variantInput.currency ?? storeCurrency,
               compareAtPriceInCents: variantInput.compareAtPriceInCents ?? null,
               weightGrams: variantInput.weightGrams ?? null,
               dimensionsJson: variantInput.dimensionsJson ?? null,

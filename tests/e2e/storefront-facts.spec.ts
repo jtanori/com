@@ -1,22 +1,14 @@
 import type { Page } from "@playwright/test";
-import { eq } from "drizzle-orm";
 import { expect, test as base } from "../helpers/legal-app";
 import { fixtureCategoryId } from "../helpers/catalog-fixtures";
-import { legalContentFixture, legalIdentityFixture } from "../helpers/legal-fixtures";
+import { legalIdentityFixture } from "../helpers/legal-fixtures";
 import { waitForStreamedContent } from "./helpers/streaming";
 import {
   inventoryLevels,
-  legalDocuments,
-  legalSettings,
   products,
   productVariants,
-  users,
+  storeCurrencySettings,
 } from "../../src/infrastructure/db/schema";
-import {
-  publishLegalDocument,
-  saveLegalDraft,
-  saveLegalIdentity,
-} from "../../src/modules/compliance/editor";
 import { readComplianceReport } from "../../src/modules/compliance/repository";
 import en from "../../messages/en.json";
 import es from "../../messages/es-MX.json";
@@ -45,32 +37,8 @@ for (const state of ["disabled", "reviewed", "unknown"] as const) {
     test.beforeAll(async ({ legalApp }) => {
       const db = legalApp.database;
       if (reviewed) {
-        const [user] = await db
-          .insert(users)
-          .values({ email: "owner@merchant.test", role: "owner" })
-          .returning();
-        const owner = { id: user!.id, email: user!.email, role: "owner" as const };
-        await saveLegalIdentity(owner, { expectedRevision: 1, identity: legalIdentityFixture }, db);
-        for (const document of await db.select().from(legalDocuments)) {
-          const draft = await saveLegalDraft(
-            owner,
-            {
-              documentId: document.id,
-              expectedVersion: document.version,
-              content: legalContentFixture(title(document.documentKey, document.locale)),
-            },
-            db,
-          );
-          await publishLegalDocument(
-            owner,
-            { documentId: document.id, expectedVersion: draft.version, reviewed: true },
-            db,
-          );
-        }
-        await db
-          .update(legalSettings)
-          .set({ complianceMode: "live" })
-          .where(eq(legalSettings.id, 1));
+        const [profile] = await db.select().from(storeCurrencySettings);
+        expect(profile?.currencyLockedAt).toBeInstanceOf(Date);
         expect((await readComplianceReport(db)).ready).toBe(true);
       }
       const categoryId = await fixtureCategoryId(db);
@@ -92,7 +60,7 @@ for (const state of ["disabled", "reviewed", "unknown"] as const) {
             name: "Book",
             sku: productType,
             priceInCents: 9999,
-            currency: "USD",
+            currency: reviewed ? "USD" : "MXN",
           })
           .returning();
         await db
@@ -116,10 +84,23 @@ for (const state of ["disabled", "reviewed", "unknown"] as const) {
         const provider = footer.getByTestId("checkout-provider");
         if (reviewed) await expect(provider).toHaveText(/Stripe/);
         else await expect(footer).not.toContainText(/Stripe/);
-        // The legacy threshold has no approved denomination on this branch.
-        expect(await page.locator("body").innerText()).not.toMatch(
-          /Free (?:standard )?shipping|Envío [^\n]{0,24}gratis/i,
-        );
+        // Only the reviewed fixture has a matched pair; the other two start
+        // in MXN and must never advertise the migrated USD-only policy.
+        if (reviewed) {
+          const threshold = new Intl.NumberFormat(locale, {
+            style: "currency",
+            currency: "USD",
+          }).format(100);
+          await expect(page.locator("body")).toContainText(
+            messages.Navigation.promoBar
+              .replace("<threshold></threshold>", threshold)
+              .replace("{currency}", "USD"),
+          );
+        } else {
+          expect(await page.locator("body").innerText()).not.toMatch(
+            /Free (?:standard )?shipping|Envío [^\n]{0,24}gratis/i,
+          );
+        }
         const screens = process.env.THEME_PACKS?.includes("editorial-reference");
         const main = page.locator("main").first();
         const preview = main.getByTestId("faq-preview");

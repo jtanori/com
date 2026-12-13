@@ -8,7 +8,8 @@ SHARED PREAMBLE — read before anything else
    exists is docs/specs/COMPONENT-CATALOG.md (generated from src/components/ui/manifest.ts).
 2. Tokens only: the 64 required semantic colors of §3.3 (light and dark), plus the type,
    space, shape, elevation, motion, layout, geometry and density families. No palette class,
-   no hex, no dark: variant, no themeable style={{}}.
+   no hex, no dark: variant, no themeable style={{}}. Monetary display requires an explicit
+   currency; nullable product prices use unavailable-price behavior rather than a fallback.
 3. Search COMPONENT-CATALOG.md by role and synonym before creating anything. Reuse, extend,
    or state why nothing fits (§4.10). A new component ships with a manifest entry, a test,
    and a regenerated catalog in the same change.

@@ -44,6 +44,7 @@ interface AttributeRow {
 export interface ProductDetailsFormProps {
   productId: string;
   locale: string;
+  defaultCurrency: string | null;
   categories: Array<{ id: string; name: string }>;
   initial: {
     title: string;
@@ -79,6 +80,7 @@ export interface ProductDetailsFormProps {
     sku: string;
     price: string;
     currency: string;
+    currencyNotConfigured: string;
     compareAt: string;
     weightGrams: string;
     dimensions: string;
@@ -101,7 +103,7 @@ export interface ProductDetailsFormProps {
   };
 }
 
-const CURRENCIES = ["USD", "MXN", "EUR", "CAD"];
+const CURRENCIES = ["USD", "MXN"];
 const OPTION_TYPES: Array<OptionRow["type"]> = ["select", "text", "checkbox"];
 
 function numOrEmpty(v: string): number | null {
@@ -134,6 +136,7 @@ function parseDims(v: string): Record<string, number> | null {
 export function ProductDetailsForm({
   productId,
   locale,
+  defaultCurrency,
   categories,
   initial,
   labels,
@@ -239,7 +242,12 @@ export function ProductDetailsForm({
             </Select>
           </Field>
           <Field htmlFor="categoryId" label={labels.category} required>
-            <Select id="categoryId" name="categoryId" defaultValue={initial.categoryId ?? ""} required>
+            <Select
+              id="categoryId"
+              name="categoryId"
+              defaultValue={initial.categoryId ?? ""}
+              required
+            >
               <option value="" disabled>
                 {labels.selectCategory}
               </option>
@@ -364,7 +372,12 @@ export function ProductDetailsForm({
                   )
                 }
               >
-                {CURRENCIES.map((c) => (
+                {!variant.currency && (
+                  <option value="" disabled>
+                    {labels.currencyNotConfigured}
+                  </option>
+                )}
+                {Array.from(new Set([...CURRENCIES, variant.currency].filter(Boolean))).map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>
@@ -446,6 +459,7 @@ export function ProductDetailsForm({
         ))}
         <Button
           type="button"
+          disabled={!defaultCurrency}
           onClick={() =>
             setVariants((prev) => [
               ...prev,
@@ -453,7 +467,7 @@ export function ProductDetailsForm({
                 name: "",
                 sku: "",
                 priceInCents: "",
-                currency: "USD",
+                currency: defaultCurrency ?? "",
                 compareAtPriceInCents: "",
                 weightGrams: "",
                 dimensionsJson: "",

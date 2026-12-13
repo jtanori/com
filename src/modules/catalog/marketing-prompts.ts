@@ -26,8 +26,8 @@ export interface MarketingPromptVariantInput {
   name: string;
   priceInCents: number;
   compareAtPriceInCents?: number | null;
-  /** Optional; defaults to USD when omitted. */
-  currency?: string;
+  /** Explicit denomination from the stored product variant. */
+  currency: string;
 }
 
 export interface MarketingPromptOptionInput {
@@ -70,7 +70,7 @@ const CURRENCY_SYMBOLS: Record<string, string> = {
   CAD: "CA$",
 };
 
-function formatPrice(cents: number, currency = "USD"): string {
+function formatPrice(cents: number, currency: string): string {
   const symbol = CURRENCY_SYMBOLS[currency] ?? `${currency} `;
   return `${symbol}${(cents / 100).toFixed(2)}`;
 }

@@ -16,8 +16,13 @@ test.beforeAll(async () => {
     .returning({ id: categories.id });
   const categoryId =
     createdCategory?.id ??
-    (await db.select({ id: categories.id }).from(categories).where(eq(categories.slug, slug)).limit(1))[0]!
-      .id;
+    (
+      await db
+        .select({ id: categories.id })
+        .from(categories)
+        .where(eq(categories.slug, slug))
+        .limit(1)
+    )[0]!.id;
   const catalog = await db
     .insert(products)
     .values(

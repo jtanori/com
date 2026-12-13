@@ -1,6 +1,7 @@
-import { test as base } from "@playwright/test";
+import { expect, test as base, type Locator, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import { spawn, type ChildProcess } from "node:child_process";
+import { promisify } from "node:util";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import fs from "node:fs";
 import net from "node:net";
@@ -95,7 +96,28 @@ export const test = base.extend<
       try {
         before = await sharedState();
         await fixture.migrateThrough();
+        const captureCheckout = appScenario === "checkout" || appScenario === "locales";
+        const reviewedStore = appScenario === "configured-facts" && !legalSettingsUnavailable;
+        if (captureCheckout || reviewedStore) await fixture.configureCheckout("USD");
         await seedLegalDefaults(fixture.connection);
+        if (reviewedStore) {
+          await promisify(execFile)(
+            process.execPath,
+            [
+              "--conditions=react-server",
+              "--import",
+              "tsx",
+              "tests/helpers/seed-reviewed-storefront.ts",
+            ],
+            {
+              env: {
+                ...process.env,
+                DATABASE_URL: fixture.url,
+                DATABASE_URL_UNPOOLED: fixture.url,
+              },
+            },
+          );
+        }
         if (legalSettingsUnavailable) {
           // Cold-start failure after MX was configured, only inside this test DB.
           await fixture.client`update legal_settings set jurisdiction_packs = '["mx"]'::jsonb`;
@@ -130,6 +152,9 @@ export const test = base.extend<
         server = spawn(
           process.execPath,
           [
+            ...(captureCheckout
+              ? ["--require", path.join(root, "tests/helpers/capture-checkout.cjs")]
+              : []),
             ...(appScenario === "settings-fault"
               ? ["--require", path.join(root, "tests/helpers/reject-settings-invalidation.cjs")]
               : []),
@@ -146,8 +171,11 @@ export const test = base.extend<
             env: {
               ...process.env,
               // Local checkout journeys must never inherit an external payment account.
-              // A non-secret marker only for read-only storefront rendering.
-              STRIPE_SECRET_KEY: appScenario === "configured-facts" ? "render-fixture-only" : "",
+              STRIPE_SECRET_KEY: captureCheckout
+                ? "local-session-only"
+                : appScenario === "configured-facts"
+                  ? "render-fixture-only"
+                  : "",
               CONEKTA_PRIVATE_KEY: "",
               // A consent journey may send notifications, but never to a live provider.
               ...(appScenario === "consent" || appScenario === "locales"
@@ -228,4 +256,26 @@ export const test = base.extend<
   ],
   baseURL: async ({ legalApp }, provide) => provide(legalApp.url),
 });
-export { expect } from "@playwright/test";
+export { expect };
+
+/** Follow the app's actual serialized return URL in capture-checkout.cjs.
+ * This is a local navigation check, NOT evidence of a provider or settlement. */
+export async function submitAndReturn(page: Page, submit: Locator, prefix: string) {
+  const origin = new URL(page.url()).origin;
+  const hosted = "https://checkout.example.test/**";
+  await page.route(
+    hosted,
+    async (route) => {
+      const { pathname, search } = new URL(route.request().url());
+      await route.fulfill({ status: 303, headers: { location: `${origin}${pathname}${search}` } });
+    },
+    { times: 1 },
+  );
+  const [handoff] = await Promise.all([page.waitForRequest(hosted), submit.click()]);
+  const { pathname, search } = new URL(handoff.url());
+  expect(pathname.startsWith(`${prefix}/orders/ORD-`)).toBe(true);
+  expect(search).toBe("?placed=1");
+  await page.waitForURL(`${origin}${pathname}${search}`);
+  await expect(page.locator("main")).toContainText(pathname.split("/").at(-1)!);
+  await expect(page.getByTestId("payment-notice")).toHaveCount(0);
+}

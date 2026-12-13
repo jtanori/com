@@ -95,6 +95,42 @@ describe("Payment Adapters Unit Tests", () => {
     expect(event.amountInCents).toBe(14500);
     expect(event.currency).toBe("MXN");
   });
+
+  it("does not infer absent Stripe amount or currency from a default order denomination", () => {
+    const rawBody = JSON.stringify({
+      id: "evt_stripe_missing_money",
+      type: "payment_intent.succeeded",
+      data: {
+        object: {
+          id: "pi_missing_money",
+          metadata: { orderId: "11111111-1111-1111-1111-111111111111" },
+        },
+      },
+    });
+    const header = StripeAdapter.generateSignatureHeader(rawBody, secret);
+
+    const event = stripe.parseWebhookEvent(rawBody, header, secret);
+    expect(Number.isNaN(event.amountInCents)).toBe(true);
+    expect(event.currency).toBe("");
+  });
+
+  it("does not infer absent Conekta amount or currency from a default order denomination", () => {
+    const rawBody = JSON.stringify({
+      id: "evt_conekta_missing_money",
+      type: "order.paid",
+      data: {
+        object: {
+          id: "ord_missing_money",
+          metadata: { orderId: "22222222-2222-2222-2222-222222222222" },
+        },
+      },
+    });
+    const header = ConektaAdapter.generateSignatureHeader(rawBody, secret);
+
+    const event = conekta.parseWebhookEvent(rawBody, header, secret);
+    expect(Number.isNaN(event.amountInCents)).toBe(true);
+    expect(event.currency).toBe("");
+  });
 });
 
 describe("Conekta webhook secret resolution (ISS-122)", () => {

@@ -8,9 +8,9 @@ before each batch. Keep partial PRs as **Refs #275**, not **Closes #275**.
 ## Current handoff
 
 **Request changes.** The [independent recheck](GH-275-ACCEPTANCE-REVIEW.md#current-acceptance)
-now supports **14/20 locally**. This supersedes the historical checkpoints
-below. The earlier tally dropped to 11 under review. New regressions now
-cover the three failed controls: acknowledgment before deferred settings
+supported **14/20 locally before the currency merge**. This is not a new
+acceptance count for the combined code. The earlier tally dropped to 11 under
+review. Regression tests cover the three failed controls: acknowledgment before deferred settings
 refresh, stable gallery positions and exact locale routing with real legal
 markup. Additional fixes cover inventory lock order, rollback-safe detach,
 verifier output streams, build/start language drift and category pagination.
@@ -20,23 +20,33 @@ verifier output streams, build/start language drift and category pagination.
   profiles](../../reports/gh-275-recheck/fb3e086/GH-275-LOCAL-EVIDENCE.md#appended-2026-12-13t110517316z)
   passed 39/39 on the same runtime code. The rehearsal used local builds
   and a simulated control plane, not a release. [Evidence and limitations](GH-275-ACCEPTANCE-REVIEW.md#recheck-evidence).
-- **Six criteria still fail in whole or in part.** The [adversarial checks](GH-275-ACCEPTANCE-REVIEW.md#six-open-criteria)
+- **Six criteria still need integrated evidence.** The [adversarial checks](GH-275-ACCEPTANCE-REVIEW.md#six-open-criteria)
   are separate from the standard suite. For example, a cart edit, lost payment
-  response and retry produced two orders and two inventory holds.
-- Wait for the final [#276](https://github.com/jtanori/com/issues/276) /
-  [#280 handoff](https://github.com/jtanori/com/pull/280#issuecomment-7661806467)
-  with the revision, ownership, lock order and W3–W6 evidence before overlapping
-  changes. Retest on the [integrated revision](GH-275-ACCEPTANCE-REVIEW.md#what-this-branch-still-owns).
-  Passing checks on separate branches do not establish integration or live provider behavior.
+  response and retry produced two orders and two inventory holds before integration.
+- [#280](https://github.com/jtanori/com/pull/280) merged at `873d4fd`. Reuse its
+  profile, ordered cart locking, server shipping calculation, provider binding and
+  booking linkage. `orderService.checkout` checks line IDs and quantities after
+  locking the profile and cart; `clearCheckoutSnapshot` removes only unchanged
+  lines after session persistence. Do not implement a second pricing path.
+  Retest [W3–W6](GH-275-ACCEPTANCE-REVIEW.md#what-this-branch-still-owns) on one
+  integrated revision. Captured session requests are not live provider evidence.
 
-| Criterion | Follow-up | What to verify |
+### Combined checks: `f7ae3b0` + `873d4fd`
+
+These observations are separate from the standard verifier. The service and API
+checks used synthetic rows in disposable PostgreSQL 16 databases with all 29
+migrations. The payment checks captured the real HTTP serialization and supplied
+local responses, **not** a live gateway, webhook or settlement. Keep the six
+follow-ups open; these examples do not cover every transport, locale and race.
+
+| Criterion | Follow-up | Observed result and next check |
 |---|---|---|
-| HIGH-02 / F02 | [#285](https://github.com/jtanori/com/issues/285) | All [seven cart checks](GH-275-ACCEPTANCE-REVIEW.md#current-cart-checks), including lost replies and reloads. |
-| HIGH-06 | [#286](https://github.com/jtanori/com/issues/286) | Retired variants in cart mutations, merges, booking holds and fresh checkout. |
-| HIGH-04 | [#287](https://github.com/jtanori/com/issues/287) | Storefront promises against checkout capabilities and currency-specific shipping. |
-| R-01 | [#288](https://github.com/jtanori/com/issues/288) | Serialized amounts against saved orders and ambiguous replies. Reuse #280's calculation; do not add fees twice. |
-| R-02 · **TBD** | [#289](https://github.com/jtanori/com/issues/289) | Verify before starting work: rerun the cart-edit and retry race against the final #280 revision. |
-| R-03 · **TBD** | [#290](https://github.com/jtanori/com/issues/290) | Verify before starting work: check that later cart additions and booking links survive payment and confirmation revisits. |
+| HIGH-02 / F02 | [#285](https://github.com/jtanori/com/issues/285) | With stock 4 and 4 in the cart, adding 1 failed as expected for a lowercase UUID. Its uppercase spelling created a second line, total 5. Retest the [seven cart checks](GH-275-ACCEPTANCE-REVIEW.md#current-cart-checks) plus F02.8 (lock helper). |
+| HIGH-06 | [#286](https://github.com/jtanori/com/issues/286) | After retirement, direct add and fresh stock reservation rejected the SKU. Quantity increase and guest merge succeeded. A retired booking still acquired a pending hold; retirement between hold and attach left the rejected hold pending. |
+| HIGH-04 | [#287](https://github.com/jtanori/com/issues/287) | The shell now gets a currency-specific policy. Verify drawer claims against accepted server totals after rejected edits, reloads and lost replies, across both currencies and locales. |
+| R-01 | [#288](https://github.com/jtanori/com/issues/288) | All 12 lost-reply/retry totals matched across order, both requests and payment row (Stripe USD/MXN, Conekta MXN). Malformed JSON, missing ID or mismatched amount/currency yielded 409 in the MXN API checks. JSON `null` yielded 500 for both, retaining one pending order and reservation. |
+| R-02 · **TBD** | [#289](https://github.com/jtanori/com/issues/289) | Editing the cart after the initial API read yielded `409 cart_changed` without a reservation. Two unchanged submissions waiting at the order lookup then contending on inventory/cart produced 200 + 500, one order, one reservation and one session request. Still test lost replies and both transports. |
+| R-03 · **TBD** | [#290](https://github.com/jtanori/com/issues/290) | During both MXN session requests a later SKU survived, but an increase from 1 to 2 left 2 even after repeated cleanup. [The current test](../../tests/integration/cart.test.ts) requires 2; R-03.1 expects 1. `ClearCartOnMount` still clears the drawer on `placed=1`; verify revisits separately. |
 
 ## Historical checkpoints
 

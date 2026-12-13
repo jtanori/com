@@ -1,28 +1,55 @@
 "use client";
 
-import {
-  useActionState,
-  useEffect,
-  useRef,
-  useState,
-  type ChangeEvent,
-  type ReactNode,
-} from "react";
+import { useActionState, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useTranslations } from "next-intl";
 import type { CheckoutFieldError } from "@/app/actions/commerce";
-import { Link } from "@/i18n/navigation";
+import Link from "next/link";
+import { localePath } from "@/i18n/paths";
 import { Alert } from "@/components/ui/alert";
 import { Card } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { LegalConsent } from "@/components/consent/legal-consent";
+import { Money } from "@/components/ui/money";
 
-interface CheckoutFormProps {
-  action: (previous: CheckoutFieldError | null, data: FormData) => Promise<CheckoutFieldError>;
-  /** Legal consent, authoritative subtotal and submit button belong to the route. */
-  children: ReactNode;
+export interface CheckoutFormLabels {
+  contact: string;
+  email: string;
+  shipping: string;
+  fullName: string;
+  addressLine1: string;
+  city: string;
+  state: string;
+  postalCode: string;
+  country: string;
+  acceptTerms: string;
+  acceptPrivacy: string;
+  readTerms: string;
+  readPrivacy: string;
+  orderSubtotal: string;
+  placeOrder: string;
 }
 
-export function CheckoutForm({ action, children }: CheckoutFormProps) {
+export interface CheckoutFormProps {
+  action: (previous: CheckoutFieldError | null, data: FormData) => Promise<CheckoutFieldError>;
+  locale: string;
+  labels: CheckoutFormLabels;
+  demoNotice?: string;
+  subtotalInCents: number;
+  currency: string;
+  checkoutBlocked: boolean;
+}
+
+export function CheckoutForm({
+  action,
+  locale,
+  labels,
+  demoNotice,
+  subtotalInCents,
+  currency,
+  checkoutBlocked,
+}: CheckoutFormProps) {
   const t = useTranslations("Checkout");
   const [result, submit, pending] = useActionState(action, null);
   const country = useRef<HTMLInputElement>(null);
@@ -68,34 +95,46 @@ export function CheckoutForm({ action, children }: CheckoutFormProps) {
       <form action={submit} aria-busy={pending}>
         <fieldset disabled={pending} aria-label={t("title")} className="min-w-0 space-y-6">
           <div className="space-y-4">
-            <h2 className="border-b border-border-subtle pb-2 text-lg font-bold">{t("contact")}</h2>
-            <Field label={t("email")} required>
+            <h2 className="border-b border-border-subtle pb-2 text-lg font-bold">
+              {labels.contact}
+            </h2>
+            <Field htmlFor="checkout-email" label={labels.email} required>
               <Input type="email" autoComplete="email" {...bind("email")} />
             </Field>
           </div>
           <div className="space-y-4">
             <h2 className="border-b border-border-subtle pb-2 text-lg font-bold">
-              {t("shipping")}
+              {labels.shipping}
             </h2>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <Field label={t("fullName")} className="md:col-span-2" required>
+              <Field
+                htmlFor="checkout-full-name"
+                label={labels.fullName}
+                className="md:col-span-2"
+                required
+              >
                 <Input autoComplete="shipping name" {...bind("fullName")} />
               </Field>
-              <Field label={t("addressLine1")} className="md:col-span-2" required>
+              <Field
+                htmlFor="checkout-address-line1"
+                label={labels.addressLine1}
+                className="md:col-span-2"
+                required
+              >
                 <Input autoComplete="shipping address-line1" {...bind("line1")} />
               </Field>
-              <Field label={t("city")} required>
+              <Field htmlFor="checkout-city" label={labels.city} required>
                 <Input autoComplete="shipping address-level2" {...bind("city")} />
               </Field>
-              <Field label={t("state")} required>
+              <Field htmlFor="checkout-state" label={labels.state} required>
                 <Input autoComplete="shipping address-level1" {...bind("state")} />
               </Field>
-              <Field label={t("postalCode")} required>
+              <Field htmlFor="checkout-postal-code" label={labels.postalCode} required>
                 <Input autoComplete="shipping postal-code" {...bind("postalCode")} />
               </Field>
               <Field
-                htmlFor="country"
-                label={t("country")}
+                htmlFor="checkout-country"
+                label={labels.country}
                 hint={t("countryHint")}
                 error={invalid ? t("countryInvalid") : undefined}
                 required
@@ -121,7 +160,11 @@ export function CheckoutForm({ action, children }: CheckoutFormProps) {
               tone="danger"
               live="assertive"
               action={
-                <Link ref={review} href="/cart" className="font-semibold underline">
+                <Link
+                  ref={review}
+                  href={localePath(locale, "/cart")}
+                  className="font-semibold underline"
+                >
                   {t("reviewCart")}
                 </Link>
               }
@@ -129,7 +172,31 @@ export function CheckoutForm({ action, children }: CheckoutFormProps) {
               {t("variantInactive", { sku: result.sku })}
             </Alert>
           )}
-          {children}
+          <LegalConsent
+            locale={locale}
+            termsLabel={labels.acceptTerms}
+            privacyLabel={labels.acceptPrivacy}
+            termsLinkLabel={labels.readTerms}
+            privacyLinkLabel={labels.readPrivacy}
+            demoNotice={demoNotice}
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-4 border-t border-border-subtle pt-6">
+            <div>
+              <div className="text-sm text-fg-muted">{labels.orderSubtotal}</div>
+              <div className="text-2xl font-extrabold text-fg-default">
+                <Money
+                  as="data"
+                  amountInCents={subtotalInCents}
+                  currency={currency}
+                  locale={locale}
+                />
+              </div>
+            </div>
+            <Button type="submit" variant="primary" size="lg" disabled={checkoutBlocked}>
+              {labels.placeOrder}
+            </Button>
+          </div>
         </fieldset>
       </form>
     </Card>

@@ -290,7 +290,7 @@ actor's email/name or customer/order data; the only actor-derived shell display
 is the role label. Page data stays in route-owned children. Each page owns its
 authorization again before data access.
 
-All 24 admin screen pages use `AdminTemplate`, in the order `page-header` →
+Admin screen pages, including the owner-only [currency settings](PAGES_SPEC.md#42-shared-admin--collaborator-portal-localeadmin), use `AdminTemplate`, in the order `page-header` →
 optional `toolbar` → `content`; `/admin/bookings` is a redirect-only alias, not
 a screen. Create forms and the first-run wizard use the same template while
 keeping their route-specific fields and workflow content. No page redeclares

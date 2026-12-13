@@ -4,6 +4,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/modules/auth/service";
 import { can } from "@/modules/auth/permissions";
+import { getStoreCurrencyProfile } from "@/modules/store-currency/service";
 import { categoryName, listCategoryChoices } from "@/modules/catalog/categories";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
@@ -26,7 +27,11 @@ export default async function NewProductPage({ params, searchParams }: NewProduc
   const { error, success } = await searchParams;
   const user = await getCurrentUser();
   if (!user || !can(user.role, "catalog:manage")) redirect(localePath(locale, "/login"));
-  const { assignable: categoryRows, hasAny } = await listCategoryChoices();
+  const [{ assignable: categoryRows, hasAny }, currencyProfile] = await Promise.all([
+    listCategoryChoices(),
+    getStoreCurrencyProfile(),
+  ]);
+  const defaultCurrency = currencyProfile?.currency ?? "";
   const t = await getTranslations({ locale, namespace: "Admin" });
 
   if (categoryRows.length === 0) {
@@ -38,6 +43,21 @@ export default async function NewProductPage({ params, searchParams }: NewProduc
           testId="category-prerequisite-cta"
           t={t}
         />
+        {!defaultCurrency && (
+          <Alert tone="warning" className="mt-4" data-testid="product-currency-unconfigured">
+            <p>{t("currencyProfileRequired")}</p>
+            {can(user.role, "legal:manage") ? (
+              <a
+                className="mt-2 inline-block font-semibold underline"
+                href={localePath(locale, "/admin/settings/currency")}
+              >
+                {t("openCurrencySettings")}
+              </a>
+            ) : (
+              <p className="mt-2 text-sm">{t("contactOwnerToConfigureCurrency")}</p>
+            )}
+          </Alert>
+        )}
       </AdminTemplate>
     );
   }
@@ -65,6 +85,26 @@ export default async function NewProductPage({ params, searchParams }: NewProduc
       {error === "invalid_category" && (
         <Alert tone="danger" live="assertive" className="mt-4">
           {t("invalidCategory")}
+        </Alert>
+      )}
+      {(error === "currency_unconfigured" || !defaultCurrency) && (
+        <Alert tone="warning" className="mt-4" data-testid="product-currency-unconfigured">
+          <p>{t("currencyProfileRequired")}</p>
+          {can(user.role, "legal:manage") ? (
+            <a
+              className="mt-2 inline-block font-semibold underline"
+              href={localePath(locale, "/admin/settings/currency")}
+            >
+              {t("openCurrencySettings")}
+            </a>
+          ) : (
+            <p className="mt-2 text-sm">{t("contactOwnerToConfigureCurrency")}</p>
+          )}
+        </Alert>
+      )}
+      {error === "currency_mismatch" && (
+        <Alert tone="danger" live="assertive" className="mt-4">
+          {t("productCurrencyMismatch")}
         </Alert>
       )}
 
@@ -149,7 +189,13 @@ export default async function NewProductPage({ params, searchParams }: NewProduc
             />
           </Field>
           <Field htmlFor="productCurrency" label={t("productCurrency")}>
-            <Select id="productCurrency" name="productCurrency">
+            <Select
+              id="productCurrency"
+              name="productCurrency"
+              required
+              defaultValue={defaultCurrency}
+              disabled={!defaultCurrency}
+            >
               <option value="USD">USD</option>
               <option value="MXN">MXN</option>
             </Select>

@@ -1094,3 +1094,12 @@ another DELETE. `admin-settings-concurrency.spec.ts` exercises an actual
 deferred Next failure. `product-image-identity.spec.ts` separates a failed
 SQL commit from failed post-commit cleanup acknowledgement in both languages.
 See the [handoff](SHARED-STOREFRONT-HANDOFF.md) for verification status.
+
+## 32. Currency and checkout integration (#275 / #280)
+
+The generated [catalog](../specs/COMPONENT-CATALOG.md) has one `CheckoutForm`:
+country and retired-SKU recovery share the currency-aware subtotal, legal controls
+and blocked submit state. `CartDrawerItems` reuses `CartEmptyState` and `Money`;
+`CartRecoveryButton` clears local state only after a successful server clear.
+The currency page's dated raw-element exception covers two hidden action fields,
+not its interactive controls. These checks do not establish server/drawer parity.
