@@ -5,6 +5,11 @@ import { cartService } from "@/modules/cart/service";
 import { DomainError } from "@/infrastructure/errors/domain-error";
 import { StoreCurrencySchema } from "@/modules/store-currency/types";
 import { getCheckoutPageReadiness } from "@/modules/checkout/page-state";
+import {
+  CHECKOUT_DOMAIN_ERROR_CODES,
+  CHECKOUT_DOMAIN_ERROR_TRANSLATION_KEYS,
+  type CheckoutDomainErrorCode,
+} from "@/modules/checkout/page-errors";
 import { checkoutAction } from "@/app/actions/commerce";
 import {
   CHECKOUT_FAILURE_TRANSLATION_KEYS,
@@ -25,17 +30,6 @@ const PAYMENT_ERROR_CODES: readonly CheckoutPaymentErrorCode[] = [
   "payment_failed",
   "payment_pending",
 ];
-
-const CHECKOUT_DOMAIN_ERROR_CODES = [
-  "currency_unconfigured",
-  "currency_mismatch",
-  "shipping_unconfigured",
-  "provider_currency_unsupported",
-  "booking_conflict",
-  "cart_changed",
-] as const;
-
-type CheckoutDomainErrorCode = (typeof CHECKOUT_DOMAIN_ERROR_CODES)[number];
 
 interface CheckoutPageProps {
   searchParams: Promise<{ payment?: string; consent?: string; error?: string }>;
@@ -152,17 +146,7 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
           data-testid="checkout-domain-error"
           data-code={checkoutError}
         >
-          {t(
-            checkoutError === "currency_unconfigured"
-              ? "currencyProfileRequired"
-              : checkoutError === "currency_mismatch"
-                ? "currencyMismatch"
-                : checkoutError === "shipping_unconfigured"
-                  ? "shippingUnavailable"
-                  : checkoutError === "cart_changed"
-                    ? "cartChanged"
-                    : "providerCurrencyUnsupported",
-          )}
+          {t(CHECKOUT_DOMAIN_ERROR_TRANSLATION_KEYS[checkoutError])}
         </Alert>
       )}
       {!checkoutError && !canReuseExistingOrder && !shippingPolicy && (
