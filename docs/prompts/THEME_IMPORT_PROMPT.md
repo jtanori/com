@@ -130,6 +130,11 @@ the themed E2E gate. Report `Implemented (unverified)` until that run is linked;
 the strength of skipped stages alone.
 ```
 
+## Catalog navigation
+
+Bind category tiles and footer promotions to the active categories passed by the route. Check the
+empty, all-ineligible and populated catalog journeys in `tests/e2e/catalog-promotions.spec.ts`.
+
 ## Admin feature components
 
 Reuse `SettingsForm` for admin configuration. Preserve changed-field submission,

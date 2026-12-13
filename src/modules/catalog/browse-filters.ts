@@ -101,7 +101,9 @@ export function parseCatalogFilters(searchParams: CatalogSearchParams | undefine
   const params = searchParams ?? {};
 
   const q = clampLength(lastScalar(params.q), SEARCH_QUERY_MAX_LENGTH);
-  const category = clampLength(lastScalar(params.category), 255);
+  // PostgreSQL varchar(255) counts characters, not UTF-16 code units. Do
+  // not split an astral character in a valid promoted category slug.
+  const category = Array.from(lastScalar(params.category)).slice(0, 255).join("");
   const productType = normalizeProductType(params.type);
   const inStock = normalizeInStock(params.inStock);
   const sort = normalizeSort(params.sort);
@@ -168,4 +170,9 @@ export function catalogPageHref(
 /** The unfiltered canonical catalog path (used by the clear-filters action). */
 export function catalogResetHref(locale: string): string {
   return `/${locale}/catalog`;
+}
+
+/** A merchant slug is a query value, never a fragment of the URL. */
+export function catalogCategoryHref(locale: string, slug: string): string {
+  return `${catalogResetHref(locale)}?${new URLSearchParams({ category: slug })}`;
 }

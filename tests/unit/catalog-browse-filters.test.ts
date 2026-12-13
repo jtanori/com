@@ -6,6 +6,7 @@ import {
   CATALOG_TYPES,
   SEARCH_QUERY_MAX_LENGTH,
   STOREFRONT_PAGE_SIZE,
+  catalogCategoryHref,
   catalogPageHref,
   catalogResetHref,
   hasActiveCatalogFilters,
@@ -31,6 +32,15 @@ describe("catalog filter parsing (ISS-190 SR-AC-04/05)", () => {
     });
     expect(hasActiveCatalogFilters(filters)).toBe(false);
     expect(STOREFRONT_PAGE_SIZE).toBe(24);
+  });
+
+  it("round-trips one merchant category query value including reserved characters and Unicode", () => {
+    for (const slug of ["libros+arte&q=wrong#intro", "📚".repeat(255)]) {
+      const url = new URL(catalogCategoryHref("es-MX", slug), "https://example.test");
+      expect(url.pathname).toBe("/es-MX/catalog");
+      expect([...url.searchParams]).toEqual([["category", slug]]);
+      expect(parseCatalogFilters(Object.fromEntries(url.searchParams)).category).toBe(slug);
+    }
   });
 
   it("normalizes and trims the scalar filters", () => {

@@ -9,6 +9,7 @@
  * | Call                  | Statements                                   |
  * | --------------------- | -------------------------------------------- |
  * | `loadCatalogPage`     | 2 (count + rows), + 1 for the category list  |
+ * | `loadStorefrontCategories` | 1 (eligible categories and product existence) |
  * | `loadFeaturedProducts`| 1 (relational read: products + variants + inventory) |
  *
  * Display variant (decision 5): the first variant ordered by
@@ -21,7 +22,7 @@
  * loads a row it does not render, and `totalCount` is the database's count, not
  * an array length.
  */
-import { and, asc, desc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, exists, ilike, or, sql, type SQL } from "drizzle-orm";
 import { db as defaultDb, type Database } from "@/infrastructure/db/client";
 import { categories, inventoryLevels, products, productVariants } from "@/infrastructure/db/schema";
 import type { CurrencyCode } from "@/modules/pricing/types";
@@ -49,13 +50,58 @@ export interface CatalogRow {
 export interface CatalogPageResult {
   rows: CatalogRow[];
   totalCount: number;
-  /** Every category, deterministically ordered, for the filter select. */
-  categories: Array<{ id: string; slug: string; name: string }>;
+  /** Active categories with a usable destination, in stable display order. */
+  categories: StorefrontCategory[];
   hasActiveFilters: boolean;
 }
 
 export interface CatalogPageQuery extends CatalogFilters {
   pageSize?: number;
+}
+
+// String.trim() WhiteSpace + LineTerminator. PostgreSQL's default btrim
+// removes only ASCII spaces; regex character classes depend on the DB locale.
+const trimCharacters =
+  "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007" +
+  "\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
+const featureableProduct = and(
+  eq(products.isArchived, false),
+  sql`btrim(${products.title}, ${trimCharacters}) <> ''`,
+);
+
+// Keep this in the LEFT JOIN, not the global WHERE: losing a category
+// removes a navigation target, not the products that happened to use it.
+const activeCategoryJoin = and(
+  eq(categories.id, products.categoryId),
+  eq(categories.isActive, true),
+);
+
+export type StorefrontCategory = Pick<typeof categories.$inferSelect, "id" | "slug" | "name">;
+
+/** Match the destination before taking a window. Do not derive categories
+ * from the eight featured rows: a valid category may only have older titles. */
+export async function loadStorefrontCategories(
+  limit?: number,
+  db: Database = defaultDb,
+): Promise<StorefrontCategory[]> {
+  const matches = db
+    .select({ one: sql`1` })
+    .from(products)
+    .where(and(eq(products.categoryId, categories.id), featureableProduct));
+  const query = db
+    .select({ id: categories.id, slug: categories.slug, name: categories.name })
+    .from(categories)
+    .where(
+      and(
+        eq(categories.isActive, true),
+        sql`btrim(${categories.name}, ${trimCharacters}) <> ''`,
+        // The GET filter trims the slug. Never link to a different category.
+        sql`${categories.slug} <> '' and ${categories.slug} = btrim(${categories.slug}, ${trimCharacters})`,
+        exists(matches),
+      ),
+    )
+    .orderBy(asc(categories.sortOrder), asc(categories.name), asc(categories.id));
+  return limit === undefined ? query : query.limit(limit);
 }
 
 /**
@@ -123,7 +169,7 @@ async function countCatalogProducts(db: Database, filters: CatalogFilters): Prom
     const [row] = await db
       .select({ count: sql<number>`count(*)::int` })
       .from(products)
-      .leftJoin(categories, eq(categories.id, products.categoryId))
+      .leftJoin(categories, activeCategoryJoin)
       .leftJoinLateral(displayVariant, sql`true`)
       .where(and(...conditions, sql`coalesce(${displayVariant.availableStock}, 0) > 0`));
     return Number(row?.count ?? 0);
@@ -132,7 +178,7 @@ async function countCatalogProducts(db: Database, filters: CatalogFilters): Prom
   const [row] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(products)
-    .leftJoin(categories, eq(categories.id, products.categoryId))
+    .leftJoin(categories, activeCategoryJoin)
     .where(and(...conditions));
   return Number(row?.count ?? 0);
 }
@@ -170,10 +216,7 @@ export async function loadCatalogPage(
 
   const [totalCount, categoryRows] = await Promise.all([
     countCatalogProducts(db, filters),
-    db
-      .select({ id: categories.id, slug: categories.slug, name: categories.name })
-      .from(categories)
-      .orderBy(asc(categories.sortOrder), asc(categories.name)),
+    loadStorefrontCategories(undefined, db),
   ]);
 
   // Out-of-range pages still render their honest total; skip the row query
@@ -210,7 +253,7 @@ export async function loadCatalogPage(
     ? db
         .select({ id: products.id })
         .from(products)
-        .leftJoin(categories, eq(categories.id, products.categoryId))
+        .leftJoin(categories, activeCategoryJoin)
         .leftJoinLateral(displayVariant, sql`true`)
         .where(conditions)
         .orderBy(...ordering)
@@ -220,7 +263,7 @@ export async function loadCatalogPage(
     : db
         .select({ id: products.id })
         .from(products)
-        .leftJoin(categories, eq(categories.id, products.categoryId))
+        .leftJoin(categories, activeCategoryJoin)
         .where(conditions)
         .orderBy(...ordering)
         .limit(pageSize)
@@ -244,7 +287,7 @@ export async function loadCatalogPage(
     // non-preserving side of the join, so the page order is restored explicitly.
     .from(pageIds)
     .innerJoin(products, eq(products.id, pageIds.id))
-    .leftJoin(categories, eq(categories.id, products.categoryId))
+    .leftJoin(categories, activeCategoryJoin)
     .leftJoinLateral(displayVariant, sql`true`)
     .orderBy(...orderFor(filters.sort, displayVariant));
 
@@ -292,7 +335,7 @@ export async function loadFeaturedProducts(
   db: Database = defaultDb,
 ): Promise<FeaturedProduct[]> {
   const rows = await db.query.products.findMany({
-    where: eq(products.isArchived, false),
+    where: featureableProduct,
     orderBy: [desc(products.createdAt), desc(products.id)],
     limit,
     with: {

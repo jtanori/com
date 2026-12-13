@@ -1,4 +1,5 @@
 import React from "react";
+import { FeaturedCategories } from "@/components/sections/featured-categories";
 import type { CommerceScreensPack } from "../../screen-registry";
 import type { LandingScreenProps, CatalogScreenProps } from "../../screen-contracts";
 
@@ -21,7 +22,9 @@ const EditorialLandingScreen = (props: LandingScreenProps) => {
             )
           )
         )
-      )
+      ),
+    props.featuredProducts?.length ? props.catalogLink : props.featuredEmpty,
+    React.createElement(FeaturedCategories, { locale: props.locale, categories: props.categories })
   );
 };
 

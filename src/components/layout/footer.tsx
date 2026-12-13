@@ -3,13 +3,18 @@
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useParams } from "next/navigation";
+import { catalogCategoryHref } from "@/modules/catalog/browse-filters";
+import type { FooterSlotProps } from "@/themes/slot-contracts";
 import type { LegalIdentity } from "@/modules/compliance/types";
 import { brandConfig } from "@/config/brand";
 import { navigationConfig } from "@/config/navigation";
 import { storePolicy } from "@/config/policy";
 import { useCookieConsent } from "@/providers/cookie-consent-provider";
 
-export function Footer({ legalIdentity }: { legalIdentity: LegalIdentity }) {
+export function Footer({
+  legalIdentity,
+  categories = [],
+}: { legalIdentity: LegalIdentity } & Pick<FooterSlotProps, "categories">) {
   const t = useTranslations("Navigation");
   const params = useParams();
   const locale = (params?.locale as string) || "en";
@@ -17,8 +22,6 @@ export function Footer({ legalIdentity }: { legalIdentity: LegalIdentity }) {
   // Literal keys keep the i18n scanner exhaustive (no dynamic key lookups).
   const footerLinkLabels: Record<string, string> = {
     "footerLinks.allProducts": t("footerLinks.allProducts"),
-    "footerLinks.apparel": t("footerLinks.apparel"),
-    "footerLinks.digitalGoods": t("footerLinks.digitalGoods"),
     "footerLinks.myAccount": t("footerLinks.myAccount"),
     "footerLinks.shoppingCart": t("footerLinks.shoppingCart"),
     "footerLinks.aboutUs": t("footerLinks.aboutUs"),
@@ -62,8 +65,21 @@ export function Footer({ legalIdentity }: { legalIdentity: LegalIdentity }) {
             <ul className="mt-4 space-y-3">
               {navigationConfig.footerShopLinks.map((link) => (
                 <li key={link.href}>
-                  <Link href={`/${locale}${link.href}`} className="text-sm text-fg-muted hover:text-fg-default">
+                  <Link
+                    href={`/${locale}${link.href}`}
+                    className="text-sm text-fg-muted hover:text-fg-default"
+                  >
                     {footerLinkLabels[link.labelKey] ?? link.label}
+                  </Link>
+                </li>
+              ))}
+              {categories.slice(0, 2).map((category) => (
+                <li key={category.id}>
+                  <Link
+                    href={catalogCategoryHref(locale, category.slug)}
+                    className="break-words text-sm text-fg-muted hover:text-fg-default"
+                  >
+                    {category.name}
                   </Link>
                 </li>
               ))}
@@ -76,7 +92,10 @@ export function Footer({ legalIdentity }: { legalIdentity: LegalIdentity }) {
             <ul className="mt-4 space-y-3">
               {navigationConfig.footerCompanyLinks.map((link) => (
                 <li key={link.href}>
-                  <Link href={`/${locale}${link.href}`} className="text-sm text-fg-muted hover:text-fg-default">
+                  <Link
+                    href={`/${locale}${link.href}`}
+                    className="text-sm text-fg-muted hover:text-fg-default"
+                  >
                     {footerLinkLabels[link.labelKey] ?? link.label}
                   </Link>
                 </li>
@@ -90,7 +109,10 @@ export function Footer({ legalIdentity }: { legalIdentity: LegalIdentity }) {
             <ul className="mt-4 space-y-3">
               {navigationConfig.footerLegalLinks.map((link) => (
                 <li key={link.href}>
-                  <Link href={`/${locale}${link.href}`} className="text-sm text-fg-muted hover:text-fg-default">
+                  <Link
+                    href={`/${locale}${link.href}`}
+                    className="text-sm text-fg-muted hover:text-fg-default"
+                  >
                     {footerLinkLabels[link.labelKey] ?? link.label}
                   </Link>
                 </li>

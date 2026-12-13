@@ -124,6 +124,11 @@ route guard resolves before the page-local loading boundary; segment loading
 must not wrap denial. Preserve existing redirect destinations (inventory: login;
 other capability denials: admin), data queries, scoped pagination and frozen props.
 
+## Catalog navigation
+
+Forward the route-owned `catalogLink` and `featuredEmpty` to `LandingScreen`. Keep category
+selection in the server loader and verify localized links through to actual results.
+
 ## Admin feature components
 
 Reuse `SettingsForm` for admin configuration. Preserve changed-field submission,

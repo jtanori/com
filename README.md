@@ -109,6 +109,12 @@ Seeded baseline catalog:
 - **Physical Product**: `Minimalist Wool Hoodie` (`/en/products/minimalist-wool-hoodie`)
 - **Booking Product**: `1-on-1 Architecture Consultation` (`/en/products/1-on-1-architecture-consultation`)
 
+The seed is optional for merchandising. Admin create, edit, API and import require a
+nonblank title (1–255 after trimming). The home page skips legacy blank titles before
+selecting its newest eight. Category links use active catalog data with at least one
+named, non-archived product, not starter slugs. Deactivating a category does not
+archive its products. See [storefront eligibility](docs/domains/catalog-inventory.md#titles-and-storefront-eligibility).
+
 ### 4. Start Development Server
 
 ```bash

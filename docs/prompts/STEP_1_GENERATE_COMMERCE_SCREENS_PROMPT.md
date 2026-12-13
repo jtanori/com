@@ -56,7 +56,7 @@ STRUCTURE
                                  ship the colors, wrap it in a `ThemePack` and follow
                                  THEME_IMPORT_PROMPT.md (bundled in activate.ts) alongside the
                                  screens pack; otherwise the screens render with the active theme's tokens
-  screens/LandingScreen.tsx      LandingScreenProps: locale, heroBadge?, featuredProducts?, categories?
+  screens/LandingScreen.tsx      LandingScreenProps: locale, heroBadge?, featuredProducts?, categories?, catalogLink?, featuredEmpty?
   screens/CatalogScreen.tsx      CatalogScreenProps: locale, products, searchQuery?, selectedCategory?, totalCount
   screens/ProductDetailScreen.tsx ProductDetailScreenProps: locale, product (id, slug, title, description,
                                  priceInCents, currency, productType?, variants?, images?)
@@ -141,6 +141,11 @@ nothing imports is not typechecked at all. So: annotate the export, and add the 
 `BUNDLED_SCREEN_PACKS` (STEP_2) or a test import before claiming the check passed. Paste both results.
 Then hand off to STEP_2 for wiring. Do not claim success without them.
 ```
+
+## Catalog navigation
+
+A replacement `LandingScreen` keeps the supplied `catalogLink` or `featuredEmpty` and uses
+only the supplied categories. Do not treat the featured list as the entire store.
 
 ## Admin feature components
 

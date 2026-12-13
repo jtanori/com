@@ -105,6 +105,8 @@ if [ -f .env.local ]; then
     fi
   else
     pass "storefront + API mode (HEADLESS_STOREFRONT_ONLY is not true)"
+    # Merchandising is optional. An empty catalog is not a setup failure.
+    echo "  Category links use active catalog data; no demo seed or category slug is required."
   fi
 fi
 

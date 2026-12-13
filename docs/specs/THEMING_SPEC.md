@@ -307,6 +307,11 @@ Current wiring: `HeroSection`, `FeaturedGrid`, `FeaturedCategories`, `TrustStrip
 that inventory (usage or an explicit `@slot-reserved` annotation). `SlotPropsMap` is keyed by
 `StorefrontSlotName`.
 
+`FeaturedCategories` and `Footer` receive optional `categories` (public ID, slug and merchant
+name). Render only supplied categories using `catalogCategoryHref(locale, slug)`, not a search
+term or a hardcoded taxonomy. An empty array omits the promotion; the unfiltered catalog link
+remains available. The status route intentionally supplies no category promotions.
+
 `FooterSlotProps.policyLinks` entries carry an optional `labelKey` that resolves through the
 `Navigation` catalog (`footerLinks.*`); `label` remains the untranslated fallback for consumers that do
 not resolve i18n.
@@ -339,6 +344,10 @@ confirmation, about, contact, FAQ, terms, privacy (terms and privacy render thro
   `children` unless the route supplied an explicit children value. Institutional prop builders
   populate that body, and `OrderConfirmationScreenProps` also carries public `deliverables`
   metadata while `children` retain authorized download actions.
+- **Landing data:** `featuredProducts` and `categories` are eligible subsets, not publication or
+  stock counts. `catalogLink` and `featuredEmpty` are optional route-authored nodes. The bundled
+  editorial screen renders the localized action or the empty state and uses `FeaturedCategories`
+  with the same data as the default screen. Do not infer that no products are published.
 - **Pack overrides:** `LandingScreen` and `CatalogScreen` have bundled pack implementations
   (`src/themes/screens-packs/editorial-reference/index.ts`). The other eight do not need bundled
   overrides to satisfy the default-screen contract; pack coverage can grow independently.

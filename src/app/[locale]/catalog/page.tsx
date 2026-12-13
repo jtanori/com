@@ -197,7 +197,7 @@ export default async function CatalogPage({ params, searchParams }: CatalogPageP
             productType: product.productType,
           })),
           searchQuery: filters.q,
-          selectedCategory: filters.category,
+          selectedCategory: categories.find((category) => category.slug === filters.category)?.slug,
           totalCount,
         })}
         fallback={content}

@@ -82,6 +82,31 @@ not be silently absorbed by later work.
   rule as in [#270](https://github.com/jtanori/com/issues/270). No fixture reset or change
   to booking behavior. The report and wrapper both recorded the failure, not success.
 
+## #275 catalog eligibility baseline (2026-12-13 UTC)
+
+- At `8d825fa` plus the new tests, `npx vitest run tests/integration/catalog-titles.test.ts tests/integration/catalog-storefront.test.ts --reporter verbose`
+  exited 1 (5 failed / 25 passed, after correcting a test-only `Response.status` accessor).
+  Four spaces produced 201 on admin POST and 200 on PATCH. A valid padded 255-character
+  title failed service validation. Eight newer blank rows filled the featured limit; the
+  inactive category remained selectable and returned one product. The CSV/JSON import
+  preview and commit controls already passed.
+- On the preceding production build (`5095292`), `npx playwright test tests/e2e/catalog-promotions.spec.ts tests/e2e/iss-202-forms.spec.ts -g 'empty and all-blank|books-only|blank titles' --retries=0`
+  exited 1 (4 failed, 1 passed). In both locales the empty store still advertised two home
+  links (`category=apparel`, `q=Architecture`) and two footer filters, including
+  `category=apparel&q=digital`. Eight newer blanks pushed the older book off the home page.
+  The admin create/edit control already rejected blank input and trimmed valid titles.
+- During implementation `npx vitest run tests/unit/catalog-browse-filters.test.ts tests/unit/openapi-spec.test.ts`
+  exited 1 (1 failed / 32 passed): a 255-character category slug containing astral characters
+  was truncated in the middle of a UTF-16 pair on its way back from a promotion link.
+- Review: `npx vitest run tests/integration/catalog-titles.test.ts --reporter verbose`
+  exited 1 (1 failed / 5 passed) before splitting public/admin category projections.
+  Public search still returned a deactivated category even though filtering by its slug
+  no longer returned the product. Both 255-code-point title and filter controls passed.
+- Extending the form matrix, `npx playwright test tests/e2e/iss-202-forms.spec.ts -g 'blank titles' --repeat-each=2 --retries=0`
+  exited 1 (two failures). An isolated Chromium text input showed `fill("\n")` on a nonempty
+  selection retained the previous title, submitting a valid edit rather than a blank. Clear
+  that field first and check the actual DOM value before testing native rejection.
+
 ## ISS-190 current-branch baseline (`aed0b68`, 2026-12-09)
 
 - Active branch: `arena/aa07484b-com`, clean at issue start, based on

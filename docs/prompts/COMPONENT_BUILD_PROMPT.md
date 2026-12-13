@@ -129,6 +129,11 @@ list loading local; detail authorization/existence must precede streaming for HT
 404 correctness. Recovery must refresh server data and reset the boundary, not
 replay a failed payload. Preserve complete weekly editors and bounded previews.
 
+## Catalog navigation
+
+Reuse `FeaturedCategories` and `Footer` with their supplied categories and `catalogCategoryHref`.
+Keep a full catalog action in `EmptyState`; no eligible titles does not mean no published products.
+
 ## Admin feature components
 
 Reuse `SettingsForm` for admin configuration. Preserve changed-field submission,

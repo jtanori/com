@@ -1017,3 +1017,11 @@ editor on a read failure. `Alert` separates reload after a conflict from retry
 after a committed save. No new component, token, slot or allowlist entry.
 `npm run audit:design-system -- --error` reported no new errors and two
 surface-size warnings, unchanged from the preceding verification run.
+
+## 24. Catalog eligibility — 2026-12-13 UTC (#275 HIGH-08, MED-04)
+
+`FeaturedCategories` and `Footer` use server-supplied catalog destinations instead of
+starter-specific links. The landing screen override reuses the tiles and route-authored
+catalog link or `EmptyState`. No new component, slot, token or exception. The manifest
+and generated catalog describe both organisms. The design audit in error mode reported
+`newErrors=0` with the same two surface-size warnings.

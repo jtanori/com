@@ -39,6 +39,10 @@ Edit the focused config modules: `src/config/brand.ts`, `src/config/policy.ts` (
 returns policy), `src/config/features.ts`, `src/config/navigation.ts`, and `src/config/theme.ts`.
 `src/config/store.config.ts` remains a compatibility aggregate for downstream templates.
 
+Keep the unfiltered catalog link in `footerShopLinks`. Category promotions are derived from
+active categories with named, non-archived products, not `navigation.ts`. Supply the typed
+category data to overrides; no demo slugs, availability promise or extra env setting is needed.
+
 Set the active theme preset in `src/config/theme.ts`:
 ~~~ts
 export const activeThemeConfig = {

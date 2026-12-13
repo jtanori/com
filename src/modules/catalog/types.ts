@@ -21,8 +21,11 @@ export const ProductImageSchema = z.object({
 /** Max length for free-text customizations (type "text"). */
 export const OPTION_TEXT_MAX_LENGTH = 200;
 
+// Measure the value we store, without folding internal spaces or Unicode.
+const ProductTitleSchema = z.string().trim().min(1, "Title is required").max(255);
+
 export const CreateProductSchema = z.object({
-  title: z.string().min(1, "Title is required").max(255),
+  title: ProductTitleSchema,
   slug: z
     .string()
     .min(1)
@@ -113,7 +116,7 @@ export type ProductType = z.infer<typeof ProductTypeSchema>;
  * the ISS-115 customization options.
  */
 export const UpdateProductSchema = z.object({
-  title: z.string().min(1).max(255),
+  title: ProductTitleSchema,
   slug: z
     .string()
     .min(1)

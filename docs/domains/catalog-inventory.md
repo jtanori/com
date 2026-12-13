@@ -21,6 +21,30 @@ Sources: `modules/catalog/*`, `modules/inventory/*`, `modules/pricing/*`, table 
   deduped by a `lower(email)` unique index; the address is never logged. See
   `docs/specs/PAGES_SPEC.md` §6.4 for the capture contract.
 
+## Titles and storefront eligibility
+
+- `CreateProductSchema` and `UpdateProductSchema` share one title rule: trim the ends,
+  then require 1–255 characters. Do not collapse internal whitespace or transliterate.
+  Validation precedes the service writes. Preview and commit must both reject invalid
+  import rows; a valid sibling row cannot commit on its own.
+- `loadFeaturedProducts` excludes archived products and titles blank under JavaScript
+  `trim()` **before** ordering and limiting. PostgreSQL `btrim` receives the explicit
+  character set, including tabs, newlines, NBSP and BOM. Neither this filter nor an
+  empty featured strip changes publication, unfiltered browse results or the sitemap.
+- `loadStorefrontCategories` uses `EXISTS` across the catalog, not just the newest eight.
+  A category must be active, have a nonblank name and a nonempty slug that round-trips
+  through the filter, and contain at least one non-archived product with a nonblank
+  title. This is a navigation rule, not a stock or purchase guarantee. The filter list
+  uses the full result. The landing screen receives the first 12 by sort order, name,
+  then ID. The default tiles and footer each show up to two. Category-specific browse
+  excludes inactive and missing categories; the left join keeps their products in
+  unfiltered results. Public API list and detail also omit inactive category data. No
+  admin assignment, import category or archive policy changes.
+
+Regression paths: `tests/integration/catalog-titles.test.ts`,
+`tests/integration/catalog-storefront.test.ts`, `tests/e2e/iss-202-forms.spec.ts` and
+`tests/e2e/catalog-promotions.spec.ts` (default, slot and screen packs).
+
 ## JSON boundaries (authoritative 4-way distinction)
 
 | Field / table                                         | Scope                        | Purpose                                                               | Examples                                        |
@@ -86,7 +110,7 @@ checks the same capability before validation or writes. In addition to the legac
 single-variant fields it accepts `productType`, `categoryId`, `productAttributes`,
 `metadata`, `images`, and `options`. The last four use JSON text; the schema validates
 object/array shapes and option rules before the transactional catalog service runs.
-Blank values use schema defaults, while malformed or schema-invalid JSON is rejected
+Blank optional JSON fields use schema defaults, while malformed or schema-invalid JSON is rejected
 instead of silently discarded. The action also accepts `attributes` as an alias and
 `productMetadata`, `productImages`, and `productOptions` as aliases. This form does
 not configure booking duration, buffer, or assignee mode. Example values for the four

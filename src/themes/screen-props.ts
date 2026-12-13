@@ -21,12 +21,16 @@ export interface ProductCardSource {
 export function toLandingScreenProps(input: {
   locale: string;
   heroBadge?: string;
+  catalogLink?: ReactNode;
+  featuredEmpty?: ReactNode;
   featuredProducts?: ProductCardSource[];
   categories?: LandingScreenProps["categories"];
 }): LandingScreenProps {
   return {
     locale: input.locale,
     heroBadge: input.heroBadge,
+    catalogLink: input.catalogLink,
+    featuredEmpty: input.featuredEmpty,
     featuredProducts: (input.featuredProducts ?? []).map((product) => ({
       id: product.id,
       slug: product.slug,

@@ -1,0 +1,180 @@
+import type { Page } from "@playwright/test";
+import { eq, inArray } from "drizzle-orm";
+import { test, expect } from "../helpers/legal-app";
+import { categories, products, productVariants } from "../../src/infrastructure/db/schema";
+import { waitForStreamedContent } from "./helpers/streaming";
+import en from "../../messages/en.json";
+import es from "../../messages/es-MX.json";
+
+// One isolated production app per worker. Neither the empty store nor the
+// specific starter slugs are safe to simulate by altering the shared seeds.
+const screens = process.env.THEME_PACKS?.includes("editorial-reference");
+const slot = process.env.THEME_PACKS?.includes("atelier-sample");
+const books = { slug: "books+more&art", name: "Libros y arte", title: "Tinta y papel" };
+const apparel = { slug: "apparel", name: "Textiles", title: "Camisa de lino" };
+const digital = { slug: "digital", name: "Archivos", title: "Mapas del norte" };
+const blanks = ["", "  ", "\t", "\r\n", "\u00a0", "\u2002", "\ufeff", "\n \t\u00a0"];
+
+async function visit(page: Page, path: string) {
+  expect((await page.goto(path))?.status()).toBe(200);
+  await waitForStreamedContent(page);
+}
+
+for (const [locale, messages] of [
+  ["en", en],
+  ["es-MX", es],
+] as const) {
+  const home = `/${locale}`;
+  const catalog = `${home}/catalog`;
+  const promotions = (page: Page, region: string) =>
+    page.locator(`${region} a[href^="${catalog}?"]`);
+
+  async function landing(page: Page) {
+    await visit(page, home);
+    if (screens) await expect(page.locator('[data-screen="landing"]')).toBeVisible();
+    else if (slot) await expect(page.locator('[data-slot="hero"]')).toBeVisible();
+    else await expect(page.getByRole("heading", { name: messages.Home.heroTitle })).toBeVisible();
+    await expect(
+      page
+        .locator("footer")
+        .getByRole("link", { name: messages.Navigation.footerLinks.allProducts, exact: true }),
+    ).toHaveAttribute("href", catalog);
+  }
+
+  async function follow(page: Page, entries: (typeof books)[]) {
+    for (const region of ["main", "footer"]) {
+      for (const [index, entry] of entries.entries()) {
+        await landing(page);
+        const links = promotions(page, region);
+        await expect(links).toHaveCount(entries.length);
+        const link = links.nth(index);
+        await expect(link).toContainText(entry.name);
+        const url = `${catalog}?${new URLSearchParams({ category: entry.slug })}`;
+        await expect(link).toHaveAttribute("href", url);
+        await link.click();
+        await page.waitForURL(url);
+        await waitForStreamedContent(page);
+        await expect(page.locator("main").getByText(entry.title, { exact: true })).toBeVisible();
+        await expect(page.getByTestId("catalog-no-results")).toHaveCount(0);
+        if (!screens) await expect(page.locator("select[name=category]")).toHaveValue(entry.slug);
+      }
+    }
+  }
+
+  test(`${locale}: empty and all-blank catalogs keep the catalog link without false promotions`, async ({
+    page,
+    legalApp,
+  }) => {
+    const db = legalApp.database;
+    const [cat] = await db
+      .insert(categories)
+      .values({ name: "Test category", slug: `empty-${locale}` })
+      .returning();
+    const legacy = blanks.map((title, i) => ({
+      slug: `legacy-${locale}-${i}`,
+      title,
+      categoryId: cat!.id,
+    }));
+    try {
+      for (const populated of [false, true]) {
+        if (populated) await db.insert(products).values(legacy);
+        await landing(page);
+        await expect(promotions(page, "main")).toHaveCount(0);
+        await expect(promotions(page, "footer")).toHaveCount(0);
+        const empty = page.getByTestId("featured-grid-empty");
+        await expect(empty).toContainText(messages.Home.featuredEmptyTitle);
+        await expect(empty).toContainText(messages.Home.featuredEmptyHint);
+        await expect(empty).not.toContainText(
+          /no products are published|no hay productos publicados|category below|categoría abajo/i,
+        );
+        const action = empty.getByRole("link", { name: messages.Home.featuredEmptyCta });
+        await expect(action).toHaveAttribute("href", catalog);
+        await action.click();
+        await page.waitForURL(catalog);
+        await waitForStreamedContent(page);
+        if (screens)
+          await expect(page.locator('[data-screen="catalog"]')).toContainText(
+            `${populated ? 8 : 0} item(s)`,
+          );
+        else if (populated) await expect(page.getByTestId("catalog-range")).toContainText("8");
+        else await expect(page.getByTestId("catalog-empty")).toBeVisible();
+      }
+    } finally {
+      await db.delete(products).where(
+        inArray(
+          products.slug,
+          legacy.map((row) => row.slug),
+        ),
+      );
+      await db.delete(categories).where(eq(categories.id, cat!.id));
+    }
+  });
+
+  test(`${locale}: follow books-only and matching category links through deactivation and deletion`, async ({
+    page,
+    legalApp,
+  }) => {
+    const db = legalApp.database;
+    const ids: string[] = [];
+    const categoryIds: string[] = [];
+    async function seed(entry: typeof books) {
+      const [cat] = await db
+        .insert(categories)
+        .values({ name: entry.name, slug: entry.slug })
+        .returning();
+      categoryIds.push(cat!.id);
+      const [product] = await db
+        .insert(products)
+        .values({
+          slug: `item-${categoryIds.length}`,
+          title: entry.title,
+          categoryId: cat!.id,
+          productType: entry === digital ? "digital" : "physical",
+        })
+        .returning();
+      ids.push(product!.id);
+      await db
+        .insert(productVariants)
+        .values({ productId: product!.id, name: "Edition", sku: product!.slug, priceInCents: 975 });
+      return cat!.id;
+    }
+    try {
+      const bookId = await seed(books);
+      const rows = await db
+        .insert(products)
+        .values(
+          blanks.map((title, i) => ({
+            slug: `hidden-${i}`,
+            title,
+            createdAt: new Date("2099-01-01"),
+          })),
+        )
+        .returning();
+      ids.push(...rows.map((row) => row.id));
+      await landing(page);
+      await expect(page.locator("main").getByText(books.title, { exact: true })).toBeVisible();
+      await expect(page.locator('main a[href*="/products/hidden-"]')).toHaveCount(0);
+      await follow(page, [books]);
+      await db.update(categories).set({ isActive: false }).where(eq(categories.id, bookId));
+      const apparelId = await seed(apparel);
+      await seed(digital);
+      await follow(page, [digital, apparel]);
+      await db.delete(categories).where(eq(categories.id, apparelId));
+      await follow(page, [digital]);
+      await visit(page, catalog);
+      await expect(page.locator("main").getByText(books.title, { exact: true })).toBeVisible();
+      await expect(page.locator("main").getByText(apparel.title, { exact: true })).toBeVisible();
+      if (!screens)
+        await expect(page.locator("select[name=category] option")).toHaveText([
+          messages.Catalog.allCategories,
+          digital.name,
+        ]);
+      // The outage-safe shell must not require a category query or advertise results on status.
+      await visit(page, `${home}/status`);
+      await expect(promotions(page, "footer")).toHaveCount(0);
+    } finally {
+      await db.delete(products).where(inArray(products.id, ids));
+      await db.delete(categories).where(inArray(categories.id, categoryIds));
+    }
+  });
+}

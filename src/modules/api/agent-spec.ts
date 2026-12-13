@@ -78,6 +78,16 @@ curl -s ${baseUrl}/api/v1/cart \\
 - \`DELETE /api/v1/cart\` with \`{ itemId }\` removes a line; \`{ clear: true }\` empties the cart.
 - Prices are always server-authoritative; client input never carries labels or deltas.
 
+## Product titles
+
+Admin product POST and PATCH require \`title\`, \`slug\` and \`variants\`. Titles
+are trimmed before the 1–255 length check; interior spaces are kept. A blank
+title returns 400 \`validation_error\`. Import preview and commit reject a file
+with an invalid title rather than applying only some products.
+
+Public products with inactive categories have \`category: null\` but are not
+archived by category deactivation. Do not link to an old category slug.
+
 ## Product images
 
 Use the returned image \`url\` as-is: a stable public path or an existing HTTP(S)

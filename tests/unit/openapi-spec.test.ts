@@ -61,6 +61,28 @@ describe("Unit: OpenAPI 3.1 contract coverage", () => {
     expect(document.components.securitySchemes.cookieAuth).toBeDefined();
   });
 
+  it("requires the shared nonblank title on both admin product operations", () => {
+    const title = document.components.schemas.ProductTitleInput as { pattern: string };
+    expect(title).toMatchObject({
+      type: "string",
+      description: expect.stringMatching(/trimmed.*255/),
+    });
+    expect(new RegExp(title.pattern).test("  \u00a0\n")).toBe(false);
+    expect(new RegExp(title.pattern).test("  Árbol  de  紙 ")).toBe(true);
+    for (const key of ["CreateProductRequest", "UpdateProductRequest"]) {
+      expect(document.components.schemas[key]).toMatchObject({
+        required: expect.arrayContaining(["title"]),
+        properties: { title: { $ref: "#/components/schemas/ProductTitleInput" } },
+      });
+    }
+    expect(document.paths["/api/v1/admin/products"]!.post).toMatchObject({
+      responses: { 400: expect.anything() },
+    });
+    expect(document.paths["/api/v1/admin/products/{id}"]!.patch).toMatchObject({
+      responses: { 400: expect.anything() },
+    });
+  });
+
   it("documents gallery UUIDs, ownership failures, the cap and legacy redirects", () => {
     const admin = document.paths["/api/v1/admin/products/{id}/images"]!;
     const remove = document.paths["/api/v1/admin/products/{id}/images/{imageId}"]!.delete;

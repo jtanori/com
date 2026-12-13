@@ -10,7 +10,11 @@ import {
   productVariants,
 } from "../../src/infrastructure/db/schema";
 import { createDisposableDatabase } from "../helpers/disposable-database";
-import { loadCatalogPage, loadFeaturedProducts } from "../../src/modules/catalog/browse";
+import {
+  loadCatalogPage,
+  loadFeaturedProducts,
+  loadStorefrontCategories,
+} from "../../src/modules/catalog/browse";
 import { parseCatalogFilters } from "../../src/modules/catalog/browse-filters";
 
 /**
@@ -562,6 +566,168 @@ describe("statement counts (ISS-190 SR-AC-02/03, AC-08)", () => {
     const counted = await measure((db) => loadCatalogPage(filters({ inStock: "1" }), db as never));
     expect(counted).toHaveLength(3);
     expect(counted.some((statement) => statement.includes("display_variant"))).toBe(true);
+  });
+});
+
+describe("#275 storefront eligibility", () => {
+  it("excludes newer legacy blanks before the featured limit, not from the catalog", async () => {
+    const db = database.connection;
+    const older = await loadFeaturedProducts(8, db);
+    expect(older).toHaveLength(8);
+    const blanks = [
+      "",
+      " ",
+      "\t",
+      "\r\n",
+      "\u00a0",
+      " \n\u00a0\t",
+      "\ufeff",
+      // Exercise the entire current ECMAScript trim set without copying the SQL list.
+      Array.from({ length: 65536 }, (_, n) => String.fromCharCode(n))
+        .filter((c) => !c.trim())
+        .join(""),
+    ];
+    const added = await db
+      .insert(products)
+      .values([
+        ...blanks.map((title, index) => ({
+          slug: `${FIXTURE_PREFIX}blank-${index}`,
+          title,
+          createdAt: new Date("2099-02-01"),
+        })),
+        {
+          slug: `${FIXTURE_PREFIX}hidden-newest`,
+          title: "Archived",
+          isArchived: true,
+          createdAt: new Date("2099-03-01"),
+        },
+        {
+          slug: `${FIXTURE_PREFIX}padded`,
+          title: "Árbol  de  紙",
+          createdAt: new Date("2099-01-01"),
+        },
+        { slug: `${FIXTURE_PREFIX}letter`, title: "A", createdAt: new Date("2099-01-01") },
+      ])
+      .returning();
+    try {
+      const ties = added
+        .slice(-2)
+        .map((p) => p.id)
+        .sort()
+        .reverse();
+      const statements = await measure(async (counted) => {
+        const result = await loadFeaturedProducts(8, counted);
+        expect(result.map((row) => row.id)).toEqual([
+          ...ties,
+          ...older.slice(0, 6).map((row) => row.id),
+        ]);
+      });
+      expect(statements).toHaveLength(1);
+      expect(statements[0]).toContain("inventory_levels");
+      expect(
+        (await loadCatalogPage(filters({}), db)).rows.slice(0, 8).map((row) => row.title.trim()),
+      ).toEqual(blanks.map(() => ""));
+    } finally {
+      await db.delete(products).where(
+        inArray(
+          products.id,
+          added.map((row) => row.id),
+        ),
+      );
+    }
+  });
+
+  it("does not advertise or match inactive categories, but keeps their products browsable", async () => {
+    const db = database.connection;
+    const [category] = await db
+      .insert(categories)
+      .values({ slug: "old", name: "Old", isActive: false })
+      .returning();
+    const [product] = await db
+      .insert(products)
+      .values({ categoryId: category!.id, slug: `${FIXTURE_PREFIX}kept`, title: "Kept" })
+      .returning();
+    try {
+      const result = await loadCatalogPage(filters({ category: "old" }), db);
+      expect.soft(result.categories.map((row) => row.slug)).not.toContain("old");
+      expect.soft(result.totalCount).toBe(0);
+      expect.soft(result.rows).toEqual([]);
+      const direct = await loadCatalogPage(filters({ q: "Kept" }), db);
+      expect(direct.rows).toMatchObject([{ id: product!.id, categorySlug: "" }]);
+      await db.delete(categories).where(eq(categories.id, category!.id));
+      expect((await loadCatalogPage(filters({ q: "Kept" }), db)).rows).toMatchObject([
+        { id: product!.id, categorySlug: "" },
+      ]);
+    } finally {
+      await db.delete(products).where(eq(products.id, product!.id));
+      await db.delete(categories).where(eq(categories.id, category!.id));
+    }
+  });
+
+  it("checks category eligibility before the landing limit, outside the featured window", async () => {
+    const db = database.connection;
+    const existing = await loadStorefrontCategories(undefined, db);
+    const rows = await db
+      .insert(categories)
+      .values([
+        ...Array.from({ length: 12 }, (_, i) => ({
+          slug: `inactive-${i}`,
+          name: `Retired ${i}`,
+          isActive: false,
+          sortOrder: -5,
+        })),
+        { slug: "archived-only", name: "Archived", sortOrder: -4 },
+        { slug: "blank-only", name: "Blanks", sortOrder: -4 },
+        { slug: "empty", name: "Empty", sortOrder: -4 },
+        { slug: "bad-name", name: "\t\u00a0", sortOrder: -4 },
+        { slug: " apparel ", name: "Wrong destination", sortOrder: -4 },
+        { slug: "tied-b", name: "Tied", sortOrder: -1 },
+        { slug: "tied-a", name: "Tied", sortOrder: -1 },
+      ])
+      .returning();
+    const added = await db
+      .insert(products)
+      .values(
+        rows
+          .filter((row) => row.slug !== "empty")
+          .map((category, i) => ({
+            slug: `${FIXTURE_PREFIX}category-${i}`,
+            categoryId: category.id,
+            title: category.slug === "blank-only" ? "\ufeff\t" : "Older product",
+            createdAt: new Date("2000-01-01"),
+            isArchived: category.slug === "archived-only",
+          })),
+      )
+      .returning();
+    try {
+      const ties = rows
+        .filter((row) => row.slug.startsWith("tied-"))
+        .map((row) => row.id)
+        .sort();
+      const statements = await measure(async (counted) => {
+        const promoted = await loadStorefrontCategories(12, counted);
+        expect(promoted.map((row) => row.id)).toEqual([...ties, ...existing.map((row) => row.id)]);
+      });
+      expect(statements).toHaveLength(1);
+      expect((await loadStorefrontCategories(1, db)).map((row) => row.id)).toEqual([ties[0]]);
+      expect((await loadCatalogPage(filters({}), db)).categories.map((c) => c.id)).toEqual([
+        ...ties,
+        ...existing.map((c) => c.id),
+      ]);
+    } finally {
+      await db.delete(products).where(
+        inArray(
+          products.id,
+          added.map((row) => row.id),
+        ),
+      );
+      await db.delete(categories).where(
+        inArray(
+          categories.id,
+          rows.map((row) => row.id),
+        ),
+      );
+    }
   });
 });
 

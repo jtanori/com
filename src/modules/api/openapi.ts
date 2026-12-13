@@ -819,7 +819,11 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
           summary: "Create a product",
           security: bearerSecurity,
           requestBody: { required: true, content: jsonSchema("CreateProductRequest") },
-          responses: { 201: jsonResponse("ProductEnvelope"), ...authResponses },
+          responses: {
+            201: jsonResponse("ProductEnvelope"),
+            ...authResponses,
+            ...errorResponses(["400", "Invalid product input"]),
+          },
         },
       },
       "/api/v1/admin/products/import": {
@@ -1291,7 +1295,11 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             description: { type: ["string", "null"] },
             productType: { type: "string" },
             attributes: { type: "object", additionalProperties: { type: "string" } },
-            category: { type: ["object", "null"] },
+            category: {
+              type: ["object", "null"],
+              description:
+                "Inactive category assignments are null on public routes and visible to authorized admins.",
+            },
             images: { type: "array", items: { $ref: "#/components/schemas/ProductImage" } },
             variants: { type: "array", items: { $ref: "#/components/schemas/ProductVariant" } },
           },
@@ -1738,11 +1746,17 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             },
           },
         },
+        ProductTitleInput: {
+          type: "string",
+          pattern: "\\S",
+          description:
+            "Leading and trailing whitespace is trimmed before the 1–255 length check. Internal spacing is preserved.",
+        },
         CreateProductRequest: {
           type: "object",
           required: ["title", "slug", "variants"],
           properties: {
-            title: { type: "string" },
+            title: { $ref: "#/components/schemas/ProductTitleInput" },
             slug: { type: "string" },
             description: { type: "string" },
             categoryId: { type: "string", format: "uuid" },
@@ -1756,8 +1770,9 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
         },
         UpdateProductRequest: {
           type: "object",
+          required: ["title", "slug", "variants"],
           properties: {
-            title: { type: "string" },
+            title: { $ref: "#/components/schemas/ProductTitleInput" },
             slug: { type: "string" },
             description: { type: ["string", "null"] },
             categoryId: { type: ["string", "null"], format: "uuid" },

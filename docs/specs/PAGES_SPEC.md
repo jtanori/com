@@ -25,7 +25,7 @@ Every public and customer-facing route is wrapped in the localized root shell:
 | `PromoBar` (Slot)                     | `Header` top bar                                      | Announces store-wide promotions (e.g. free shipping threshold)                                                                                                                                                 |
 | `Header` (Slot)                       | `src/components/layout/header.tsx`                    | `[BrandLogo] <-> [Nav Menu] <-> [Search, Locale, Cart, AccountPopover]`                                                                                                                                        |
 | `CartDrawer`                          | `src/components/cart/CartDrawer.tsx`                  | Slide-over cart with free-shipping progress bar & checkout trigger                                                                                                                                             |
-| `Footer` (Slot)                       | `src/components/layout/footer.tsx`                    | 4-column institutional links, newsletter, and copyright; copy and link labels resolve through the `Navigation` catalog (`footerTagline`, `footerCopyright`, `footerLinks.*`)                                   |
+| `Footer` (Slot)                       | `src/components/layout/footer.tsx`                    | Shop, company, policy, identity and copyright. Static labels use `Navigation`; category links use live merchant names. On `/status` the shell skips catalog reads.                                   |
 | `CookieBanner`                        | `src/components/consent/cookie-banner.tsx`            | Non-intrusive bottom consent banner + granular modal                                                                                                                                                           |
 
 ---
@@ -37,22 +37,25 @@ Every public and customer-facing route is wrapped in the localized root shell:
 - **File:** `src/app/[locale]/page.tsx`
 - **i18n Namespace:** `Home`
 - **Ordered Layout Slots:**
-  1. `HeroSection`: Headline, badge, subtitle, primary CTA (`/catalog`), secondary CTA (featured consultation/booking).
-  2. `FeaturedGrid`: Up to 4 active products from PostgreSQL (`products` + `product_variants`).
-  3. `FeaturedCategories`: Visual cards for Physical Goods, Digital Deliverables, and 1-on-1 Consultations.
+  1. `HeroSection`: Headline, badge, subtitle, primary CTA (`/catalog`), secondary CTA (`/about`).
+  2. `FeaturedGrid`: Up to eight non-archived products with nonblank titles.
+  3. `FeaturedCategories`: Up to two real category links; omit the section when none qualify.
   4. `TrustStrip`: 3-column value propositions (Express Delivery, 30-Day Guarantee, End-to-End Security).
   5. `BrandStory`: Editorial narrative section with link to `/about`.
   6. `FaqPreview`: Top common questions with link to `/faq`.
   7. `NewsletterSection`: Email capture block.
-- **Required Empty State (state 4 — first launch):** With no published products the `FeaturedGrid`
+- **Required empty state:** With no eligible featured products the default `FeaturedGrid`
   region keeps its heading and renders `Home.featuredEmptyTitle` / `featuredEmptyHint` with a
   `Home.featuredEmptyCta` link to the catalog, rather than an empty grid
-  (`data-testid="featured-grid-empty"`).
+  (`data-testid="featured-grid-empty"`). This is not evidence that the entire catalog is empty.
+  The same localized empty state is supplied to `LandingScreen`, including `editorial-reference`.
 - **Composition:** The legacy root `ThemePreset.layout` field and its page-visibility/style values were removed by ISS-200. Presets provide visual tokens only; they do not hide or reorder page regions. Use a `CommerceScreensPack` or typed slot override to customize a region while preserving route and business behavior.
 - **Layout tokens:** The §3.3 container, gutter, header-height, and z-index values live separately in `ThemePreset.layoutTokens`. They style a surface; they do not configure which sections render.
-- **Featured strip data (ISS-190):** one relational read for the newest 8 products with their
-  display-ordered variants and inventory (constant statements, no per-product follow-up), and a
-  category strip ordered by `sort_order, name` instead of physical order. The page exports
+- **Featured strip data (ISS-190):** one relational read, filtering before the limit and ordering
+  by `created_at DESC, id DESC`, with display-ordered variants and inventory. A separate query
+  selects up to 12 [eligible categories](../domains/catalog-inventory.md#titles-and-storefront-eligibility)
+  by `sort_order, name, id`. `getCategoryPromotions()` shares this window with the footer during
+  the render; if unavailable, omit promotions and keep the full catalog link. The page exports
   `dynamic = "force-dynamic"` for the same measured reason as the catalog.
 
 ### 3.2 Filterable Catalog Page (`/[locale]/catalog`)
@@ -73,7 +76,9 @@ Every public and customer-facing route is wrapped in the localized root shell:
   never loads a row it does not render.
   - `?q=<string>`: Case-insensitive keyword search on **title and description only**, capped at 100
     characters and wildcard-escaped — a literal `%` or `_` is a character, not a SQL wildcard.
-  - `?category=<slug>`: Matches the category slug; unknown slugs match nothing (never a crash).
+  - `?category=<slug>`: Matches an active category; unknown, deleted or inactive slugs match
+    nothing. The select lists active, named categories with a usable destination, independently
+    of the landing limit. Products remain discoverable without a category filter.
   - `?type=physical|digital|booking|service`: Filter by product type; any other value means no type
     filter. The select for it is ISS-192 — the value is preserved across GET submissions meanwhile.
   - `?inStock=1`: Only products whose **display variant** has `available_stock > 0`. Any other value

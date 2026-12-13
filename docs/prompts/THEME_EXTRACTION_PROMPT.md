@@ -155,6 +155,11 @@ DO NOT
 - Do not claim success without pasting the command results.
 ```
 
+## Catalog navigation
+
+Treat example categories as visual references, not merchant data. Map them to `FeaturedCategories`
+and the typed footer categories; omit unavailable targets rather than inventing products.
+
 ## Admin feature components
 
 Reuse `SettingsForm` for admin configuration. Preserve changed-field submission,

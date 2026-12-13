@@ -24,6 +24,7 @@ import { CartDrawer } from "@/components/cart/CartDrawer";
 import { CookieBanner } from "@/components/consent/cookie-banner";
 import { CookiePreferencesModal } from "@/components/consent/preferences-modal";
 import { getCurrentUser } from "@/modules/auth/service";
+import { getCategoryPromotions } from "./category-promotions";
 import { createLogger } from "@/infrastructure/logging/logger";
 
 const logger = createLogger("theme");
@@ -95,10 +96,13 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
     legalIdentity = await getLegalIdentity(locale);
     statutory = statutoryIdentityState(await getLegalBundle(locale));
   }
+  const categories = statusRoute ? [] : await getCategoryPromotions();
   const tLegal = await getTranslations({ locale, namespace: "Legal" });
 
   const HeaderFallback = (_props: NavbarSlotProps) => <Header user={user} />;
-  const FooterFallback = (_props: FooterSlotProps) => <Footer legalIdentity={legalIdentity} />;
+  const FooterFallback = (props: FooterSlotProps) => (
+    <Footer legalIdentity={legalIdentity} categories={props.categories} />
+  );
 
   return (
     <html
@@ -138,6 +142,7 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
                     brandName: brandConfig.name,
                     currentYear: new Date().getFullYear(),
                     policyLinks: navigationConfig.footerLegalLinks,
+                    categories,
                     legalIdentity,
                   }}
                 />

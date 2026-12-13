@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { StorefrontCategory } from "@/modules/catalog/browse";
 import type { LegalIdentity } from "@/modules/compliance/types";
 
 export interface HeroSlotProps {
@@ -43,6 +44,8 @@ export interface FooterSlotProps {
   legalIdentity?: LegalIdentity;
   brandName: string;
   currentYear: number;
+  /** Active category destinations supplied by the shell. Empty on /status. */
+  categories?: StorefrontCategory[];
   socialLinks?: Array<{ label: string; href: string }>;
   /** `labelKey` resolves through the `Navigation` footer catalog when present. */
   policyLinks?: Array<{ label: string; labelKey?: string; href: string }>;
@@ -82,7 +85,7 @@ export type SlotPropsMap = {
       availableStock?: number;
     }>;
   };
-  FeaturedCategories: { locale: string };
+  FeaturedCategories: { locale: string; categories?: StorefrontCategory[] };
   TrustStrip: Record<string, never>;
   BrandStory: Record<string, never>;
   FaqPreview: Record<string, never>;

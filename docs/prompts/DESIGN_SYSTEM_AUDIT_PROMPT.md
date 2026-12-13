@@ -107,6 +107,11 @@ headings, not line numbers.
 Do not mark remediation Done; this is an audit.
 ```
 
+## Catalog navigation
+
+Run `catalog-promotions.spec.ts` in both locales and pack modes. Follow the links, check the
+actual matching products, and verify no promotion remains after its category is deactivated.
+
 ## Admin feature components
 
 Reuse `SettingsForm` for admin configuration. Preserve changed-field submission,

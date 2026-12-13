@@ -43,6 +43,10 @@ database. Regression guard: `tests/integration/admin-actions.test.ts`.
   `storeConfig.inventory.lowStockThreshold` (`src/config/store.config.ts`, default 5).
 - **Products list** (`/admin/products`): search (title/slug), filter by productType
   and archive state, per-product stock badge with low-stock highlight, links to edit.
+- **Product titles**: create, edit and import use the same 1–255 limit after trimming
+  both ends, preserving internal whitespace. A blank title rejects the write; fixing
+  the title of an older blank row makes it eligible for the featured query again if
+  it is not archived. No backfill or automatic archive.
 - **Product import** (`/admin/products/import`): `catalog:manage` plus
   `inventory:manage` when the file creates inventory or changes stock;
   uploads directly to private object storage via `POST /api/v1/admin/products/import/upload`
