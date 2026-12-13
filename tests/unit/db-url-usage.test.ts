@@ -34,3 +34,17 @@ describe("Unit: runtime client consumes the runtime URL helper (DBM-AC-03/04)", 
     expect(client).not.toContain("process.env.DATABASE_URL");
   });
 });
+
+describe("Unit: readiness probe consumes the shared URL and option policy (ISS-300)", () => {
+  const route = read("src/app/api/ready/route.ts");
+
+  it("imports explicitRuntimeDatabaseUrl and resolveProbeClientOptions", () => {
+    expect(route).toContain("explicitRuntimeDatabaseUrl");
+    expect(route).toContain("resolveProbeClientOptions");
+  });
+
+  it("does not read DATABASE_URL or POSTGRES_URL directly", () => {
+    expect(route).not.toContain("process.env.DATABASE_URL");
+    expect(route).not.toContain("process.env.POSTGRES_URL");
+  });
+});

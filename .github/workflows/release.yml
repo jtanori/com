@@ -46,6 +46,10 @@ jobs:
     name: Production release
     if: vars.RELEASE_GATE_ENABLED == 'true'
     runs-on: ubuntu-latest
+    # Bounds the whole job, not just Gate 6: a hang in checkout, Docker setup,
+    # migrations, or a deploy step must not hold the release open. Gate 6 keeps
+    # its tighter 20-minute step bound.
+    timeout-minutes: 60
     environment: production
     outputs:
       release_tag: ${{ steps.target.outputs.tag }}

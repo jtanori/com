@@ -16,11 +16,17 @@ and [database outcomes](GH-275-BATCH-A.md#retirement-races). No push or issue ed
 responses) and #289 (concurrent submissions) using [the remaining failures](GH-275-BATCH-A.md#outside-batch-a).
 On an ambiguous result preserve the basket, order, reservation, provider and retry key. Then
 handle #290 (server-side consumption) and complete #287 (public claims) in C.
-Recheck ownership and the latest base before either batch. The tested base
-included `873d4fd`. [PR #335](https://github.com/jtanori/com/pull/335) merged
-into `main` as `bf97400` during A. It is **not** in this evidence. Reconcile
-its API and environment changes before B and include its new `0029` index in
-any fresh database checks.
+
+**Batch B preflight.** The six children are open and unassigned at intake;
+no overlapping open PR. [#280](https://github.com/jtanori/com/pull/280)
+is merged (`873d4fd`) and #276 is closed. A excludes [#335](https://github.com/jtanori/com/pull/335)
+(`bf97400`), now [integrated for B](BASELINE.md#275-checkout-preflight-c2650c2--bf97400).
+Keep the profile → cart → booking → variant → inventory lock order and
+existing provider binding. No open transaction over payment HTTP. Check a
+fresh owned PostgreSQL 16 cluster on 55483 including index `0029` (30
+migrations), MinIO 9002, Mailpit 8026/1026 and production Next 3000/3100
+plus isolated test ports. Docker is unavailable (`setup` and `doctor` exit 1);
+use the [sandbox guide](../guides/SANDBOX-TOOLCHAINS.md). No live payments.
 
 ### Implementation boundaries
 

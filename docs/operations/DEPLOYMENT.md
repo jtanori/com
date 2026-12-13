@@ -18,7 +18,9 @@ It intentionally uses CI-only `BETTER_AUTH_SECRET`, `ORDER_PROOF_SECRET`,
 These are not production values and
 must not be confused with the `PROD_*` release contract; removing them makes
 session/order-proof issuance and the Mailpit E2E fail closed. The step has a
-20-minute bound so a wedged E2E run fails instead of holding the release.
+20-minute bound, and the whole `release` job has a 60-minute bound, so a wedged
+E2E run or a hang before/after Gate 6 (checkout, Docker, migrations, deploy)
+fails instead of holding the release until an operator cancels it.
 
 > **Creating a separate site?** Start with
 > [`../guides/FORK-TO-PRODUCTION.md`](../guides/FORK-TO-PRODUCTION.md). It covers
@@ -121,6 +123,19 @@ Rules:
 The application caps the runtime pool at one connection and disables prepared
 statements for pooled URLs. Migrations, Drizzle Kit, the legal seed, and admin
 scripts resolve the direct URL; never run migrations from a Vercel build.
+
+`/api/ready` keeps a throwaway probe client (never the warm application pool),
+also capped at one connection, with a 3s connect budget and a client-side
+deadline that turns an unresponsive server into a controlled `fail`/503. It does
+**not** send `statement_timeout` in the startup packet: the documented runtime
+URL is Neon's pooled endpoint, and PgBouncer rejects unsupported startup
+parameters. The client is closed exactly once in a `finally` path with a
+one-second force-close bound, including after a failed or timed-out query. The
+probe resolves the same runtime names as the application (`DATABASE_URL`, then
+`POSTGRES_URL`); a blank configuration reports `not_configured` rather than
+probing the local default. The release audit accepts the canonical direct
+endpoint or its documented aliases and blocks a reversed pairing (direct Neon
+runtime URL, or a pooled direct endpoint).
 
 ## 3. Vercel
 

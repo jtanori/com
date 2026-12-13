@@ -23,7 +23,7 @@ import {
   vercelName,
   type EnvEntry,
 } from "./env-manifest";
-import { isNeonDatabaseUrl, isPooledDatabaseUrl } from "../../src/infrastructure/db/urls";
+import { databaseEndpointProblems } from "../../src/infrastructure/db/endpoint-policy";
 
 // ---------------------------------------------------------------------------
 // Pure helpers (unit-tested in tests/unit/push-env.test.ts)
@@ -158,16 +158,11 @@ export function devValueProblems(entry: EnvEntry, value: string): string[] {
     problems.push("must use https");
   }
   if (entry.source === "DATABASE_URL" || entry.source === "DATABASE_URL_UNPOOLED") {
-    if (!/^postgres(ql)?:\/\//i.test(value)) {
-      problems.push("must be a postgres:// or postgresql:// URL");
-    } else if (entry.source === "DATABASE_URL_UNPOOLED" && isPooledDatabaseUrl(value)) {
-      problems.push("must be the direct (non-pooled) Neon endpoint");
-    } else if (
-      entry.source === "DATABASE_URL" &&
-      isNeonDatabaseUrl(value) &&
-      !isPooledDatabaseUrl(value)
-    ) {
-      problems.push("must be the pooled Neon runtime endpoint");
+    // Same endpoint-class policy as the release audit (ISS-300 API-DB-AC-03),
+    // so a value cannot pass promotion and fail preflight for a different rule.
+    const role = entry.source === "DATABASE_URL" ? "runtime" : "direct";
+    for (const problem of databaseEndpointProblems(role, value)) {
+      problems.push(problem.message);
     }
   }
   return problems;

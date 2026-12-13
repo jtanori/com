@@ -146,6 +146,27 @@ The checker flags:
 An expand migration with any of these fails the audit. Comments are ignored when
 scanning for operations.
 
+### Additive index build (ISS-302)
+
+`0029_orders_assigned_created_id` adds a non-concurrent index, so it holds a write
+lock on `orders` for the build. Before releasing against production-sized data,
+time the build on a production-sized copy and confirm checkout inserts stay within
+the request budget. If they do not, build the index concurrently before the
+release:
+
+```sql
+CREATE INDEX CONCURRENTLY idx_orders_assigned_created_id
+  ON orders (assigned_to_user_id, created_at, id);
+```
+
+Then confirm the index is valid (`pg_index.indisvalid`). Migration 0029 is
+idempotent: when a valid index already exists it skips the build, so the release
+still records 0029 as applied, and fresh databases create the index there. If a
+failed concurrent build left an invalid index, 0029 raises; run `DROP INDEX
+CONCURRENTLY idx_orders_assigned_created_id` outside a transaction, then rebuild
+concurrently before releasing. A plain `DROP INDEX` takes an exclusive lock on
+`orders` and can block checkout traffic while it waits.
+
 ### Unique-index preflight
 
 A unique index can be an expand migration but still fail on existing data.

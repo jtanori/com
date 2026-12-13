@@ -11,18 +11,29 @@ export const GET = handleApi(async (request) => {
 
   if (user.role === "collaborator") {
     requireCapability(user, "bookings:manage_own_schedule");
-    const own = await collaboratorService.getCollaboratorSessions(user.id);
-    const filtered = query.status ? own.filter((booking) => booking.status === query.status) : own;
+    // The own-scope is forced in SQL; the route honors the same status/window
+    // and paging parameters as the admin branch without accepting a
+    // collaboratorId override (ISS-302).
+    const limit = query.limit ?? 50;
+    const offset = query.offset ?? 0;
+    const { sessions, total } = await collaboratorService.getCollaboratorSessions(user.id, {
+      status: query.status,
+      from: query.from ? new Date(query.from) : undefined,
+      to: query.to ? new Date(query.to) : undefined,
+      limit,
+      offset,
+      includeTotal: true,
+    });
     return json({
-      data: filtered.map(toAdminSessionResponse),
-      meta: { count: filtered.length, scopedTo: "own" },
+      data: sessions.map(toAdminSessionResponse),
+      meta: { count: total ?? sessions.length, limit, offset, scopedTo: "own" },
     });
   }
 
   requireCapability(user, "bookings:manage_all");
-  const sessions = await listSessionsForAdmin(query);
+  const { rows, total } = await listSessionsForAdmin(query);
   return json({
-    data: sessions.map(toAdminSessionResponse),
-    meta: { count: sessions.length, limit: query.limit ?? 50, offset: query.offset ?? 0 },
+    data: rows.map(toAdminSessionResponse),
+    meta: { count: total, limit: query.limit ?? 50, offset: query.offset ?? 0 },
   });
 });

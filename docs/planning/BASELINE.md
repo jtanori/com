@@ -4,6 +4,22 @@ Purpose: distinguish pre-existing failures from failures introduced by later
 changes. Any new failure must be attributable; any failure recorded here must
 not be silently absorbed by later work.
 
+## #275 checkout preflight (`c2650c2` + `bf97400`)
+
+The local integration of [#335](https://github.com/jtanori/com/pull/335)
+keeps the locale check alongside the database endpoint policy, the checkout
+and booking map alongside index `0029`, and both headless API sections. On
+this combination the new release test searched for `Six Verification Gates`.
+This branch calls that step `Verification gates`. The following run exited 1
+(two missing-step failures, 60 passed), then 0 (62 passed) after updating the
+[test](../../tests/unit/release-verification-bound.test.ts) to use the actual
+step name. The workflow still runs `bash scripts/verify.sh` with a 20-minute
+step limit, job timeout of 60 minutes and step-local Mailpit selection.
+
+```sh
+node_modules/.bin/vitest run tests/unit/{release-verification-bound,db-url-usage,release-audit-checks,iss-156-access-inventory}.test.ts
+```
+
 ## #275 Batch A baseline (`4608a4f`)
 
 The parent changed evidence, not product code, relative to `32e0a91`.

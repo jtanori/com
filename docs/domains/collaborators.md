@@ -46,15 +46,23 @@ expose shopper cart receipts in the collaborator portal.
 
 `tests/unit/permissions.test.ts` (3), `tests/integration/collaborators.test.ts` (2).
 
-## Admin query windows (ISS-203)
+## Query windows and counts (ISS-203, ISS-302)
 
-Assigned-order, assigned-booking and availability-exception list services accept an
-optional window, defaulting to limit 2,147,483,647 and offset 0 for existing callers.
-Admin browse routes request 26 rows for 25 visible rows plus lookahead. Orders sort
-by createdAt then ID descending; bookings by scheduledStartAt then ID descending;
-exceptions by startsAt then ID descending. Assignment predicates remain in SQL
-before limit/offset, and collaborator results retain operational-only money opacity.
-Weekly availability remains a complete seven-day editor, not a paginated list.
+Assigned-order and assigned-booking lists are scoped, filtered, searched, and paged in
+SQL. The collaborator id, optional status, optional search, `limit`, and `offset` are all
+query predicates; neither list loads the full set into memory.
+
+- Orders search `order_number` and the shipping recipient name. The name match is an
+  `EXISTS` against `order_addresses`, so an order with several address rows appears
+  once. `%` and `_` in a search term are literal.
+- Sessions accept the same `status`, `from`, and `to` window as the admin list: `from`
+  compares `scheduledStartAt`, `to` compares `scheduledEndAt`.
+- `meta.count` is the total number of rows matching the filters on both the admin and
+  collaborator branches, not the page length. Pages that only need "is there another
+  page?" keep their `PAGE_SIZE + 1` lookahead and do not run a count.
+- Orders sort by `createdAt` then `id` descending, backed by
+  `idx_orders_assigned_created_id`; bookings sort by `scheduledStartAt` then `id`.
+- Weekly availability remains a complete seven-day editor, not a paginated list.
 
 Booking assignment and activation can be refused when the active-session exclusion would be violated. The staff Sessions forms report this conflict inline and leave the stored assignment/status unchanged; unrelated persistence failures remain generic and do not expose database details.
 

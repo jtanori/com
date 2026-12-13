@@ -38,13 +38,13 @@ async function CollaboratorSessionsPage({
     limit: PAGE_SIZE + 1,
     offset: (page - 1) * PAGE_SIZE,
   });
-  const sessions = result.slice(0, PAGE_SIZE);
+  const sessions = result.sessions.slice(0, PAGE_SIZE);
   const footer = await paginationFooter(
     locale,
     localePath(locale, "/admin/my-sessions"),
     query,
     page,
-    result.length > PAGE_SIZE,
+    result.sessions.length > PAGE_SIZE,
   );
 
   return (

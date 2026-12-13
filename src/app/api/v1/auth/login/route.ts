@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/infrastructure/db/client";
 import { users } from "@/infrastructure/db/schema";
 import { authenticateUserCredentials } from "@/modules/identity/auth-session";
-import { createSessionToken } from "@/modules/identity/service";
+import { createSessionToken, InactiveAccountError } from "@/modules/identity/service";
 import { verifyTOTPCode } from "@/modules/identity/totp";
 import { ApiError, handleApi, json, parseJsonBody } from "../../_lib/http";
 import { SESSION_TTL_SECONDS, setSessionCookie } from "../../_lib/auth";
@@ -37,7 +37,18 @@ export const POST = handleApi(async (request) => {
     }
   }
 
-  const token = await createSessionToken(user.id);
+  // Deactivation between the credential check and issuance is rejected by the
+  // atomic insert (ISS-305) and reported like invalid credentials.
+  let token: string;
+  try {
+    token = await createSessionToken(user.id);
+  } catch (error) {
+    if (error instanceof InactiveAccountError) {
+      throw new ApiError(401, "invalid_credentials", "Invalid email or password");
+    }
+    throw error;
+  }
+
   const response = json({
     data: {
       token,

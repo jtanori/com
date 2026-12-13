@@ -19,24 +19,26 @@ export const GET = handleApi(async (request) => {
 
   if (user.role === "collaborator") {
     requireCapability(user, "orders:view_assigned");
-    const orders = await collaboratorService.getAssignedOrdersForCollaborator(user.id);
-    const filtered = orders.filter((order) => {
-      if (query.status && order.status !== query.status) return false;
-      if (query.search) {
-        const term = query.search.toLowerCase();
-        return (
-          order.orderNumber.toLowerCase().includes(term) ||
-          order.customerName.toLowerCase().includes(term)
-        );
-      }
-      return true;
-    });
-    const offset = query.offset ?? 0;
-    const limit = query.limit ?? 50;
-    const page = filtered.slice(offset, offset + limit);
+    // Scope, status, search and paging are applied in SQL (ISS-302); the route
+    // no longer loads every assigned order and slices it in memory.
+    const { orders: rows, total } = await collaboratorService.getAssignedOrdersForCollaborator(
+      user.id,
+      {
+        status: query.status,
+        search: query.search,
+        limit: query.limit ?? 50,
+        offset: query.offset ?? 0,
+        includeTotal: true,
+      },
+    );
     return json({
-      data: page.map(toCollaboratorOrderResponse),
-      meta: { count: filtered.length, limit, offset, revenueVisible: false },
+      data: rows.map(toCollaboratorOrderResponse),
+      meta: {
+        count: total ?? rows.length,
+        limit: query.limit ?? 50,
+        offset: query.offset ?? 0,
+        revenueVisible: false,
+      },
     });
   }
 
@@ -47,12 +49,12 @@ export const GET = handleApi(async (request) => {
     limit: query.limit,
     offset: query.offset,
   };
-  const orders = await listOrdersForAdmin(options);
+  const { rows, total } = await listOrdersForAdmin(options);
 
   return json({
-    data: orders.map((order) => toOrderSummary(order, { includeMoney: true })),
+    data: rows.map((order) => toOrderSummary(order, { includeMoney: true })),
     meta: {
-      count: orders.length,
+      count: total,
       limit: query.limit ?? 50,
       offset: query.offset ?? 0,
       revenueVisible: true,
