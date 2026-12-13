@@ -64,7 +64,9 @@ registries for region/surface replacements.
 **Cart and booking update (#285 / #286).** No new slot, screen or token. The
 built-in drawer renders a checked server receipt, not a session-storage copy.
 A `CartDrawer` replacement still takes no props. Use `useCart()` to edit a
-saved UUID, wait for reconciliation, announce uncertainty and restore focus.
+saved UUID, wait for reconciliation and announce uncertainty. Keep Escape
+available during a refresh. Return focus to the opener once enabled, unless
+the shopper has already moved to another control.
 A `BookingSlotPicker` replacement still receives the selected active variant ID
 and duration. Keep the surrounding `PdpBooking` region: it supplies the current
 option references to the client picker. Never let a theme choose a different

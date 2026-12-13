@@ -30,6 +30,13 @@ const open = async (page: Page) => {
   await expect(drawer(page)).not.toHaveAttribute("aria-busy", "true");
 };
 
+// The server-rendered input can appear before the session read temporarily
+// disables it. Wait for the provider's saved count before entering a quantity.
+const expectCartCount = (page: Page, count: number) =>
+  expect(
+    page.getByTestId("cart-drawer-trigger").getByText(String(count), { exact: true }),
+  ).toBeVisible();
+
 // Hold only a mutation reply, not the action performing the reconciliation.
 // At this barrier we can assert on durable DB rows independently of React.
 async function intercept(
@@ -263,15 +270,27 @@ export function cartSyncChecks(currency: "USD" | "MXN") {
         await compare(0, 1);
         // Quantity validated by the server; lose the race after a full-page render.
         await visit(tab, "cart");
+        await expectCartCount(tab, 2);
         const base = tab.locator("main [data-cart-line]").filter({ hasText: "Basket base" });
-        await base.getByRole("spinbutton").fill("2");
+        const quantity = base.getByRole("spinbutton");
+        await quantity.fill("2");
+        await expect(quantity).toHaveValue("2");
         await db
           .update(inventoryLevels)
           .set({ availableStock: 1, totalStock: 1 })
           .where(eq(inventoryLevels.variantId, shop.base));
-        await control(base, t.update).click();
+        const pageRefusal = await intercept(tab, "itemId", "hold");
+        try {
+          await control(base, t.update).click();
+          expect(await pageRefusal.status).toBe(200);
+          await expect(quantity).toBeDisabled();
+          await expect(tab.getByTestId("cart-subtotal")).toHaveText(money(9999));
+          await expect(tab.getByTestId("cart-shipping")).toHaveText(money(500));
+        } finally {
+          pageRefusal.release();
+        }
         await expect(tab.locator("main").getByRole("alert")).toContainText(t.insufficientStock);
-        await expect(base.getByRole("spinbutton")).toHaveValue("1");
+        await expect(quantity).toHaveValue("1");
         await compare(0, 1);
       });
 
@@ -341,7 +360,9 @@ export function cartSyncChecks(currency: "USD" | "MXN") {
         await expect(checkout.getByTestId("cart-subtotal")).toHaveText(money(9998));
         const email = checkout.locator("main input[name=email]");
         await email.fill("buyer@merchant.test");
+        await expectCartCount(page, 1);
         await page.getByRole("spinbutton").fill("2");
+        await expect(page.getByRole("spinbutton")).toHaveValue("2");
         const lost = await intercept(page, "itemId", "drop");
         await control(page.locator("main"), t.update).click();
         expect(await lost.status).toBe(200);

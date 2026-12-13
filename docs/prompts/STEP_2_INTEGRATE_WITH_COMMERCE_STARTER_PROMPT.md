@@ -164,6 +164,8 @@ Keep `CartProvider` as the client boundary. Submit saved line UUIDs and option
 references, never prices. Reconcile even after missing replies. Share the
 server receipt between the full cart and checkout and preserve the booking
 picker's exact hold number. Never hydrate a second basket from storage.
+If Add is disabled on drawer close, wait for the refresh before returning
+focus, and respect any intervening focus change.
 
 Admin-only components such as `CatalogImportWizard` (ISS-213) follow the same
 manifest, semantic-token, and catalog rules. Reuse the registered component

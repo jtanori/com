@@ -811,6 +811,10 @@ instead of a blind write retry. Use `Money` for every amount and the server's
 extended total for the line. A booking remains one line per hold; do not render
 ordinary quantity controls or imply that a timeout released a slot.
 
+`aria-busy` on the cart dialog must not trap the shopper. Close immediately on
+Escape. If the opener is temporarily disabled, defer focus return, not dismissal.
+Do not move focus away from another control when the refresh finishes.
+
 A retired variant is a cart problem, not an invalid address. Use the same
 form's assertive `Alert`, with the server-returned SKU in the message and
 the focused cart link in `action`. Do not rely on a transient toast.

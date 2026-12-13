@@ -192,8 +192,9 @@ announce queued cleanup without inviting another removal. These are admin
 behaviors, not theme overrides.
 
 Extract the drawer's visual tokens, not its example amounts or shipping
-promises. Preserve modal focus, pending controls, and the distinction between
-an unavailable option, an unknown write and a confirmed slot release.
+promises. Preserve the visible focus ring on the close button and the returning
+opener. Distinguish a pending control, an unavailable option, an unknown write
+and a confirmed slot release.
 
 Admin-only components such as `CatalogImportWizard` (ISS-213) follow the same
 manifest, semantic-token, and catalog rules. Reuse the registered component

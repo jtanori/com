@@ -256,6 +256,9 @@ Every public and customer-facing route is wrapped in the localized root shell:
   The built-in PDP and checkout also show the recheck action and disable submission
   while the cart is unavailable. Refresh the checkout receipt without clearing the
   mounted contact and address fields.
+- **Drawer focus:** open on the close button. Escape still works while the cart
+  is busy. If the opener is temporarily disabled, restore focus when it is
+  enabled unless the shopper has already focused something else.
 - **Recovery:** keep separate booking lines fixed at one. Offer explicit removal of
   retired variants in the drawer and on the page. A saved order may still be payable;
   only the server decides whether an existing attempt can be reused.

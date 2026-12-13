@@ -114,8 +114,10 @@ to check locked and switchable deployments, not just the preset token tests.
 
 For the drawer and full cart, share `CartFeedback` and `CartCheckoutButton`.
 `CartReceipt` renders the full-page and checkout lines. Pass only the projection:
-no session or internal booking IDs. Keep the drawer modal's focus return, the
-localized `Alert` and effective line totals, including signed option deltas.
+no session or internal booking IDs. Keep the localized `Alert` and effective
+line totals, including signed option deltas. In `storefront.spec.ts`, check
+Escape with Add disabled by a refresh. Test both waiting for focus to return
+and moving to another control first.
 Use the two `tests/e2e/cart-sync-*.spec.ts` suites. Check a dropped successful
 write, another tab removing the line and a refused increase at the shipping
 threshold against the database, not the drawer's own subtotal. Never show an

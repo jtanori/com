@@ -1104,7 +1104,12 @@ and blocked submit state. `CartDrawerItems` reuses `CartEmptyState` and `Money`;
 The currency page's dated raw-element exception covers two hidden action fields,
 not its interactive controls. These checks do not establish server/drawer parity.
 
-## 33. Cart reconciliation and booking feedback (#285 / #286, 2026-12-12)
+## 33. Cart reconciliation and booking feedback (#285 / #286, sandbox 2026-12-13 UTC)
+
+`storefront.spec.ts` exercises Escape during a held refresh and after the
+receipt is ready. If the opener is disabled during refresh, `CartDrawer`
+restores focus once it becomes usable without taking focus away from a
+shopper who has already moved on.
 
 The built-in drawer now discards both legacy storage formats. `CartFeedback`
 and `CartCheckoutButton` cover both the drawer and cart page; `CartReceipt`

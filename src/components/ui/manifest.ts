@@ -112,7 +112,11 @@ export const componentManifest: ComponentManifestEntry[] = [
       "shadow-overlay",
       "max-w-dialog-md",
     ],
-    a11y: ["named modal dialog", "returns focus on close", "aria-busy during reconciliation"],
+    a11y: [
+      "named modal dialog",
+      "returns focus to the opener once enabled unless focus moved elsewhere",
+      "aria-busy during reconciliation",
+    ],
     since: "pre-ISS-200",
   },
   {

@@ -29,6 +29,7 @@ export function CartDrawer() {
     drawerReturnFocusRef,
   } = useCart();
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!isCartDrawerOpen) return;
@@ -36,17 +37,26 @@ export function CartDrawer() {
     if (!dialog || dialog.open) return;
 
     const activeElement = document.activeElement;
-    const previouslyFocused =
+    opener.current =
       drawerReturnFocusRef.current ?? (activeElement instanceof HTMLElement ? activeElement : null);
     dialog.showModal();
     dialog.querySelector<HTMLElement>("[data-cart-drawer-close]")?.focus();
 
     return () => {
       if (dialog.open) dialog.close();
-      if (previouslyFocused?.isConnected) previouslyFocused.focus();
       drawerReturnFocusRef.current = null;
     };
   }, [isCartDrawerOpen, drawerReturnFocusRef]);
+
+  useEffect(() => {
+    if (isCartDrawerOpen) return;
+    // Escape can beat the page refresh. A disabled Add button ignores focus(),
+    // so wait for it to be usable. Never override a later focus choice.
+    const target = opener.current;
+    if (isUpdating && target?.matches(":disabled")) return;
+    opener.current = null;
+    if (target?.isConnected && document.activeElement === document.body) target.focus();
+  }, [isCartDrawerOpen, isUpdating]);
 
   const progress = freeShippingProgress(subtotalInCents, shippingPolicy);
   const hasReceipt = items.length > 0 && !needsRefresh;

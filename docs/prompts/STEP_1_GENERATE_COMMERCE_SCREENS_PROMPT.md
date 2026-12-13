@@ -178,6 +178,7 @@ announce queued cleanup without inviting another removal. These are admin
 behaviors, not theme overrides.
 
 Show distinct cart states for checking, empty, refused, uncertain and ready.
+Keep the focused close button available even in the checking state.
 A recheck is not a second add. Keep an inactive line removable. For a booking,
 show the selected time, one held unit and a separate release or uncertainty
 notice; no unreserved purchase button.
