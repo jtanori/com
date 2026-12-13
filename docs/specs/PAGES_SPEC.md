@@ -122,9 +122,11 @@ Every public and customer-facing route is wrapped in the localized root shell:
   never loads a row it does not render.
   - `?q=<string>`: Case-insensitive keyword search on **title and description only**, capped at 100
     characters and wildcard-escaped — a literal `%` or `_` is a character, not a SQL wildcard.
-  - `?category=<slug>`: Matches an active category; unknown, deleted or inactive slugs match
-    nothing. The select lists active, named categories with a usable destination, independently
-    of the landing limit. Products remain discoverable without a category filter.
+  - `?category=<slug>`: Matches non-archived products with nonblank titles in an active
+    category. Apply the promotion's title rule before both counting and paging. Unknown,
+    deleted or inactive slugs match nothing. The select lists active, named categories with a
+    usable destination, independently of the landing limit. Without this filter, legacy blank
+    titles and products whose categories disappeared remain discoverable.
   - `?type=physical|digital|booking|service`: Filter by product type; any other value means no type
     filter. The select for it is ISS-192 — the value is preserved across GET submissions meanwhile.
   - `?inStock=1`: Only products whose **active display variant** has `available_stock > 0`. Any other value

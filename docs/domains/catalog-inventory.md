@@ -36,9 +36,12 @@ Sources: `modules/catalog/*`, `modules/inventory/*`, `modules/pricing/*`, table 
   through the filter, and contain at least one non-archived product with a nonblank
   title. This is a navigation rule, not a stock or purchase guarantee. The filter list
   uses the full result. The landing screen receives the first 12 by sort order, name,
-  then ID. The default tiles and footer each show up to two. Category-specific browse
-  excludes inactive and missing categories; the left join keeps their products in
-  unfiltered results. Public API list and detail also omit inactive category data. No
+  then ID. The default tiles and footer each show up to two. When a shopper follows
+  `?category=…`, `filterConditions` requires the same nonblank product title before
+  counting and paging. A page of blank legacy rows cannot displace the named result.
+  Inactive and missing categories do not match. Without a category filter, both
+  untitled and uncategorized products remain visible if not archived.
+  Public API list and detail also omit inactive category data. No
   admin assignment, import category or archive policy changes.
 - `displayVariantOrder` in `modules/catalog/browse.ts` is shared by catalog, featured
   products and product detail: active first, then creation time and UUID ascending.

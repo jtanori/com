@@ -762,6 +762,42 @@ describe("#275 storefront eligibility", () => {
     }
   });
 
+  it("#275 MED-04: category counts and pages use the same title rule as the promotion", async () => {
+    const db = database.connection;
+    const category = "books+art";
+    const [cat] = await db.insert(categories).values({ slug: category, name: "Books" }).returning();
+    const categoryId = cat!.id;
+    const before = (await loadCatalogPage(filters({}), db)).totalCount;
+    try {
+      await db.insert(products).values([
+        { categoryId, title: "Book", slug: "named-book", createdAt: new Date("2000-01-01") },
+        { categoryId, title: "Removed", slug: "archived-book", isArchived: true },
+        ...Array.from({ length: 24 }, (_, n) => ({
+          categoryId,
+          title: "\u00a0\t\ufeff",
+          slug: `nameless-${n}`,
+          createdAt: new Date("2099-01-01"),
+        })),
+      ]);
+      const plain = await loadCatalogPage(filters({}), db);
+      expect(plain.totalCount).toBe(before + 25);
+      expect(plain.rows.filter((row) => !row.title.trim())).toHaveLength(24);
+      expect(plain.categories.some((cat) => cat.slug === category)).toBe(true);
+      const statements = await measure(async (counted) => {
+        const first = await loadCatalogPage(filters({ category }), counted);
+        expect.soft(first.rows.map((row) => row.title)).toEqual(["Book"]);
+        expect.soft(first.totalCount).toBe(1);
+      });
+      expect(statements).toHaveLength(3);
+      const next = await loadCatalogPage(filters({ category, page: "2" }), db);
+      expect(next.rows).toEqual([]);
+      expect(next.totalCount).toBe(1);
+    } finally {
+      await db.delete(products).where(eq(products.categoryId, categoryId));
+      await db.delete(categories).where(eq(categories.id, categoryId));
+    }
+  });
+
   it("checks category eligibility before the landing limit, outside the featured window", async () => {
     const db = database.connection;
     const existing = await loadStorefrontCategories(undefined, db);

@@ -188,6 +188,47 @@ for (const [locale, messages] of [
     }
   });
 
+  test(`${locale}: home and footer reach a named result past a page of legacy blanks`, async ({
+    page,
+    legalApp,
+  }) => {
+    const db = legalApp.database;
+    const [category] = await db
+      .insert(categories)
+      .values({ slug: books.slug, name: books.name })
+      .returning();
+    const categoryId = category!.id;
+    try {
+      const [book] = await db
+        .insert(products)
+        .values({
+          slug: "book",
+          title: books.title,
+          categoryId,
+          createdAt: new Date("2000-01-01"),
+        })
+        .returning();
+      await db.insert(productVariants).values({
+        productId: book!.id,
+        name: "Edition",
+        sku: "readable-book",
+        priceInCents: 975,
+      });
+      // These are related to the promoted category, not just newer in the store.
+      await db.insert(products).values(
+        Array.from({ length: 24 }, (_, index) => ({
+          slug: `legacy-${index}`,
+          title: blanks[index % blanks.length]!,
+          categoryId,
+        })),
+      );
+      await follow(page, [books]);
+    } finally {
+      await db.delete(products).where(eq(products.categoryId, categoryId));
+      await db.delete(categories).where(eq(categories.id, categoryId));
+    }
+  });
+
   test(`${locale}: #275 display variant, real stock and display-only fallback`, async ({
     page,
     legalApp,

@@ -78,10 +78,8 @@ export interface CatalogPageQuery extends CatalogFilters {
 const trimCharacters =
   "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007" +
   "\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
-const featureableProduct = and(
-  eq(products.isArchived, false),
-  sql`btrim(${products.title}, ${trimCharacters}) <> ''`,
-);
+const hasProductTitle = sql`btrim(${products.title}, ${trimCharacters}) <> ''`;
+const featureableProduct = and(eq(products.isArchived, false), hasProductTitle);
 
 // Keep this in the LEFT JOIN, not the global WHERE: losing a category
 // removes a navigation target, not the products that happened to use it.
@@ -162,7 +160,10 @@ function filterConditions(filters: CatalogFilters): SQL[] {
     conditions.push(or(ilike(products.title, pattern), ilike(products.description, pattern))!);
   }
   if (filters.category) {
-    conditions.push(eq(categories.slug, filters.category));
+    // Match the promotion's eligibility in both count and page queries. A
+    // page of legacy blanks must not push the named result off the landing
+    // page. Without a category filter, leave the catalog unchanged.
+    conditions.push(eq(categories.slug, filters.category), hasProductTitle);
   }
   if (filters.productType) {
     conditions.push(eq(products.productType, filters.productType));
