@@ -4,6 +4,16 @@ Purpose: distinguish pre-existing failures from failures introduced by later
 changes. Any new failure must be attributable; any failure recorded here must
 not be silently absorbed by later work.
 
+## #275 post-merge review baseline (`32e0a91`)
+
+On the same [integrated tree](GH-275-ACCEPTANCE-REVIEW.md#recheck-evidence),
+`npm run verify` exited 0 (all nine stages) and the separate [cart, booking,
+checkout and browser probes](../../reports/gh-275-recheck/32e0a91/GH-275-REVIEW.md)
+exited 1. All 12 payment retry pairs matched the saved totals, and editing the
+cart before a lost reply no longer duplicated the order in these fixtures.
+Use the [six residual failures](GH-275-ACCEPTANCE-REVIEW.md#six-open-criteria)
+as the baseline for #285–#290, not the earlier isolated-branch comparison.
+
 ## #275 currency integration baseline (`f7ae3b0` + `873d4fd`)
 
 The last pre-merge `npm run verify` on `f7ae3b0` passed nine stages after a fresh
@@ -367,7 +377,7 @@ serializer checks, **not** a second set of tax and shipping lines.
 
 ## #275 review follow-up
 
-The [recheck](GH-275-ACCEPTANCE-REVIEW.md#current-acceptance) uses the
+The [recheck](GH-275-ACCEPTANCE-REVIEW.md#pre-merge-recheck) uses the
 sandbox UTC clock, 2026-12-13. The comparison at `54a2bd4` is historical.
 `941dc39` includes main `f600c19` (#278 and #281), **not** #280. Three
 promotion tests initially used incomplete project/previous-target fixtures
@@ -408,7 +418,7 @@ still exits 1. The owned host services and browser were checked separately.
   Shuffle seeds 2 and 3 reproduced the different results. At `6c1b19b` both
   orders and normal order passed 49/49. [Full rerun](../../reports/gh-275-recheck/6c1b19b/GH-275-VERIFICATION.md#command-3)
   exited 0. Both verifier reports matched their respective latest copies.
-  See [the six negative controls](GH-275-ACCEPTANCE-REVIEW.md#six-open-criteria)
+  See [the six negative controls](GH-275-ACCEPTANCE-REVIEW.md#pre-merge-failures)
   for the remaining acceptance failures, distinct from the verifier.
 
 ## ISS-190 current-branch baseline (`aed0b68`, 2026-12-09)

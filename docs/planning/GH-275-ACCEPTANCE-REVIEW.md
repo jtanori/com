@@ -1,12 +1,116 @@
-# #275 shared storefront — acceptance review and PR #280 comparison
-
-**REQUEST CHANGES — 14 of 20 verified locally, six failed in whole or in part.** Do not close [#275](https://github.com/jtanori/com/issues/275) or release this branch. A cart edit between reads followed by a lost payment response and retry created **two orders and two inventory holds**. Provider requests understated the saved totals in all 12 Stripe/Conekta fixtures. The drawer can disagree with both PostgreSQL and checkout. These failures are outside the regular test gate.
-
-**R-02 and R-03 are TBD**, not accepted or assigned here. Their failing controls remain below. This does **not** defer HIGH-09 (country validation, R03 without the hyphen). Keep overlapping cart, booking, currency and payment implementation paused until the [#276](https://github.com/jtanori/com/issues/276) / [#280 handoff](https://github.com/jtanori/com/pull/280#issuecomment-7661806467) identifies the final revision, owners, lock order and W3–W6 results. A passing check on either isolated branch does not verify their integration.
-
-[Current results](#current-acceptance) · [All seven F02 checks](#current-cart-checks) · [Reproduction](#recheck-evidence) · [Integration work](#what-this-branch-still-owns) · [Original comparison](#original-comparison) · [Payment table](#payment-totals)
+# #275 shared storefront — integrated acceptance review
 
 ## Current acceptance
+
+**REQUEST CHANGES.** Keep [#275](https://github.com/jtanori/com/issues/275) open. The [nine-stage verifier][combined-gate] passed, but [independent checks][combined-checks] reproduced defects in **all six follow-ups** on the same code. A shopper can still add an item twice after losing the reply, see free shipping for a rejected edit or get a 500 on a concurrent checkout. This is not release approval.
+
+Two earlier failures **did not recur** in the tested scenarios: all 12 payment totals now matched, and the cart-edit/lost-reply retry used one order and one hold. The remaining R-02 and R-03 defects are confirmed, not speculative. The [14/20 tally](#pre-merge-recheck) predates integration; this review did not independently re-accept the other 14 criteria.
+
+- **Tested code:** `32e0a914b96e3ad46e1b00f3540a10db3b173481` on `arena/e197e5a5-com`, merging `f7ae3b0` with `873d4fd` ([#280](https://github.com/jtanori/com/pull/280), final head `5afd0db`). The successful [main CI run](https://github.com/jtanori/com/actions/runs/49131553815) tested `873d4fd`, **not** the combined branch.
+- **Scope:** migrated PostgreSQL, the actual checkout service and API route handler, and production Next in Chromium. Payment requests were intercepted **after serialization**, with synthetic replies. No provider account, live payment, signed webhook delivery, settlement or deployment was verified by these probes.
+
+[Findings](#six-open-criteria) · [F02](#current-cart-checks) · [Totals](#integrated-payment-totals) · [Proposed batches](#what-this-branch-still-owns) · [Evidence and replay](#recheck-evidence) · [History](#pre-merge-recheck)
+
+### Six open criteria
+
+Priorities are from the issues. Paths and lines in this section refer to `32e0a91`. Amounts are integer minor units.
+
+| Blocker | Reproduced failure | Passing control and next change |
+|---|---|---|
+| [#285](https://github.com/jtanori/com/issues/285) · HIGH-02 / F02 | [Stock 4, cart 4, add 1][combined-services]: the same variant UUID in uppercase created a second line and **5 units**. `src/modules/cart/types.ts:5` accepts either spelling but [the stock check](../../src/modules/cart/service.ts) (459) compares raw strings. A [lost add reply][combined-browser] also left the drawer empty after a committed write. | Lowercase rejected the excess; accepted customizations kept real line IDs. Canonicalize **cart** input, not just [catalog edits](../../src/modules/catalog/types.ts). Return safe server snapshots and reconcile before retry. See [F02](#current-cart-checks). |
+| [#286](https://github.com/jtanori/com/issues/286) · HIGH-06 / A6 | [After retirement][combined-services], increasing 1 → 2 and merging the guest cart succeeded; the source disappeared. A new booking hold was `pending`. Retirement between a valid hold and direct attachment returned `not_found` but left that hold pending and unlinked. | Direct add rejected; fresh checkout returned `variant_inactive`, zero orders and holds. Check activity in [quantity and merge](../../src/modules/cart/service.ts) and [slot reservation](../../src/modules/booking/service.ts) (lines 240–253 check currency, not activity). Test definite rollback vs ambiguous attachment through each transport; the direct probe did **not** run web compensation. |
+| [#288](https://github.com/jtanori/com/issues/288) · R-01 / A7 | A 2xx provider reply containing JSON `null` caused the API to return **500 `internal_error`** for [both MXN adapters][combined-api]. One pending order, held unit and cart unit remained; no payment row. [Stripe](../../src/modules/payments/stripe.ts) (342–354) and [Conekta](../../src/modules/payments/conekta.ts) (250–262) read `.id` after parsing without excluding `null`. | Malformed JSON, missing ID and wrong amount or currency all returned 409 `payment_pending` (8/8). Give `null` the same recoverable outcome and prove same-key retry. Keep the [passing totals](#integrated-payment-totals); do **not** add shipping or tax again. |
+
+| Major | Reproduced failure | Passing control and next change |
+|---|---|---|
+| [#289](https://github.com/jtanori/com/issues/289) · R-02.3 | Submitting the same Stripe MXN basket concurrently produced **200 + 500** in the [first trial][combined-api] and [instrumented repeat][combined-races]. The latter recorded both waiters and PostgreSQL `23505` on `orders_idempotency_key_unique`. One order, held unit, payment and session request, **not** two purchases. [Order lookup](../../src/modules/orders/service.ts) (80–97) precedes the transaction; insert is at 239–255. | An intervening increase or removal now gave 409 `cart_changed` before an order, reservation or provider call. With either MXN provider, 10,000 → 9,999, then lost reply → retry gave 409 `payment_pending` → 200, one order/key/hold/payment, total 12,099 including shipping 500. Make simultaneous submissions converge or return a defined recoverable conflict; test web as well as API. |
+| [#290](https://github.com/jtanori/com/issues/290) · R-03.1 / R-03.4 | [Both MXN providers][combined-api]: order 1, increase to 2 during the session request, **2 remained instead of 1**, even after repeated cleanup. [Authorized `?placed=1` revisit][combined-browser] in both languages (USD) erased the newer one-cent item **only in the drawer**. PostgreSQL and the cart page retained it. | A different SKU survived. [Cleanup](../../src/modules/cart/service.ts) (751–792) removes only unchanged UUID/quantity pairs after [persistence](../../src/modules/checkout/service.ts). [The current test](../../tests/integration/cart.test.ts) (139–153) explicitly expects 2. Resolve this contract mismatch with exactly-once consumption, not repeated subtraction. Refetch instead of [clearing on mount](../../src/app/[locale]/orders/[orderNumber]/clear-cart-on-mount.tsx); retain [order authorization and signed proof](../../src/app/[locale]/orders/[orderNumber]/page.tsx). |
+| [#287](https://github.com/jtanori/com/issues/287) · HIGH-04 | [In all four locale/currency pairs][combined-browser], the drawer promised free shipping while a refused increment was pending. After a lost add and manual repeat it showed **9,998** below threshold while DB, cart and checkout showed **19,996**. [CartDrawer](../../src/components/cart/CartDrawer.tsx) computes progress from the [optimistic local subtotal](../../src/providers/cart-provider.tsx). | Accepted edits and ordinary reload aligned. Use accepted totals for promises. Retain server capability, legal and approved product facts; check an alternate policy, both bundled packs, structured data and destinations. Default-drawer evidence does not cover those cases. |
+
+### Current cart checks
+
+[Default production drawer][combined-browser], `en` and `es-MX` × USD and MXN. The browser used a guest cookie, two distinct text options worth 1 each and a base item worth 9,998. The 10,000 threshold and 500 fee were set explicitly for each store, not inferred from language or converted.
+
+| #285 check | Integrated result |
+|---|---|
+| F02.1 · safe snapshots | **Failed.** [Actions](../../src/app/actions/commerce.ts) (151–209) return success with currency and line ID on add, just success on edit/remove. [The provider](../../src/providers/cart-provider.tsx) still assembles display lines from local input. Never return private guest identifiers or trust client prices. |
+| F02.2 · accessible errors | **Failed.** A stock refusal announced one alert and restored 9,999, but only after unlocking shipping. Dropping the committed add response yielded zero alerts. Native cart form wrappers also discard the mutation result. |
+| F02.3 · siblings | **Verified for accepted edits.** Distinct customizations went `[1,1] → [2,1] → [1,1] → [0,1]` with matching database UUIDs. Keep equivalent-option normalization and concurrent aggregate-stock tests separate. |
+| F02.4 · recovery | **Failed.** The add committed (HTTP 200, DB 1); the reopened drawer had 0. Repeating produced DB 2, local 1. Preserve the [stale persisted ID test](../../tests/integration/cart.test.ts) and add uncertain-write recovery. |
+| F02.5 · rapid / delayed | **Unverified on this merge.** Repeat rapid edits and reversed responses across tabs. The [older failure](#pre-merge-cart-checks) and the simultaneous **checkout** test are not results for this cart case. |
+| F02.6 · parity | **Failed.** Accepted 9,999 → 10,000 → 10,001 → 10,000 → 9,999 and reload passed, including localized amounts and inclusive progress. Lost and unconfirmed writes broke parity. |
+| F02.7 · W3/W6 | **Partial evidence.** The [standard suites][combined-gate] and independent cart/currency probes ran on one tree. Passing identity and currency checks do not prove synchronization. Preserve [web guest-cookie scope](../../src/app/actions/commerce.ts) and [API user-first, then guest header/cookie resolution](../../src/app/api/v1/_lib/cart.ts). |
+| F02.8 · child issue only | **Unverified failure path (source review).** [The advisory-lock helper](../../tests/integration/cart.test.ts) awaits acquisition before it observes the transaction. Test rejection of `begin` and the lock query; propagate the original error and close the connection without hanging. |
+
+### Integrated payment totals
+
+**Verified locally, 12/12.** [Serialized requests and saved rows][combined-totals] for Stripe USD, Stripe MXN and Conekta MXN. Two units at 4,450 + 500 customization each, plus a second line. Losing the first response retained the cart; retry used the same provider key, one order, three reserved units and one matching payment. The unchanged cart was empty after session persistence.
+
+| Merchandise | Tax | Shipping | Saved order = first request = retry = payment |
+|---:|---:|---:|---:|
+| 9,999 | 1,600 | 500 | 12,099 |
+| 10,000 | 1,600 | 0 | 11,600 |
+| 10,001 | 1,600 | 0 | 11,601 |
+| 10,004 | 1,601 | 0 | 11,605 |
+
+## What this branch still owns
+
+All six sub-issues were open and unassigned at review. These are **proposed batches**, not assignments, new issues or permission to start overlapping writes. Confirm an owner and lock order before implementation. Reuse [#276](https://github.com/jtanori/com/issues/276)'s currency profile, pricing, policy, provider binding and `Money` components.
+
+1. **A · Cart and booking — #285, #286 (W3/W6).** Agree the authoritative snapshot and eligibility checks first. [Identity-based adds](../../src/modules/cart/service.ts) take profile, identity and variant locks before the cart, then the booking if needed. [Checkout](../../src/modules/orders/service.ts) takes profile, cart and applicable booking locks before [ordered variant and inventory locks](../../src/modules/inventory/service.ts). Exercise both retirement orders, merge and expiry with independent connections. Coordinate hold recovery with [#295](https://github.com/jtanori/com/issues/295); cancel only a definitely failed new hold.
+2. **B · Payment and retry — #288, #289 (W4/W5).** Keep snapshot validation and provider keys. Cover ambiguous vs definitive failure, pending and settled replay and cancelled retries via web and API. Check early settlement and signed webhook evidence separately. Never hold a database transaction open over a real provider call.
+3. **C · Cleanup and storefront claims — #290, #287 (W4/W6).** Use A's accepted cart and B's persisted result. Test increments, replacement UUIDs, booking links, repeated cleanup, authorization, confirmation revisits, A8 rollback and unavailable-provider replay. Verify shopper claims against accepted policy and checkout capability across surfaces. R-03 is not HIGH-09 / R03 country validation.
+
+For acceptance, turn the failures into regressions, attach before/after evidence by ID on the same final revision, and rerun the full gate, both packs, five language profiles and independent controls. Keep rollback compatibility and authorized provider tests separate from local serialization. Use **Refs #275**, not a closing reference.
+
+## Recheck evidence
+
+**Provenance.** The [verifier](../../reports/gh-275-recheck/32e0a91/GH-275-VERIFICATION.md#command-1) and [diagnostics][combined-checks] started before the merge commit, so both headers say `f7ae3b0 (+190 dirty)`. Each command 1 recorded `git write-tree` = `d1fbfd0522079daeb0b69b48d6e7e5ec90aac669`. This matches the [committed tree and both parents][combined-local]. The post-commit `+1 dirty` was an untracked issue draft, not application code. Times below use the sandbox UTC clock (2026-12-13). Only trailing terminal whitespace was normalized for publication.
+
+- **Verified — [full run][combined-gate], 16:33–16:41, exit 0.** All nine stages: typecheck, lint, catalog, design (zero new errors, two warnings) and theme, 2,119 unit tests / 166 files, 648 integration / 80, Next 16.5.1 build, Chromium 165 passed / 3 skipped, `atelier-sample` 16/2 and `editorial-reference` 17/1. All skips were conditional `theme-override.spec.ts` cases. No flaky result reported. The `not-a-uuid` SQL errors belong to the [intentional error and recovery test](../../tests/e2e/admin-list-pagination.spec.ts). The generated reports matched; the tracked release report was restored.
+- **Supplemental runs during integration:** [45 focused browser checks and 39 profile checks](../../reports/gh-275-recheck/32e0a91/GH-275-LOCAL-EVIDENCE.md#command-3) passed. The latter used `npm run test:e2e:locales` (four single-language builds × 7 plus bilingual × 11). These summaries are not a second full gate or separate attestation of the final tree.
+- **Failed — [independent review][combined-checks], 16:41–16:43, exit 1.** The capture ran every command separately despite the header joining them with `&&`. Counts below are observations, **not** distinct issues. All fixtures closed; no harness abort.
+
+| Command | Passed / failed | Exit |
+|---|---:|---:|
+| [2 · stock, retirement, booking and snapshot][combined-services] | 4 / 6 | 1 |
+| [3 · serialized totals][combined-totals] | 12 / 0 | 0 |
+| [4 · headless replies, cleanup and simultaneous submits][combined-api] | 11 / 5 | 1 |
+| [5 · removal, lost reply and instrumented collision][combined-races] | 4 / 1 | 1 |
+| [6 · drawer, shipping and authorized revisit][combined-browser] | 8 / 10 | 1 |
+
+### Replaying the integrated checks
+
+Use only [owned sandbox services](../guides/SANDBOX-TOOLCHAINS.md). Docker setup and doctor exited 1 (no Docker CLI/daemon, `.env.local` or container database). [Host checks](../../reports/gh-275-recheck/32e0a91/GH-275-LOCAL-EVIDENCE.md#command-2): PostgreSQL 16.16 on 55483 with 29 migrations, local MinIO 9002, capture-only Mailpit 8026/1026, Chromium 158 with video disabled. No disposable databases remained. Serialize Next builds and ports 3000/3100.
+
+1. From the evidence checkout, copy the **contents** of each indicated code block in [the source capture][combined-local] into a new private directory `$W`. Review them first. The original `/tmp` paths are not dependencies. These are diagnostic fixtures, not product hooks.
+
+   | Filename | Command | Inclusive lines |
+   |---|---:|---:|
+   | `owned.cjs` | 4 | 89–130 |
+   | `remaining.cjs` | 5 | 140–200 |
+   | `totals.cjs` | 6 | 210–335 |
+   | `headless.cjs` | 7 | 345–424 |
+   | `races.cjs` | 8 | 434–542 |
+   | `drawer.cjs` | 9 | 552–846 |
+
+2. Run from the tested source root (`32e0a91`), Node 22.22.3 / npm 10.9.8, `npm ci`. Export `U` as the absolute parent of the dedicated PostgreSQL cluster's `data` directory. Both `DATABASE_URL` and `DATABASE_URL_UNPOOLED` must point to the same owned `commerce` database at `127.0.0.1:55483`. No production settings, external provider keys, remote base URL, locale or pack overrides. On a **new verified disposable store only**, follow the [CI migration and seed order](../../.github/workflows/ci.yml) including USD selection before seed. Fresh stores start MXN; the [individual fixtures](../../tests/helpers/disposable-database.ts) set their own currency and policy.
+3. Run `npm run verify` for the normal gate, or `npm run build` before the standalone browser probe. Execute `node --conditions=react-server --import tsx "$W/remaining.cjs"` and repeat separately for `totals.cjs`, `headless.cjs` and `races.cjs`. Run `node --import tsx "$W/drawer.cjs"` **without** the server condition. Check each exit, observation and cleanup line, not merely the nonzero aggregate. The USD browser return uses [local HTTP capture](../../tests/helpers/capture-checkout.cjs), not a successful charge.
+
+[combined-gate]: ../../reports/gh-275-recheck/32e0a91/GH-275-VERIFICATION.md#command-2
+[combined-local]: ../../reports/gh-275-recheck/32e0a91/GH-275-LOCAL-EVIDENCE.md
+[combined-checks]: ../../reports/gh-275-recheck/32e0a91/GH-275-REVIEW.md
+[combined-services]: ../../reports/gh-275-recheck/32e0a91/GH-275-REVIEW.md#command-2
+[combined-totals]: ../../reports/gh-275-recheck/32e0a91/GH-275-REVIEW.md#command-3
+[combined-api]: ../../reports/gh-275-recheck/32e0a91/GH-275-REVIEW.md#command-4
+[combined-races]: ../../reports/gh-275-recheck/32e0a91/GH-275-REVIEW.md#command-5
+[combined-browser]: ../../reports/gh-275-recheck/32e0a91/GH-275-REVIEW.md#command-6
+
+---
+
+## Pre-merge recheck
+
+**Historical — 14 of 20 verified locally at `6c1b19b`.** This section compares the separate sources before integration. In particular the understated totals, duplicate order and whole-cart deletion below do **not** describe the [combined results](#current-acceptance).
 
 - Compared `arena/e197e5a5-com` against `origin/main` at `f600c192f461841cb853dea78d0773b8c4db25c8`. `941dc39` brought in main's promotion and rollback safeguards. `4701399` addresses the independent findings; `421b692` fixes a cross-build redirect failure; `fb3e086232d7159e4037880fdf7b34ac60c36ed9` fixes category pagination. The [delta through `6c1b19b`](../../reports/gh-275-recheck/6c1b19b/GH-275-LOCAL-EVIDENCE.md) after `fb3e086` is one unit suite and the catalog contract, not application or deployment logic. The pre-existing untracked issue draft is outside every commit.
 - At 11:28 UTC (sandbox clock), both issues were still open. [PR #280](https://github.com/jtanori/com/pull/280) was still `f836d2e6b4824f3c691a36667943c940228d887f`, open, changes requested, with [Full System Verification failing](https://github.com/jtanori/com/actions/runs/49085284677/job/150989190996). No final W3–W6 handoff. At `6c1b19b`, 57 of the PR's 147 changed paths overlap this branch's 279 paths; none of the shared blobs are identical. This is **not** a count of conflicts.
@@ -23,7 +127,7 @@
 | I18N-02 · A3 | **Verified locally.** `src/middleware.ts:161–192` removes enabled legacy prefix and slash in one same-origin 308 in bare mode. A [34-test matrix passed but rollback failed](../../reports/gh-275-recheck/before/GH-275-LOCAL-EVIDENCE.md#appended-2026-12-13t104553255z): the older Spanish build under bilingual startup regrouped duplicate query keys. `skipProxyUrlNormalize` is now independent of runtime language count. [GET/HEAD, with/without slash, three startup profiles](../../reports/gh-275-recheck/fb3e086/GH-275-LOCAL-EVIDENCE.md#appended-2026-12-13t110553562z): 12/12 exact, including interleaved `q`, escapes, blank value and `+`. Page, SEO, login, account, mail and checkout link coverage below. |
 | I18N-02 · A4/A5 | **Verified locally, not a live deployment.** [False positives](../../reports/gh-275-recheck/before/GH-275-REVIEW.md#appended-2026-12-13t101730869z) included same-language login HTML at legal routes and declared vs compiled drift. `scripts/deploy/storefront-markup.ts` checks the actual legal key, pack/version, heading and section text; admin must redirect to a real same-form login. [ADR-046](../adr/ADR-046-non-executing-release-html-checks.md) proposes `parse5` for release scripts only. Health/service and compiled profile must agree on the verified build origin, not just in metadata. Keep project auto-assignment enabled; require the exact candidate staged without assigning domains. [Local rehearsal](../../reports/gh-275-recheck/fb3e086/GH-275-LOCAL-EVIDENCE.md#appended-2026-12-13t110540907z) blocked a mismatch before simulated promotion. Same-SHA bilingual candidate 30 checks, bare Spanish rollback 48, maintenance 46. Default 12 legal URLs; six in single-language builds. Neither legal evaluation was removed. |
 | A9 · inventory | **Verified for these writers.** [Four failures](../../reports/gh-275-recheck/before/GH-275-REVIEW.md#appended-2026-12-13t101152551z) included reversed lock acquisition and UUID case mismatch. `src/modules/inventory/service.ts` sums canonical IDs and orders locks. [PostgreSQL witnesses](../../reports/gh-275-recheck/fb3e086/GH-275-LOCAL-EVIDENCE.md#command-5) cover commit, release and import; both retirement race orders still pass. Settlement and release of existing holds do not require a currently active variant. This is not verification of #280's additional locks. |
-| HIGH-05 · A11 | **Verified.** `verify.test.ts` counts separate stdout/stderr sentinels in 14 cases; `scripts/verify.sh` records ten real invocations in nine stages, not executable report text. The [first full run](../../reports/gh-275-recheck/fb3e086/GH-275-VERIFICATION.md#command-3) stopped at gate 3 on a stale singleton rank expectation, copied the failed report, returned 1 and printed no success banner. See the [correction and complete run](#recheck-evidence). |
+| HIGH-05 · A11 | **Verified.** `verify.test.ts` counts separate stdout/stderr sentinels in 14 cases; `scripts/verify.sh` records ten real invocations in nine stages, not executable report text. The [first full run](../../reports/gh-275-recheck/fb3e086/GH-275-VERIFICATION.md#command-3) stopped at gate 3 on a stale singleton rank expectation, copied the failed report, returned 1 and printed no success banner. See the [correction and complete run](#pre-merge-evidence). |
 | MED-04 · HIGH-08 | **Both verified.** A [promoted category](../../reports/gh-275-recheck/before/GH-275-REVIEW.md#appended-2026-12-13t105636890z) returned HTTP 200 but the first page had 24 blank titles and the named book was on page two. `src/modules/catalog/browse.ts:81–115,166` now applies the promotion title predicate to category count and page before limiting. [Same fixture](../../reports/gh-275-recheck/fb3e086/GH-275-LOCAL-EVIDENCE.md#command-7): only the named result on page one, none on page two, unfiltered count still 25. Both locales follow the links from home and footer. Empty, all-blank, books-only, disabled/deleted, long slug, archived, write validation and featured-before-limit tests remain. |
 
 ### Other verified criteria
@@ -41,24 +145,24 @@ The [full gate][gate], [focused checks][focus] and [five fresh builds][matrix] c
 | MED-07 | `storefront.spec.ts` compares against `Home.heroTitle` per locale, not a brand keyword. Retain the non-starter, wrong and absent title controls. |
 | I18N-01 | `locale-profiles.test.ts`, `locale-profiles.spec.ts`, `storefront-smoke.spec.ts`: defaults, invalid combinations, four single-language profiles and bilingual starter. 7/7 per single profile and 11/11 bilingual, including opposite-cardinality startup, actual local Mailpit and both HTTP smoke modes. |
 
-### Six open criteria
+### Pre-merge failures
 
 These are **failed controls**, not just missing test coverage. Results here are on `fb3e086`; “PR” refers only to `f836d2e`. No PR source or migrations were applied. Intercepted requests establish serialization, not provider acceptance, settlement or a charge.
 
 | Criterion | Adversarial result and boundary |
 |---|---|
-| HIGH-02 / F02 | **Failed.** [Independent connections][service] produced two cart IDs for one guest and for one user. Customized lines reached 5 against 4 available. MXN and USD were summed as USD 10,000 with free shipping. See all [seven checks](#current-cart-checks). |
+| HIGH-02 / F02 | **Failed.** [Independent connections][service] produced two cart IDs for one guest and for one user. Customized lines reached 5 against 4 available. MXN and USD were summed as USD 10,000 with free shipping. See all [seven checks](#pre-merge-cart-checks). |
 | HIGH-06 · A6 | **Failed, partial.** PDP and fresh reservation work. [Retired add and increase][money] still returned 200; merge moved two units and removed the guest cart. New checkout correctly returned 409 `variant_inactive`, stock 4/held 0, orders/payments 0. [Retired booking][service] still got a pending hold. `booking-slot-picker.tsx` submits a variant without the returned booking number. PR's add/link guards do not cover increases, merge, fresh reservation or all hold races. |
 | HIGH-04 | **Failed, partial.** Configured, disabled and unknown shopping facts, legal copy and FAQ/structured data tests pass, but [the drawer][browser] still formats MXN as USD and changes progress on rejected edits. Intersect governed facts with actual provider capability and inclusive policy. Neither hardcoded threshold nor keys alone establish support. |
 | R-01 · A7 | **Failed.** [12/12 pairs][money] sent and recorded merchandise instead of the saved total (e.g. 9,999 vs 12,099). PR passes the [same amount table](#payment-totals); do not add charges again. [Both adapters][adverse] accepted wrong currency or amount (200, payment written, cart cleared); malformed JSON/missing ID produced 402, cancellation and a new key on retry. JSON `null` gave HTTP 500, hold retained; retry reused the key. Positive controls passed with synthetic replies echoing the saved order. PR's `null` result was a service exception, not a measured HTTP status. |
-| R-02 · **TBD** | **Failed; ownership pending.** [Removal between reads][service] changed 10,000 to 9,999; stored shipping 0 instead of 500 and the old key. [Lost reply + retry][adverse] gave 409 then 200, **two orders, two held units, two keys, one recorded payment**. The PR fixed the fee, not this interleaving. Distinguish the [separate parallel PR experiment](#checkout-races-and-cleanup) with one order, 409 and 500. |
-| R-03 · **TBD** · A8 | **Failed; ownership pending.** [Delayed Stripe and Conekta sessions][service]: one unit purchased, three in cart before return, zero left instead of two. `ClearCartOnMount` still clears local state on authorized `placed=1` revisits (source review). [Deferred commit failure][adverse] on the internal immediate-clear path left zero order lines, payments and held units but lost the cart item (1 → 0). PR fixes that internal transaction, not deferred cleanup of new units or a new booking link. |
+| R-02 | **Failed before integration.** [Removal between reads][service] changed 10,000 to 9,999; stored shipping 0 instead of 500 and the old key. [Lost reply + retry][adverse] gave 409 then 200, **two orders, two held units, two keys, one recorded payment**. The PR fixed the fee, not this interleaving. Distinguish the [separate parallel PR experiment](#checkout-races-and-cleanup) with one order, 409 and 500. |
+| R-03 · A8 | **Failed before integration.** [Delayed Stripe and Conekta sessions][service]: one unit purchased, three in cart before return, zero left instead of two. `ClearCartOnMount` still clears local state on authorized `placed=1` revisits (source review). [Deferred commit failure][adverse] on the internal immediate-clear path left zero order lines, payments and held units but lost the cart item (1 → 0). PR fixes that internal transaction, not deferred cleanup of new units or a new booking link. |
 
-### Current cart checks
+### Pre-merge cart checks
 
 [Production Chromium + migrated PostgreSQL][browser], English and Spanish with USD and MXN fixtures unless noted. Compare with the [isolated PR checks](#seven-f02-checks). Do not expose private guest session IDs in a browser snapshot or trust client-supplied prices.
 
-| F02 | Status on this branch |
+| F02 | Status before integration |
 |---|---|
 | 1 · safe snapshots | **Failed.** `src/app/actions/commerce.ts` discards the service results. Session storage has composite keys, not database line IDs. |
 | 2 · localized failure | **Failed.** Edit and removal responses were 500, no accessible alert in either locale. |
@@ -76,7 +180,7 @@ These are **failed controls**, not just missing test coverage. Results here are 
 [adverse]: ../../reports/gh-275-recheck/fb3e086/GH-275-REVIEW.md#command-6
 [browser]: ../../reports/gh-275-recheck/fb3e086/GH-275-REVIEW.md#command-7
 
-## Recheck evidence
+### Pre-merge evidence
 
 1. **Before.** [Test-first failures](../../reports/gh-275-recheck/before/GH-275-REVIEW.md) started at `941dc39` with edits, before `4701399`; the last three category regressions use `421b692` with the new tests. The [first rollback and runtime drift](../../reports/gh-275-recheck/before/GH-275-LOCAL-EVIDENCE.md) include a successful initial matrix followed by failure and a red new regression. [Rebuilt profiles](../../reports/gh-275-recheck/before/GH-275-VERIFICATION.md) at `421b692` passed. See [baseline](BASELINE.md#275-review-follow-up) for the test-fixture errors and the interrupted private probe. Earlier reports are unchanged.
 2. **Focused boundary, `fb3e086`.** [Commands 1–8][focus] exit 0: all 18 changed Playwright files type-checked explicitly, settings audit, 349 unit tests, 79 + 97 integration tests, category SQL control and 26 Chromium passes (no retries). [Five separate builds][matrix]: 39/39 with `--retries=0`. Local rehearsal used the actual Next builds, deployment code, smoke and maintenance checks with a simulated control plane and loopback HTTP. No public DNS, TLS, live deployment, production database, delivery-fence exercise or release approval. [Doctor](../../reports/gh-275-recheck/fb3e086/GH-275-REVIEW.md#command-2) exited 1: no Docker CLI/daemon, `.env.local` or container PostgreSQL. [Commands 4–7][service] each completed, found failing invariants, exited 1 and cleaned up. No external payment or customer message.
@@ -101,20 +205,6 @@ The additional harnesses are in the captures, not product hooks. From the eviden
 At the tested source revision, run `export W CHECK_REVISION=$(git rev-parse HEAD)`. `bash "$W/rehearse"` writes the only `drill-*` directory in a fresh `$W`; export its absolute path as `LOCAL_SMOKE_DIR` for `node --require tsx/cjs "$W/query.cjs"`. `python3 "$W/controls.py"` derives the three current fixtures from the [original probe source](../../reports/GH-275-REVIEW.md); `python3 "$W/adverse.py"` extends the post-reservation fixture. Follow commands 4–7 in the [red capture][service] individually. Require their completion and cleanup lines, not merely a nonzero status. These probes do not substitute for the integrated regression suite.
 
 [hashes]: ../../reports/gh-275-recheck/fb3e086/GH-275-LOCAL-EVIDENCE.md#appended-2026-12-13t110553562z-1
-
-## What this branch still owns
-
-**Do not start the overlapping work yet.** The first three independent items and A9–A11 now have [local verification](#independent-fixes). Retain those tests when integrating, including shared catalog locks, the first-write settings protocol and deployment checks. Do not implement R-02 or R-03 here pending a fresh ownership check. The table below records what the eventual owners must demonstrate.
-
-| Criterion | Required on integration | What to take from #280 instead of building again |
-|---|---|---|
-| HIGH-06 / A6 | Retain this branch's active-first PDP and transactional reservation guard. Reject retired increases, merge and new booking holds; cover retirement between hold and attach, safe compensation, localized removal, stale tabs and replay. | Direct inactive add guard, owned booking association and verified-rollback compensation. Do not replace the reservation check with an add check. |
-| HIGH-02 / F02 | One cart per owner on **all** paths. Canonicalize UUIDs before comparisons, prevent stale IDs from hitting replacement lines, return safe server snapshots, reconcile open/edit/reload/retry, sequence edits and recover from loss. Verify all seven rows below. | Profile and mixed-currency guards, identity-first add serialization, ordinary line UUIDs, sibling stock math, accessible stock rejection, policy-based progress and `Money`. Extend the same service. |
-| **TBD · R-02** | Derive/validate the retry key against the locked snapshot **before** committing. Make simultaneous submissions converge on the same result. Race edits and retries in web and API, including cancelled, pending and settled attempts. | Locked cart/profile, transactional fee, provider binding and persisted total calculation. The fee now passes; the key does not. |
-| R-01 / A7 | **Integration and regression proof, not another pricing implementation.** Make the DB-to-serialized-request matrix executable on the combined revision. Require the W5 owner to resolve JSON `null`; retest ambiguity, any applicable adjustments and persistence. | **Amount defect fixed in #280, 12/12 pairs.** Use its line validation, saved shipping/tax once, response checks and persistence guards. Do not add a second fee or tax line. |
-| **TBD · R-03 / A8** | After successful payment-session persistence, consume only the purchased quantities once. Keep later additions, increases, replacement UUIDs and booking links. Refetch on confirmation and revisits. Cover failures, unavailable providers, replays and retries. | **Immediate transactional clear fixed.** Fresh unconfigured checkout now preserves the cart without creating an order. Reconcile that changed contract; do not reuse a whole-cart clear for deferred success. |
-| HIGH-04 | Combine actual checkout readiness with governed facts in all storefront surfaces, including the drawer, structured data and packs. Check disabled, unknown and supported cases, inclusive amounts and locale formatting. | Reuse currency-specific policy and provider support, **not** the PR's unconditional trust, badge, delivery, returns or FAQ copy. |
-| Before sign-off | Resolve the PR documentation conflicts and failing unconfigured-checkout spec. Preserve the 14 verified rows including A9–A11 on integration. Capture a clean combined run, not a union of two sets of passing tests. | Require the actual final head, W3–W6 results and migration/rollback compatibility evidence. No parallel currency, webhook or locking subsystem. |
 
 ## Original comparison
 

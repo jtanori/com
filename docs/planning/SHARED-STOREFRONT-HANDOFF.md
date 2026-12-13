@@ -7,46 +7,35 @@ before each batch. Keep partial PRs as **Refs #275**, not **Closes #275**.
 
 ## Current handoff
 
-**Request changes.** The [independent recheck](GH-275-ACCEPTANCE-REVIEW.md#current-acceptance)
-supported **14/20 locally before the currency merge**. This is not a new
-acceptance count for the combined code. The earlier tally dropped to 11 under
-review. Regression tests cover the three failed controls: acknowledgment before deferred settings
-refresh, stable gallery positions and exact locale routing with real legal
-markup. Additional fixes cover inventory lock order, rollback-safe detach,
-verifier output streams, build/start language drift and category pagination.
-
-- [Verification at `6c1b19b`](../../reports/gh-275-recheck/6c1b19b/GH-275-VERIFICATION.md#command-3):
-  all nine stages passed, including both theme packs. The [five production
-  profiles](../../reports/gh-275-recheck/fb3e086/GH-275-LOCAL-EVIDENCE.md#appended-2026-12-13t110517316z)
-  passed 39/39 on the same runtime code. The rehearsal used local builds
-  and a simulated control plane, not a release. [Evidence and limitations](GH-275-ACCEPTANCE-REVIEW.md#recheck-evidence).
-- **Six criteria still need integrated evidence.** The [adversarial checks](GH-275-ACCEPTANCE-REVIEW.md#six-open-criteria)
-  are separate from the standard suite. For example, a cart edit, lost payment
-  response and retry produced two orders and two inventory holds before integration.
-- [#280](https://github.com/jtanori/com/pull/280) merged at `873d4fd`. Reuse its
-  profile, ordered cart locking, server shipping calculation, provider binding and
-  booking linkage. `orderService.checkout` checks line IDs and quantities after
-  locking the profile and cart; `clearCheckoutSnapshot` removes only unchanged
-  lines after session persistence. Do not implement a second pricing path.
-  Retest [W3–W6](GH-275-ACCEPTANCE-REVIEW.md#what-this-branch-still-owns) on one
-  integrated revision. Captured session requests are not live provider evidence.
+**Request changes on `32e0a91`.** The [integrated review](GH-275-ACCEPTANCE-REVIEW.md#current-acceptance)
+covers `f7ae3b0` plus [#280](https://github.com/jtanori/com/pull/280) at `873d4fd`.
+The [standard verifier](../../reports/gh-275-recheck/32e0a91/GH-275-VERIFICATION.md#command-2)
+passed all nine stages. [Independent checks](../../reports/gh-275-recheck/32e0a91/GH-275-REVIEW.md)
+exited 1 on the same tree. **All six follow-ups have reproduced failures**;
+none had an assignee at review. The [14/20 count](GH-275-ACCEPTANCE-REVIEW.md#pre-merge-recheck)
+is pre-merge only. Do not close #275 or infer release readiness from the verifier.
 
 ### Combined checks: `f7ae3b0` + `873d4fd`
 
-These observations are separate from the standard verifier. The service and API
-checks used synthetic rows in disposable PostgreSQL 16 databases with all 29
-migrations. The payment checks captured the real HTTP serialization and supplied
-local responses, **not** a live gateway, webhook or settlement. Keep the six
-follow-ups open; these examples do not cover every transport, locale and race.
+Use the existing children. The batches below are proposed sequencing, not
+assignments. Agree ownership and [shared lock order](GH-275-ACCEPTANCE-REVIEW.md#what-this-branch-still-owns)
+before editing. Reuse the locked currency profile, shipping calculation,
+provider binding, booking links and `Money` components. Do not rebuild pricing.
 
-| Criterion | Follow-up | Observed result and next check |
+| Batch | Follow-up | Preserve → address next |
 |---|---|---|
-| HIGH-02 / F02 | [#285](https://github.com/jtanori/com/issues/285) | With stock 4 and 4 in the cart, adding 1 failed as expected for a lowercase UUID. Its uppercase spelling created a second line, total 5. Retest the [seven cart checks](GH-275-ACCEPTANCE-REVIEW.md#current-cart-checks) plus F02.8 (lock helper). |
-| HIGH-06 | [#286](https://github.com/jtanori/com/issues/286) | After retirement, direct add and fresh stock reservation rejected the SKU. Quantity increase and guest merge succeeded. A retired booking still acquired a pending hold; retirement between hold and attach left the rejected hold pending. |
-| HIGH-04 | [#287](https://github.com/jtanori/com/issues/287) | The shell now gets a currency-specific policy. Verify drawer claims against accepted server totals after rejected edits, reloads and lost replies, across both currencies and locales. |
-| R-01 | [#288](https://github.com/jtanori/com/issues/288) | All 12 lost-reply/retry totals matched across order, both requests and payment row (Stripe USD/MXN, Conekta MXN). Malformed JSON, missing ID or mismatched amount/currency yielded 409 in the MXN API checks. JSON `null` yielded 500 for both, retaining one pending order and reservation. |
-| R-02 · **TBD** | [#289](https://github.com/jtanori/com/issues/289) | Editing the cart after the initial API read yielded `409 cart_changed` without a reservation. Two unchanged submissions waiting at the order lookup then contending on inventory/cart produced 200 + 500, one order, one reservation and one session request. Still test lost replies and both transports. |
-| R-03 · **TBD** | [#290](https://github.com/jtanori/com/issues/290) | During both MXN session requests a later SKU survived, but an increase from 1 to 2 left 2 even after repeated cleanup. [The current test](../../tests/integration/cart.test.ts) requires 2; R-03.1 expects 1. `ClearCartOnMount` still clears the drawer on `placed=1`; verify revisits separately. |
+| A · Cart | [#285](https://github.com/jtanori/com/issues/285) · HIGH-02 / F02 | Accepted sibling edits used real UUIDs. Uppercase variant input allowed 5 against stock 4; losing an add reply then repeating left DB 2, drawer 1. Reconcile before retry. Cover [F02.1–8](GH-275-ACCEPTANCE-REVIEW.md#current-cart-checks). |
+| A · Booking | [#286](https://github.com/jtanori/com/issues/286) · HIGH-06 | Retired add and new order rejected, but increase, merge and slot reservation succeeded. Direct attachment after retirement left a pending unlinked hold. Test web and API recovery separately. |
+| B · Payment | [#288](https://github.com/jtanori/com/issues/288) · R-01 | [12/12 totals](GH-275-ACCEPTANCE-REVIEW.md#integrated-payment-totals) matched. A 2xx body of JSON `null` returned 500 instead of 409 `payment_pending` for both MXN providers. Keep the order, hold, cart and retry key. |
+| B · Retry | [#289](https://github.com/jtanori/com/issues/289) · R-02 | The cart edit now returned 409; reduced-basket lost reply and retry kept one order and hold. Simultaneous unchanged submissions returned 200 + 500 (`23505`, `orders_idempotency_key_unique`). Require convergence or a recoverable conflict. |
+| C · Cleanup | [#290](https://github.com/jtanori/com/issues/290) · R-03 | A later SKU survived. Increasing the purchased line from 1 to 2 left both units, not just the increment. Resolve the [test expectation](../../tests/integration/cart.test.ts) and refetch on authorized `placed=1` revisits: the drawer lost a later item still present in PostgreSQL and the cart page. |
+| C · Claims | [#287](https://github.com/jtanori/com/issues/287) · HIGH-04 | Ordinary threshold crossings matched, but an unconfirmed edit promised free shipping before stock rejection in both languages and currencies. Use accepted totals; check both packs and alternate policies. |
+
+See the [observations by criterion](GH-275-ACCEPTANCE-REVIEW.md#six-open-criteria)
+and [replay instructions](GH-275-ACCEPTANCE-REVIEW.md#recheck-evidence).
+Payment checks used actual serializers and synthetic replies on disposable
+stores, not a gateway or live settlement. The remaining checkpoints below
+record **earlier revisions**, not the current state of #276 or #280.
 
 ## Historical checkpoints
 
@@ -279,7 +268,7 @@ seven criteria below. They are **not** results for the proposed currency code.
    a committed request losing its response; reconcile before retrying. Compare
    drawer, cart and checkout in both directions at 9,999 / 10,000 / 10,001
    minor units for USD and MXN fixtures. The threshold is not a new default.
-9. **Order and payment boundary: R-02 TBD, R-01 integration, R-03 TBD.**
+9. **Order and payment boundary at this checkpoint: R-02, R-01, R-03.**
    The following are acceptance conditions for the eventual owners, not
    instructions to start parallel work on this branch. Use a single locked
    snapshot for the retry key, pricing, shipping, reservations and order or
