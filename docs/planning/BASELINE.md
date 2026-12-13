@@ -73,6 +73,14 @@ not be silently absorbed by later work.
 - After correcting only lock identity and ownership, `npx vitest run tests/integration/product-image-contract.test.ts -t 'following replacement'`
   still failed (1 failed, 13 excluded, exit 1): a replacement with tied/gapped ranks followed by
   append yielded `0,0,0,4,5,6,7,8,9,9`. This is why append also checks positions under the lock.
+- The [first full verifier at `662a29b`](../../reports/GH-275-REVIEW.md) exited 1 at Gate 4
+  (1,862 unit passed; 531 integration passed, one failed; build/browser stages not run).
+  The 14 gallery cases passed. `booking-engine.test.ts:221` assumed the first available
+  collaborator also had the next half-hour free. On the reused local database, a 09:00
+  slot was available while the same collaborator's 09:30 slot was still confirmed from
+  the 23:43 UTC run. All 10 active Sunday schedules started at 09:00; no leaked midnight
+  rule as in [#270](https://github.com/jtanori/com/issues/270). No fixture reset or change
+  to booking behavior. The report and wrapper both recorded the failure, not success.
 
 ## ISS-190 current-branch baseline (`aed0b68`, 2026-12-09)
 

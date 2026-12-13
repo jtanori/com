@@ -205,14 +205,21 @@ describe("Booking Engine Integration", () => {
   });
 
   it("allows adjacent active slots and ignores cancelled overlaps", async () => {
+    // The first slot across all collaborators may have a booked neighbour
+    // (including a confirmation from an earlier run). Use this fixture's
+    // 09:00–10:00 window, away from today's and tomorrow's reservations.
     const start = new Date();
+    start.setUTCDate(start.getUTCDate() + 2);
+    start.setUTCHours(9, 0, 0, 0);
     const slots = await getAvailableSlotsForVariant({
       variantId,
+      collaboratorId,
       startDate: start,
-      endDate: new Date(start.getTime() + 7 * 24 * 60 * 60 * 1000),
+      endDate: new Date(start.getTime() + 60 * 60 * 1000),
     });
+    expect(slots).toHaveLength(2);
     const first = slots[0]!;
-    const collaboratorId = first.availableCollaboratorIds[0]!;
+    expect(first.availableCollaboratorIds).toEqual([collaboratorId]);
     const adjacent = slots.find(
       (candidate) =>
         candidate.start.getTime() === first.end.getTime() &&
@@ -220,7 +227,7 @@ describe("Booking Engine Integration", () => {
     );
     expect(adjacent).toBeDefined();
 
-    const [pending, confirmed, cancelled] = await db
+    const inserted = await db
       .insert(bookings)
       .values([
         {
@@ -253,7 +260,20 @@ describe("Booking Engine Integration", () => {
       ])
       .returning();
 
-    expect([pending, confirmed, cancelled].every(Boolean)).toBe(true);
+    try {
+      expect(inserted.map((row) => row.status).sort()).toEqual([
+        "cancelled",
+        "confirmed",
+        "pending",
+      ]);
+    } finally {
+      await db.delete(bookings).where(
+        inArray(
+          bookings.id,
+          inserted.map((row) => row.id),
+        ),
+      );
+    }
   });
 
   it("rejects one of two concurrent reservations for the same slot", async () => {
