@@ -218,6 +218,13 @@
       "when": 1797196811887,
       "tag": "0030_user_mfa_enrollment",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797202610845,
+      "tag": "0031_user_mfa_pending_session",
+      "breakpoints": true
     }
   ]
 }

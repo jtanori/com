@@ -54,3 +54,9 @@ export async function getCurrentSessionToken(): Promise<string | null> {
 export async function getCurrentUser(): Promise<CurrentUser | null> {
   return (await inspectSessionToken(await getCurrentSessionToken())).user;
 }
+
+/** The lookup key of the presented session, for binding a pending enrollment. */
+export async function getCurrentSessionLookupKey(): Promise<string | null> {
+  const token = await getCurrentSessionToken();
+  return token ? sessionLookupKey(token) : null;
+}

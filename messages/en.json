@@ -853,6 +853,7 @@
     "securityErrorReauth": "That password or code was not correct. Nothing was changed.",
     "securityErrorCode": "That code was not accepted. Try the current code from your app.",
     "securityErrorExpired": "This setup expired. Start again to get a new key.",
+    "securityErrorSession": "This setup was started in another session. Start again here.",
     "securityErrorPassword": "Choose a password with at least 8 characters.",
     "securityErrorRateLimited": "Too many attempts. Wait a few minutes and try again.",
     "securityErrorGeneric": "That change could not be completed. Nothing was changed.",

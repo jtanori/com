@@ -207,18 +207,21 @@ export async function invalidateSession(token: string): Promise<void> {
   await db.delete(sessions).where(eq(sessions.token, sid));
 }
 
+type IdentityTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
 /**
  * Revoke every session for this account except the one making the request
- * (ISS-314). Password and MFA changes use this after a successful
- * re-authentication, so a stolen session cannot outlive the credential change.
+ * (ISS-314), inside the caller's transaction so a credential write and its
+ * session cleanup commit together. A failed cleanup cannot leave a changed
+ * password with live sessions, and a retry sees the committed state.
  */
-export async function revokeOtherSessions(
+export async function revokeOtherSessionsInTransaction(
+  tx: IdentityTransaction,
   userId: string,
   currentToken: string | null,
-  database: typeof db = db,
 ): Promise<number> {
   const keep = currentToken ? sessionLookupKey(currentToken) : null;
-  const deleted = await database
+  const deleted = await tx
     .delete(sessions)
     .where(
       keep
@@ -229,10 +232,25 @@ export async function revokeOtherSessions(
   return deleted.length;
 }
 
+/** Password write and other-session revocation in one transaction. */
+export async function changePasswordAndRevokeOtherSessions(input: {
+  userId: string;
+  passwordHash: string;
+  currentToken: string | null;
+  now?: Date;
+}): Promise<void> {
+  await db.transaction(async (tx) => {
+    await tx
+      .update(users)
+      .set({ passwordHash: input.passwordHash, updatedAt: input.now ?? new Date() })
+      .where(eq(users.id, input.userId));
+    await revokeOtherSessionsInTransaction(tx, input.userId, input.currentToken);
+  });
+}
+
 export const identityService = {
   register: registerUser,
   authenticate: authenticateUser,
   validateSession: validateSessionToken,
   invalidateSession,
-  revokeOtherSessions,
 };

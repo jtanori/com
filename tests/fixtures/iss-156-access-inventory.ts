@@ -471,7 +471,7 @@ export const iss156QueryInventory = [
   },
   {
     file: "src/modules/identity/service.ts",
-    entrypoint: "revokeOtherSessions",
+    entrypoint: "revokeOtherSessionsInTransaction",
     access: ["A"],
     tables: ["sessions"],
   },

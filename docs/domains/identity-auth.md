@@ -114,21 +114,28 @@ Registration, credential login, session cookie issuance/validation, MFA settings
 ## MFA (TOTP)
 
 - `modules/identity/totp.ts`: RFC 6238 HMAC-SHA1, 30-second step, 6 digits. New
-  enrolments generate 20 random bytes encoded as base32 and stored with a
-  `base32:` prefix; unprefixed hex rows from before ISS-314 still verify.
-  `buildOtpAuthUri()` produces the `otpauth://` link shown during setup.
+  enrolments generate 20 random bytes encoded as base32 for the setup link; the
+  confirmed factor is stored as **hex** of the same bytes, the format the
+  previous release's verifier reads (rollback-safe). Unprefixed hex rows from
+  before ISS-314 still verify. `buildOtpAuthUri()` produces the `otpauth://`
+  link shown during setup.
 - Verification accepts the current counter +/-1 step (ISS-109), constant-time compare.
 - **Two-step enrolment (ISS-314).** `beginMfaSetupAction` requires the current
   password (and the current factor when one is active) before writing a *pending*
-  secret with a 10-minute expiry. `confirmMfaSetupAction` requires a valid code
-  and moves the pending value into `mfa_secret` with a conditional update, so a
-  replay or concurrent confirmation cannot enable twice. Cancel and expiry clear
-  the pending pair; replacing a factor leaves the old one active until confirmed.
+  secret with a 10-minute expiry, bound to the session that supplied the proof.
+  `confirmMfaSetupAction` requires that same session and a valid code, then moves
+  the decoded key into `mfa_secret` with a conditional update, so a replay, a
+  different session or a concurrent confirmation cannot enable twice. Cancel and
+  a confirmation after expiry clear the pending pair; replacing a factor leaves
+  the old one active until confirmed.
 - The account route projects only verification state and the *pending* secret. The
   active `mfa_secret` is never selected into props or rendered.
 - **Fresh proof for sensitive changes.** Password changes, disabling and replacing
   a factor require the current password plus a current code when a factor is
-  enabled (`verifyCurrentCredentials`). Success revokes every other session.
+  enabled (`verifyCurrentCredentials`, which shares the sign-in verifier so a
+  legacy hash can still re-authenticate). The credential write and the other
+  session revocation commit in one transaction; disable is conditional on the
+  same factor the caller proved.
 - Enforcement: `loginAction` requires a valid `totp` field when enabled; the login page exposes it (`Auth.totpLabel`).
 
 ## Known limitations

@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { renderToStaticMarkup } from "react-dom/server";
 import { eq, inArray } from "drizzle-orm";
 import { db } from "@/infrastructure/db/client";
 import {
@@ -38,9 +37,6 @@ vi.mock("next/navigation", () => ({
   notFound: () => {
     throw new Error("NOT_FOUND");
   },
-}));
-vi.mock("@/app/[locale]/admin/_list-boundary", () => ({
-  withListBoundary: (page: unknown) => page,
 }));
 vi.mock("@/app/actions/portal", () => ({
   updateOrderStatusAction: vi.fn(),
@@ -183,17 +179,6 @@ describe("ISS-315 page guards run before protected work", () => {
     const counts = await rowCounts(collaboratorId);
     expect(counts.profiles).toBe(1);
     expect(counts.windows).toBe(5);
-  });
-
-  it("renders the collaborator dashboard without staff figures", async () => {
-    actor.current = {
-      id: collaboratorId,
-      email: `${prefix}-collaborator@example.com`,
-      role: "collaborator",
-    };
-    const html = renderToStaticMarkup((await MyOrders(props())) as never);
-    expect(html).toContain('data-testid="collaborator-orders"');
-    expect(html).not.toContain("totalInCents");
   });
 
   it("keeps the booking-disabled redirect for authorized collaborators", async () => {

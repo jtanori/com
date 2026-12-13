@@ -9,12 +9,16 @@ import { getCurrentSessionToken, getCurrentUser } from "@/modules/auth/service";
 import { revokeSessions } from "@/modules/auth/session-security";
 import { hashPassword } from "@/modules/identity/password";
 import { verifyCurrentCredentials } from "@/modules/identity/reauth";
-import { revokeOtherSessions } from "@/modules/identity/service";
+import {
+  changePasswordAndRevokeOtherSessions,
+  sessionLookupKey,
+} from "@/modules/identity/service";
 import {
   beginMfaEnrollment,
   clearPendingMfaEnrollment,
   confirmMfaEnrollment,
   disableMfa,
+  type MfaEnrollmentContext,
 } from "@/modules/identity/mfa-enrollment";
 import { consumeRateLimit } from "@/modules/rate-limit/service";
 import { assertCan, isStaff, ASSIGNABLE_ROLES, type UserRole } from "@/modules/auth/permissions";
@@ -455,6 +459,21 @@ function securityFields(formData: FormData) {
   };
 }
 
+/** Binds a pending enrollment to the session that just proved the password. */
+async function enrollmentContext(): Promise<MfaEnrollmentContext> {
+  const currentToken = await getCurrentSessionToken();
+  return { currentToken, sessionKey: currentToken ? sessionLookupKey(currentToken) : null };
+}
+
+/**
+ * The limiter is a security control here, not a spam filter: a missing decision
+ * (its store is unavailable) denies rather than permitting unbounded guesses.
+ */
+async function securityAllowed(scope: "password_change" | "mfa_setup" | "mfa_verify", userId: string) {
+  const decision = await consumeRateLimit(scope, `user:${userId}`);
+  return Boolean(decision?.allowed);
+}
+
 /**
  * Password change requires the current password and, when a factor is enabled,
  * a current code (ISS-314). Other sessions are revoked after the change.
@@ -469,23 +488,25 @@ export async function changeCustomerPasswordAction(formData: FormData): Promise<
     accountSecurityRedirect(locale, { securityError: "password" });
   }
 
-  const decision = await consumeRateLimit("password_change", `user:${actor.id}`);
-  if (decision && !decision.allowed) {
+  if (!(await securityAllowed("password_change", actor.id))) {
     accountSecurityRedirect(locale, { securityError: "rate_limited" });
   }
 
-  if (
-    !(await verifyCurrentCredentials({ userId: actor.id, password: currentPassword, totpCode }))
-  ) {
+  const proof = await verifyCurrentCredentials({
+    userId: actor.id,
+    password: currentPassword,
+    totpCode,
+  });
+  if (!proof.ok) {
     accountSecurityRedirect(locale, { securityError: "reauth" });
   }
 
   const passwordHash = await hashPassword(newPassword);
-  await db
-    .update(users)
-    .set({ passwordHash, updatedAt: new Date() })
-    .where(eq(users.id, actor.id));
-  await revokeOtherSessions(actor.id, await getCurrentSessionToken());
+  await changePasswordAndRevokeOtherSessions({
+    userId: actor.id,
+    passwordHash,
+    currentToken: (await enrollmentContext()).currentToken,
+  });
   revalidateAccountSecurity();
   accountSecurityRedirect(locale, { securityNotice: "password" });
 }
@@ -500,18 +521,20 @@ export async function beginMfaSetupAction(formData: FormData): Promise<void> {
   const actor = await getCurrentUser();
   if (!actor) redirect(`/${locale}/login`);
 
-  const decision = await consumeRateLimit("mfa_setup", `user:${actor.id}`);
-  if (decision && !decision.allowed) {
+  if (!(await securityAllowed("mfa_setup", actor.id))) {
     accountSecurityRedirect(locale, { securityError: "rate_limited" });
   }
 
-  if (
-    !(await verifyCurrentCredentials({ userId: actor.id, password: currentPassword, totpCode }))
-  ) {
+  const proof = await verifyCurrentCredentials({
+    userId: actor.id,
+    password: currentPassword,
+    totpCode,
+  });
+  if (!proof.ok) {
     accountSecurityRedirect(locale, { securityError: "reauth" });
   }
 
-  await beginMfaEnrollment(actor.id);
+  await beginMfaEnrollment(actor.id, await enrollmentContext());
   revalidateAccountSecurity();
   accountSecurityRedirect(locale, { mfaSetup: "1" });
 }
@@ -522,20 +545,27 @@ export async function confirmMfaSetupAction(formData: FormData): Promise<void> {
   const actor = await getCurrentUser();
   if (!actor) redirect(`/${locale}/login`);
 
-  const decision = await consumeRateLimit("mfa_verify", `user:${actor.id}`);
-  if (decision && !decision.allowed) {
+  const context = await enrollmentContext();
+  if (!(await securityAllowed("mfa_verify", actor.id))) {
     accountSecurityRedirect(locale, { securityError: "rate_limited" });
   }
 
-  const result = await confirmMfaEnrollment(actor.id, String(formData.get("totpCode") || ""));
+  const result = await confirmMfaEnrollment(
+    actor.id,
+    String(formData.get("totpCode") || ""),
+    context,
+  );
   if (result === "invalid") {
     accountSecurityRedirect(locale, { mfaSetup: "1", securityError: "code" });
+  }
+  if (result === "session") {
+    accountSecurityRedirect(locale, { securityError: "session" });
   }
   if (result === "expired") {
     accountSecurityRedirect(locale, { securityError: "expired" });
   }
 
-  await revokeOtherSessions(actor.id, await getCurrentSessionToken());
+  // Confirmation revoked the other sessions in its own transaction.
   revalidateAccountSecurity();
   accountSecurityRedirect(locale, { securityNotice: "mfa_enabled" });
 }
@@ -545,7 +575,7 @@ export async function cancelMfaSetupAction(formData: FormData): Promise<void> {
   const actor = await getCurrentUser();
   if (!actor) redirect(`/${locale}/login`);
 
-  await clearPendingMfaEnrollment(actor.id);
+  await clearPendingMfaEnrollment(actor.id, await enrollmentContext());
   revalidateAccountSecurity();
   accountSecurityRedirect(locale, { securityNotice: "mfa_cancelled" });
 }
@@ -556,19 +586,29 @@ export async function disableMfaAction(formData: FormData): Promise<void> {
   const actor = await getCurrentUser();
   if (!actor) redirect(`/${locale}/login`);
 
-  const decision = await consumeRateLimit("mfa_verify", `user:${actor.id}`);
-  if (decision && !decision.allowed) {
+  const context = await enrollmentContext();
+  if (!(await securityAllowed("mfa_verify", actor.id))) {
     accountSecurityRedirect(locale, { securityError: "rate_limited" });
   }
 
-  if (
-    !(await verifyCurrentCredentials({ userId: actor.id, password: currentPassword, totpCode }))
-  ) {
+  const proof = await verifyCurrentCredentials({
+    userId: actor.id,
+    password: currentPassword,
+    totpCode,
+  });
+  if (!proof.ok) {
     accountSecurityRedirect(locale, { securityError: "reauth" });
   }
 
-  await disableMfa(actor.id);
-  await revokeOtherSessions(actor.id, await getCurrentSessionToken());
+  const disabled = await disableMfa(
+    actor.id,
+    context,
+    proof.mfaEnabled ? proof.mfaSecret : null,
+  );
+  if (!disabled) {
+    // The factor changed between proof and write; the proof no longer names it.
+    accountSecurityRedirect(locale, { securityError: "reauth" });
+  }
   revalidateAccountSecurity();
   accountSecurityRedirect(locale, { securityNotice: "mfa_disabled" });
 }

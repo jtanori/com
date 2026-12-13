@@ -853,6 +853,7 @@
     "securityErrorReauth": "La contraseña o el código no fueron correctos. No se cambió nada.",
     "securityErrorCode": "Ese código no fue aceptado. Prueba con el código actual de tu aplicación.",
     "securityErrorExpired": "Esta configuración venció. Empieza de nuevo para obtener otra clave.",
+    "securityErrorSession": "Esta configuración se inició en otra sesión. Empieza de nuevo aquí.",
     "securityErrorPassword": "Elige una contraseña de al menos 8 caracteres.",
     "securityErrorRateLimited": "Demasiados intentos. Espera unos minutos e inténtalo de nuevo.",
     "securityErrorGeneric": "No se pudo completar el cambio. No se modificó nada.",

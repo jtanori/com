@@ -3,6 +3,7 @@ import { AdminEmptyState } from "@/components/surfaces/admin/admin-empty-state";
 import { PAGE_SIZE, pageNumber, paginationFooter, type ListQuery } from "../_pagination";
 import { getTranslations } from "next-intl/server";
 import { requirePortalPage } from "@/modules/auth/page-guard";
+import type { CurrentUser } from "@/modules/auth/service";
 import { collaboratorService } from "@/modules/collaborators/service";
 import { updateOrderStatusAction } from "@/app/actions/portal";
 import { AdminTemplate } from "@/components/surfaces/admin/admin-template";
@@ -11,15 +12,14 @@ import { AdminStatusBadge } from "@/components/surfaces/admin/admin-status-badge
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 
-async function CollaboratorMyOrdersPage({
-  params,
-  searchParams,
-}: {
+type MyOrdersProps = {
   params: Promise<{ locale: string }>;
   searchParams: Promise<ListQuery>;
-}) {
+  user: CurrentUser;
+};
+
+async function CollaboratorMyOrdersContent({ params, searchParams, user }: MyOrdersProps) {
   const { locale } = await params;
-  const user = await requirePortalPage(locale, "orders:view_assigned");
   const t = await getTranslations({ locale, namespace: "Collaborator" });
 
   const query = await searchParams;
@@ -101,4 +101,15 @@ async function CollaboratorMyOrdersPage({
   );
 }
 
-export default withListBoundary(CollaboratorMyOrdersPage);
+const MyOrdersBoundary = withListBoundary(CollaboratorMyOrdersContent);
+
+// The guard runs in this outer route, before the Suspense boundary can stream a
+// loading fallback, so a denied render never starts the list read.
+export default async function CollaboratorMyOrdersRoute({
+  params,
+  searchParams,
+}: Omit<MyOrdersProps, "user">) {
+  const { locale } = await params;
+  const user = await requirePortalPage(locale, "orders:view_assigned");
+  return <MyOrdersBoundary params={params} searchParams={searchParams} user={user} />;
+}

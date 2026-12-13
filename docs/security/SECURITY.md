@@ -30,14 +30,19 @@ Evidence lives in the referenced modules and their tests; this document records 
 
 - TOTP (RFC 6238, 30s step, 6 digits) with +/-1 step drift tolerance and constant-time comparison.
 - Enforced in `loginAction` when `users.mfa_enabled` is true.
-- Enrolment is two-step: a password check writes only a pending secret (10-minute expiry), and the
-  factor becomes active only after a valid code confirms it. Replays, cancellation and concurrent
-  confirmation cannot enable or rotate a factor. New secrets are base32 (`base32:` prefix) so an
-  authenticator app can import them; legacy hex rows still verify.
+- Enrolment is two-step: a password check writes only a pending secret (10-minute expiry) bound to
+  the session that supplied the proof. The factor becomes active only after a valid code confirms it
+  from that same session. Replays, a different session, cancellation and concurrent confirmation
+  cannot enable or rotate a factor, and a confirmation after expiry clears the pending pair. Setup
+  material is base32 for authenticator import; the confirmed factor is stored as hex so the previous
+  release's login verifier can read it after a code-only rollback. Legacy hex rows still verify.
 - The active secret is never selected into the account page projection or rendered. Only pending
-  setup material is shown, and only for its bounded lifetime.
+  setup material is shown, and only to its initiating session during the bounded lifetime.
 - Password changes and disabling/replacing a factor require the current password and, when enabled,
-  a current code. Success revokes every other session for the account.
+  a current code; the credential write and other-session revocation are one transaction. Disable is
+  conditional on the factor that was proved.
+- The security limiter fails closed: a missing decision denies the attempt instead of permitting
+  unbounded password or code guesses.
 - No replay cache: a code remains valid for its whole window (~90s with drift).
 - No forced enrolment for privileged roles yet.
 

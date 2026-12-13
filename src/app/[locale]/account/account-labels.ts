@@ -72,6 +72,8 @@ export function securityErrorMessage(code: string | undefined, t: Translate): st
       return t("securityErrorCode");
     case "expired":
       return t("securityErrorExpired");
+    case "session":
+      return t("securityErrorSession");
     case "password":
       return t("securityErrorPassword");
     case "rate_limited":
@@ -210,10 +212,16 @@ type AccountSecurityPanelProps = Parameters<typeof AccountSecurityPanel>[0];
 export function buildPendingMfaSetup(input: {
   email: string;
   row:
-    | { mfaPendingSecret: string | null; mfaPendingExpiresAt: Date | null }
+    | {
+        mfaPendingSecret: string | null;
+        mfaPendingExpiresAt: Date | null;
+        mfaPendingSession?: string | null;
+      }
     | undefined;
-}): { secret: string; otpauthUri: string; expiresAt: Date } | null {
-  const pending = input.row ? pendingMfaSecret(input.row) : null;
+  sessionKey: string | null;
+  locale: string;
+}): { secret: string; otpauthUri: string; expiresAt: string } | null {
+  const pending = input.row ? pendingMfaSecret(input.row, input.sessionKey) : null;
   if (!pending || !input.row?.mfaPendingExpiresAt) return null;
   return {
     secret: displaySecret(pending),
@@ -222,8 +230,20 @@ export function buildPendingMfaSetup(input: {
       account: input.email,
       secret: pending,
     }),
-    expiresAt: input.row.mfaPendingExpiresAt,
+    expiresAt: formatSetupExpiry(input.row.mfaPendingExpiresAt, input.locale),
   };
+}
+
+/** A ten-minute window needs minutes, not just a date, and an explicit zone. */
+export function formatSetupExpiry(value: Date, locale: string): string {
+  return new Intl.DateTimeFormat(locale, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "UTC",
+    timeZoneName: "short",
+  }).format(value);
 }
 
 /** One route-owned object for the whole security tab, keeping the page a route. */
@@ -251,7 +271,14 @@ export function buildAccountSecurityPanelProps(input: {
   cancelMfaAction: AccountSecurityPanelProps["cancelMfaAction"];
   disableMfaAction: AccountSecurityPanelProps["disableMfaAction"];
   mfaEnabled: boolean;
-  pendingSetup: { secret: string; otpauthUri: string; expiresAt: Date } | null;
+  pendingRow:
+    | {
+        mfaPendingSecret: string | null;
+        mfaPendingExpiresAt: Date | null;
+        mfaPendingSession?: string | null;
+      }
+    | undefined;
+  sessionKey: string | null;
   requestDeletionAction: AccountSecurityPanelProps["deletion"]["requestAction"];
   cancelDeletionAction: AccountSecurityPanelProps["deletion"]["cancelAction"];
   sendVerificationAction: AccountSecurityPanelProps["email"]["sendAction"];
@@ -259,6 +286,12 @@ export function buildAccountSecurityPanelProps(input: {
 }): AccountSecurityPanelProps {
   const { locale, t, query } = input;
   const deletionState = deletionPanelState(input.deletion, locale);
+  const pendingSetup = buildPendingMfaSetup({
+    email: input.email,
+    row: input.pendingRow,
+    sessionKey: input.sessionKey,
+    locale,
+  });
   return {
     locale,
     passwordTitle: t("changePassword"),
@@ -289,11 +322,9 @@ export function buildAccountSecurityPanelProps(input: {
     setupCodeLabel: t("deletionTotpLabel"),
     setupConfirmLabel: t("mfaSetupConfirm"),
     setupCancelLabel: t("mfaSetupCancel"),
-    setupSecret: input.pendingSetup?.secret ?? null,
-    setupUri: input.pendingSetup?.otpauthUri ?? null,
-    setupExpiresAt: input.pendingSetup
-      ? formatDeletionDate(input.pendingSetup.expiresAt, locale)
-      : null,
+    setupSecret: pendingSetup?.secret ?? null,
+    setupUri: pendingSetup?.otpauthUri ?? null,
+    setupExpiresAt: pendingSetup?.expiresAt ?? null,
     securityError: securityErrorMessage(query.securityError, t),
     securityNotice: resolveSecurityNotice(query, t),
     dataTitle: t("dataTitle"),

@@ -75,6 +75,15 @@ export function storedBase32Secret(secret: string): string {
   return `${BASE32_SECRET_PREFIX}${secret}`;
 }
 
+/**
+ * The decoded key as hex, which is the format the previous release's login
+ * verifier reads. Confirmation stores this so a code-only rollback can still
+ * verify factors enrolled by this release.
+ */
+export function secretHex(secret: string): string {
+  return secretKeyBytes(secret)?.toString("hex") ?? "";
+}
+
 /** The bare secret an authenticator app expects (strips the storage prefix). */
 export function displaySecret(secret: string): string {
   return secret.toLowerCase().startsWith(BASE32_SECRET_PREFIX)

@@ -4,7 +4,7 @@ import { getTranslations } from "next-intl/server";
 import { db } from "@/infrastructure/db/client";
 import { orders, deliverables, bookings, users } from "@/infrastructure/db/schema";
 import { eq, desc } from "drizzle-orm";
-import { getCurrentUser } from "@/modules/auth/service";
+import { getCurrentSessionLookupKey, getCurrentUser } from "@/modules/auth/service";
 import { can } from "@/modules/auth/permissions";
 import { logoutAction } from "@/app/actions/auth";
 import {
@@ -21,7 +21,7 @@ import {
   sendEmailVerificationAction,
 } from "@/app/actions/privacy";
 import { getActiveAccountDeletion } from "@/modules/privacy/deletion";
-import { buildAccountSecurityPanelProps, buildPendingMfaSetup } from "./account-labels";
+import { buildAccountSecurityPanelProps } from "./account-labels";
 import {
   isFallbackDeliverable,
   isSkippedDeliverable,
@@ -106,7 +106,7 @@ export default async function AccountPage({ params, searchParams }: AccountPageP
     .orderBy(desc(bookings.scheduledStartAt));
 
   const activeDeletion = await getActiveAccountDeletion(sessionUser.id);
-  const pendingSetup = buildPendingMfaSetup({ email: sessionUser.email, row: dbUser });
+  const sessionKey = await getCurrentSessionLookupKey();
   const securityProps = buildAccountSecurityPanelProps({
     locale,
     t,
@@ -120,7 +120,8 @@ export default async function AccountPage({ params, searchParams }: AccountPageP
     cancelMfaAction: cancelMfaSetupAction,
     disableMfaAction,
     mfaEnabled: Boolean(dbUser?.mfaEnabled),
-    pendingSetup,
+    pendingRow: dbUser,
+    sessionKey,
     requestDeletionAction: requestAccountDeletionAction,
     cancelDeletionAction: cancelAccountDeletionAction,
     sendVerificationAction: sendEmailVerificationAction,

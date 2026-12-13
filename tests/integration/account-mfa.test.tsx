@@ -5,7 +5,7 @@ import { db } from "@/infrastructure/db/client";
 import { sessions, users } from "@/infrastructure/db/schema";
 import { hashPassword, verifyPassword } from "@/modules/identity/password";
 import { createSessionToken, sessionLookupKey } from "@/modules/identity/service";
-import { generateTOTPCode } from "@/modules/identity/totp";
+import { generateTOTPCode, secretHex } from "@/modules/identity/totp";
 
 /**
  * ISS-314 / FE-MFA: enrollment is two-step, sensitive changes require fresh
@@ -20,10 +20,15 @@ const actor = vi.hoisted(
   () => ({ current: null as null | { id: string; email: string; role: string }, token: "" }),
 );
 
-vi.mock("@/modules/auth/service", () => ({
-  getCurrentUser: async () => actor.current,
-  getCurrentSessionToken: async () => actor.token,
-}));
+vi.mock("@/modules/auth/service", async () => {
+  const { sessionLookupKey } = await import("@/modules/identity/service");
+  return {
+    getCurrentUser: async () => actor.current,
+    getCurrentSessionToken: async () => actor.token,
+    getCurrentSessionLookupKey: async () =>
+      actor.token ? sessionLookupKey(actor.token) : null,
+  };
+});
 vi.mock("next-intl/server", () => ({
   getTranslations: async () => (key: string) => key,
 }));
@@ -213,7 +218,10 @@ describe("ISS-314 account MFA and re-authentication", () => {
 
     const enabled = await row(id);
     expect(enabled.mfaEnabled).toBe(true);
-    expect(enabled.mfaSecret).toBe(pending.mfaPendingSecret);
+    // Stored as hex so the previous release's login verifier can read it after
+    // a rollback; the bytes are the same key the authenticator enrolled.
+    expect(enabled.mfaSecret).toBe(secretHex(pending.mfaPendingSecret!));
+    expect(enabled.mfaSecret).toMatch(/^[0-9a-f]+$/u);
     expect(enabled.mfaPendingSecret).toBeNull();
 
     // Replaying the confirmation cannot re-enable or rotate anything.
@@ -224,7 +232,47 @@ describe("ISS-314 account MFA and re-authentication", () => {
         ),
       ),
     ).toContain("securityError=expired");
-    expect((await row(id)).mfaSecret).toBe(pending.mfaPendingSecret);
+    expect((await row(id)).mfaSecret).toBe(secretHex(pending.mfaPendingSecret!));
+  });
+
+  it("binds a pending setup to the session that proved the password", async () => {
+    const { id, token } = await newAccount();
+    expect(
+      await captureRedirect(beginMfaSetupAction(securityForm({ currentPassword: accountSecret }))),
+    ).toContain("mfaSetup=1");
+
+    const pending = await row(id);
+    const bareSecret = pending.mfaPendingSecret!.replace(/^base32:/u, "");
+
+    // Another valid session for the same account cannot see or complete it.
+    actor.token = await createSessionToken(id);
+    const html = renderToStaticMarkup(
+      (await AccountPage({
+        params: Promise.resolve({ locale: "en" }),
+        searchParams: Promise.resolve({ tab: "security" }),
+      })) as never,
+    );
+    expect(html).not.toContain(bareSecret);
+    expect(html).not.toContain("account-mfa-setup");
+
+    expect(
+      await captureRedirect(
+        confirmMfaSetupAction(
+          form({ locale: "en", totpCode: generateTOTPCode(pending.mfaPendingSecret!) }),
+        ),
+      ),
+    ).toContain("securityError=session");
+    expect((await row(id)).mfaEnabled).toBe(false);
+
+    // The session that supplied the password can still complete it.
+    actor.token = token;
+    expect(
+      await captureRedirect(
+        confirmMfaSetupAction(
+          form({ locale: "en", totpCode: generateTOTPCode(pending.mfaPendingSecret!) }),
+        ),
+      ),
+    ).toContain("securityNotice=mfa_enabled");
   });
 
   it("requires password and factor to disable, and clears both", async () => {
@@ -284,7 +332,7 @@ describe("ISS-314 account MFA and re-authentication", () => {
         ),
       ),
     ).toContain("securityNotice=mfa_enabled");
-    expect((await row(id)).mfaSecret).toBe(pending.mfaPendingSecret);
+    expect((await row(id)).mfaSecret).toBe(secretHex(pending.mfaPendingSecret!));
   });
 
   it("cancels a pending enrollment without touching the active factor", async () => {
