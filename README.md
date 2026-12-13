@@ -148,12 +148,15 @@ starter. For Spanish without a prefix, for example, set
   asset URLs do not change. Examples elsewhere use the bilingual default.
 - Run `npm run test:e2e:locales` separately on the isolated starter stack
   (PostgreSQL, Mailpit, production Next and Chromium). It rebuilds each profile,
-  runs `tests/e2e/locale-profiles.spec.ts` with zero retries, and finishes on
-  the bilingual build. Do not share `.next` or the browser ports with another run.
-- **Not cleared for single-language production releases.** The existing release
-  smoke still requires both home pages, 12 legal URLs and `/en/admin`. See the
-  [approval boundary](docs/operations/DEPLOYMENT.md#storefront-language-rollout-275).
-  The local matrix never substitutes for smoke, `npm run verify` or both legal checks.
+  runs the locale journeys plus normal and maintenance storefront probes with
+  zero retries, and finishes on the bilingual build. Do not share `.next` or
+  the browser ports with another run.
+- [Release and rollback smoke](docs/operations/DEPLOYMENT.md#storefront-language-rollout-275)
+  follow the verified deployment, not today's configuration. The starter keeps
+  both homes and all 12 legal URLs. One language requires its home, all six
+  public legal pages, alias redirects and disabled-prefix 404s. Every profile
+  requires the canonical admin → login redirect. The local matrix does not
+  replace `npm run verify`, production checks or either legal evaluation.
 
 ### 5. Headless API (optional)
 
@@ -334,7 +337,8 @@ post-migration release step enforce this gate. Only pre-backup preflight may
 record a deferral for an entirely absent legal schema when a verified applied
 journal proves 0007 expand pending. Backup still precedes migrations/seed; the
 strict post-migration gate decides before deploy. No manual provisioning bypass
-is prescribed. All six legal routes/both locales are unconditional smoke checks.
+is prescribed. All six public legal routes per enabled language are mandatory
+smoke checks; both legal evaluations run even on a single-language storefront.
 No production setting is enabled by this implementation. Production acceptance
 of unreviewed **known-demo** orders is an open product/legal decision; existing
 nonblocking demo semantics have not silently changed. See the

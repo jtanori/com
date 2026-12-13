@@ -177,6 +177,11 @@ jobs:
             echo "Release candidate lacks ISS-269 exact-target verification; refusing before backup or migration." >&2
             exit 1
           fi
+          if ! grep -Fq 'GH_275_DEPLOYMENT_PROFILE_VERSION = 1' scripts/deploy/vercel.ts || \
+             ! grep -Fq 'GH_275_STOREFRONT_SMOKE_VERSION = 1' scripts/deploy/smoke.ts; then
+            echo "Release candidate predates deployment-bound storefront checks; refusing before backup or migration." >&2
+            exit 1
+          fi
 
       - name: Install Dependencies
         run: npm ci
@@ -357,6 +362,8 @@ jobs:
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           APP_URL: ${{ secrets.PROD_APP_URL }}
           NEXT_PUBLIC_APP_URL: ${{ secrets.PROD_NEXT_PUBLIC_APP_URL }}
+          PROD_NEXT_PUBLIC_STOREFRONT_LOCALES: ${{ secrets.PROD_NEXT_PUBLIC_STOREFRONT_LOCALES }}
+          PROD_NEXT_PUBLIC_LOCALE_PREFIX: ${{ secrets.PROD_NEXT_PUBLIC_LOCALE_PREFIX }}
         run: npx tsx scripts/deploy/vercel.ts --tag "${RELEASE_TAG}" --sha "${RELEASE_SHA}"
 
       - name: Require verified deployment outputs

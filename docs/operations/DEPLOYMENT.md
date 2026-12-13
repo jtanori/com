@@ -172,7 +172,7 @@ personal all-projects token.
 | `NEON_API_KEY`, `NEON_PROJECT_ID`                                                                                                                        | —      | R      | Backup API                                                                                                             |
 | `BACKUP_PASSPHRASE`                                                                                                                                      | —      | R      | Dump fallback encryption                                                                                               |
 | `RELEASE_GATE_ENABLED`                                                                                                                                   | —      | O      | Repository variable; keep `false` until setup is complete                                                              |
-| `LEGAL_ROUTES_ENABLED`                                                                                                                                   | —      | O      | Repository variable; `true` makes smoke exercise `/privacy` and `/terms`                                               |
+| `LEGAL_ROUTES_ENABLED`                                                                                                                                   | —      | O      | Legacy repository variable; no effect on mandatory smoke checks                                                       |
 
 `EMAIL_PROVIDER`, `EMAIL_FROM`, `EMAIL_REPLY_TO`, `RESEND_API_KEY`, `CONTACT_EMAIL`, `UNSUBSCRIBE_SECRET` and the optional Mailpit override are also pushed to GitHub as `PROD_*` audit copies.
 
@@ -183,33 +183,65 @@ LLM/monitoring values warn.
 
 ### Storefront language rollout (#275)
 
-**Decision pending. Do not release a single-language build.** Only the default
-bilingual deployment currently matches `scripts/deploy/smoke.ts`. Local matrix
-coverage is not an approved change to that script or to rollback smoke.
+**Decision: profile-aware release and rollback smoke approved for #275.**
+This authorizes the check design, not a release, a production setting change,
+acceptance of demo orders or an exception to legal review. Both uncached
+compliance evaluations still cover all seven governed documents. The short
+privacy notice has no separate page. No setting can disable a public-page check.
 
-- Use the [profile table](../../README.md#storefront-language-and-page-urls).
-  Omitted variables keep `en,es-MX` / `always`. The promotion template skips
-  empty optional values; it does **not** remove existing remote values. Next's
-  actual build environment rejects an explicitly empty string. Keep both keys
-  in sync across the build target and the `PROD_` preflight copies. Promotion
-  validates the local pair, not the contents of a previously configured remote.
-  Rebuild whenever either changes. Audit and preflight reject invalid pairs.
-- Existing smoke requests both home pages, all six legal routes per language
-  and `/en/admin`. Keep those 12 legal checks on the starter and the uncached
-  **two-language** compliance evaluation in all profiles. There is no opt-out
-  flag. Check order, backup, maintenance and rollback requirements still apply.
-- **Proposal requiring explicit approval:** use the tested deployment's profile
-  for release and rollback. For one language check its canonical home and six
-  legal pages, the old enabled-prefix redirects when omitted (same origin,
-  one 308, query intact), and disabled-prefix 404s. Request the canonical admin
-  URL without following redirects and require the correct login URL, not any
-  3xx or a locale hop. Keep verified host/HTTPS, body leak and all operational
-  checks. During a maintenance window the existing storefront 503 contract
-  takes precedence; verify normal public routing after the window.
-- Before switching, inventory outstanding confirmation, verification and opt-out
-  links: a **disabled** language is not an alias. Previously issued links under
-  that prefix stop resolving. Plan renewal or continued bilingual service where
-  needed. Account for cached permanent redirects before reversing a rollout.
+| Deployed pages | Required outside maintenance |
+| --- | --- |
+| Starter | `/en` and `/es-MX`, plus privacy, terms, cookies, shipping, refunds and accessibility under **each** prefix (12 legal URLs). |
+| One language with `always` | Its prefixed home and all six prefixed legal URLs. Bare counterparts must redirect once (307). |
+| One language with `never` | `/` and all six bare legal URLs. Old enabled-prefix counterparts must redirect once (308). |
+
+- With one language, verify the same rules on catalog with an interleaved,
+  encoded query and on the admin alias. The disabled prefix must return 404
+  without a redirect on home, legal, catalog and admin paths. A locale redirect
+  itself is **not** evidence that admin access is protected.
+- Request the canonical admin path signed out (`/en/admin` on the starter).
+  Require a 307 directly to the matching login path and check that page for a
+  password field. Check pages without following redirects: canonical 200, correct
+  HTML language and no loopback host text. Resolve each `Location` against the
+  request and require the exact path and query on the same verified HTTPS origin.
+  Other verified aliases are not interchangeable here.
+
+**Bind checks to the build.** Use the [five supported profiles](../../README.md#storefront-language-and-page-urls).
+Omission defaults to `en,es-MX` / `always`. Blank promotion-template entries
+are skipped, not removed remotely. An explicit blank at build time is invalid.
+Rebuild on changes. Keep `NEXT_PUBLIC_STOREFRONT_LOCALES` and
+`NEXT_PUBLIC_LOCALE_PREFIX` in sync with their protected `PROD_` copies;
+preflight validates the supplied pair, **not** the remote project settings.
+
+1. The release and contract workflows reject tags without the corresponding
+   profile-aware tools before backup/migration. These are checks on the tools,
+   not a ban on older rollback destinations. The exact-SHA deploy step writes
+   the public key (e.g. `es-MX:never`) to `meta.commerceStorefront`. It requires
+   that same value on the READY deployment before requesting promotion, then
+   records it with the verified deployment ID in `state.json`. The marker is
+   expected behavior, not proof of which settings the remote build received.
+2. Release and automatic/manual rollback smoke use the **tested** deployment's
+   metadata. Check ID, project, production target, SHA, READY state, active pointer,
+   aliases and marker before and after probing. Compare a recorded profile only
+   for that exact deployment ID: a rollback may restore another profile, even at
+   the same SHA. Never select a shorter checklist from HTTP results. An unmarked
+   older target gets the full bilingual checks. A missing expected, malformed,
+   mismatched or changing marker fails verification. Reconcile the target, not
+   the smoke thresholds. Review `storefront-profile` in `smoke.json`.
+3. No changes to CI, backup, migration-count modes, readiness, worker protection,
+   security headers, rollback eligibility or delivery claims. The protected
+   contract window uses the configured profile and expects storefront **503**
+   (including paused aliases and disabled routes) before locale handling. Enabled
+   admin/login still work. Verify normal public behavior after maintenance.
+   For standalone incident and booking recovery checks supply the same locale
+   pair as the build. The rollback drill probes the previous deployment's URL
+   profile on its verified preview, not the current project's settings.
+
+Before switching, inventory outstanding confirmation, verification and opt-out
+links: a **disabled** language is not an alias. Plan renewal or continued
+bilingual service where needed. Account for cached permanent redirects before
+reversing a rollout. Rehearse the previous build: older pages containing literal
+loopback host text, even in serialized translations, will still fail smoke.
 
 ### Object storage CORS, lifecycle, and CSP (ADR-045)
 

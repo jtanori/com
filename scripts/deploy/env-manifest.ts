@@ -194,7 +194,7 @@ export const ENV_MANIFEST: readonly EnvEntry[] = [
     targets: "github",
     githubNames: ["LEGAL_ROUTES_ENABLED"],
     secret: false,
-    note: "Repository variable; true makes post-deploy smoke exercise /privacy and /terms",
+    note: "Legacy repository variable; no effect on mandatory post-deployment checks",
   },
 
   // --- Explicitly never pushed by this tool ------------------------------

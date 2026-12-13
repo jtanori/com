@@ -4,12 +4,16 @@
  * before a contract migration (ISS-128 §I.2). Storefront 503; readiness/admin
  * reachable.
  */
+import { pagePrefix } from "../../src/i18n/profile";
+import { configuredStorefrontProfile } from "./storefront-profile";
+import { matchesRedirect } from "./storefront-smoke";
+
 function argValue(name: string): string | undefined {
   const index = process.argv.indexOf(name);
   return index >= 0 ? process.argv[index + 1] : undefined;
 }
 
-async function main(): Promise<void> {
+export async function main(): Promise<void> {
   const baseUrl = (
     argValue("--base-url") ??
     process.env.APP_URL ??
@@ -26,14 +30,17 @@ async function main(): Promise<void> {
   const fetchWithTimeout = (pathname: string, init: RequestInit = {}) =>
     fetch(`${baseUrl}${pathname}`, { ...init, signal: AbortSignal.timeout(15_000) });
 
-  const storefront = await fetchWithTimeout("/en", { redirect: "manual" });
-  const ready = await fetchWithTimeout("/api/ready");
-  const admin = await fetchWithTimeout("/en/admin", { redirect: "manual" });
+  const prefix = pagePrefix(configuredStorefrontProfile());
+  const storefront = await fetchWithTimeout(prefix || "/", { redirect: "manual" });
+  const ready = await fetchWithTimeout("/api/ready", { redirect: "manual" });
+  const adminPath = `${prefix}/admin`;
+  const admin = await fetchWithTimeout(adminPath, { redirect: "manual" });
+  const login = matchesRedirect(admin, baseUrl + adminPath, 307, `${prefix}/login`, [baseUrl]);
 
-  const ok = storefront.status === 503 && ready.status === 200 && !(admin.status === 503);
+  const ok = storefront.status === 503 && ready.status === 200 && login;
 
   console.log(
-    `[release:maintenance] storefront=${storefront.status} ready=${ready.status} admin=${admin.status}`,
+    `[release:maintenance] storefront=${storefront.status} ready=${ready.status} admin=${admin.status} login-redirect=${login}`,
   );
 
   if (!ok) {
@@ -44,7 +51,9 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((error) => {
-  console.error("[release:maintenance] error:", error instanceof Error ? error.message : error);
-  process.exit(1);
-});
+if (import.meta.url === `file://${process.argv[1]}`) {
+  main().catch((error) => {
+    console.error("[release:maintenance] error:", error instanceof Error ? error.message : error);
+    process.exit(1);
+  });
+}

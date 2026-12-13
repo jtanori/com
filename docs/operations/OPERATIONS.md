@@ -315,6 +315,13 @@ applied-migration check never runs before the migration.
 
 Release and rollback smoke require `--deployment-id`, `--tested-sha`, `--allowed-hosts`, and Vercel read credentials so the exact target is checked before and after probes. Maintenance-mode contract smoke remains separate because it does not promote a deployment. The rollback drill's `--preview` mode is deliberately separate and makes no production-target claim.
 
+Supply the [storefront profile](DEPLOYMENT.md#storefront-language-rollout-275)
+at build and mirror the pair to the protected `PROD_*` keys for preflight,
+creation and the contract window. New release/contract tags must include the
+profile-aware tools. Check `storefront-profile` against the verified deployment,
+not a different release's settings. Canonical pages must not redirect; the
+signed-out admin redirect must go straight to login on the same HTTPS origin.
+
 The Vercel deploy step snapshots `targets.production.id` before creating a candidate;
 it does not infer the rollback target from the latest READY deployment. It validates
 the candidate project/SHA/production target and READY state, sends at most one promotion request unless the candidate and all aliases are already
@@ -507,7 +514,9 @@ The preview must be a deployment of `--previous`. Both
 `--previous-deployment-id` and `--preview-deployment-id` are resolved through
 Vercel metadata; both must match the previous tag's commit, and the supplied
 `--preview-url` must belong to the preview deployment (its URL or an alias). The
-drill refuses to smoke a mismatch. It refuses a preview that resolves to
+drill refuses to smoke a mismatch. The preview must serve the previous target's
+URL profile (bilingual for an unmarked legacy target); a conflicting preview
+marker blocks the drill. It refuses a preview that resolves to
 `PROD_APP_URL`/`APP_URL`, validates the rollback decision with `rollback.ts
 --dry-run` against the bound previous deployment, and writes
 `reports/drills/rollback-<date>.md`. Rollback and smoke child state is isolated
@@ -957,9 +966,9 @@ permits backup and migration in their existing order. An absent journal is not
 proof when any public relation exists. Preflight dry-run explicitly skips reads and
 is not release clearance.
 
-`--report` creates missing parent directories. All six public legal routes in
-both locales are unconditional smoke checks; no `LEGAL_ROUTES_ENABLED` variable
-is required. The former variable read returned HTTP 403, so its production value
+`--report` creates missing parent directories. Smoke checks all six public legal
+routes per enabled language (12 by default); both data evaluations remain
+mandatory. The `LEGAL_ROUTES_ENABLED` variable cannot change these checks. The former variable read returned HTTP 403, so its production value
 is unverified, not assumed false. No variable was changed.
 
 Archive recovery is in the owner editor: **Restore to draft**, then edit, explicitly

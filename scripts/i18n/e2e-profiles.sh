@@ -9,7 +9,7 @@ profile() (
   export NEXT_PUBLIC_STOREFRONT_LOCALES="$1" NEXT_PUBLIC_LOCALE_PREFIX="$2"
   printf '\n--> Storefront locales: %s, prefix: %s\n' "$1" "$2"
   npm run build
-  npm run test:e2e -- tests/e2e/locale-profiles.spec.ts --retries=0
+  npm run test:e2e -- tests/e2e/locale-profiles.spec.ts tests/e2e/storefront-smoke.spec.ts --retries=0
 )
 
 profile en always

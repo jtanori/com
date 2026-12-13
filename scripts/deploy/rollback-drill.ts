@@ -15,6 +15,7 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { profileKey, targetStorefrontProfile } from "./storefront-profile";
 
 export interface DrillArgs {
   tag: string;
@@ -96,7 +97,8 @@ export function drillStateDir(root: string = process.cwd()): string {
   return path.join(root, "reports", "drills", "state");
 }
 
-export function buildDrillSteps(args: DrillArgs): DrillStep[] {
+export function buildDrillSteps(args: DrillArgs, previousMarker?: unknown): DrillStep[] {
+  const profile = targetStorefrontProfile(previousMarker);
   return [
     {
       name: "rollback-dry-run",
@@ -128,7 +130,13 @@ export function buildDrillSteps(args: DrillArgs): DrillStep[] {
         args.previewUrl,
         "--preview",
       ],
-      env: { RELEASE_STATE_DIR: drillStateDir() },
+      // Rehearse the previous deployment's public URLs even if the operator
+      // has already switched the environment to a different build profile.
+      env: {
+        RELEASE_STATE_DIR: drillStateDir(),
+        PROD_NEXT_PUBLIC_STOREFRONT_LOCALES: profile.locales.join(","),
+        PROD_NEXT_PUBLIC_LOCALE_PREFIX: profile.localePrefix,
+      },
     },
   ];
 }
@@ -189,6 +197,7 @@ export function resolveTagSha(tag: string): string {
 
 export interface DeploymentMetadata {
   sha: string | null;
+  storefrontProfile?: unknown;
   url: string;
   aliases: string[];
 }
@@ -214,12 +223,15 @@ export async function fetchDeployment(
     );
     if (!response.ok) return null;
     const body = (await response.json()) as {
+      id?: unknown;
       url?: unknown;
       alias?: unknown;
-      meta?: { githubCommitSha?: unknown; gitCommitSha?: unknown };
+      meta?: { githubCommitSha?: unknown; gitCommitSha?: unknown; commerceStorefront?: unknown };
     };
+    if (body.id !== deploymentId) return null;
     const sha = body.meta?.githubCommitSha ?? body.meta?.gitCommitSha;
     return {
+      storefrontProfile: body.meta?.commerceStorefront,
       sha: typeof sha === "string" && sha.trim() ? sha.trim() : null,
       url: typeof body.url === "string" ? body.url : "",
       aliases: Array.isArray(body.alias)
@@ -311,6 +323,7 @@ async function main(): Promise<void> {
   }
 
   const results: DrillResult[] = [];
+  let previousMarker: unknown;
   if (args.dryRun) {
     results.push(
       {
@@ -347,6 +360,20 @@ async function main(): Promise<void> {
         ? `${preview.sha ?? "no SHA"} (deployment ${args.previewDeploymentId}, url ${preview.url}, url-match ${previewUrlMatches})`
         : `deployment ${args.previewDeploymentId} metadata unavailable`,
     });
+    previousMarker = rollbackTarget?.storefrontProfile;
+    try {
+      const key = profileKey(targetStorefrontProfile(previousMarker));
+      if (preview?.storefrontProfile !== undefined) {
+        targetStorefrontProfile(preview.storefrontProfile, key);
+      }
+      results.push({ name: "rollback-profile", ok: true, detail: key });
+    } catch {
+      results.push({
+        name: "rollback-profile",
+        ok: false,
+        detail: "invalid or conflicting storefront profile",
+      });
+    }
     if (results.some((result) => !result.ok)) {
       const file = writeReport(args, previousSha, startedAt, results);
       for (const result of results) {
@@ -362,7 +389,7 @@ async function main(): Promise<void> {
 
   if (!args.dryRun) prepareDrillState(args.tag);
 
-  const steps = buildDrillSteps(args);
+  const steps = buildDrillSteps(args, previousMarker);
   if (args.dryRun) {
     results.push(
       ...steps.map((step) => ({

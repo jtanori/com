@@ -1,4 +1,4 @@
-import { readLocaleProfile, type Locale } from "./profile";
+import { pagePrefix, readLocaleProfile, type Locale } from "./profile";
 
 // Static property reads are intentional: Next inlines the same profile in the
 // browser, middleware and server. Changing the deployment requires a rebuild.
@@ -23,6 +23,6 @@ export function localePath(locale: string, path = "/"): string {
     throw new Error("Expected a local page path");
   }
   const route = pathname.replace(/^\/|\/+$/g, "");
-  const prefix = storefront.localePrefix === "never" ? "" : `/${storefrontLocale(locale)}`;
+  const prefix = pagePrefix(storefront, storefrontLocale(locale));
   return ((route ? `${prefix}/${route}` : prefix) || "/") + suffix;
 }

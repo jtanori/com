@@ -3,7 +3,7 @@
 export const SUPPORTED_LOCALES = ["en", "es-MX"] as const;
 export type Locale = (typeof SUPPORTED_LOCALES)[number];
 
-interface LocaleProfile {
+export interface LocaleProfile {
   locales: readonly Locale[];
   defaultLocale: Locale;
   localePrefix: "always" | "never";
@@ -34,4 +34,9 @@ export function readLocaleProfile(
     defaultLocale: single ?? "en",
     localePrefix,
   };
+}
+
+/** The empty root is intentional: append /catalog, or use / for home. */
+export function pagePrefix(profile: LocaleProfile, locale: Locale = profile.defaultLocale): string {
+  return profile.localePrefix === "never" ? "" : `/${locale}`;
 }

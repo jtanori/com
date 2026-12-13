@@ -212,6 +212,30 @@ recorded each child exit separately; the collecting shell itself exited 0.
   and compliance checks **seven** documents per language, not six. The short
   notice has no separate page. Keep the guards and test both distinctions.
 
+## #275 release-smoke baseline (2026-12-13 UTC)
+
+At `74fe87d`, before the approved I18N-02 smoke adaptation, ran the actual
+`node --import tsx scripts/deploy/smoke.ts --preview --tag <fixture> --sha <sha>`
+entrypoint with a local `fetch` shim and temporary release state. Healthy
+synthetic API and page responses, four headers, signed-out admin; no network,
+control plane or direct migration URL. Two independent child exits:
+
+- Starter, `/en/admin` → 307 `/en/catalog` on the correct HTTPS origin:
+  exit **0** (false positive). A verified hostname was not enough.
+- `es-MX:never`, canonical 200s, legacy 308s, disabled prefix 404s and
+  `/admin` → 307 `/login`: exit **1** (still testing bilingual paths).
+
+The same fixtures after adaptation exited **1** and **0** respectively. New
+unit cases exercise both outcomes and the deployment state beyond preview.
+In a first **real** production Next build with bare Spanish the release and
+contract page checks both failed (2/2). `NextIntlClientProvider` serialized an
+admin help string containing the literal loopback hostname into every rendered
+page. Reworded both catalogs to specify the recognized local-host exemption;
+no change to the provider rule or HTML guard. Rebuilding passed both checks.
+Earlier iteration failures (page-response type, trailing JSON comma, worker
+option inside `describe` and a workflow assertion counting a grep as a CLI
+invocation) were corrected before the final run.
+
 ## ISS-190 current-branch baseline (`aed0b68`, 2026-12-09)
 
 - Active branch: `arena/aa07484b-com`, clean at issue start, based on

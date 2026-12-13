@@ -6,8 +6,8 @@ checklist. Re-read the issue and compare the working revision with the evidence
 before each batch. Keep partial PRs as **Refs #275**, not **Closes #275**.
 
 **Steps 1–6, 11–12 and I18N-01 are verified locally.** Step 13's end-to-end
-URL work also passed locally. **I18N-02 release smoke is blocked on explicit
-approval.** See [locale verification](#locale-verification), [country checks](#country-verification)
+URL work also passed locally. **I18N-02 profile-aware release smoke was
+approved. The new implementation is pending full verification.** See [locale verification](#locale-verification), [country checks](#country-verification)
 and [shared UI checks](#shared-ui-verification). Before steps 7–10 recheck #280
 and coordinate on the final currency revision. No hosted CI, live provider,
 release or issue closure is implied.
@@ -253,9 +253,9 @@ available, continue independent work rather than assuming the merge fixes #275.
     return, SEO and crawler URLs through one policy. Check same-origin one-hop
     redirects with query preservation and no disabled-locale links. Preserve
     API, assets, spec, maintenance and authorization. Coordinate #248/#254/#263.
-    **Stop for explicit approval before adapting single-language release smoke.**
+    **Explicit approval received for profile-aware release and rollback smoke.**
     Retain 12 default legal URLs and both underlying compliance checks. The
-    single-language proposal must exercise six canonical legal pages, legacy
+    single-language checks must exercise six canonical legal pages, legacy
     redirects, disabled locales and a real admin-to-login redirect.
 
 ### Shared UI verification
@@ -296,7 +296,7 @@ cases passed, 3 pack-specific cases skipped (exit 0).
 ### Locale verification
 
 **I18N-01 verified locally; I18N-02 application paths verified locally,
-release decision blocked.** Implementation `7776694a46c82848ecada32c117fd0112d900b61`.
+release approval still outstanding at this revision.** Implementation `7776694a46c82848ecada32c117fd0112d900b61`.
 See the [before cases and test corrections](BASELINE.md#275-locale-baseline-2026-12-13-utc),
 [profile table](../../README.md#storefront-language-and-page-urls) and
 [full run, gate report and focused captures](../../reports/GH-275-VERIFICATION.md).
@@ -336,12 +336,11 @@ Only the old issue draft was untracked in the committed runs.
   fetch**. Verified order-specific success and checkout cancel/failure URLs,
   not charges or totals (R-01). The USD fixture is not an FX or MXN test.
 
-**Two separate checkpoints remain:**
+**Two separate checkpoints:**
 
-1. [Smoke proposal](../operations/DEPLOYMENT.md#storefront-language-rollout-275):
-   preflight can validate the pair, but `scripts/deploy/smoke.ts` and the
-   12-URL assertion in `legal-review.test.tsx` have not been adapted. Do not
-   roll out a single-language build, infer an approval or bypass the smoke.
+1. [Approved URL smoke](../operations/DEPLOYMENT.md#storefront-language-rollout-275):
+   the decision after `74fe87d` covers release and rollback checks only, not
+   release authorization. Keep both legal evaluations and all other gates.
    #248, #254 and #263 remained open on recheck. For slug history expand
    locale-less paths through `localePath`, not an assumed prefix. Retain the
    eight sensitive roots and bare fallback, and derive OG alternates only

@@ -72,7 +72,7 @@ catalog keys on dots.
 | `llm.costAlertPct`         | `LLM_COST_ALERT_PCT`   | `80`                    | Share of the daily budget that triggers one alert per day.     |
 | `llm.alertEmail`           | `LLM_ALERT_EMAIL`      | _(empty)_               | Recorded only; no alert email is sent (§6.4b).                  |
 | `email.fromAddress`        | `EMAIL_FROM`           | `orders@commerce.local` | From address on transactional mail.                            |
-| `legal.smokeRoutesEnabled` | `LEGAL_ROUTES_ENABLED` | `true`                  | Recorded only; release smoke always checks all 12 legal URLs.          |
+| `legal.smokeRoutesEnabled` | `LEGAL_ROUTES_ENABLED` | `true`                  | Record only; six legal URLs per enabled language are mandatory.          |
 
 ### Developer
 
@@ -114,7 +114,8 @@ how the integration works.
 
 Rebuild and redeploy together. Neither key is editable under Configuration;
 no override, secret, migration or per-request language choice can change the
-profile. Single-language release smoke is pending approval.
+profile. [Release and rollback checks](DEPLOYMENT.md#storefront-language-rollout-275)
+use the verified deployment's profile. Both legal data evaluations stay mandatory.
 
 ### Order proofs (ISS-181)
 
@@ -300,10 +301,11 @@ building for deployment tooling; removing it from the templates needs a decision
 about absolute links in email, so it stays listed with that reason rather than
 being deleted to make the report look clean.
 
-### 6.7 `LEGAL_ROUTES_ENABLED` was workflow-only — **Narrowed here**
+### 6.7 `LEGAL_ROUTES_ENABLED` — legacy preference only
 
-Consumed only as a GitHub repository variable in `contract-migration.yml`. It is
-now also an admin setting with the same meaning for the smoke check.
+`legal.smokeRoutesEnabled` is stored and audited, but no release or contract
+workflow consults it. The legacy repository variable is still mapped for
+compatibility. Neither setting turns any probe on or off.
 
 ### 6.8 `EMAIL_FROM` was read around the settings layer — **Fixed here (G-S08)**
 

@@ -173,11 +173,11 @@ readable direct-DB journal exactly matches the committed applied prefix and
 proves 0007 expand pending. All outages, ambiguous/missing journals, partial or
 already-migrated broken schema and live failures still BLOCK. Workflow backup
 still precedes migration/seed; the strict post-migration gate decides before
-deploy. Standalone checker/audit never defer. All six public legal routes in both
-locales are mandatory smoke (no `LEGAL_ROUTES_ENABLED` opt-in). A dry-run is not
-clearance; no out-of-band manual migration/provisioning is prescribed.
-Single-language releases are [blocked pending approval](../operations/DEPLOYMENT.md#storefront-language-rollout-275),
-not a reason to skip a failed smoke check.
+deploy. Standalone checker/audit never defer. [Release and rollback smoke](../operations/DEPLOYMENT.md#storefront-language-rollout-275)
+require the six public legal pages in every enabled language (12 by default),
+without an opt-in. A one-language site must also reject disabled URLs; this
+never narrows the two database evaluations, each of which includes the short
+notice. A dry-run is not clearance; no out-of-band manual provisioning.
 
 Known-demo remains nonblocking under any runtime. **Production acceptance of
 unreviewed demo orders is an open owner/product/legal decision**, not implicitly

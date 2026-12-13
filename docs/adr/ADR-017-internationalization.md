@@ -10,4 +10,5 @@
 can enable one catalog and omit its public prefix without changing the default
 bilingual site. These are build-time configuration variables (ADR-035), not
 an additional locale resolver or a currency policy. Both catalogs and legal
-evaluations remain required. Single-language release smoke needs separate approval.
+evaluations remain required. The [approved smoke decision](../operations/DEPLOYMENT.md#storefront-language-rollout-275)
+changes the URL probes for a single-language deployment, not legal readiness.

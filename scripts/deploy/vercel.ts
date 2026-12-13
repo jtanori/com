@@ -8,10 +8,17 @@
  */
 import fs from "node:fs";
 import { isIP } from "node:net";
+import { readLocaleProfile, type LocaleProfile } from "../../src/i18n/profile";
+import {
+  configuredStorefrontProfile,
+  profileKey,
+  targetStorefrontProfile,
+} from "./storefront-profile";
 import { readState, updateState } from "./state";
 
 /** Workflow guard: older release checkouts must not bypass ISS-269 promotion verification. */
 export const ISS_269_PROMOTION_VERIFICATION_VERSION = 1;
+export const GH_275_DEPLOYMENT_PROFILE_VERSION = 1;
 
 export interface VercelProductionTarget {
   id?: string;
@@ -73,6 +80,7 @@ export function buildCreateDeploymentRequest(
   project: VercelProject,
   sha: string,
   teamId: string,
+  profile: LocaleProfile = readLocaleProfile(),
 ): CreateDeploymentRequest {
   if (!project.link?.repoId) {
     throw new Error("Vercel project has no linked Git repository ID");
@@ -84,6 +92,8 @@ export function buildCreateDeploymentRequest(
       name: project.name,
       project: project.id,
       target: "production",
+      // A rollback must probe the previous build, not today's project settings.
+      meta: { commerceStorefront: profileKey(profile) },
       gitSource: {
         type: "github",
         repoId: project.link.repoId,
@@ -215,9 +225,12 @@ export async function verifySmokeDeploymentTarget(options: {
   deploymentId: string;
   sha: string;
   expectedHosts: string[];
-}): Promise<ProductionTargetVerification> {
+}): Promise<ProductionTargetVerification & { storefrontProfile: unknown }> {
   const { client, projectId, deploymentId, sha, expectedHosts } = options;
   const deployment = await client.getDeployment(deploymentId);
+  if (deployment.id !== deploymentId) {
+    throw new Error("Smoke target differs from the requested deployment ID");
+  }
   assertDeploymentIdentity(deployment, projectId, sha);
   if (deployment.readyState !== "READY") {
     throw new Error(`Smoke deployment ${deploymentId} is ${deployment.readyState}, not READY`);
@@ -234,6 +247,7 @@ export async function verifySmokeDeploymentTarget(options: {
   const target = activeProductionTarget(project);
   return {
     deploymentId,
+    storefrontProfile: deployment.meta?.commerceStorefront,
     aliases: target?.alias ?? [],
     autoAssignCustomDomains: project.autoAssignCustomDomains,
   };
@@ -494,6 +508,9 @@ export async function rollbackAndVerifyProductionTarget(
     const commitSha = deploymentCommitSha(targetDeployment);
     if (!commitSha) throw new Error(`Rollback target ${targetId} does not expose its Git SHA`);
     assertDeploymentIdentity(targetDeployment, projectId, commitSha);
+    // Refuse malformed profiles before changing the production pointer. A
+    // deployment predating the marker still gets the full starter checks.
+    targetStorefrontProfile(targetDeployment.meta?.commerceStorefront);
     sha = commitSha;
     hosts = expectedHosts.map(normalizeHost).filter(Boolean);
     if (!hosts.length) throw new Error("At least one production hostname is required for rollback");
@@ -738,7 +755,8 @@ export async function main(): Promise<void> {
     throw new Error(`Vercel returned project ${project.id}, expected ${projectId}`);
   }
   const previousId = activeProductionTarget(project)?.id ?? null;
-  const request = buildCreateDeploymentRequest(project, sha, teamId);
+  const profile = configuredStorefrontProfile();
+  const request = buildCreateDeploymentRequest(project, sha, teamId, profile);
 
   if (process.argv.includes("--dry-run")) {
     console.log(
@@ -807,6 +825,10 @@ export async function main(): Promise<void> {
   });
 
   const ready = await waitUntilReady(client, deployment, projectId, sha);
+  // Missing/mismatched metadata on a *new* build is not a legacy target.
+  // Don't promote a deployment that cannot be verified after rollback.
+  if (ready.id !== deployment.id) throw new Error("Ready deployment ID differs from candidate");
+  targetStorefrontProfile(ready.meta?.commerceStorefront, profileKey(profile));
   const readyUrl = ready.url.startsWith("http") ? ready.url : `https://${ready.url}`;
   updateState(tag, sha, {
     deployment: {
@@ -850,6 +872,7 @@ export async function main(): Promise<void> {
       previousId,
       sha,
       status: "verified",
+      storefrontProfile: profileKey(profile),
       activeTargetId: verified.deploymentId,
       verifiedAliases: verified.aliases,
       expectedHosts,

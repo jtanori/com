@@ -11,6 +11,9 @@ import { migrationDatabaseUrl } from "../../src/infrastructure/db/urls";
 import { seedLegalDefaults } from "../../src/modules/compliance/seed";
 import { createDisposableDatabase } from "./disposable-database";
 
+// Reserved, unreachable public origin for the loopback release-smoke bridge.
+export const SMOKE_ORIGIN = "https://shop.example.test";
+
 type DatabaseFixture = Awaited<ReturnType<typeof createDisposableDatabase>>;
 interface LegalApp {
   url: string;
@@ -49,7 +52,15 @@ export const test = base.extend<
   {
     legalApp: LegalApp;
     legalSettingsUnavailable: boolean;
-    appScenario: "shared" | "catalog" | "checkout" | "media" | "consent" | "locales";
+    appScenario:
+      | "shared"
+      | "catalog"
+      | "checkout"
+      | "media"
+      | "consent"
+      | "locales"
+      | "release-smoke"
+      | "contract-smoke";
   }
 >({
   // Playwright groups files with identical worker options. A suite that
@@ -107,6 +118,7 @@ export const test = base.extend<
         }
         const port = await freePort();
         const url = `http://localhost:${port}`;
+        const smoke = appScenario === "release-smoke" || appScenario === "contract-smoke";
         server = spawn(
           process.execPath,
           [
@@ -139,8 +151,9 @@ export const test = base.extend<
                 : {}),
               DATABASE_URL: fixture.url,
               DATABASE_URL_UNPOOLED: fixture.url,
-              APP_URL: url,
-              NEXT_PUBLIC_APP_URL: url,
+              APP_URL: smoke ? SMOKE_ORIGIN : url,
+              NEXT_PUBLIC_APP_URL: smoke ? SMOKE_ORIGIN : url,
+              ...(smoke ? { MAINTENANCE_MODE: String(appScenario === "contract-smoke") } : {}),
             },
             stdio: ["ignore", "pipe", "pipe"],
           },

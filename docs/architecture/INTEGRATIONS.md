@@ -30,8 +30,11 @@ for migrations is a configuration error; the migration-safety audit warns. See
 **Deployment path (ISS-128):** production deploys only from a `v*` release or manual
 dispatch. The release workflow asserts CI for the exact SHA, creates a Neon branch (or
 verified encrypted dump), applies expand migrations through the direct URL, creates a
-Vercel deployment for that SHA through the API, polls to `READY`, smokes the production
-URL, and records evidence. Contract migrations use a separate manual workflow. Runtime
+Vercel deployment for that SHA through the API, polls to `READY`, verifies promotion
+and aliases, smokes the production URL, and records evidence. The public
+`meta.commerceStorefront` marker binds the [page profile](../operations/DEPLOYMENT.md#storefront-language-rollout-275)
+to a deployment ID, including after rollback; it is not a runtime override.
+Contract migrations use a separate protected workflow. Runtime
 variables live in Vercel; deploy/migration credentials live in the protected GitHub
 `production` environment.
 
