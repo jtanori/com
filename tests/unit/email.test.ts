@@ -133,6 +133,8 @@ describe("Email sender resolution (ISS-182, extended by GH-311)", () => {
     vi.doUnmock("@/modules/settings/service");
     vi.doUnmock("../../src/modules/email/mailpit");
     vi.unstubAllEnvs();
+    // With isolate: false, the cached EmailService still holds the mocked transport.
+    vi.resetModules();
   });
 
   it("passes the sender resolved from settings through to the transport", async () => {
