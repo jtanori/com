@@ -67,6 +67,7 @@ export interface ProductDetailsFormProps {
     productType: string;
     category: string;
     noCategory: string;
+    selectCategory: string;
     attributesSection: string;
     attributesHint: string;
     attrKey: string;
@@ -240,9 +241,16 @@ export function ProductDetailsForm({
               ))}
             </Select>
           </Field>
-          <Field htmlFor="categoryId" label={labels.category}>
-            <Select id="categoryId" name="categoryId" defaultValue={initial.categoryId ?? ""}>
-              <option value="">{labels.noCategory}</option>
+          <Field htmlFor="categoryId" label={labels.category} required>
+            <Select
+              id="categoryId"
+              name="categoryId"
+              defaultValue={initial.categoryId ?? ""}
+              required
+            >
+              <option value="" disabled>
+                {labels.selectCategory}
+              </option>
               {categories.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
@@ -364,7 +372,11 @@ export function ProductDetailsForm({
                   )
                 }
               >
-                {!variant.currency && <option value="" disabled>{labels.currencyNotConfigured}</option>}
+                {!variant.currency && (
+                  <option value="" disabled>
+                    {labels.currencyNotConfigured}
+                  </option>
+                )}
                 {Array.from(new Set([...CURRENCIES, variant.currency].filter(Boolean))).map((c) => (
                   <option key={c} value={c}>
                     {c}

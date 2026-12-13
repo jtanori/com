@@ -66,7 +66,7 @@ async function insertFixture(
       slug: `${FIXTURE_PREFIX}${fixture.slug}`,
       description: fixture.description ?? `Fixture ${fixture.slug}`,
       productType: fixture.productType ?? "physical",
-      categoryId: fixture.categorySlug ? (categoryIds.get(fixture.categorySlug) ?? null) : null,
+      categoryId: categoryIds.get(fixture.categorySlug ?? "misc")!,
       attributes: fixture.attributes ?? {},
       isArchived: fixture.isArchived ?? false,
       createdAt,
@@ -118,6 +118,7 @@ beforeAll(async () => {
       { name: "Apparel", slug: "apparel", sortOrder: 1 },
       { name: "Digital", slug: "digital", sortOrder: 2 },
       { name: "Sessions", slug: "sessions", sortOrder: 3 },
+      { name: "Misc", slug: "misc", sortOrder: 4 },
     ])
     .returning({ id: categories.id, slug: categories.slug });
   categoryIds = new Map(cats.map((row) => [row.slug, row.id]));

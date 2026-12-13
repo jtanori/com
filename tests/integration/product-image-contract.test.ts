@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { testCategoryId } from "./helpers/catalog-fixtures";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { eq } from "drizzle-orm";
@@ -22,7 +23,10 @@ const uploadSpy = vi.spyOn(storageService, "uploadFile");
 const deleteSpy = vi.spyOn(storageService, "deleteFile");
 const downloadSpy = vi.spyOn(storageService, "downloadFile");
 
-function request(path: string, init: { method: string; body?: BodyInit; token?: string }): NextRequest {
+function request(
+  path: string,
+  init: { method: string; body?: BodyInit; token?: string },
+): NextRequest {
   return new NextRequest(`${BASE}${path}`, {
     method: init.method,
     headers: {
@@ -48,8 +52,18 @@ beforeAll(async () => {
   const [product, other] = await db
     .insert(products)
     .values([
-      { title: "Image contract", slug: `image-contract-${suffix}`, productType: "physical" },
-      { title: "Image detach", slug: `image-detach-${suffix}`, productType: "physical" },
+      {
+        title: "Image contract",
+        slug: `image-contract-${suffix}`,
+        productType: "physical",
+        categoryId: await testCategoryId(),
+      },
+      {
+        title: "Image detach",
+        slug: `image-detach-${suffix}`,
+        productType: "physical",
+        categoryId: await testCategoryId(),
+      },
     ])
     .returning({ id: products.id });
   productId = product!.id;
@@ -79,16 +93,22 @@ describe("ISS-218 product image contract", () => {
     uploadSpy.mockResolvedValue({ key: "mock", bucket: "mock" });
 
     const responses = await Promise.all([
-      uploadPOST(request(`/api/v1/admin/products/${productId}/images`, {
-        method: "POST",
-        token: adminToken,
-        body: PNG.buffer.slice(0) as ArrayBuffer,
-      }), params(productId)),
-      uploadPOST(request(`/api/v1/admin/products/${productId}/images`, {
-        method: "POST",
-        token: adminToken,
-        body: PNG.buffer.slice(0) as ArrayBuffer,
-      }), params(productId)),
+      uploadPOST(
+        request(`/api/v1/admin/products/${productId}/images`, {
+          method: "POST",
+          token: adminToken,
+          body: PNG.buffer.slice(0) as ArrayBuffer,
+        }),
+        params(productId),
+      ),
+      uploadPOST(
+        request(`/api/v1/admin/products/${productId}/images`, {
+          method: "POST",
+          token: adminToken,
+          body: PNG.buffer.slice(0) as ArrayBuffer,
+        }),
+        params(productId),
+      ),
     ]);
 
     expect(responses.map((response) => response.status).sort()).toEqual([201, 422]);

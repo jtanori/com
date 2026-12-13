@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll } from "vitest";
+import { testCategoryId } from "./helpers/catalog-fixtures";
 import { catalogService } from "../../src/modules/catalog/service";
 import { cartService } from "../../src/modules/cart/service";
 import { orderService } from "../../src/modules/orders/service";
@@ -18,6 +19,7 @@ describe("Integration: Purchase-Time Customizations (ISS-115)", () => {
 
   beforeAll(async () => {
     const prod = await catalogService.createProduct({
+      categoryId: await testCategoryId(),
       title: `Customizable Mug ${stamp}`,
       slug: `cust-mug-${stamp}`,
       variants: [
@@ -69,6 +71,7 @@ describe("Integration: Purchase-Time Customizations (ISS-115)", () => {
   it("enforces per-type value rules at product creation", async () => {
     await expect(
       catalogService.createProduct({
+        categoryId: await testCategoryId(),
         title: `Bad Checkbox ${stamp}`,
         slug: `bad-checkbox-${stamp}`,
         variants: [
@@ -90,6 +93,7 @@ describe("Integration: Purchase-Time Customizations (ISS-115)", () => {
 
     await expect(
       catalogService.createProduct({
+        categoryId: await testCategoryId(),
         title: `Bad Select ${stamp}`,
         slug: `bad-select-${stamp}`,
         variants: [
@@ -101,6 +105,7 @@ describe("Integration: Purchase-Time Customizations (ISS-115)", () => {
 
     await expect(
       catalogService.createProduct({
+        categoryId: await testCategoryId(),
         title: `Bad Text ${stamp}`,
         slug: `bad-text-${stamp}`,
         variants: [

@@ -1,13 +1,28 @@
 import { waitForStreamedContent } from "./helpers/streaming";
 import { test, expect } from "@playwright/test";
-import { inArray } from "drizzle-orm";
+import { inArray, eq } from "drizzle-orm";
 import { db, sql } from "../../src/infrastructure/db/client";
-import { products, orders } from "../../src/infrastructure/db/schema";
+import { products, orders, categories } from "../../src/infrastructure/db/schema";
 
 const prefix = `ac02-browser-${Date.now()}`;
 let productIds: string[] = [];
 let orderIds: string[] = [];
 test.beforeAll(async () => {
+  const slug = `${prefix}-category`;
+  const [createdCategory] = await db
+    .insert(categories)
+    .values({ name: `${prefix} category`, slug })
+    .onConflictDoNothing()
+    .returning({ id: categories.id });
+  const categoryId =
+    createdCategory?.id ??
+    (
+      await db
+        .select({ id: categories.id })
+        .from(categories)
+        .where(eq(categories.slug, slug))
+        .limit(1)
+    )[0]!.id;
   const catalog = await db
     .insert(products)
     .values(
@@ -15,6 +30,7 @@ test.beforeAll(async () => {
         title: `${prefix}-product-${n}`,
         slug: `${prefix}-${n}`,
         productType: "digital",
+        categoryId,
         createdAt: new Date(Date.UTC(2098, 0, 1, 0, n)),
       })),
     )

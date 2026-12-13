@@ -70,10 +70,12 @@ Checkout uses two different keys:
   order reuses its original Stripe session / Conekta order; a fresh order gets a fresh provider key,
   so an expired session from a cancelled order can never be replayed.
 
-The cart is cleared only after a provider session is persisted. If credentials are missing, checkout
-still binds the pending order and reserves stock but makes no provider request; the cart remains intact
-so the same provider/order can be retried after configuration. Definitive and ambiguous failures also
-leave the cart contents available for retry.
+The cart is cleared only after a provider session is persisted. A new attempt with no configured
+credentials fails before order creation or stock reservation, leaving the cart available for retry
+after configuration. If a replayable pending order's bound provider is no longer configured, that
+order and its reservation remain intact; checkout will not switch providers, so restore the original
+provider configuration to retry it. Definitive and ambiguous provider failures also leave the cart
+contents available for retry.
 
 ## Persistence contract
 

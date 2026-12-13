@@ -125,6 +125,9 @@ export async function createProductAction(formData: FormData): Promise<void> {
     if (error instanceof DomainError && error.code === "currency_mismatch") {
       redirect(back("currency_mismatch"));
     }
+    if (error instanceof DomainError && error.code === "invalid_category") {
+      redirect(back("invalid_category"));
+    }
     throw error;
   }
 }
@@ -160,7 +163,7 @@ export async function updateProductAction(formData: FormData): Promise<void> {
       "physical") as UpdateProductInput["productType"],
     isArchived: formData.get("isArchived") === "on",
     attributes,
-    categoryId: categoryIdRaw === "" ? null : categoryIdRaw,
+    categoryId: categoryIdRaw,
     variants: variants.length > 0 ? variants : [],
     options,
   };
@@ -180,6 +183,9 @@ export async function updateProductAction(formData: FormData): Promise<void> {
     }
     if (error instanceof DomainError && error.code === "currency_mismatch") {
       redirect(`${back}?error=currency_mismatch`);
+    }
+    if (error instanceof DomainError && error.code === "invalid_category") {
+      redirect(`${back}?error=invalid_category`);
     }
     redirect(`${back}?error=save_failed`);
   }

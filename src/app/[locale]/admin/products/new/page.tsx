@@ -1,16 +1,17 @@
 import React from "react";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/modules/auth/service";
 import { can } from "@/modules/auth/permissions";
-import { db } from "@/infrastructure/db/client";
-import { categories } from "@/infrastructure/db/schema";
 import { getStoreCurrencyProfile } from "@/modules/store-currency/service";
+import { categoryName, listCategoryChoices } from "@/modules/catalog/categories";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Alert } from "@/components/ui/alert";
+import { CategoryPrerequisite } from "../_category-prerequisite";
 import { AdminTemplate } from "@/components/surfaces/admin/admin-template";
 import { getTranslations } from "next-intl/server";
 import { createProductAction } from "@/app/actions/admin";
@@ -25,12 +26,40 @@ export default async function NewProductPage({ params, searchParams }: NewProduc
   const { error, success } = await searchParams;
   const user = await getCurrentUser();
   if (!user || !can(user.role, "catalog:manage")) redirect(`/${locale}/login`);
-  const [categoryRows, currencyProfile] = await Promise.all([
-    db.select({ id: categories.id, name: categories.name }).from(categories),
+  const [{ assignable: categoryRows, hasAny }, currencyProfile] = await Promise.all([
+    listCategoryChoices(),
     getStoreCurrencyProfile(),
   ]);
   const defaultCurrency = currencyProfile?.currency ?? "";
   const t = await getTranslations({ locale, namespace: "Admin" });
+
+  if (categoryRows.length === 0) {
+    return (
+      <AdminTemplate title={t("newProduct")} className="max-w-2xl">
+        <CategoryPrerequisite
+          locale={locale}
+          hasAny={hasAny}
+          testId="category-prerequisite-cta"
+          t={t}
+        />
+        {!defaultCurrency && (
+          <Alert tone="warning" className="mt-4" data-testid="product-currency-unconfigured">
+            <p>{t("currencyProfileRequired")}</p>
+            {can(user.role, "legal:manage") ? (
+              <a
+                className="mt-2 inline-block font-semibold underline"
+                href={`/${locale}/admin/settings/currency`}
+              >
+                {t("openCurrencySettings")}
+              </a>
+            ) : (
+              <p className="mt-2 text-sm">{t("contactOwnerToConfigureCurrency")}</p>
+            )}
+          </Alert>
+        )}
+      </AdminTemplate>
+    );
+  }
 
   return (
     <AdminTemplate title={t("newProduct")} className="max-w-2xl">
@@ -49,6 +78,12 @@ export default async function NewProductPage({ params, searchParams }: NewProduc
       {error === "duplicate_slug" && (
         <Alert tone="danger" live="assertive" className="mt-4">
           {t("createDuplicate")}
+        </Alert>
+      )}
+
+      {error === "invalid_category" && (
+        <Alert tone="danger" live="assertive" className="mt-4">
+          {t("invalidCategory")}
         </Alert>
       )}
       {(error === "currency_unconfigured" || !defaultCurrency) && (
@@ -97,12 +132,14 @@ export default async function NewProductPage({ params, searchParams }: NewProduc
               ))}
             </Select>
           </Field>
-          <Field htmlFor="categoryId" label={t("category")}>
-            <Select id="categoryId" name="categoryId" defaultValue="">
-              <option value="">{t("noCategory")}</option>
+          <Field htmlFor="categoryId" label={t("category")} required>
+            <Select id="categoryId" name="categoryId" defaultValue="" required>
+              <option value="" disabled>
+                {t("selectCategory")}
+              </option>
               {categoryRows.map((category) => (
                 <option key={category.id} value={category.id}>
-                  {category.name}
+                  {categoryName(category, locale)}
                 </option>
               ))}
             </Select>
@@ -158,11 +195,8 @@ export default async function NewProductPage({ params, searchParams }: NewProduc
               defaultValue={defaultCurrency}
               disabled={!defaultCurrency}
             >
-              {!defaultCurrency ? (
-                <option value="">{t("currencyProfileRequiredShort")}</option>
-              ) : (
-                <option value={defaultCurrency}>{defaultCurrency}</option>
-              )}
+              <option value="USD">USD</option>
+              <option value="MXN">MXN</option>
             </Select>
           </Field>
           <Field htmlFor="productInitialStock" label={t("productInitialStock")}>
@@ -176,7 +210,7 @@ export default async function NewProductPage({ params, searchParams }: NewProduc
           </Field>
         </div>
 
-        <Button type="submit" className="w-full" disabled={!defaultCurrency}>
+        <Button type="submit" className="w-full">
           {t("createProductButton")}
         </Button>
       </form>

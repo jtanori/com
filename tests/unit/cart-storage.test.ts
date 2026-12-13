@@ -56,12 +56,25 @@ describe("cart drawer storage", () => {
     expect(parseStoredCartItems(JSON.stringify([booking]))).toEqual([]);
   });
 
-  it("discards malformed storage and unknown currencies", () => {
+  it("discards malformed storage and unsupported currencies without dropping valid lines", () => {
+    const supported = {
+      id: "supported-line",
+      variantId: "variant-supported",
+      title: "Supported product",
+      variantName: "Standard",
+      sku: "SUPPORTED-1",
+      unitPriceInCents: 1200,
+      quantity: 1,
+      currency: "MXN",
+      selectedOptions: {},
+      optionSummaries: [],
+      optionsDeltaInCents: 0,
+    };
+    const unsupported = { ...supported, currency: "EUR" };
+
     expect(parseStoredCartItems("not-json")).toEqual([]);
-    expect(
-      parseStoredCartItems(
-        JSON.stringify([{ id: "unknown", variantId: "v", currency: "EUR" }, null]),
-      ),
-    ).toEqual([]);
+    expect(parseStoredCartItems(JSON.stringify([supported, unsupported, null]))).toEqual([
+      supported,
+    ]);
   });
 });

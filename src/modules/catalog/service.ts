@@ -3,6 +3,11 @@ import { eq, and, inArray, ilike, or, sql, type SQL } from "drizzle-orm";
 import { db } from "../../infrastructure/db/client";
 import { lockStoreCurrencyForProductWrite } from "@/modules/store-currency/service";
 import {
+  assertAssignableCategory,
+  CategoryInactiveError,
+  CategoryNotFoundError,
+} from "./categories";
+import {
   categories,
   products,
   productVariants,
@@ -190,6 +195,14 @@ export class CatalogService {
         );
       }
     }
+    try {
+      await assertAssignableCategory(input.categoryId, tx);
+    } catch (error) {
+      if (error instanceof CategoryNotFoundError || error instanceof CategoryInactiveError) {
+        throw new DomainError("invalid_category", error.message);
+      }
+      throw error;
+    }
 
     const [product] = await tx
       .insert(products)
@@ -301,6 +314,15 @@ export class CatalogService {
         .limit(1);
       if (!existing) throw new DomainError("not_found", "Product not found");
 
+      try {
+        await assertAssignableCategory(input.categoryId, tx);
+      } catch (error) {
+        if (error instanceof CategoryNotFoundError || error instanceof CategoryInactiveError) {
+          throw new DomainError("invalid_category", error.message);
+        }
+        throw error;
+      }
+
       const storedVariantCurrencies = await tx
         .select({
           id: productVariants.id,
@@ -351,7 +373,7 @@ export class CatalogService {
           isArchived: input.isArchived ?? existing.isArchived,
           attributes: input.attributes,
           metadata: input.metadata ?? existing.metadata,
-          categoryId: input.categoryId ?? null,
+          categoryId: input.categoryId,
           updatedAt: new Date(),
         })
         .where(eq(products.id, id))

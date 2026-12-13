@@ -102,11 +102,13 @@ export async function addToCartAction(formData: FormData) {
 
   try {
     if (bookingNumber && bookingOwner) {
-      const cartId = await cartService.getOrCreateGuestCart(sessionId);
-      const added = await cartService.addItemWithResult(
-        cartId,
+      const added = await cartService.addItemForGuestSession(
+        sessionId,
         { variantId, quantity, selectedOptions },
-        { bookingNumber, userId: bookingOwner.id },
+        {
+          bookingReservation: { bookingNumber, userId: bookingOwner.id },
+          authenticatedUserId: bookingOwner.id,
+        },
       );
       savedCurrency = added.cart.currency;
       savedCartItemId = added.cartItemId;

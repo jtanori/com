@@ -1,9 +1,12 @@
-import { describe, it, expect, beforeAll, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, afterEach, vi } from "vitest";
+import { testCategoryId } from "./helpers/catalog-fixtures";
 import { eq } from "drizzle-orm";
 import { db } from "../../src/infrastructure/db/client";
 import {
   orders,
   payments,
+  products,
+  storeCurrencySettings,
   processedWebhookEvents,
   inventoryLevels,
 } from "../../src/infrastructure/db/schema";
@@ -22,9 +25,11 @@ describe("Integration: checkout session persistence then webhook update", () => 
   let testVariantId: string;
   const webhookSecret = "integration_checkout_secret_123456789";
   const ordersToCleanUp = new Set<string>();
+  const productsToCleanUp = new Set<string>();
 
   beforeAll(async () => {
     const prod = await catalogService.createProduct({
+      categoryId: await testCategoryId(),
       title: `Checkout Payment Test ${Date.now()}`,
       slug: `checkout-pay-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
       variants: [
@@ -73,6 +78,10 @@ describe("Integration: checkout session persistence then webhook update", () => 
       await orderService.cancelPendingOrderAndReleaseStock(orderId);
     }
     ordersToCleanUp.clear();
+    for (const productId of productsToCleanUp) {
+      await db.delete(products).where(eq(products.id, productId));
+    }
+    productsToCleanUp.clear();
   });
 
   function signedStripeEvent(event: Record<string, unknown>) {
@@ -126,6 +135,199 @@ describe("Integration: checkout session persistence then webhook update", () => 
     expect(createdOrder).toBeUndefined();
     expect(cart?.items).toHaveLength(1);
     await cartService.clearCart(cartId);
+  });
+
+  it.each(["wrong_currency", "wrong_amount"] as const)(
+    "leaves order, payment, replay ledger and inventory unchanged for a signed %s success event",
+    async (mismatch) => {
+      const order = await createStripePendingOrder(`signed-${mismatch}`);
+      const eventId = `evt_${mismatch}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const [orderBefore] = await db.select().from(orders).where(eq(orders.id, order.id));
+      const [stockBefore] = await db
+        .select()
+        .from(inventoryLevels)
+        .where(eq(inventoryLevels.variantId, testVariantId));
+      const signed = signedStripeEvent({
+        id: eventId,
+        type: "payment_intent.succeeded",
+        data: {
+          object: {
+            id: `pi_${eventId}`,
+            amount: mismatch === "wrong_amount" ? order.totalInCents + 1 : order.totalInCents,
+            amount_received:
+              mismatch === "wrong_amount" ? order.totalInCents + 1 : order.totalInCents,
+            currency: mismatch === "wrong_currency" ? "mxn" : order.currency.toLowerCase(),
+            metadata: { orderId: order.id },
+          },
+        },
+      });
+
+      await expect(
+        paymentService.processWebhook({
+          provider: "stripe",
+          ...signed,
+          secret: webhookSecret,
+        }),
+      ).rejects.toMatchObject({ name: "WebhookValidationError" });
+
+      const [orderAfter] = await db.select().from(orders).where(eq(orders.id, order.id));
+      const [stockAfter] = await db
+        .select()
+        .from(inventoryLevels)
+        .where(eq(inventoryLevels.variantId, testVariantId));
+      const paymentRows = await db.select().from(payments).where(eq(payments.orderId, order.id));
+      const replayRows = await db
+        .select()
+        .from(processedWebhookEvents)
+        .where(eq(processedWebhookEvents.eventId, eventId));
+
+      expect(orderAfter).toEqual(orderBefore);
+      expect(stockAfter).toEqual(stockBefore);
+      expect(paymentRows).toHaveLength(0);
+      expect(replayRows).toHaveLength(0);
+    },
+  );
+
+  it("keeps a fresh MXN product, cart, checkout, order, and Conekta session in MXN", async () => {
+    const [originalProfile] = await db
+      .select()
+      .from(storeCurrencySettings)
+      .where(eq(storeCurrencySettings.id, 1));
+    if (!originalProfile) throw new Error("Store currency profile fixture is missing");
+
+    // Ephemeral test-only value to satisfy checkout readiness, not a seeded MXN policy.
+    const policyFixture = { freeThresholdInCents: 0, standardInCents: 0 };
+    let cartId: string | null = null;
+    const externalId = `ord_mxn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    let requestBody: Record<string, unknown> | null = null;
+
+    try {
+      await db
+        .update(storeCurrencySettings)
+        .set({
+          currency: "MXN",
+          currencyLockedAt: null,
+          revision: originalProfile.revision + 1,
+          shippingPolicies: { MXN: policyFixture },
+          updatedAt: new Date(),
+        })
+        .where(eq(storeCurrencySettings.id, 1));
+
+      const created = await catalogService.createProduct({
+        categoryId: await testCategoryId(),
+        title: `MXN Checkout Proof ${Date.now()}`,
+        slug: `mxn-checkout-proof-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        variants: [
+          {
+            name: "MXN standard",
+            sku: `SKU-MXN-PROOF-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            priceInCents: 6_200,
+            currency: "MXN",
+            initialStock: 3,
+          },
+        ],
+      });
+      productsToCleanUp.add(created.id);
+      const product = await catalogService.getProductById(created.id);
+      const variant = product?.variants[0];
+      if (!product || !variant) throw new Error("MXN product fixture was not available");
+
+      cartId = await cartService.getOrCreateGuestCart(`mxn_checkout_${Date.now()}`);
+      await cartService.addItem(cartId, { variantId: variant.id, quantity: 1 });
+      const cart = await cartService.getCart(cartId);
+      expect(cart).toMatchObject({ currency: "MXN", subtotalInCents: 6_200 });
+
+      const address = {
+        fullName: "MXN Checkout Test",
+        line1: "Avenida Test 1",
+        city: "Puerto Peñasco",
+        state: "Sonora",
+        postalCode: "83550",
+        country: "MX",
+      };
+      const order = await orderService.checkout({
+        cartId,
+        guestEmail: "mxn-checkout@commerce.local",
+        idempotencyKey: `idem_mxn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        paymentProvider: "conekta",
+        shippingAddress: address,
+        billingAddress: address,
+      });
+      ordersToCleanUp.add(order.id);
+      expect(order).toMatchObject({ currency: "MXN", paymentProvider: "conekta" });
+
+      vi.stubEnv("CONEKTA_PRIVATE_KEY", "test-only-conekta-key");
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+          requestBody = JSON.parse(String(init?.body ?? "")) as Record<string, unknown>;
+          return new Response(
+            JSON.stringify({
+              id: externalId,
+              amount: order.totalInCents,
+              currency: "MXN",
+              payment_status: "unpaid",
+              checkout: { url: `https://checkout.conekta.test/${externalId}` },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }),
+      );
+      const session = await paymentService.createPaymentSession(
+        "conekta",
+        {
+          id: order.id,
+          orderNumber: order.orderNumber,
+          totalInCents: order.totalInCents,
+          currency: order.currency,
+          customerEmail: order.guestEmail,
+          items: [
+            {
+              title: product.title,
+              unitPriceInCents: variant.priceInCents,
+              quantity: 1,
+              kind: "product",
+            },
+          ],
+        },
+        `idem_session_mxn_${order.id}`,
+      );
+      if (session.status !== "created") throw new Error("Test Conekta adapter was not configured");
+      await paymentService.persistPaymentSession({
+        orderId: order.id,
+        provider: "conekta",
+        session,
+      });
+
+      expect(requestBody).toMatchObject({
+        currency: "MXN",
+        line_items: [{ name: product.title, unit_price: 6_200, quantity: 1 }],
+        metadata: { orderId: order.id },
+      });
+      const [persistedOrder] = await db.select().from(orders).where(eq(orders.id, order.id));
+      const [payment] = await db.select().from(payments).where(eq(payments.orderId, order.id));
+      expect(persistedOrder).toMatchObject({ currency: "MXN", totalInCents: 6_200 });
+      expect(payment).toMatchObject({
+        provider: "conekta",
+        amountInCents: persistedOrder!.totalInCents,
+        currency: "MXN",
+      });
+    } finally {
+      if (cartId) await cartService.clearCart(cartId);
+      await db
+        .update(storeCurrencySettings)
+        .set({
+          currency: originalProfile.currency,
+          currencyLockedAt: originalProfile.currencyLockedAt,
+          revision: originalProfile.revision,
+          shippingPolicies: originalProfile.shippingPolicies,
+          updatedBy: originalProfile.updatedBy,
+          updatedAt: originalProfile.updatedAt,
+        })
+        .where(eq(storeCurrencySettings.id, 1));
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
   });
 
   it("binds a pending legacy order exactly once before provider session creation", async () => {

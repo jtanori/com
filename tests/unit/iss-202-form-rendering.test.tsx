@@ -241,6 +241,10 @@ describe("shared CheckoutForm", () => {
       expect(html).toContain('href="/es-MX/terms"');
       expect(html).toContain('href="/es-MX/privacy"');
       expect(html).toContain("Demo mode");
+      expect(html).toContain('data-slot="money"');
+      expect(html).toContain('data-currency="MXN"');
+      expect(html).toContain('data-locale="es-MX"');
+      expect(html).toContain('value="12345"');
       expect(html).toContain("123.45");
       if (blocked) {
         expect(html).toMatch(/<button(?=[^>]*type="submit")(?=[^>]*\sdisabled(?:=""|[\s>]))[^>]*>/);

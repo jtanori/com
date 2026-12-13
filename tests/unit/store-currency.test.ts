@@ -3,10 +3,29 @@ import {
   configuredShippingPolicy,
   normalizeShippingPolicies,
 } from "@/modules/store-currency/service";
-import { ShippingPolicySchema } from "@/modules/store-currency/types";
+import {
+  ShippingPolicySchema,
+  StoreCurrencyProfileInputSchema,
+} from "@/modules/store-currency/types";
 
 const usdPolicy = { freeThresholdInCents: 10_000, standardInCents: 500 };
 const mxnPolicy = { freeThresholdInCents: 100_000, standardInCents: 5_000 };
+
+describe("store currency profile input", () => {
+  it("requires explicit price review and post-live authorization flags", () => {
+    const defaults = StoreCurrencyProfileInputSchema.parse({ expectedRevision: 1 });
+    expect(defaults.confirmExistingPrices).toBe(false);
+    expect(defaults.confirmPostLiveCurrencyChange).toBe(false);
+
+    const confirmed = StoreCurrencyProfileInputSchema.parse({
+      expectedRevision: 1,
+      confirmExistingPrices: true,
+      confirmPostLiveCurrencyChange: true,
+    });
+    expect(confirmed.confirmExistingPrices).toBe(true);
+    expect(confirmed.confirmPostLiveCurrencyChange).toBe(true);
+  });
+});
 
 describe("store currency shipping policies", () => {
   it("normalizes only valid USD and MXN policies", () => {

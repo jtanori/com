@@ -196,10 +196,17 @@ async function seed(sql: postgres.Sql, scale: number): Promise<void> {
     from generate_series(0, 31) g
     on conflict (email) do nothing;
 
-    insert into products (title, slug, product_type, is_archived, created_at, updated_at)
+    insert into categories (name, slug)
+    values ('Bench category', 'bench-category')
+    on conflict (slug) do nothing;
+
+    insert into products (
+      title, slug, product_type, category_id, is_archived, created_at, updated_at
+    )
     select 'Bench Product ' || g,
            'bench-product-' || g,
            case when g % 5 = 0 then 'digital' when g % 7 = 0 then 'booking' else 'physical' end,
+           (select id from categories where slug = 'bench-category'),
            (g % 20 = 0),
            now() - ((g % 730) || ' days')::interval - ((g % 86400) || ' seconds')::interval,
            now()

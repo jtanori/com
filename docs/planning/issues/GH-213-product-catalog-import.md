@@ -487,8 +487,10 @@ plan-hash token described in sections 6–8. What actually shipped:
 - `validateParsedCatalog` is create-only and rejects existing slugs/SKUs.
 
 GH-213a adds the plan hash and the update/stock/media work. GH-213b adds the
-presigned transport. GH-213c adds the durable run tables and the job path. Do not
-implement a second idempotency table in 213a/213b; 213c owns the run identity.
+presigned transport. GH-213c adds the durable run tables and the job path. It follows the integrated
+category and store-currency migrations in the next available slot (`0029` at
+current journal index 29). Do not implement a second idempotency table in
+213a/213b; 213c owns the run identity.
 
 ## 13. Track status
 
@@ -498,4 +500,4 @@ implement a second idempotency table in 213a/213b; 213c owns the run identity.
   lower-index migration `0021`).
 - **GH-213b (#226):** presigned transport; not started.
 - **GH-213c (#227):** background job path; not started; run tables use
-  migration tag `0023` at journal index 23, after the product SKU expand at index 21 and booking contract at index 22.
+  migration tag `0029` at journal index 29, after the integrated category and store-currency migrations (indices 23–28).

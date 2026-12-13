@@ -7,6 +7,7 @@ export const PRODUCT_DETAILS_LABEL_KEYS = {
   description: "productDescription",
   productType: "productType",
   category: "category",
+  selectCategory: "selectCategory",
   noCategory: "noCategory",
   attributesSection: "attributesSection",
   attributesHint: "attributesHint",

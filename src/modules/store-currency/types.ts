@@ -44,5 +44,7 @@ export const StoreCurrencyProfileInputSchema = z.object({
   clearShippingPolicies: z.array(StoreCurrencySchema).optional().default([]),
   /** Owner attestation: existing prices have been reviewed, not converted. */
   confirmExistingPrices: z.boolean().optional().default(false),
+  /** Explicitly authorize a currency change even though the store is already live. */
+  confirmPostLiveCurrencyChange: z.boolean().optional().default(false),
 });
 export type StoreCurrencyProfileInput = z.input<typeof StoreCurrencyProfileInputSchema>;

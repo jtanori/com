@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { testCategoryId } from "./helpers/catalog-fixtures";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { count, eq, inArray } from "drizzle-orm";
@@ -126,6 +127,7 @@ beforeAll(async () => {
   for (const productType of ["physical", "booking"] as const) {
     const id = randomUUID();
     const product = await catalogService.createProduct({
+      categoryId: await testCategoryId(),
       title: `Consent ${productType}`,
       slug: `consent-${id}`,
       productType,

@@ -1,8 +1,10 @@
 import { describe, it, expect, beforeAll } from "vitest";
+import { testCategoryId } from "./helpers/catalog-fixtures";
 import { eq } from "drizzle-orm";
 import { db } from "../../src/infrastructure/db/client";
 import {
   orders,
+  orderItems,
   payments,
   processedWebhookEvents,
   inventoryLevels,
@@ -20,6 +22,7 @@ describe("Integration: Payment Webhooks & Replay Protection Ledger", () => {
 
   beforeAll(async () => {
     const prod = await catalogService.createProduct({
+      categoryId: await testCategoryId(),
       title: `Payment Test Product ${Date.now()}`,
       slug: `pay-test-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
       variants: [
@@ -196,6 +199,90 @@ describe("Integration: Payment Webhooks & Replay Protection Ledger", () => {
       currency: "MXN",
     });
   });
+
+  it.each(["wrong_currency", "wrong_amount"] as const)(
+    "leaves Conekta order, payment, replay ledger and inventory unchanged for a signed %s success event",
+    async (mismatch) => {
+      const token = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const amountInCents = 14_500;
+      const [order] = await db
+        .insert(orders)
+        .values({
+          orderNumber: `ORD-CONEKTA-MISMATCH-${token}`,
+          guestEmail: `conekta_mismatch_${token}@commerce.local`,
+          status: "pending_payment",
+          currency: "MXN",
+          paymentProvider: "conekta",
+          subtotalInCents: amountInCents,
+          taxInCents: 0,
+          shippingInCents: 0,
+          totalInCents: amountInCents,
+          idempotencyKey: `idem_conekta_mismatch_${token}`,
+        })
+        .returning();
+      if (!order) throw new Error("Failed to create MXN Conekta mismatch fixture");
+
+      const eventId = `evt_conekta_mismatch_${token}`;
+      try {
+        await db.insert(orderItems).values({
+          orderId: order.id,
+          variantId: testVariantId,
+          productTitle: "Webhook mismatch fixture",
+          variantName: "Standard",
+          sku: `SKU-CONEKTA-MISMATCH-${token}`,
+          unitPriceInCents: amountInCents,
+          quantity: 1,
+          totalPriceInCents: amountInCents,
+        });
+        const [orderBefore] = await db.select().from(orders).where(eq(orders.id, order.id));
+        const [stockBefore] = await db
+          .select()
+          .from(inventoryLevels)
+          .where(eq(inventoryLevels.variantId, testVariantId));
+        const rawBody = JSON.stringify({
+          id: eventId,
+          type: "order.paid",
+          data: {
+            object: {
+              id: `ord_conekta_mismatch_${token}`,
+              amount: mismatch === "wrong_amount" ? order.totalInCents + 1 : order.totalInCents,
+              currency: mismatch === "wrong_currency" ? "usd" : "mxn",
+              metadata: { orderId: order.id },
+            },
+          },
+        });
+        const signatureHeader = ConektaAdapter.generateSignatureHeader(rawBody, webhookSecret);
+
+        await expect(
+          paymentService.processWebhook({
+            provider: "conekta",
+            rawBody,
+            signatureHeader,
+            secret: webhookSecret,
+          }),
+        ).rejects.toMatchObject({ name: "WebhookValidationError" });
+
+        const [orderAfter] = await db.select().from(orders).where(eq(orders.id, order.id));
+        const [stockAfter] = await db
+          .select()
+          .from(inventoryLevels)
+          .where(eq(inventoryLevels.variantId, testVariantId));
+        const paymentRows = await db.select().from(payments).where(eq(payments.orderId, order.id));
+        const replayRows = await db
+          .select()
+          .from(processedWebhookEvents)
+          .where(eq(processedWebhookEvents.eventId, eventId));
+
+        expect(orderAfter).toEqual(orderBefore);
+        expect(stockAfter).toEqual(stockBefore);
+        expect(paymentRows).toHaveLength(0);
+        expect(replayRows).toHaveLength(0);
+      } finally {
+        await db.delete(processedWebhookEvents).where(eq(processedWebhookEvents.eventId, eventId));
+        await db.delete(orders).where(eq(orders.id, order.id));
+      }
+    },
+  );
 
   it("releases a Stripe reservation on an explicit checkout-session expiry", async () => {
     const guestSessionId = `stripe_expired_${Date.now()}`;

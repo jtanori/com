@@ -67,7 +67,10 @@ export async function saveStoreCurrencyProfileAction(form: FormData): Promise<vo
 
   const currencyValue = String(form.get("currency") ?? "").trim();
   const expectedRevision = Number(String(form.get("expectedRevision") ?? ""));
-  const shippingPolicies: Record<string, { freeThresholdInCents: number; standardInCents: number }> = {};
+  const shippingPolicies: Record<
+    string,
+    { freeThresholdInCents: number; standardInCents: number }
+  > = {};
   const clearShippingPolicies: string[] = [];
   for (const currency of ["USD", "MXN"] as const) {
     const freeRaw = String(form.get(`${currency}FreeThresholdInCents`) ?? "").trim();
@@ -93,6 +96,7 @@ export async function saveStoreCurrencyProfileAction(form: FormData): Promise<vo
         shippingPolicies: Object.keys(shippingPolicies).length > 0 ? shippingPolicies : undefined,
         clearShippingPolicies,
         confirmExistingPrices: form.get("confirmExistingPrices") === "on",
+        confirmPostLiveCurrencyChange: form.get("confirmPostLiveCurrencyChange") === "on",
       },
     });
   } catch (error) {

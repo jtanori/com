@@ -46,6 +46,15 @@ export interface ClassifiedCatalog {
   plan: ImportPlan;
   issues: import("./contract").ImportIssue[];
   summary: ImportSummary;
+  categorySelection: {
+    requiresDefaultCategory: boolean;
+    unresolved: Array<{
+      value: string;
+      status: "unknown" | "ambiguous" | "inactive";
+      candidates: Array<{ id: string; slug: string; name: string }>;
+      available?: string[];
+    }>;
+  };
 }
 
 export class PlanDepthError extends Error {

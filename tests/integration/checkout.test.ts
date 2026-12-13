@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll } from "vitest";
+import { testCategoryId } from "./helpers/catalog-fixtures";
 import { catalogService } from "../../src/modules/catalog/service";
 import { cartService } from "../../src/modules/cart/service";
 import { orderService } from "../../src/modules/orders/service";
@@ -11,6 +12,7 @@ describe("Integration: Idempotent Checkout and Point-in-Time Order Preservation"
 
   beforeAll(async () => {
     const prod = await catalogService.createProduct({
+      categoryId: await testCategoryId(),
       title: `Checkout Test Product ${Date.now()}`,
       slug: `chk-test-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
       variants: [

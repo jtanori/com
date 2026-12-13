@@ -322,7 +322,15 @@ function parseDelimitedCatalog(
 
   const productPresence = {
     description: headerIndex(header, ["description"]) >= 0,
-    categorySlug: headerIndex(header, ["categorySlug", "categoryslug", "category"]) >= 0,
+    categorySlug:
+      headerIndex(header, [
+        "categorySlug",
+        "categoryslug",
+        "category",
+        "categoryName",
+        "categoryname",
+        "category_name",
+      ]) >= 0,
     productType: headerIndex(header, ["productType", "producttype", "type"]) >= 0,
     attributes: headerIndex(header, ["attributes"]) >= 0,
     metadata: headerIndex(header, ["metadata"]) >= 0,
@@ -503,7 +511,17 @@ function parseDelimitedCatalog(
       ? valueAt(row, headerIndex(header, ["description"])) || null
       : undefined;
     const categorySlug = productPresence.categorySlug
-      ? valueAt(row, headerIndex(header, ["categorySlug", "categoryslug", "category"])) || null
+      ? valueAt(
+          row,
+          headerIndex(header, [
+            "categorySlug",
+            "categoryslug",
+            "category",
+            "categoryName",
+            "categoryname",
+            "category_name",
+          ]),
+        ) || null
       : undefined;
     const productType = productPresence.productType
       ? valueAt(row, headerIndex(header, ["productType", "producttype", "type"]))
@@ -861,9 +879,12 @@ function parseJsonProduct(value: unknown, row: number, issues: ImportIssue[]): R
   if (!slug || !title || variants.length === 0) return null;
 
   const productIssuesBefore = issues.length;
+  const categoryKey = (["categorySlug", "category", "categoryName", "category_name"] as const).find(
+    (key) => key in data,
+  );
   const presence = {
     description: "description" in data,
-    categorySlug: "categorySlug" in data,
+    categorySlug: Boolean(categoryKey),
     productType: "productType" in data,
     attributes: "attributes" in data,
     metadata: "metadata" in data,
@@ -884,16 +905,17 @@ function parseJsonProduct(value: unknown, row: number, issues: ImportIssue[]): R
 
   let categorySlug: string | null | undefined;
   if (presence.categorySlug) {
-    if (data.categorySlug === null) {
+    const raw = categoryKey ? data[categoryKey] : undefined;
+    if (raw === null) {
       categorySlug = null;
-    } else if (typeof data.categorySlug === "string") {
-      const trimmed = data.categorySlug.trim();
+    } else if (typeof raw === "string") {
+      const trimmed = raw.trim();
       categorySlug = trimmed === "" ? null : trimmed;
     } else {
       issues.push({
         row,
-        field: "categorySlug",
-        message: "categorySlug must be a string or null",
+        field: categoryKey ?? "categorySlug",
+        message: "category must be a string or null",
       });
     }
   }

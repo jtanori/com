@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll } from "vitest";
+import { testCategoryId } from "./helpers/catalog-fixtures";
 import { catalogService } from "../../src/modules/catalog/service";
 import { cartService } from "../../src/modules/cart/service";
 import { orderService } from "../../src/modules/orders/service";
@@ -10,6 +11,7 @@ describe("Integration: Digital Deliverables Full Workflow", () => {
   beforeAll(async () => {
     // Setup order fixture
     const prod = await catalogService.createProduct({
+      categoryId: await testCategoryId(),
       title: `Digital Guide ${Date.now()}`,
       slug: `digital-guide-${Date.now()}`,
       variants: [
@@ -69,7 +71,7 @@ describe("Integration: Digital Deliverables Full Workflow", () => {
         contentType: "application/pdf",
         metadata: { version: "1.0.0" },
       },
-      pdfBuffer
+      pdfBuffer,
     );
 
     expect(deliverable.id).toBeDefined();

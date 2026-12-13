@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, it, expect } from "vitest";
+import { testCategoryId } from "./helpers/catalog-fixtures";
 import { and, eq, inArray } from "drizzle-orm";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -25,7 +26,7 @@ import {
   reserveSlotForCheckout,
 } from "../../src/modules/booking/service";
 import { requireStoreCurrency } from "../../src/modules/store-currency/service";
-import { cartService } from "../../src/modules/cart/service";
+import { cartService, ProvisionalBookingCartAddFailure } from "../../src/modules/cart/service";
 import { orderService } from "../../src/modules/orders/service";
 import { processExpiredPendingBookings } from "../../src/modules/booking/jobs";
 import { paymentService } from "../../src/modules/payments/service";
@@ -80,6 +81,7 @@ describe("Booking Engine Integration", () => {
         slug: `test-consult-${Date.now()}`,
         title: "Test Consultation",
         productType: "booking",
+        categoryId: await testCategoryId(),
       })
       .returning();
     productId = prod!.id;
@@ -428,6 +430,85 @@ describe("Booking Engine Integration", () => {
     expect([pending, confirmed, cancelled].every(Boolean)).toBe(true);
   });
 
+  it("rolls back a new guest cart when its first booking add fails stock validation", async () => {
+    const start = new Date();
+    const slots = await getAvailableSlotsForVariant({
+      variantId,
+      startDate: start,
+      endDate: new Date(start.getTime() + 7 * 24 * 60 * 60 * 1000),
+      collaboratorId,
+    });
+    const slot = slots[0];
+    expect(slot).toBeDefined();
+    const hold = await reserveSlotForCheckout({
+      variantId,
+      customerId,
+      scheduledStartAt: slot!.start,
+      scheduledEndAt: slot!.end,
+      collaboratorId,
+    });
+    const guestSession = `booking-cart-reject-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const [originalStock] = await db
+      .select()
+      .from(inventoryLevels)
+      .where(eq(inventoryLevels.variantId, variantId));
+    if (!originalStock) throw new Error("Booking test inventory row is missing");
+
+    let addError: unknown;
+    let compensatedStatus: string | undefined;
+    let cartsAfterFailure: Array<{ id: string }> = [];
+    let bookingAfterFailure: typeof bookings.$inferSelect | undefined;
+    try {
+      await db
+        .update(inventoryLevels)
+        .set({ totalStock: 0, reservedStock: 0, availableStock: 0 })
+        .where(eq(inventoryLevels.variantId, variantId));
+      try {
+        await cartService.addItemForGuestSession(
+          guestSession,
+          { variantId, quantity: 1 },
+          {
+            bookingReservation: { bookingNumber: hold.bookingNumber, userId: customerId },
+            authenticatedUserId: customerId,
+          },
+        );
+      } catch (error) {
+        addError = error;
+      }
+
+      if (addError instanceof ProvisionalBookingCartAddFailure) {
+        compensatedStatus = (
+          await compensateProvisionalBookingCartAddFailure({
+            bookingNumber: hold.bookingNumber,
+            userId: customerId,
+            variantId,
+          })
+        ).status;
+      }
+      cartsAfterFailure = await db
+        .select({ id: carts.id })
+        .from(carts)
+        .where(eq(carts.guestSessionId, guestSession));
+      [bookingAfterFailure] = await db.select().from(bookings).where(eq(bookings.id, hold.id));
+    } finally {
+      await db
+        .update(inventoryLevels)
+        .set({
+          totalStock: originalStock.totalStock,
+          reservedStock: originalStock.reservedStock,
+          availableStock: originalStock.availableStock,
+        })
+        .where(eq(inventoryLevels.variantId, variantId));
+      await db.delete(carts).where(eq(carts.guestSessionId, guestSession));
+      await db.delete(bookings).where(eq(bookings.id, hold.id));
+    }
+
+    expect(addError).toBeInstanceOf(ProvisionalBookingCartAddFailure);
+    expect(compensatedStatus).toBe("cancelled");
+    expect(cartsAfterFailure).toEqual([]);
+    expect(bookingAfterFailure).toMatchObject({ status: "cancelled", cartItemId: null });
+  });
+
   it("keeps booking cart lines linked to live holds and removes them after the order expires", async () => {
     const start = new Date();
     const slots = await getAvailableSlotsForVariant({
@@ -447,15 +528,21 @@ describe("Booking Engine Integration", () => {
     });
 
     const guestSession = `booking-cart-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const guestCartId = await cartService.getOrCreateGuestCart(guestSession);
-    cartIds.add(guestCartId);
-    const added = await cartService.addItem(
-      guestCartId,
+    const added = await cartService.addItemForGuestSession(
+      guestSession,
       { variantId, quantity: 1 },
-      { bookingNumber: hold.bookingNumber, userId: customerId },
+      {
+        bookingReservation: { bookingNumber: hold.bookingNumber, userId: customerId },
+        authenticatedUserId: customerId,
+      },
     );
-    expect(added.items).toHaveLength(1);
-    expect(added.items[0]).toMatchObject({ bookingId: hold.id, bookingNumber: hold.bookingNumber });
+    const guestCartId = added.cartId;
+    cartIds.add(guestCartId);
+    expect(added.cart.items).toHaveLength(1);
+    expect(added.cart.items[0]).toMatchObject({
+      bookingId: hold.id,
+      bookingNumber: hold.bookingNumber,
+    });
     await expect(
       compensateProvisionalBookingCartAddFailure({
         bookingNumber: hold.bookingNumber,

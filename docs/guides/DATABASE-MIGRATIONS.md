@@ -63,33 +63,35 @@ export `DATABASE_URL_UNPOOLED` in the shell (or run through the release workflow
    Rollback is redeploying the previous code against the expanded schema. A Neon
    branch/snapshot is the recovery point for data loss.
 
-### Store-currency rollout (0023–0025)
+### Store-currency rollout (0025–0027)
 
-Migrations `0023_store_currency_profile`, `0024_nullable_legacy_cart_currency`, and
-`0025_bind_order_payment_provider` are all **expand** changes. Migration 0023 creates the
+Migrations `0025_store_currency_profile`, `0026_nullable_legacy_cart_currency`, and
+`0027_bind_order_payment_provider` are all **expand** changes. Migration 0025 creates the
 `store_currency_settings` singleton. A truly empty install receives the approved MXN default;
 the pristine `{}` `owner_governance` lock row from migration 0006 does not count as application
 data. If identity, commerce, legal, or other settings data exists, the profile remains null. Do
 not infer a legacy store's currency from the historical USD column defaults, product prices,
-locale, or address. An owner must explicitly reconcile existing prices and save the currency and
-shipping policy in **Admin → Settings → Currency** before price-sensitive seeding/import or
-checkout.
+locale, or address. An owner must explicitly reconcile existing prices and save the currency in
+**Admin → Settings → Currency** before price-sensitive seeding/import or adding priced cart items.
+The active-currency shipping policy is separately configured there and is required for checkout, but
+its absence does not block go-live. An explicitly configured store currency is required before go-live.
 
 `store_currency_settings.currency` is authoritative for new variant writes and populated carts;
 empty carts have no denomination and are written with `NULL`. Checkout reads and locks that profile,
 validates provider support and PostgreSQL integer money bounds before reserving stock, and snapshots
-the denomination into the order. The currency becomes immutable at go-live; shipping schedules
-remain keyed by currency.
+the denomination into the order. Go-live locks the currency; a post-live change remains owner-only
+and requires an audited explicit override plus price-review confirmation. No order/payment amount is
+converted or rewritten. Shipping schedules remain keyed by currency.
 
 The cart USD default and the legacy USD defaults on variants/orders are intentionally retained in
 this expand release so still-running N-1 writers remain compatible. The former draft contract that
-removed currency defaults is **not journaled in this rollout** (journal index 25 is now the provider
-binding expand). Default removal is optional cleanup, not a prerequisite for correct currency
-safety. If it is still desired, do it only in a separate, owner-approved contract release after the
+removed currency defaults is **not journaled in this rollout**. Default removal is optional cleanup,
+not a prerequisite for correct currency safety; the provider-binding migration follows the category
+and currency-profile/cart migrations in this chain. If it is still desired, do it only in a separate, owner-approved contract release after the
 currency-aware writers have been deployed and every N-1 instance that can omit currency has been
 drained; back up first, verify the pending plan, and use the protected contract workflow. Never add
-that contract behind 0023–0025 in the same release tag: preflight would block the expand-and-deploy
-sequence, and keeping a compatibility default is safer than forcing the cutover.
+that contract in the same release tag as this currency expand chain: preflight would block the
+expand-and-deploy sequence, and keeping a compatibility default is safer than forcing the cutover.
 
 ## Phase and destructive annotations
 

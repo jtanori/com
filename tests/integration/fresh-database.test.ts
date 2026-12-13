@@ -42,7 +42,7 @@ describe("fresh-database detection (release bootstrap)", () => {
   it("defaults a pristine install with only the governance bootstrap row to MXN", async () => {
     const fresh = await createDisposableDatabase();
     try {
-      await fresh.migrateThrough("0023_store_currency_profile");
+      await fresh.migrateThrough("0025_store_currency_profile");
       const [profile] = await fresh.client`
         select currency from store_currency_settings where id = 1
       `;
@@ -64,7 +64,7 @@ describe("fresh-database detection (release bootstrap)", () => {
       await legacy.client`
         insert into app_settings (key, value) values ('legacy_setting', '{}'::jsonb)
       `;
-      await legacy.migrateThrough("0023_store_currency_profile");
+      await legacy.migrateThrough("0025_store_currency_profile");
       const [profile] = await legacy.client`
         select currency from store_currency_settings where id = 1
       `;

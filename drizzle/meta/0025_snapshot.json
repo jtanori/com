@@ -1,6 +1,4 @@
 {
-  "id": "78e699fc-b35a-4e6d-9dd5-e58f56a59f89",
-  "prevId": "539cdd50-9f00-4d69-97a8-ee399c65fc9b",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1009,7 +1007,7 @@
           "name": "currency",
           "type": "varchar(3)",
           "primaryKey": false,
-          "notNull": false,
+          "notNull": true,
           "default": "'USD'"
         },
         "created_at": {
@@ -1105,6 +1103,20 @@
           "primaryKey": false,
           "notNull": false
         },
+        "translations": {
+          "name": "translations",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "search_tokens": {
+          "name": "search_tokens",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
+        },
         "parent_id": {
           "name": "parent_id",
           "type": "uuid",
@@ -1175,6 +1187,21 @@
           "isUnique": false,
           "concurrently": false,
           "method": "btree",
+          "with": {}
+        },
+        "idx_categories_search_tokens": {
+          "name": "idx_categories_search_tokens",
+          "columns": [
+            {
+              "expression": "search_tokens",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
           "with": {}
         }
       },
@@ -3271,12 +3298,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "payment_provider": {
-          "name": "payment_provider",
-          "type": "varchar(20)",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -3393,12 +3414,7 @@
         }
       },
       "policies": {},
-      "checkConstraints": {
-        "orders_payment_provider_check": {
-          "name": "orders_payment_provider_check",
-          "value": "\"orders\".\"payment_provider\" is null or \"orders\".\"payment_provider\" in ('stripe', 'conekta')"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.payments": {
@@ -4375,7 +4391,7 @@
           "name": "category_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "title": {
           "name": "title",
@@ -4525,7 +4541,7 @@
           "tableTo": "categories",
           "columnsFrom": ["category_id"],
           "columnsTo": ["id"],
-          "onDelete": "set null",
+          "onDelete": "restrict",
           "onUpdate": "no action"
         }
       },
@@ -4700,96 +4716,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.store_currency_settings": {
-      "name": "store_currency_settings",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "integer",
-          "primaryKey": true,
-          "notNull": true,
-          "default": 1
-        },
-        "currency": {
-          "name": "currency",
-          "type": "varchar(3)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "currency_locked_at": {
-          "name": "currency_locked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "shipping_policies": {
-          "name": "shipping_policies",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
-        "revision": {
-          "name": "revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
-        "updated_by": {
-          "name": "updated_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "store_currency_settings_updated_by_users_id_fk": {
-          "name": "store_currency_settings_updated_by_users_id_fk",
-          "tableFrom": "store_currency_settings",
-          "tableTo": "users",
-          "columnsFrom": ["updated_by"],
-          "columnsTo": ["id"],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "store_currency_settings_singleton": {
-          "name": "store_currency_settings_singleton",
-          "value": "\"store_currency_settings\".\"id\" = 1"
-        },
-        "store_currency_settings_currency_check": {
-          "name": "store_currency_settings_currency_check",
-          "value": "\"store_currency_settings\".\"currency\" is null or \"store_currency_settings\".\"currency\" in ('USD', 'MXN')"
-        },
-        "store_currency_settings_locked_currency_check": {
-          "name": "store_currency_settings_locked_currency_check",
-          "value": "\"store_currency_settings\".\"currency_locked_at\" is null or \"store_currency_settings\".\"currency\" is not null"
-        },
-        "store_currency_settings_revision_positive": {
-          "name": "store_currency_settings_revision_positive",
-          "value": "\"store_currency_settings\".\"revision\" > 0"
-        },
-        "store_currency_settings_shipping_object": {
-          "name": "store_currency_settings_shipping_object",
-          "value": "jsonb_typeof(\"store_currency_settings\".\"shipping_policies\") = 'object'"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.users": {
       "name": "users",
       "schema": "",
@@ -4928,6 +4854,96 @@
         }
       },
       "isRLSEnabled": false
+    },
+    "public.store_currency_settings": {
+      "name": "store_currency_settings",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "default": 1
+        },
+        "currency": {
+          "name": "currency",
+          "type": "varchar(3)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "currency_locked_at": {
+          "name": "currency_locked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shipping_policies": {
+          "name": "shipping_policies",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "store_currency_settings_updated_by_users_id_fk": {
+          "name": "store_currency_settings_updated_by_users_id_fk",
+          "tableFrom": "store_currency_settings",
+          "tableTo": "users",
+          "columnsFrom": ["updated_by"],
+          "columnsTo": ["id"],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "store_currency_settings_singleton": {
+          "name": "store_currency_settings_singleton",
+          "value": "\"store_currency_settings\".\"id\" = 1"
+        },
+        "store_currency_settings_currency_check": {
+          "name": "store_currency_settings_currency_check",
+          "value": "\"store_currency_settings\".\"currency\" is null or \"store_currency_settings\".\"currency\" in ('USD', 'MXN')"
+        },
+        "store_currency_settings_locked_currency_check": {
+          "name": "store_currency_settings_locked_currency_check",
+          "value": "\"store_currency_settings\".\"currency_locked_at\" is null or \"store_currency_settings\".\"currency\" is not null"
+        },
+        "store_currency_settings_revision_positive": {
+          "name": "store_currency_settings_revision_positive",
+          "value": "\"store_currency_settings\".\"revision\" > 0"
+        },
+        "store_currency_settings_shipping_object": {
+          "name": "store_currency_settings_shipping_object",
+          "value": "jsonb_typeof(\"store_currency_settings\".\"shipping_policies\") = 'object'"
+        }
+      },
+      "isRLSEnabled": false
     }
   },
   "enums": {},
@@ -4940,5 +4956,7 @@
     "columns": {},
     "schemas": {},
     "tables": {}
-  }
+  },
+  "prevId": "918abef1-ec89-4166-a378-35dba8bc822a",
+  "id": "ee7f9261-36c4-4d2a-939e-5dc1ae0408ff"
 }

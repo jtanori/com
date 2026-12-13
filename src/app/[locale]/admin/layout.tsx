@@ -115,8 +115,18 @@ export default async function AdminLayout({ children, params }: AdminLayoutProps
       ]
     : [];
 
-  const [ordersItem, sessionsItem, customersItem, usersItem, contactItem, privacyItem, jobsItem, deliverablesItem, newsletterItem, llmCostsItem] =
-    operationsItems;
+  const [
+    ordersItem,
+    sessionsItem,
+    customersItem,
+    usersItem,
+    contactItem,
+    privacyItem,
+    jobsItem,
+    deliverablesItem,
+    newsletterItem,
+    llmCostsItem,
+  ] = operationsItems;
 
   const groups: AdminNavigationGroup[] = [
     {
@@ -132,6 +142,7 @@ export default async function AdminLayout({ children, params }: AdminLayoutProps
       items: isAdmin
         ? [
             { href: href("/products"), label: tAdmin("products"), testId: "nav-products" },
+            { href: href("/categories"), label: tAdmin("categories"), testId: "nav-categories" },
             { href: href("/inventory"), label: tAdmin("inventory"), testId: "nav-inventory" },
             {
               href: href("/products/new"),
@@ -195,7 +206,11 @@ export default async function AdminLayout({ children, params }: AdminLayoutProps
           testId: "nav-configuration",
         },
         { href: href("/settings/legal"), label: tAdmin("legalSettings"), testId: "nav-legal" },
-        { href: href("/settings/currency"), label: tAdmin("currencySettingsTitle"), testId: "nav-store-currency" },
+        {
+          href: href("/settings/currency"),
+          label: tAdmin("currencySettingsTitle"),
+          testId: "nav-store-currency",
+        },
         { href: href("/compliance"), label: tAdmin("compliance"), testId: "nav-compliance" },
       ]
     : [];

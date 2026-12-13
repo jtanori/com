@@ -136,11 +136,18 @@ describe("RLS policy enforcement on a non-owner runtime role", () => {
     await seed`INSERT INTO carts (id, user_id, guest_session_id) VALUES (${starOfB.cart}, ${userB}, NULL)`;
     // A guest cart, owned by no user at all.
     await seed`INSERT INTO carts (id, user_id, guest_session_id) VALUES (${guestCartId}, NULL, ${guestSession})`;
-    // cart_items.variant_id is NOT NULL, so the fixture needs a real variant.
+    // Products require a category; cart_items.variant_id is NOT NULL, so the
+    // fixture also needs a real variant.
+    const category = first(
+      await seed<{ id: string }[]>`
+      INSERT INTO categories (name, slug)
+      VALUES ('RLS category', ${`rls-category-${randomUUID().slice(0, 8)}`})
+      RETURNING id`,
+    );
     const product = first(
       await seed<{ id: string }[]>`
-      INSERT INTO products (slug, title, product_type)
-      VALUES (${`rls-${randomUUID().slice(0, 8)}`}, 'RLS fixture', 'physical')
+      INSERT INTO products (slug, title, product_type, category_id)
+      VALUES (${`rls-${randomUUID().slice(0, 8)}`}, 'RLS fixture', 'physical', ${category.id})
       RETURNING id`,
     );
     const variant = first(

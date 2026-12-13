@@ -166,29 +166,43 @@
     {
       "idx": 23,
       "version": "7",
-      "when": 1797042157990,
-      "tag": "0023_store_currency_profile",
+      "when": 1797152519900,
+      "tag": "0023_categories_translations_tokens",
       "breakpoints": true
     },
     {
       "idx": 24,
       "version": "7",
-      "when": 1797042458360,
-      "tag": "0024_nullable_legacy_cart_currency",
+      "when": 1797152616232,
+      "tag": "0024_require_product_category",
       "breakpoints": true
     },
     {
       "idx": 25,
       "version": "7",
-      "when": 1797113961333,
-      "tag": "0025_bind_order_payment_provider",
+      "when": 1797152617232,
+      "tag": "0025_store_currency_profile",
       "breakpoints": true
     },
     {
       "idx": 26,
       "version": "7",
-      "when": 1797140271310,
-      "tag": "0026_booking_cart_item_link",
+      "when": 1797152618232,
+      "tag": "0026_nullable_legacy_cart_currency",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1797152619232,
+      "tag": "0027_bind_order_payment_provider",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1797152620232,
+      "tag": "0028_booking_cart_item_link",
       "breakpoints": true
     }
   ]

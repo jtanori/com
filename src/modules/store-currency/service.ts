@@ -30,7 +30,9 @@ export function normalizeShippingPolicies(value: unknown): ShippingPolicies {
   return result;
 }
 
-async function selectProfile(database: StoreCurrencyDatabase): Promise<StoreCurrencyProfile | null> {
+async function selectProfile(
+  database: StoreCurrencyDatabase,
+): Promise<StoreCurrencyProfile | null> {
   const [profile] = await database
     .select()
     .from(storeCurrencySettings)
@@ -52,7 +54,10 @@ export async function requireStoreCurrency(
   const profile = await selectProfile(database);
   const parsed = StoreCurrencySchema.safeParse(profile?.currency);
   if (!parsed.success) {
-    throw new DomainError("currency_unconfigured", "Store currency has not been explicitly configured.");
+    throw new DomainError(
+      "currency_unconfigured",
+      "Store currency has not been explicitly configured.",
+    );
   }
   return parsed.data;
 }
@@ -72,7 +77,10 @@ export async function getShippingPolicy(
   const profile = await selectProfile(database);
   const policy = configuredShippingPolicy(profile, currency);
   if (!policy) {
-    throw new DomainError("shipping_unconfigured", `Shipping policy is not configured for ${currency}.`);
+    throw new DomainError(
+      "shipping_unconfigured",
+      `Shipping policy is not configured for ${currency}.`,
+    );
   }
   return policy;
 }
@@ -94,7 +102,10 @@ export async function lockStoreCurrencyForCheckout(tx: DrizzleTx): Promise<{
     .for("share");
   const parsed = StoreCurrencySchema.safeParse(profile?.currency);
   if (!profile || !parsed.success) {
-    throw new DomainError("currency_unconfigured", "Store currency has not been explicitly configured.");
+    throw new DomainError(
+      "currency_unconfigured",
+      "Store currency has not been explicitly configured.",
+    );
   }
   return {
     currency: parsed.data,
@@ -115,14 +126,15 @@ function requireOwner(actor: CurrentUser | null): CurrentUser {
 
 /**
  * Save the store currency and/or denomination-specific shipping values under
- * one row lock, revision check, and audit trail. The currency is immutable after
- * go-live; shipping schedules remain editable, but checkout takes a shared row
- * lock and therefore sees one complete schedule snapshot.
+ * one row lock, revision check, and audit trail. Currency changes after go-live
+ * require a separate explicit owner confirmation and are recorded as a distinct
+ * audit action; no amounts are converted. Shipping schedules remain editable,
+ * but checkout takes a shared row lock and sees one complete schedule snapshot.
  */
 export async function updateStoreCurrencyProfile(input: {
   actor: CurrentUser | null;
   raw: unknown;
-  database?: Database;
+  database?: StoreCurrencyDatabase;
 }): Promise<StoreCurrencyProfile> {
   const actor = requireOwner(input.actor);
   const parsedInput = StoreCurrencyProfileInputSchema.parse(input.raw);
@@ -143,22 +155,32 @@ export async function updateStoreCurrencyProfile(input: {
       .limit(1)
       .for("update");
     if (!before) {
-      throw new DomainError("currency_unconfigured", "Store currency profile has not been initialized.");
+      throw new DomainError(
+        "currency_unconfigured",
+        "Store currency profile has not been initialized.",
+      );
     }
     if (before.revision !== parsedInput.expectedRevision) {
-      throw new DomainError("currency_conflict", "Store currency profile changed while it was being edited.");
+      throw new DomainError(
+        "currency_conflict",
+        "Store currency profile changed while it was being edited.",
+      );
     }
 
     const currencyChanged =
       parsedInput.currency !== undefined && parsedInput.currency !== before.currency;
+    const postLiveCurrencyChange = currencyChanged && before.currencyLockedAt !== null;
     if (currencyChanged && !parsedInput.confirmExistingPrices) {
       throw new DomainError(
         "currency_conflict",
         "Confirm that existing prices have been reviewed; no amounts are converted automatically.",
       );
     }
-    if (currencyChanged && before.currencyLockedAt) {
-      throw new DomainError("currency_locked", "Store currency is locked after go-live.");
+    if (postLiveCurrencyChange && !parsedInput.confirmPostLiveCurrencyChange) {
+      throw new DomainError(
+        "currency_locked",
+        "Changing currency after go-live requires the explicit audited owner override.",
+      );
     }
 
     const oldPolicies = normalizeShippingPolicies(before.shippingPolicies);
@@ -171,7 +193,9 @@ export async function updateStoreCurrencyProfile(input: {
       nextPolicies[currencyCode] = ShippingPolicySchema.parse(policy);
     }
 
+    const currencyAfter = parsedInput.currency ?? before.currency;
     let nextLockedAt = before.currencyLockedAt;
+
     // A migrated legacy store may already be live. Its explicit owner
     // reconciliation establishes the profile and locks it immediately; it is
     // never assigned a currency from prior defaults or product rows.
@@ -183,12 +207,13 @@ export async function updateStoreCurrencyProfile(input: {
         .limit(1);
       if (legal?.mode === "live") nextLockedAt = new Date();
     }
-
-    const currencyAfter = parsedInput.currency ?? before.currency;
     const currencyOrLockChanged =
-      currencyAfter !== before.currency || nextLockedAt?.getTime() !== before.currencyLockedAt?.getTime();
+      currencyAfter !== before.currency ||
+      nextLockedAt?.getTime() !== before.currencyLockedAt?.getTime();
     const policyChanges = (["USD", "MXN"] as const).filter(
-      (currency) => JSON.stringify(oldPolicies[currency] ?? null) !== JSON.stringify(nextPolicies[currency] ?? null),
+      (currency) =>
+        JSON.stringify(oldPolicies[currency] ?? null) !==
+        JSON.stringify(nextPolicies[currency] ?? null),
     );
     if (!currencyOrLockChanged && policyChanges.length === 0) return before;
 
@@ -209,7 +234,11 @@ export async function updateStoreCurrencyProfile(input: {
     if (currencyOrLockChanged) {
       await tx.insert(adminAuditLog).values({
         actorUserId: actor.id,
-        action: nextLockedAt && !before.currencyLockedAt ? "store.currency.locked" : "store.currency.updated",
+        action: postLiveCurrencyChange
+          ? "store.currency.changed_after_live"
+          : nextLockedAt && !before.currencyLockedAt
+            ? "store.currency.locked"
+            : "store.currency.updated",
         entityType: "store_currency_settings",
         entityId: String(PROFILE_ID),
         before: {
@@ -222,6 +251,7 @@ export async function updateStoreCurrencyProfile(input: {
           lockedAt: after.currencyLockedAt?.toISOString() ?? null,
           revision: after.revision,
           confirmedExistingPrices: parsedInput.confirmExistingPrices,
+          confirmedPostLiveCurrencyChange: parsedInput.confirmPostLiveCurrencyChange,
         },
       });
     }

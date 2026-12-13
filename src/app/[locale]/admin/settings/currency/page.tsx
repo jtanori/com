@@ -100,7 +100,6 @@ export default async function StoreCurrencySettingsPage({
                 id="store-currency"
                 name="currency"
                 defaultValue={currency.success ? currency.data : ""}
-                disabled={isLocked}
                 required={!isLocked}
               >
                 {!currency.success && (
@@ -119,12 +118,16 @@ export default async function StoreCurrencySettingsPage({
                 })}
               </p>
             )}
-            {!isLocked && (
+            {isLocked && (
               <label className="flex items-start gap-2 text-sm text-fg-default">
-                <Checkbox name="confirmExistingPrices" className="mt-1" />
-                <span>{t("confirmExistingPrices")}</span>
+                <Checkbox name="confirmPostLiveCurrencyChange" className="mt-1" />
+                <span>{t("confirmPostLiveCurrencyChange")}</span>
               </label>
             )}
+            <label className="flex items-start gap-2 text-sm text-fg-default">
+              <Checkbox name="confirmExistingPrices" className="mt-1" />
+              <span>{t("confirmExistingPrices")}</span>
+            </label>
           </section>
 
           <section className="space-y-3 rounded-card border border-border-subtle bg-surface-card p-card">

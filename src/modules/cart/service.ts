@@ -229,6 +229,28 @@ function summarizeCart(cart: LoadedCart, storeCurrency: StoreCurrency | null): C
   };
 }
 
+type CartIdentity =
+  { userId: string; guestSessionId?: never } | { guestSessionId: string; userId?: never };
+
+type BookingCartReservation = { bookingNumber: string; userId: string };
+
+type GuestSessionBookingContext = {
+  bookingReservation: BookingCartReservation;
+  authenticatedUserId: string;
+};
+
+function cartIdentityLockKey(identity: CartIdentity): string {
+  return identity.userId ? `cart:user:${identity.userId}` : `cart:guest:${identity.guestSessionId}`;
+}
+
+async function lockCartIdentityKey(tx: DrizzleTx, identityKey: string) {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${identityKey}, 0))`);
+}
+
+async function lockCartIdentity(tx: DrizzleTx, identity: CartIdentity) {
+  await lockCartIdentityKey(tx, cartIdentityLockKey(identity));
+}
+
 async function lockCartRow(tx: DrizzleTx, cartId: string) {
   const [cart] = await tx.select().from(carts).where(eq(carts.id, cartId)).for("update").limit(1);
   return cart ?? null;
@@ -236,26 +258,41 @@ async function lockCartRow(tx: DrizzleTx, cartId: string) {
 
 export class CartService {
   async getOrCreateGuestCart(guestSessionId: string): Promise<string> {
-    const [existing] = await db
-      .select()
-      .from(carts)
-      .where(eq(carts.guestSessionId, guestSessionId))
-      .limit(1);
+    return db.transaction(async (tx) => {
+      await lockCartIdentity(tx, { guestSessionId });
+      const [existing] = await tx
+        .select({ id: carts.id })
+        .from(carts)
+        .where(eq(carts.guestSessionId, guestSessionId))
+        .limit(1);
+      if (existing) return existing.id;
 
-    if (existing) return existing.id;
-
-    const [created] = await db.insert(carts).values({ guestSessionId, currency: null }).returning();
-    if (!created) throw new Error("Failed to create guest cart");
-    return created.id;
+      const [created] = await tx
+        .insert(carts)
+        .values({ guestSessionId, currency: null })
+        .returning({ id: carts.id });
+      if (!created) throw new Error("Failed to create guest cart");
+      return created.id;
+    });
   }
 
   async getOrCreateUserCart(userId: string): Promise<string> {
-    const [existing] = await db.select().from(carts).where(eq(carts.userId, userId)).limit(1);
-    if (existing) return existing.id;
+    return db.transaction(async (tx) => {
+      await lockCartIdentity(tx, { userId });
+      const [existing] = await tx
+        .select({ id: carts.id })
+        .from(carts)
+        .where(eq(carts.userId, userId))
+        .limit(1);
+      if (existing) return existing.id;
 
-    const [created] = await db.insert(carts).values({ userId, currency: null }).returning();
-    if (!created) throw new Error("Failed to create user cart");
-    return created.id;
+      const [created] = await tx
+        .insert(carts)
+        .values({ userId, currency: null })
+        .returning({ id: carts.id });
+      if (!created) throw new Error("Failed to create user cart");
+      return created.id;
+    });
   }
 
   /**
@@ -444,7 +481,7 @@ export class CartService {
   async addItemWithResult(
     cartId: string,
     rawInput: AddToCartInput,
-    bookingReservation?: { bookingNumber: string; userId: string },
+    bookingReservation?: BookingCartReservation,
   ): Promise<{ cart: CartSummary; cartItemId: string }> {
     const input = AddToCartSchema.parse(rawInput);
 
@@ -483,33 +520,31 @@ export class CartService {
   async addItem(
     cartId: string,
     rawInput: AddToCartInput,
-    bookingReservation?: { bookingNumber: string; userId: string },
+    bookingReservation?: BookingCartReservation,
   ): Promise<CartSummary> {
     const result = await this.addItemWithResult(cartId, rawInput, bookingReservation);
     return result.cart;
   }
 
   private async addItemForIdentity(
-    identity: { userId?: string; guestSessionId?: string },
+    identity: CartIdentity,
     rawInput: AddToCartInput,
-    bookingReservation?: { bookingNumber: string; userId: string },
+    bookingReservation?: BookingCartReservation,
+    authenticatedUserId?: string,
   ): Promise<{ cartId: string; cart: CartSummary; cartItemId: string }> {
     const input = AddToCartSchema.parse(rawInput);
     if (!identity.userId && !identity.guestSessionId) {
       throw new Error("A user id or guest session id is required to create a cart.");
     }
-    if (bookingReservation && identity.userId !== bookingReservation.userId) {
+    if (bookingReservation && bookingReservation.userId !== authenticatedUserId) {
       throw new DomainError("forbidden", "Booking reservations require their authenticated owner.");
     }
 
     return db.transaction(async (tx) => {
       const { currency: storeCurrency } = await lockStoreCurrencyForCheckout(tx);
-      const identityKey = identity.userId
-        ? `cart:user:${identity.userId}`
-        : `cart:guest:${identity.guestSessionId}`;
       // The schema intentionally permits legacy duplicate carts, so serialize
       // only the first-cart creation path by identity before looking for one.
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${identityKey}, 0))`);
+      await lockCartIdentity(tx, identity);
       // Check the priced variant before creating a cart row. The same lock is
       // held through the item write, so a concurrent currency change cannot
       // turn this preflight into a successful mismatched cart mutation.
@@ -568,16 +603,22 @@ export class CartService {
   async addItemForGuestSession(
     guestSessionId: string,
     rawInput: AddToCartInput,
+    bookingContext?: GuestSessionBookingContext,
   ): Promise<{ cartId: string; cart: CartSummary; cartItemId: string }> {
-    return this.addItemForIdentity({ guestSessionId }, rawInput);
+    return this.addItemForIdentity(
+      { guestSessionId },
+      rawInput,
+      bookingContext?.bookingReservation,
+      bookingContext?.authenticatedUserId,
+    );
   }
 
   async addItemForUser(
     userId: string,
     rawInput: AddToCartInput,
-    bookingReservation?: { bookingNumber: string; userId: string },
+    bookingReservation?: BookingCartReservation,
   ): Promise<{ cartId: string; cart: CartSummary; cartItemId: string }> {
-    return this.addItemForIdentity({ userId }, rawInput, bookingReservation);
+    return this.addItemForIdentity({ userId }, rawInput, bookingReservation, userId);
   }
 
   async updateItemQuantity(
@@ -680,6 +721,14 @@ export class CartService {
       } catch (error) {
         if (!(error instanceof DomainError) || error.code !== "currency_unconfigured") throw error;
       }
+
+      // Merge must coordinate with first-cart creation for both identities. Lock
+      // both keys in a stable order so concurrent merges cannot deadlock.
+      const identityKeys = [
+        cartIdentityLockKey({ guestSessionId }),
+        cartIdentityLockKey({ userId }),
+      ].sort();
+      for (const identityKey of identityKeys) await lockCartIdentityKey(tx, identityKey);
 
       const [guestCartRow] = await tx
         .select()

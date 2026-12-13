@@ -8,12 +8,33 @@ import {
   productVariants,
   inventoryLevels,
   bookingConfigs,
+  categories,
   storeCurrencySettings,
 } from "../src/infrastructure/db/schema";
 import { hashPassword } from "../src/modules/identity/password";
 import { assertDemoSeedAllowed } from "../src/infrastructure/db/production-guard";
 import { StoreCurrencySchema } from "../src/modules/store-currency/types";
 import { eq } from "drizzle-orm";
+
+async function ensureCategory(slug: string, name: string): Promise<string> {
+  const [created] = await db
+    .insert(categories)
+    .values({
+      name,
+      slug,
+      searchTokens: slug.split("-"),
+    })
+    .onConflictDoNothing()
+    .returning({ id: categories.id });
+  if (created) return created.id;
+  const [existing] = await db
+    .select({ id: categories.id })
+    .from(categories)
+    .where(eq(categories.slug, slug))
+    .limit(1);
+  if (!existing) throw new Error(`Category fixture missing: ${slug}`);
+  return existing.id;
+}
 
 async function seed() {
   console.log("[Seed] Starting idempotent database seed...");
@@ -30,7 +51,6 @@ async function seed() {
     throw new Error("Configure the store currency before seeding price data.");
   }
   const storeCurrency = parsedCurrency.data;
-
   if (isClean) {
     console.log("[Seed] --clean flag passed: clearing booking, catalog, and user data...");
     await db.delete(bookingConfigs);
@@ -87,10 +107,7 @@ async function seed() {
       },
     });
 
-  await db
-    .insert(appSettings)
-    .values({ key: "owner_governance", value: {} })
-    .onConflictDoNothing();
+  await db.insert(appSettings).values({ key: "owner_governance", value: {} }).onConflictDoNothing();
 
   // 2. Seed Collaborator User & Profile
   const collabPasswordHash = await hashPassword("CollaboratorPassword123!");
@@ -114,7 +131,11 @@ async function seed() {
     .returning();
 
   if (!collabUser) {
-    const [existingCollab] = await db.select().from(users).where(eq(users.email, "collaborator@example.com")).limit(1);
+    const [existingCollab] = await db
+      .select()
+      .from(users)
+      .where(eq(users.email, "collaborator@example.com"))
+      .limit(1);
     collabUser = existingCollab!;
   }
 
@@ -125,7 +146,7 @@ async function seed() {
         userId: collabUser.id,
         displayName: "Dr. Alex Rivera",
         bio: "Senior Cloud Architect specializing in distributed system reliability.",
-          isAcceptingBookings: true,
+        isAcceptingBookings: true,
         createdAt: new Date(),
         updatedAt: new Date(),
       })
@@ -168,6 +189,8 @@ async function seed() {
     });
 
   // 3. Seed Physical Product
+  const apparelId = await ensureCategory("apparel", "Apparel");
+  const consultationsId = await ensureCategory("consultations", "Consultations");
   let [hoodie] = await db
     .insert(products)
     .values({
@@ -175,6 +198,7 @@ async function seed() {
       title: "Minimalist Wool Hoodie",
       description: "Crafted from 100% merino wool for natural temperature regulation.",
       productType: "physical",
+      categoryId: apparelId,
       isArchived: false,
       // ISS-113 demo data: public, filterable specs (E2E asserts these).
       attributes: { material: "Merino Wool", fit: "Regular" },
@@ -185,7 +209,11 @@ async function seed() {
     .returning();
 
   if (!hoodie) {
-    const [found] = await db.select().from(products).where(eq(products.slug, "minimalist-wool-hoodie")).limit(1);
+    const [found] = await db
+      .select()
+      .from(products)
+      .where(eq(products.slug, "minimalist-wool-hoodie"))
+      .limit(1);
     hoodie = found!;
   }
 
@@ -230,8 +258,10 @@ async function seed() {
     .values({
       slug: "1-on-1-architecture-consultation",
       title: "1-on-1 Architecture Consultation",
-      description: "Deep-dive session with a principal architect to review infrastructure and resilience.",
+      description:
+        "Deep-dive session with a principal architect to review infrastructure and resilience.",
       productType: "booking",
+      categoryId: consultationsId,
       isArchived: false,
       // ISS-113 demo data: deliberately lacks `material` so catalog attribute
       // filtering (E2E) can discriminate between the two seeded products.
@@ -243,7 +273,11 @@ async function seed() {
     .returning();
 
   if (!bookingProduct) {
-    const [found] = await db.select().from(products).where(eq(products.slug, "1-on-1-architecture-consultation")).limit(1);
+    const [found] = await db
+      .select()
+      .from(products)
+      .where(eq(products.slug, "1-on-1-architecture-consultation"))
+      .limit(1);
     bookingProduct = found!;
   }
 

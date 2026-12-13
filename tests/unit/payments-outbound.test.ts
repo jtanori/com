@@ -178,8 +178,11 @@ describe("Outbound payment session creation", () => {
         quantity: Number(form.get(`line_items[${index}][quantity]`)),
       });
     }
-    expect(lines).toHaveLength(3);
-    expect(lines.map((line) => line.name)).toEqual(["Products (99 lines)", "Shipping", "Tax"]);
+    expect(lines).toEqual([
+      { name: "Products (99 lines)", unitAmount: 9900, quantity: 1 },
+      { name: "Shipping", unitAmount: 400, quantity: 1 },
+      { name: "Tax", unitAmount: 200, quantity: 1 },
+    ]);
     expect(lines.reduce((sum, line) => sum + line.unitAmount * line.quantity, 0)).toBe(
       totalInCents,
     );

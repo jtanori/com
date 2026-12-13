@@ -76,7 +76,7 @@ export const appSettings = pgTable("app_settings", {
 /**
  * Store-wide currency and denomination-specific shipping policy. The row is a
  * singleton so checkout and price writes can lock it in the same transaction
- * as order/catalog changes. Migration 0023 gives a genuinely empty install the
+ * as order/catalog changes. Migration 0025 gives a genuinely empty install the
  * approved MXN starting denomination (including its pristine owner_governance
  * bootstrap row); a legacy store stays null until an owner explicitly
  * reconciles it. Never infer this value from locale, a legacy USD column
@@ -271,9 +271,17 @@ export const categories = pgTable(
   "categories",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    /** Canonical (en) name; other locales live in `translations`. */
     name: varchar("name", { length: 255 }).notNull(),
     slug: varchar("slug", { length: 255 }).notNull().unique(),
     description: text("description"),
+    /** Per-locale overrides, e.g. `{ "es-MX": { name, description } }`. */
+    translations: jsonb("translations")
+      .$type<Record<string, { name?: string; description?: string }>>()
+      .notNull()
+      .default({}),
+    /** Normalized name/slug/description/translation tokens for search. */
+    searchTokens: text("search_tokens").array().notNull().default([]),
     parentId: uuid("parent_id").references((): AnyPgColumn => categories.id, {
       onDelete: "set null",
     }),
@@ -284,6 +292,7 @@ export const categories = pgTable(
   (table) => [
     index("idx_categories_parent").on(table.parentId),
     index("idx_categories_active_sort").on(table.isActive, table.sortOrder),
+    index("idx_categories_search_tokens").using("gin", table.searchTokens),
   ],
 );
 
@@ -291,9 +300,11 @@ export const products = pgTable(
   "products",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    categoryId: uuid("category_id").references(() => categories.id, {
-      onDelete: "set null",
-    }),
+    categoryId: uuid("category_id")
+      .notNull()
+      .references(() => categories.id, {
+        onDelete: "restrict",
+      }),
     title: varchar("title", { length: 255 }).notNull(),
     slug: varchar("slug", { length: 255 }).notNull().unique(),
     description: text("description"),
