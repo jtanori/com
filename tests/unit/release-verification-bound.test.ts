@@ -57,22 +57,33 @@ const jobsStart = lines.indexOf("jobs:");
 if (jobsStart === -1) throw new Error("release workflow has no jobs section");
 const releaseJob = blockAfter(/^  release:$/, jobsStart);
 
-function timeoutMinutes(block: string[]): number | null {
-  const line = block.find((entry) => /^\s+timeout-minutes:\s*\d+\s*$/.test(entry));
+function timeoutAtIndent(block: string[], spaces: number): number | null {
+  // Match the property at exactly this indentation. A nested step timeout must
+  // not satisfy the job-level assertion if the job bound is removed.
+  const prefix = `${" ".repeat(spaces)}timeout-minutes:`;
+  const line = block.find((entry) => entry.startsWith(prefix));
   if (!line) return null;
-  return Number(line.split(":")[1]!.trim());
+  const value = Number(line.slice(prefix.length).trim());
+  return Number.isFinite(value) ? value : null;
 }
 
 describe("Unit: release verification is bounded (ISS-201)", () => {
   it("bounds the whole release job, not only the verify step", () => {
-    const jobTimeout = timeoutMinutes(releaseJob.body);
+    const jobTimeout = timeoutAtIndent(releaseJob.body, 4);
     expect(jobTimeout).not.toBeNull();
     expect(jobTimeout!).toBeLessThanOrEqual(60);
   });
 
+  it("only counts a timeout at the requested indentation", () => {
+    // Guards the assertion above: a nested step timeout (8 spaces) must not be
+    // mistaken for the job-level property.
+    expect(timeoutAtIndent(["        timeout-minutes: 20"], 4)).toBeNull();
+    expect(timeoutAtIndent(["    timeout-minutes: 60"], 4)).toBe(60);
+  });
+
   it("keeps the tighter step-level bound on the six verification gates", () => {
     const step = stepNamed("Six Verification Gates");
-    expect(timeoutMinutes(step)).toBe(20);
+    expect(timeoutAtIndent(step, 8)).toBe(20);
     expect(step.some((line) => line.trim() === "run: bash scripts/verify.sh")).toBe(true);
   });
 
