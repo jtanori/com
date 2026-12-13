@@ -140,6 +140,14 @@ If the app-first release or its smoke fails, the contract job does not start. On
 migration starts, release state records the migration as `applying`; rollbacks stay blocked
 until the DB state is verified.
 
+Production Rollback no longer trusts only the `release-evidence-<tag>` snapshot, which is
+uploaded before the contract job runs. It also looks for `contract-evidence-<tag>`, validates
+the artifact's tag/SHA and trusted workflow run, and merges `applying`/`applied` into the
+rollback state before the delivery fence opens. Expired, mismatched, or untrusted contract
+evidence fails closed. A deferred release with no contract evidence remains eligible because
+the contract never started. The manual `contract_applied` input is not authoritative and cannot
+override evidence that says the contract started or completed.
+
 The launcher coordinates this order but does not change production environment settings:
 
 ```bash

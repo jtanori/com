@@ -35,6 +35,7 @@ export default function robots(): MetadataRoute.Robots {
       disallow,
     },
     sitemap: absoluteUrl("/sitemap.xml"),
-    host: absoluteUrl(""),
+    // Host is a Yandex-only directive and this store does not target Yandex.
+    // Do not re-add it without a target market that needs it.
   };
 }

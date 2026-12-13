@@ -9,8 +9,22 @@ import { CartEmptyState } from "@/components/cart/cart-empty-state";
 
 export const dynamic = "force-dynamic";
 
-export default async function CartPage() {
-  const t = await getTranslations("Cart");
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}): Promise<{ title: string; robots: { index: false; follow: false } }> {
+  const { locale } = await params;
+  const t = await getTranslations({ locale, namespace: "Cart" });
+  return {
+    title: t("title"),
+    robots: { index: false, follow: false },
+  };
+}
+
+export default async function CartPage({ params }: { params: Promise<{ locale: string }> }) {
+  const { locale: routeLocale } = await params;
+  const t = await getTranslations({ locale: routeLocale, namespace: "Cart" });
   // `CartEmptyState` renders plain `next/link` hrefs (it takes explicit
   // destinations so the drawer can stay locale-agnostic), so the locale has to
   // be part of them here: `/cart` must not send an es-MX shopper to English.

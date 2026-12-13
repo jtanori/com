@@ -142,6 +142,62 @@ jobs:
             exit 1
           fi
 
+      - name: Download contract migration evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          ARTIFACT_NAME="contract-evidence-${RELEASE_TAG}"
+          ARTIFACTS="$(gh api --paginate --method GET \
+            "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" |
+            jq -sr --arg name "$ARTIFACT_NAME" \
+              '[.[] | .artifacts[]? | select(.name == $name)]')"
+          COUNT="$(jq 'length' <<< "$ARTIFACTS")"
+          TMP_ROOT="${RUNNER_TEMP}/contract-evidence"
+          PATHS_FILE="${RUNNER_TEMP}/contract-evidence-paths.txt"
+          mkdir -p "$TMP_ROOT"
+          : > "$PATHS_FILE"
+          if [ "$COUNT" -eq 0 ]; then
+            echo "No contract-evidence artifact for ${RELEASE_TAG}; release state remains authoritative (deferred contract never started)."
+            exit 0
+          fi
+          while IFS= read -r ARTIFACT; do
+            EXPIRED="$(jq -r '.expired' <<< "$ARTIFACT")"
+            if [ "$EXPIRED" = "true" ]; then
+              echo "Contract evidence for ${RELEASE_TAG} has expired; refusing rollback because contract state cannot be proven safe." >&2
+              exit 1
+            fi
+            RUN_ID="$(jq -r '.workflow_run.id // empty' <<< "$ARTIFACT")"
+            if [ -z "$RUN_ID" ]; then
+              echo "Contract evidence has no workflow run id; refusing rollback." >&2
+              exit 1
+            fi
+            RUN_INFO="$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}" 2>/dev/null)" || {
+              echo "Could not read contract evidence run ${RUN_ID}; refusing rollback." >&2
+              exit 1
+            }
+            if ! jq -e '
+              (.path == ".github/workflows/release.yml" or
+               .path == ".github/workflows/contract-migration.yml") and
+              .status == "completed"
+            ' <<< "$RUN_INFO" >/dev/null; then
+              echo "Untrusted or incomplete contract evidence run ${RUN_ID}; refusing rollback." >&2
+              exit 1
+            fi
+            DEST="${TMP_ROOT}/${RUN_ID}-$(jq -r '.id' <<< "$ARTIFACT")"
+            mkdir -p "$DEST"
+            if ! gh run download "$RUN_ID" --name "$ARTIFACT_NAME" --dir "$DEST" --repo "${GITHUB_REPOSITORY}" 2>/dev/null; then
+              echo "Could not download contract evidence from run ${RUN_ID}; refusing rollback." >&2
+              exit 1
+            fi
+            STATE_FILE="$DEST/${RELEASE_TAG}/state.json"
+            if [ ! -s "$STATE_FILE" ]; then
+              echo "Contract evidence from run ${RUN_ID} has no state.json; refusing rollback." >&2
+              exit 1
+            fi
+            echo "$STATE_FILE" >> "$PATHS_FILE"
+          done <<< "$(jq -c '.[]' <<< "$ARTIFACTS")"
+
       - name: Setup Node.js 20
         uses: actions/setup-node@v7
         with:
@@ -150,6 +206,21 @@ jobs:
 
       - name: Install Dependencies
         run: npm ci
+
+      - name: Reconcile contract migration evidence
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          PATHS_FILE="${RUNNER_TEMP}/contract-evidence-paths.txt"
+          if [ ! -s "$PATHS_FILE" ]; then
+            echo "No contract evidence to reconcile; release state remains unchanged."
+            exit 0
+          fi
+          while IFS= read -r CONTRACT_STATE; do
+            npx tsx scripts/deploy/contract-evidence.ts \
+              --release-state "reports/releases/${RELEASE_TAG}/state.json" \
+              --contract-state "$CONTRACT_STATE"
+          done < "$PATHS_FILE"
 
       - name: Rollback dry-run
         env:
