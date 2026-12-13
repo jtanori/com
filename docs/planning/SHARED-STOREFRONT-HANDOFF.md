@@ -5,9 +5,9 @@ including the seven F02 checks. This is an order of work, not another issue
 checklist. Re-read the issue and compare the working revision with the evidence
 before each batch. Keep partial PRs as **Refs #275**, not **Closes #275**.
 
-**Resume at step 4 (HIGH-07).** The first two local batches cover steps 1–3.
+**Resume at step 5 (HIGH-08 and MED-04).** Steps 1–4 are verified locally.
 No currency changes, provider calls, release decision or issue closure are
-implied. See the [settings verification](#settings-verification) below.
+implied. See the [latest verification](#gallery-verification) below.
 
 ## Start here
 
@@ -105,6 +105,34 @@ Only the pre-existing untracked issue draft accounts for `+1 dirty`.
   `npm run audit:settings` separately passed with the pre-existing unclassified
   variable warning. No claim about the unmerged #280 currency action, which
   at `fd168b1` is appended to the same settings actions file.
+
+### Gallery verification
+
+**Verified locally — HIGH-07 (`662a29b`, full rerun `5095292`).** See the
+[before-state](BASELINE.md#275-image-identity-baseline-2026-12-13-utc) and
+[failed run, focused checks and rerun](../../reports/GH-275-REVIEW.md).
+
+- `npx vitest run tests/integration/product-image-contract.test.ts --reporter verbose`
+  passed 14/14 (exit 0). With two waiting PostgreSQL backends and MinIO,
+  both spellings at nine returned 201/422 with one upload and ranks 0–9.
+  Removal/append compacted; a 10-image PATCH blocked the append (200/422);
+  the earlier upload invalidated the import preview. A mismatched reference
+  returned 404 without object access or DB changes. Reads and deletes used
+  the exact mixed-case key; the distinct lowercase file survived.
+- `npx playwright test tests/e2e/product-image-identity.spec.ts --repeat-each=2 --retries=0`
+  passed twice (exit 0): multipart → admin editor → PDP OG, Twitter and
+  JSON-LD → public bytes → removal. Local MinIO `products/` listed zero
+  objects after the focused tests. Not evidence of cache withdrawal (#83),
+  rendering every image (ISS-191) or purging objects on replacement.
+- The first `npm run verify 2>&1` stopped at integration with exit 1 on a
+  shared booking fixture (see baseline). The header retains this failure.
+  After isolating the adjacent pair without changing the service or clearing
+  prior bookings, `npx vitest run tests/integration/booking-engine.test.ts --reporter verbose`
+  passed 7/7 twice (exit 0). The appended verifier, wrapper and outer process
+  exited 0: all nine gates once, reports identical, 1,862 unit and 532
+  integration passed; Chromium 110 passed/3 skipped, slot pack 1/2, screens
+  pack 2/1. Each skipped case ran in its matching pack. No flaky passes;
+  same audit warnings, negative-path logs and sandbox limitations as above.
 
 ## Commerce checkpoint and order of work
 
