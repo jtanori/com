@@ -1294,7 +1294,7 @@
     "llmAuthSchemeLabel": "Esquema de autenticación del LLM",
     "llmAuthSchemeHelp": "Cómo se presenta la clave de API: «bearer» (cabecera Authorization), «api-key» (cabecera api-key) o «none» para un modelo local.",
     "emailFromAddressLabel": "Dirección del remitente",
-    "emailFromAddressHelp": "Dirección de envío del correo transaccional. Un remitente verificado en el proveedor configurado evita el filtro de spam.",
+    "emailFromAddressHelp": "Dirección de envío del correo transaccional. Un solo buzón: `cuenta@dominio` o `Nombre <cuenta@dominio>`. En producción se rechaza un dominio reservado o `.local`; el remitente debe estar verificado en el proveedor configurado.",
     "legalSmokeRoutesEnabledLabel": "Preferencia de pruebas legales (solo registro)",
     "legalSmokeRoutesEnabledHelp": "En cada despliegue se comprueban las seis páginas legales públicas en cada idioma habilitado. Esta preferencia guardada no desactiva las pruebas."
   },

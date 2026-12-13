@@ -45,9 +45,13 @@ describe("Unit: email scope guards (ISS-127 AC-13/AC-14)", () => {
     expect(filesContaining(/\bsendgrid\b/i)).toEqual([]);
     // Adding one would show up as an extra send* module next to the two
     // transports that exist by decision (ADR-036).
+    // `sender.ts` (GH-311) is the sender *policy* — a pure identity resolver,
+    // not a transport. The pattern is about delivery modules, so the policy is
+    // excluded by name rather than by loosening the check for everything.
     const senders = fs
       .readdirSync(path.join(SRC, "modules/email"))
       .filter((name) => /^send.*\.ts$/.test(name))
+      .filter((name) => name !== "sender.ts")
       .sort();
     expect(senders).toEqual([]);
     // The two real transports are exactly resend and mailpit.

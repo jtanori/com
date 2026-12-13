@@ -9,13 +9,13 @@ Companion docs: [email providers](../guides/EMAIL-PROVIDERS.md) ·
 
 ## Modules
 
-| Module | Responsibility |
-| --- | --- |
-| `src/modules/email/` | Transport selection (`transport.ts`), Resend and Mailpit delivery, message composition (`service.ts`), templates (`templates/`). |
-| `src/modules/marketing/` | Newsletter lifecycle (`newsletter-service.ts`), pure helpers (`newsletter.ts`), CSV export (`newsletter-csv.ts`), stateless unsubscribe tokens (`unsubscribe-token.ts`), the page's server half (`unsubscribe-service.ts`), the welcome email (`newsletter-welcome.ts`). |
-| `src/modules/contact/` | Persist-first submissions, the acknowledgment email, inbox transitions and audit, the limiter fingerprint policy. |
-| `src/modules/rate-limit/` | The shared DB-backed fixed-window limiter (`rate_limit_buckets`). |
-| `src/modules/compliance/communications-consent.ts` | Resolves which privacy version the public forms record. |
+| Module                                             | Responsibility                                                                                                                                                                                                                                                                                                                                                 |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/modules/email/`                               | Transport selection (`transport.ts`), sender identity policy (`sender.ts`), Resend and Mailpit delivery, message composition (`service.ts`), templates (`templates/`: order confirmation, newsletter welcome, email verification, booking lifecycle, contact notification, acknowledgment, staff reply) and the shared escaping helpers (`templates/html.ts`). |
+| `src/modules/marketing/`                           | Newsletter lifecycle (`newsletter-service.ts`), pure helpers (`newsletter.ts`), CSV export (`newsletter-csv.ts`), stateless unsubscribe tokens (`unsubscribe-token.ts`), the page's server half (`unsubscribe-service.ts`), the welcome email (`newsletter-welcome.ts`).                                                                                       |
+| `src/modules/contact/`                             | Persist-first submissions, the acknowledgment email, inbox transitions and audit, the limiter fingerprint policy.                                                                                                                                                                                                                                              |
+| `src/modules/rate-limit/`                          | The shared DB-backed fixed-window limiter (`rate_limit_buckets`).                                                                                                                                                                                                                                                                                              |
+| `src/modules/compliance/communications-consent.ts` | Resolves which privacy version the public forms record.                                                                                                                                                                                                                                                                                                        |
 
 ## Consent (the invariant)
 
@@ -54,15 +54,15 @@ created_at`, `consent_version = 'legacy'`).
 on `lower(email)`), because the identity is the functional unique index on
 `lower(email)` and two concurrent signups must not both insert:
 
-| Situation | Result status |
-| --- | --- |
-| No row | `subscribed` — insert, welcome email sent |
+| Situation                | Result status                                                                                |
+| ------------------------ | -------------------------------------------------------------------------------------------- |
+| No row                   | `subscribed` — insert, welcome email sent                                                    |
 | Row already `subscribed` | `duplicate` — source and consent version refreshed, no second greeting, timestamps untouched |
-| Row `unsubscribed` | `resubscribed` — `unsubscribed_at` cleared, `subscribed_at` reset, welcome email sent |
-| No consent version | `consent_required` — nothing written |
-| Invalid address | `invalid` — nothing written |
-| Over the rate limit | `rate_limited` — nothing written |
-| Unexpected failure | `error` |
+| Row `unsubscribed`       | `resubscribed` — `unsubscribed_at` cleared, `subscribed_at` reset, welcome email sent        |
+| No consent version       | `consent_required` — nothing written                                                         |
+| Invalid address          | `invalid` — nothing written                                                                  |
+| Over the rate limit      | `rate_limited` — nothing written                                                             |
+| Unexpected failure       | `error`                                                                                      |
 
 **No row is ever deleted.** "Do not mail this person" is a fact that must survive
 the next subscribe attempt.
@@ -130,6 +130,26 @@ one-click header is a separate deliverability decision.
 necessarily delivered), `422` for validation or missing consent, `429` when rate
 limited, and `503` only when the row could not be written — the one case where
 the caller must retry.
+
+### Sender identity
+
+All mail is sent **from** the store and authorised by it. The address is the
+admin setting `email.fromAddress` (ADR-034, `EMAIL_FROM` seeds it); the contact
+paths use `CONTACT_EMAIL`, which is also the notification recipient — one
+monitored mailbox, with the visitor in `Reply-To` (never in `From`).
+
+Since API-MAIL / GH-311 a _delivering_ transport refuses a sender that cannot
+deliver: one mailbox, no control characters, and not a reserved/capture-only
+domain (`.local`, `.test`, `.invalid`, `.example`, dotless). That is a controlled
+pre-send failure (`EmailDeliveryError` with `confirmed: true`), so the contact
+inbox records a retryable failure rather than a message that was never sent.
+Mailpit keeps the local default because capture does not deliver. The full rule
+and its rationale live in `src/modules/email/sender.ts` and
+[EMAIL-PROVIDERS](../guides/EMAIL-PROVIDERS.md#sender-identity-why-a-local-default-is-refused-in-production).
+
+Contact subjects are visitor-supplied and therefore pass a header sanitiser;
+the staff-reply and acknowledgment HTML is rendered from escaped text, never
+from markup.
 
 ### Inbox operations (`/admin/contact`, capability `contact:manage`)
 

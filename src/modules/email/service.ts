@@ -7,7 +7,8 @@ import { sendResendEmail } from "./resend";
 import { deliver, resolveEmailTransport } from "./transport";
 import { EmailDeliveryError } from "./errors";
 import { renderOrderConfirmationEmail } from "./templates/order-confirmation";
-import { getSetting } from "@/modules/settings/service";
+import { resolveSenderIdentity, sanitizeReplyTo, type SenderSource } from "./sender";
+import { getResolvedSettings } from "@/modules/settings/service";
 
 /**
  * Deployment-wide Reply-To default (ISS-127). Contact notifications pass their
@@ -23,29 +24,56 @@ export class EmailService {
   /**
    * Sends one email.
    *
-   * The sender address is resolved from the admin configuration (ADR-034), not
-   * from the environment: it is an operator-editable setting, so reading
-   * EMAIL_FROM directly would make the admin field inert. A read failure falls
-   * back to the transport default rather than blocking mail.
+   * ## Sender resolution (API-MAIL / GH-311)
+   *
+   * The sender is an operator-editable setting (ADR-034), so it is resolved
+   * from the database with its **provenance** rather than as a bare value:
+   * a stored `orders@commerce.local`, an absent value and a failed read all
+   * used to look the same, and each fell back to a capture-only address that
+   * the delivering transport would happily put on a Resend request.
+   *
+   * `resolveSenderIdentity` now decides against the transport that was already
+   * selected: Resend fails closed (`confirmed: true`, so contact delivery keeps
+   * its retryable pre-send classification) *before* any provider request;
+   * Mailpit, which captures rather than delivers, keeps the local default.
    */
   async send(options: SendEmailOptions): Promise<EmailSendResult> {
-    const from = options.from ?? (await this.resolveFromAddress());
-    // ISS-127: an explicit `replyTo` always wins (contact notifications set the
-    // visitor's address); otherwise `EMAIL_REPLY_TO` supplies a store default so
-    // a transactional message can be answered without guessing.
-    const replyTo = options.replyTo ?? defaultReplyTo();
-    const resolved: SendEmailOptions = { ...options, from, ...(replyTo ? { replyTo } : {}) };
-
-    // ISS-211 / G-S04: selection is explicit and shared with the release gate.
-    // The old logic sent to Mailpit whenever production lacked a Resend key,
-    // while `check-env-contract` blocked such a deploy for an unrelated reason —
-    // so the gate and the runtime disagreed about what production does.
+    // Selection first: the sender policy keys off what will actually happen,
+    // not off `NODE_ENV` (the staging Mailpit escape hatch must stay usable).
     const decision = resolveEmailTransport();
     if (!decision.transport) {
       throw new EmailDeliveryError(`Email cannot be delivered: ${decision.detail}`, {
         confirmed: true,
       });
     }
+
+    const configured = options.from
+      ? { value: options.from, source: "explicit" as SenderSource, readFailed: false }
+      : await this.resolveConfiguredSender();
+
+    const sender = resolveSenderIdentity({
+      transport: decision.transport,
+      value: configured.value,
+      source: configured.source,
+      readFailed: configured.readFailed,
+    });
+    if (!sender.from) {
+      throw new EmailDeliveryError(`Email sender rejected: ${sender.detail}`, {
+        confirmed: true,
+      });
+    }
+
+    // ISS-127: an explicit `replyTo` always wins (contact notifications set the
+    // visitor's address); otherwise `EMAIL_REPLY_TO` supplies a store default so
+    // a transactional message can be answered without guessing. Either way it
+    // is header-sanitised, and an unusable value is omitted rather than failing
+    // a message that is otherwise deliverable (GH-311).
+    const replyTo = sanitizeReplyTo(options.replyTo ?? defaultReplyTo());
+    const resolved: SendEmailOptions = {
+      ...options,
+      from: sender.from,
+      ...(replyTo ? { replyTo } : {}),
+    };
 
     return deliver(decision.transport, resolved, {
       resendApiKey: process.env.RESEND_API_KEY,
@@ -54,15 +82,35 @@ export class EmailService {
     });
   }
 
-  private async resolveFromAddress(): Promise<string | undefined> {
+  /**
+   * The configured sender and where it came from.
+   *
+   * Reads the resolved setting map rather than `getSetting`, because the
+   * policy needs provenance: `fallback` is the registry default (a capture-only
+   * address), while `stored`/`env` are operator decisions that still have to
+   * pass the sender validator.
+   *
+   * A database outage normally surfaces as `fallback` provenance rather than a
+   * throw (`getStoredConfiguration` degrades to `{}`), which the local-domain
+   * rule already refuses for the delivering transport. The `catch` here covers
+   * the case where the settings layer itself fails.
+   */
+  private async resolveConfiguredSender(): Promise<{
+    value: string | undefined;
+    source: SenderSource;
+    readFailed: boolean;
+  }> {
     try {
-      const configured = await getSetting<string>("email.fromAddress");
-      return typeof configured === "string" && configured.trim().length > 0
-        ? configured
-        : undefined;
+      const resolved = await getResolvedSettings();
+      const entry = resolved.get("email.fromAddress");
+      if (!entry) return { value: undefined, source: "fallback", readFailed: false };
+      return {
+        value: typeof entry.value === "string" ? entry.value : undefined,
+        source: entry.source,
+        readFailed: false,
+      };
     } catch {
-      // Configuration is a nicety here; an outage must not stop transactional mail.
-      return undefined;
+      return { value: undefined, source: "fallback", readFailed: true };
     }
   }
 

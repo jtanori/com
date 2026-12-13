@@ -1294,7 +1294,7 @@
     "llmAuthSchemeLabel": "LLM auth scheme",
     "llmAuthSchemeHelp": "How the API key is presented: `bearer` (Authorization header), `api-key` (api-key header) or `none` for a local model.",
     "emailFromAddressLabel": "Sender address",
-    "emailFromAddressHelp": "From address on transactional email. A verified sender on the configured provider avoids spam filtering.",
+    "emailFromAddressHelp": "From address on transactional email. One mailbox only — `addr@domain` or `Name <addr@domain>`. A reserved or `.local` domain is refused in production, where the sender must be verified on the configured provider.",
     "legalSmokeRoutesEnabledLabel": "Legal smoke preference (record only)",
     "legalSmokeRoutesEnabledHelp": "Release checks are mandatory for all six public legal pages in every enabled language. This stored preference cannot turn them off."
   },

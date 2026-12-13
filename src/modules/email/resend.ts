@@ -5,8 +5,18 @@ export async function sendResendEmail(
   options: SendEmailOptions,
   apiKey: string,
 ): Promise<EmailSendResult> {
-  // Resolved by the caller from the admin setting (ADR-034), never read here.
-  const fromEmail = options.from || "Commerce Starter <orders@commerce.local>";
+  // Resolved by `EmailService.send` through the sender policy (ADR-034,
+  // API-MAIL / GH-311), never read or defaulted here. The old
+  // `"Commerce Starter <orders@commerce.local>"` fallback was a capture-only
+  // address that could reach a production Resend request; the policy now fails
+  // closed before this function is called.
+  const fromEmail = options.from;
+  if (!fromEmail || fromEmail.trim().length === 0) {
+    throw new EmailDeliveryError(
+      "Resend transport received no sender; EmailService.send must resolve one first (API-MAIL / GH-311)",
+      { confirmed: true },
+    );
+  }
 
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
@@ -38,10 +48,12 @@ export async function sendResendEmail(
       // outcome; keep the status classification and preserve the read error.
       readError = error;
     }
-    throw new EmailDeliveryError(
-      `Resend API error (${response.status})${errorText ? `: ${errorText}` : ""}`,
-      { confirmed, cause: readError },
-    );
+    // The provider's response body is not echoed into the error: it can echo
+    // the sender address, and this message reaches Next's error log.
+    throw new EmailDeliveryError(`Resend API rejected the message (${response.status})`, {
+      confirmed,
+      cause: readError,
+    });
   }
 
   const data = (await response.json()) as { id: string };

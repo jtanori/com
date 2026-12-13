@@ -14,7 +14,14 @@ import {
 import { searchPattern } from "@/lib/pagination";
 import { isStaff } from "@/modules/auth/permissions";
 import { emailService } from "@/modules/email/service";
+import {
+  renderContactNotificationEmail,
+  contactNotificationSubject,
+} from "@/modules/email/templates/contact-notification";
+import { renderContactAcknowledgmentEmail } from "@/modules/email/templates/contact-acknowledgment";
+import { renderContactReplyEmail } from "@/modules/email/templates/contact-reply";
 import { EmailDeliveryError } from "@/modules/email/errors";
+import { formatSender } from "@/modules/email/sender";
 import { brandConfig } from "@/config/brand";
 import { consumeRateLimit } from "@/modules/rate-limit/service";
 import { CONFIGURATION_KEY } from "@/modules/settings/registry";
@@ -124,19 +131,17 @@ export function consentAccepted(raw: unknown): boolean {
   return normalized === "on" || normalized === "true" || normalized === "1" || normalized === "yes";
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-/** Store identity used as `From` for every notification. Never the visitor. */
+/**
+ * Store identity used as `From` for every notification. Never the visitor.
+ *
+ * Built by `formatSender` (API-MAIL / GH-311) so the display name is sanitised
+ * by construction: a fork renamed to `A <B> Store` used to produce a
+ * two-address header that the sender policy refused as malformed, which failed
+ * every contact notification and staff reply.
+ */
 function storeSender(): string {
   const email = process.env.CONTACT_EMAIL || brandConfig.email;
-  return `"${brandConfig.name ?? "Store"}" <${email}>`;
+  return formatSender(brandConfig.name, email);
 }
 
 /**
@@ -153,29 +158,18 @@ export function contactNotificationPayload(input: ContactMessageInput): {
   html: string;
 } {
   const recipient = process.env.CONTACT_EMAIL || brandConfig.email;
-  const subject = input.subject || "Storefront Inquiry";
-  const orderSuffix = input.orderNumber ? ` (${input.orderNumber})` : "";
+  // The visitor supplies the subject, so it is sanitised rather than trusted:
+  // the schema trims its edges and keeps interior characters. See
+  // `templates/contact-notification.ts` (GH-311).
+  const rendered = renderContactNotificationEmail(input);
 
   return {
     to: recipient,
     from: storeSender(),
     replyTo: input.email,
-    // The subject carries no visitor-controlled newlines: it is a single
-    // trimmed string, and header injection is impossible through the header
-    // builders in both transports.
-    subject: `[Contact] ${subject}${orderSuffix}`,
-    text: [
-      `Name: ${input.name}`,
-      `Email: ${input.email}`,
-      `Order: ${input.orderNumber || "N/A"}`,
-      "",
-      input.message,
-    ].join("\n"),
-    html:
-      `<p><strong>Name:</strong> ${escapeHtml(input.name)}</p>` +
-      `<p><strong>Email:</strong> ${escapeHtml(input.email)}</p>` +
-      `<p><strong>Order:</strong> ${escapeHtml(input.orderNumber || "N/A")}</p>` +
-      `<p>${escapeHtml(input.message).replace(/\n/g, "<br/>")}</p>`,
+    subject: rendered.subject,
+    text: rendered.text,
+    html: rendered.html,
   };
 }
 
@@ -194,22 +188,18 @@ export function contactAcknowledgmentPayload(input: ContactMessageInput): {
   html: string;
 } {
   const fromEmail = process.env.CONTACT_EMAIL || brandConfig.email;
-  const subject = `We received your message — ${brandConfig.name ?? "the store"}`;
-  const body =
-    `Thanks for getting in touch, ${input.name.split(/\s+/)[0] || "there"}.\n\n` +
-    `We have received your message${input.orderNumber ? ` about ${input.orderNumber}` : ""} and ` +
-    `a member of the team will reply as soon as possible. If you need to add anything, ` +
-    `reply to this email and it will reach us.`;
+  const rendered = renderContactAcknowledgmentEmail({
+    name: input.name,
+    orderNumber: input.orderNumber,
+    storeName: brandConfig.name ?? "Store",
+  });
   return {
     to: input.email,
     from: storeSender(),
     replyTo: fromEmail,
-    subject,
-    text: `${body}\n\n— ${brandConfig.name ?? "Store"}`,
-    html:
-      `<p>${escapeHtml(body.split("\n\n")[0] ?? "")}</p>` +
-      `<p>${escapeHtml(body.split("\n\n")[1] ?? "")}</p>` +
-      `<p>— ${escapeHtml(brandConfig.name ?? "Store")}</p>`,
+    subject: rendered.subject,
+    text: rendered.text,
+    html: rendered.html,
   };
 }
 
@@ -809,16 +799,19 @@ export async function replyToContactMessage(input: {
   }
 
   const replyId = randomUUID();
-  const subject = `Re: ${(message.subject ?? "your message").replace(/[\r\n]+/g, " ")}`;
+  const rendered = renderContactReplyEmail({
+    originalSubject: message.subject,
+    body,
+  });
   let providerMessageId: string;
   try {
     const sent = await emailService.send({
       to: message.email,
       from: storeSender(),
       replyTo: process.env.CONTACT_EMAIL || brandConfig.email,
-      subject,
-      text: body,
-      html: `<p>${escapeHtml(body).replace(/\n/g, "<br/>")}</p>`,
+      subject: rendered.subject,
+      text: rendered.text,
+      html: rendered.html,
       idempotencyKey: `contact-reply/${replyId}`,
     });
     providerMessageId = sent.id;
@@ -963,11 +956,7 @@ export async function setContactMessageTags(input: {
   tags: readonly string[];
 }): Promise<string[]> {
   const normalized = Array.from(
-    new Set(
-      input.tags
-        .map((tag) => tag.trim().toLowerCase())
-        .filter((tag) => tag.length > 0),
-    ),
+    new Set(input.tags.map((tag) => tag.trim().toLowerCase()).filter((tag) => tag.length > 0)),
   );
   if (normalized.length > 20) {
     throw new ContactError("invalid_input", "at most 20 tags are allowed");
@@ -997,10 +986,7 @@ export async function setContactMessageTags(input: {
       await tx
         .delete(contactMessageTags)
         .where(
-          and(
-            eq(contactMessageTags.messageId, input.id),
-            inArray(contactMessageTags.tag, removed),
-          ),
+          and(eq(contactMessageTags.messageId, input.id), inArray(contactMessageTags.tag, removed)),
         );
     }
     if (added.length > 0) {
