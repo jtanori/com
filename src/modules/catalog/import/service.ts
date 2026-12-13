@@ -14,6 +14,10 @@ import {
   type AppliedProductCounts,
 } from "./apply";
 import type { ImportCommitResult, ImportFormat, ImportPreview } from "./types";
+import { importCommitFailed, type ImportCommitOutcome } from "./outcome";
+import { createLogger } from "@/infrastructure/logging/logger";
+
+const log = createLogger("catalog.import");
 
 type CatalogDb = typeof db;
 type CatalogTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -149,7 +153,7 @@ export async function commitCatalogImport(input: {
   /** Same mapping/default used by the preview; the plan hash binds the result. */
   categoryMap?: Record<string, string>;
   defaultCategoryId?: string;
-}): Promise<ImportCommitResult> {
+}): Promise<ImportCommitOutcome> {
   const fileHash = hashImportFile(input.text);
   const parsed = parseImportFile(input);
   const format = parsed.format;
@@ -160,9 +164,9 @@ export async function commitCatalogImport(input: {
     format,
     previewId: input.previewId,
   });
-  if (alreadyCommitted) return alreadyCommitted;
+  if (alreadyCommitted) return { ok: true, replayed: true, result: alreadyCommitted };
 
-  let result: ImportCommitResult | undefined;
+  let result: ImportCommitOutcome | undefined;
 
   try {
     await db.transaction(async (tx) => {
@@ -176,7 +180,7 @@ export async function commitCatalogImport(input: {
         previewId: input.previewId,
       });
       if (committed) {
-        result = committed;
+        result = { ok: true, replayed: true, result: committed };
         return;
       }
 
@@ -191,55 +195,44 @@ export async function commitCatalogImport(input: {
         currentPlanHash = planHash(classified.plan);
       } catch (error) {
         if (!(error instanceof PlanDepthError)) throw error;
-        result = {
-          ...emptyCommit(),
-          issues: [
-            {
-              row: null,
-              message: "Nested fields exceed the supported depth",
-              code: "metadata_too_deep",
-            },
-          ],
-        };
+        result = rejected([
+          {
+            row: null,
+            message: "Nested fields exceed the supported depth",
+            code: "metadata_too_deep",
+          },
+        ]);
         return;
       }
       if (input.expectedPlanHash && currentPlanHash !== input.expectedPlanHash) {
-        result = {
-          ...emptyCommit(),
-          issues: [
-            {
-              row: null,
-              message: "The catalog changed after this preview; preview the file again.",
-              code: "preview_stale",
-            },
-          ],
-        };
+        result = rejected([
+          {
+            row: null,
+            message: "The catalog changed after this preview; preview the file again.",
+            code: "preview_stale",
+          },
+        ]);
         return;
       }
 
       if (classified.issues.length > 0 || classified.plan.products.length === 0) {
-        result = {
-          ...emptyCommit(),
-          issues:
-            classified.issues.length > 0
-              ? classified.issues
-              : [{ row: null, message: "No products to import" }],
-        };
+        result = rejected(
+          classified.issues.length > 0
+            ? classified.issues
+            : [{ row: null, message: "No products to import", code: "empty_import" }],
+        );
         return;
       }
 
       if (classified.summary.deactivate > 0 && input.confirmDeactivations !== true) {
-        result = {
-          ...emptyCommit(),
-          issues: [
-            {
-              row: null,
-              message:
-                "This import deactivates variants. Confirm the deactivation list before committing.",
-              code: "deactivations_unconfirmed",
-            },
-          ],
-        };
+        result = rejected([
+          {
+            row: null,
+            message:
+              "This import deactivates variants. Confirm the deactivation list before committing.",
+            code: "deactivations_unconfirmed",
+          },
+        ]);
         return;
       }
 
@@ -267,73 +260,57 @@ export async function commitCatalogImport(input: {
           ...counts,
         },
       });
-      result = { ok: true, ...counts, issues: [] };
+      result = { ok: true, replayed: false, result: { ok: true, ...counts, issues: [] } };
     });
   } catch (error) {
+    // A transaction that throws rolls back, but the outcome is still ambiguous until the
+    // committed audit row is checked: the failure can happen after a concurrent same-preview
+    // commit wins. Only a stored receipt is evidence that data was written.
     const committed = await findCommittedImport(db, {
       actorId: input.actorId,
       fileHash,
       format,
       previewId: input.previewId,
     });
-    if (committed) return committed;
+    if (committed) return { ok: true, replayed: true, result: committed };
+
     if (error instanceof StockOutOfRangeError) {
-      return {
-        ...emptyCommit(),
-        issues: [
-          {
-            row: null,
-            message: "Stock would exceed the supported inventory range; review the file.",
-            code: "stock_out_of_range",
-          },
-        ],
-      };
-    }
-    if (error instanceof StockBelowReservedError) {
-      return {
-        ...emptyCommit(),
-        issues: [
-          {
-            row: null,
-            message:
-              "Stock changed and would drop below the reserved quantity; preview the file again.",
-            code: "stock_below_reserved",
-          },
-        ],
-      };
-    }
-    return {
-      ...emptyCommit(),
-      issues: [
+      return rejected([
         {
           row: null,
-          message: isUniqueViolation(error)
-            ? "A slug or SKU was created concurrently; retry after reviewing the file."
-            : "The import could not be committed; no products were written.",
+          message: "Stock would exceed the supported inventory range; review the file.",
+          code: "stock_out_of_range",
         },
-      ],
-    };
+      ]);
+    }
+    if (error instanceof StockBelowReservedError) {
+      return rejected([
+        {
+          row: null,
+          message:
+            "Stock changed and would drop below the reserved quantity; preview the file again.",
+          code: "stock_below_reserved",
+        },
+      ]);
+    }
+    if (isUniqueViolation(error)) {
+      log.warn("import commit hit a unique violation", { outcome: "import_commit_conflict" });
+      return importCommitFailed("import_commit_conflict", "unique_violation");
+    }
+    // Never surface the driver message: it can contain SQL, table names or raw row values.
+    log.error("import commit failed unexpectedly", { outcome: "import_commit_failed" });
+    return importCommitFailed("import_commit_failed", "unexpected_error");
   }
 
   if (!result) {
-    return {
-      ...emptyCommit(),
-      issues: [{ row: null, message: "The import did not produce a result" }],
-    };
+    // A missing result means the transaction callback returned without assigning one. The
+    // audit row was already checked above, so nothing can be claimed as applied.
+    log.error("import commit produced no result", { outcome: "import_commit_incomplete" });
+    return importCommitFailed("import_commit_incomplete", "missing_result");
   }
   return result;
 }
 
-function emptyCommit(): ImportCommitResult {
-  return {
-    ok: false,
-    createdProducts: 0,
-    updatedProducts: 0,
-    skippedProducts: 0,
-    createdVariants: 0,
-    updatedVariants: 0,
-    deactivatedVariants: 0,
-    stockChanges: 0,
-    issues: [],
-  };
+function rejected(issues: ImportCommitResult["issues"]): ImportCommitOutcome {
+  return { ok: false, status: "invalid", issues };
 }

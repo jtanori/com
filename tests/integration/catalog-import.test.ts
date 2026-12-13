@@ -1,6 +1,6 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { testCategoryId } from "./helpers/catalog-fixtures";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../../src/infrastructure/db/client";
 import {
   adminAuditLog,
@@ -15,6 +15,7 @@ import {
   commitCatalogImport,
   previewCatalogImport,
 } from "../../src/modules/catalog/import/service";
+import type { ImportCommitOutcome } from "../../src/modules/catalog/import/outcome";
 import { catalogService } from "../../src/modules/catalog/service";
 import { inventoryService } from "../../src/modules/inventory/service";
 import { requireStoreCurrency } from "../../src/modules/store-currency/service";
@@ -66,6 +67,36 @@ function jsonCatalog(slug: string, sku: string) {
       ],
     },
   ]);
+}
+
+/**
+ * The service returns typed outcomes (GH-308): `committed`, `invalid` (expected
+ * row diagnostics) or `failed` (unexpected fault). These helpers keep every test
+ * honest about which one it got instead of reaching into a flattened receipt.
+ */
+function receipt(outcome: ImportCommitOutcome) {
+  if (!outcome.ok) {
+    throw new Error(
+      `Expected a committed receipt, got ${outcome.status}: ${
+        outcome.status === "invalid" ? JSON.stringify(outcome.issues) : outcome.code
+      }`,
+    );
+  }
+  return outcome.result;
+}
+
+function rejectedIssues(outcome: ImportCommitOutcome) {
+  if (outcome.ok || outcome.status !== "invalid") {
+    throw new Error("Expected an invalid (diagnostic) outcome");
+  }
+  return outcome.issues;
+}
+
+function failedOutcome(outcome: ImportCommitOutcome) {
+  if (outcome.ok || outcome.status !== "failed") {
+    throw new Error("Expected a failed outcome");
+  }
+  return outcome;
 }
 
 describe("catalog import service (ISS-213)", () => {
@@ -138,7 +169,11 @@ describe("catalog import service (ISS-213)", () => {
         previewId: `legacy-currency-${suffix}`,
         expectedPlanHash: preview.planHash,
       });
-      expect(committed).toMatchObject({ ok: true, updatedProducts: 1, updatedVariants: 1 });
+      expect(receipt(committed)).toMatchObject({
+        ok: true,
+        updatedProducts: 1,
+        updatedVariants: 1,
+      });
       const [preserved] = await db
         .select({
           currency: productVariants.currency,
@@ -192,7 +227,7 @@ describe("catalog import service (ISS-213)", () => {
       });
 
       expect(result.ok).toBe(false);
-      expect(result.issues).toEqual(
+      expect(rejectedIssues(result)).toEqual(
         expect.arrayContaining([expect.objectContaining({ code: "currency_unconfigured" })]),
       );
       const inserted = await db.select().from(products).where(eq(products.slug, slug));
@@ -217,7 +252,7 @@ describe("catalog import service (ISS-213)", () => {
       previewId: "preview-commit",
     });
 
-    expect(result).toMatchObject({ ok: true, createdProducts: 1, createdVariants: 2 });
+    expect(receipt(result)).toMatchObject({ ok: true, createdProducts: 1, createdVariants: 2 });
     const [product] = await db.select().from(products).where(eq(products.slug, slug));
     expect(product).toBeTruthy();
     const variants = await db
@@ -251,12 +286,8 @@ describe("catalog import service (ISS-213)", () => {
       actorId: adminId,
       previewId: "preview-commit",
     });
-    expect(replay).toMatchObject({
-      ok: true,
-      replayed: true,
-      createdProducts: 1,
-      createdVariants: 2,
-    });
+    expect(replay).toMatchObject({ ok: true, replayed: true });
+    expect(receipt(replay)).toMatchObject({ ok: true, createdProducts: 1, createdVariants: 2 });
     const sameProduct = await db.select().from(products).where(eq(products.slug, slug));
     expect(sameProduct).toHaveLength(1);
   });
@@ -279,7 +310,7 @@ describe("catalog import service (ISS-213)", () => {
 
     expect(first.ok).toBe(true);
     expect(second.ok).toBe(true);
-    expect([first, second].filter((result) => result.replayed)).toHaveLength(1);
+    expect([first, second].filter((result) => result.ok && result.replayed)).toHaveLength(1);
     const rows = await db.select().from(products).where(eq(products.slug, slug));
     expect(rows).toHaveLength(1);
   });
@@ -294,7 +325,7 @@ describe("catalog import service (ISS-213)", () => {
       actorId: adminId,
       previewId: "preview-duplicate",
     });
-    expect(first.ok).toBe(true);
+    expect(receipt(first).ok).toBe(true);
 
     const preview = await previewCatalogImport({
       text: jsonCatalog(slug, sku),
@@ -310,7 +341,7 @@ describe("catalog import service (ISS-213)", () => {
       previewId: "preview-duplicate-2",
       expectedPlanHash: preview.planHash,
     });
-    expect(second).toMatchObject({ ok: true, createdProducts: 0, updatedProducts: 1 });
+    expect(receipt(second)).toMatchObject({ ok: true, createdProducts: 0, updatedProducts: 1 });
     const rows = await db.select().from(products).where(eq(products.slug, slug));
     expect(rows).toHaveLength(1);
   });
@@ -340,7 +371,7 @@ describe("catalog import service (ISS-213)", () => {
       actorId: adminId,
       previewId: "preview-old",
     });
-    expect(first.ok).toBe(true);
+    expect(receipt(first).ok).toBe(true);
 
     const [product] = await db.select().from(products).where(eq(products.slug, slug));
     await db.delete(products).where(eq(products.id, product!.id));
@@ -351,8 +382,8 @@ describe("catalog import service (ISS-213)", () => {
       actorId: adminId,
       previewId: "preview-new",
     });
-    expect(fresh.ok).toBe(true);
-    expect(fresh.replayed).toBeUndefined();
+    expect(receipt(fresh).ok).toBe(true);
+    expect(fresh.ok && fresh.replayed).toBe(false);
     const rows = await db.select().from(products).where(eq(products.slug, slug));
     expect(rows).toHaveLength(1);
   });
@@ -461,9 +492,9 @@ describe("catalog import service (ISS-213)", () => {
       expectedPlanHash: preview.planHash,
     });
     expect(unconfirmed.ok).toBe(false);
-    expect(unconfirmed.issues.some((issue) => issue.code === "deactivations_unconfirmed")).toBe(
-      true,
-    );
+    expect(
+      rejectedIssues(unconfirmed).some((issue) => issue.code === "deactivations_unconfirmed"),
+    ).toBe(true);
     expect((await catalogService.getProductBySlug(slug))?.title).toBe(`Upsert seed ${stamp}`);
 
     const committed = await commitCatalogImport({
@@ -474,7 +505,7 @@ describe("catalog import service (ISS-213)", () => {
       expectedPlanHash: preview.planHash,
       confirmDeactivations: true,
     });
-    expect(committed).toMatchObject({
+    expect(receipt(committed)).toMatchObject({
       ok: true,
       createdProducts: 0,
       updatedProducts: 1,
@@ -540,7 +571,7 @@ describe("catalog import service (ISS-213)", () => {
       previewId: `delta-${stamp}-1`,
       expectedPlanHash: preview.planHash,
     });
-    expect(first).toMatchObject({ ok: true, stockChanges: 1 });
+    expect(receipt(first)).toMatchObject({ ok: true, stockChanges: 1 });
 
     const afterFirst = (await catalogService.getProductBySlug(slug))!;
     expect(afterFirst.variants[0]?.inventoryLevel?.totalStock).toBe(13);
@@ -553,7 +584,7 @@ describe("catalog import service (ISS-213)", () => {
       previewId: `delta-${stamp}-1`,
       expectedPlanHash: preview.planHash,
     });
-    expect(replay.replayed).toBe(true);
+    expect(replay.ok && replay.replayed).toBe(true);
     const afterReplay = (await catalogService.getProductBySlug(slug))!;
     expect(afterReplay.variants[0]?.inventoryLevel?.totalStock).toBe(13);
 
@@ -565,7 +596,7 @@ describe("catalog import service (ISS-213)", () => {
       previewId: `delta-${stamp}-2`,
       expectedPlanHash: freshPreview.planHash,
     });
-    expect(fresh.ok).toBe(true);
+    expect(receipt(fresh).ok).toBe(true);
     const afterFresh = (await catalogService.getProductBySlug(slug))!;
     expect(afterFresh.variants[0]?.inventoryLevel?.totalStock).toBe(16);
   });
@@ -686,7 +717,9 @@ describe("catalog import service (ISS-213)", () => {
       previewId: `reserved-${stamp}`,
       expectedPlanHash: preview.planHash,
     });
-    expect(result.ok).toBe(false);
+    expect(rejectedIssues(result).some((issue) => issue.code === "stock_below_reserved")).toBe(
+      true,
+    );
     const stock = await inventoryService.getStock(variant.id);
     expect(stock).toMatchObject({ totalStock: 10, reservedStock: 4, availableStock: 6 });
   });
@@ -829,7 +862,7 @@ describe("catalog import service (ISS-213)", () => {
       expectedPlanHash: preview.planHash,
     });
     expect(result.ok).toBe(false);
-    expect(result.issues.some((issue) => issue.code === "preview_stale")).toBe(true);
+    expect(rejectedIssues(result).some((issue) => issue.code === "preview_stale")).toBe(true);
     const after = (await catalogService.getProductBySlug(slug))!;
     expect(after.title).toBe(`Admin title ${stamp}`);
     expect(after.variants[0]?.priceInCents).toBe(1000);
@@ -1022,6 +1055,213 @@ describe("catalog import service (ISS-213)", () => {
     await db.delete(categories).where(eq(categories.id, category!.id));
   });
 
+  describe("typed outcomes (GH-308)", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("keeps a valid preview with row errors as diagnostics, not a transport failure", async () => {
+      // AC-01: a preview that finds fixable rows is a successful read of the file.
+      // It keeps ok:false with row/field codes; nothing here may look like a 5xx.
+      const stamp = Date.now();
+      const text = JSON.stringify([
+        {
+          slug: `outcome-bad-${stamp}`,
+          title: "Bad rows",
+          category: "test-category",
+          variants: [{ sku: `OUTCOME-BAD-${stamp}`, name: "One", priceInCents: "not-a-price" }],
+        },
+      ]);
+      const preview = await previewCatalogImport({ text, filename: "catalog.json" });
+      expect(preview.ok).toBe(false);
+      expect(preview.issues.length).toBeGreaterThan(0);
+      for (const issue of preview.issues) {
+        expect(issue).toMatchObject({ row: expect.anything(), field: expect.anything() });
+        expect(typeof issue.message).toBe("string");
+      }
+    });
+
+    it("returns an invalid outcome with stable codes for an unconfirmed deactivation", async () => {
+      const stamp = Date.now();
+      const slug = `outcome-deactivate-${stamp}`;
+      const sku = `OUTCOME-DEACT-${stamp}`;
+      await catalogService.createProduct({
+        categoryId: await testCategoryId(),
+        title: `Outcome seed ${stamp}`,
+        slug,
+        variants: [
+          { name: "One", sku, priceInCents: 1000, currency: "USD", options: {}, initialStock: 1 },
+        ],
+      });
+      const text = JSON.stringify([
+        {
+          slug,
+          title: `Outcome updated ${stamp}`,
+          category: "test-category",
+          variants: [{ sku: `${sku}-NEW`, name: "New", priceInCents: 1000 }],
+        },
+      ]);
+      const preview = await previewCatalogImport({ text, filename: "catalog.json" });
+      expect(preview.ok).toBe(true);
+
+      const outcome = await commitCatalogImport({
+        text,
+        filename: "catalog.json",
+        actorId: adminId,
+        previewId: `outcome-deactivate-${stamp}`,
+        expectedPlanHash: preview.planHash,
+      });
+      // Expected conflict => diagnostics; the transaction wrote nothing.
+      expect(outcome).toMatchObject({ ok: false, status: "invalid" });
+      expect(rejectedIssues(outcome).map((issue) => issue.code)).toContain(
+        "deactivations_unconfirmed",
+      );
+      expect((await catalogService.getProductBySlug(slug))?.title).toBe(`Outcome seed ${stamp}`);
+      await db.delete(products).where(eq(products.slug, slug));
+    });
+
+    it("returns a failed outcome, never a receipt, when the commit transaction throws", async () => {
+      // AC-02: an unexpected write failure must not be flattened into `200 ok:false`.
+      // The transaction is forced to throw after classification but before the audit insert.
+      const stamp = Date.now();
+      const slug = `outcome-fail-${stamp}`;
+      const sku = `OUTCOME-FAIL-${stamp}`;
+      const text = jsonCatalog(slug, sku);
+      const spy = vi
+        .spyOn(catalogService, "createProduct")
+        .mockRejectedValueOnce(new Error("simulated persistence outage"));
+
+      const outcome = await commitCatalogImport({
+        text,
+        filename: "catalog.json",
+        actorId: adminId,
+        previewId: `outcome-fail-${stamp}`,
+      });
+      spy.mockRestore();
+
+      expect(outcome).toMatchObject({ ok: false, status: "failed" });
+      const failed = failedOutcome(outcome);
+      expect(failed.code).toBe("import_commit_failed");
+      // Generic copy only: no driver message, SQL, or raw file content.
+      expect(failed.message).not.toMatch(/simulated|SQL|insert into|variant/i);
+      expect(failed.message).toMatch(/nothing is reported as applied/i);
+      // No audit row means nothing can be claimed as committed.
+      const audit = await db
+        .select({ id: adminAuditLog.id })
+        .from(adminAuditLog)
+        .where(
+          and(
+            eq(adminAuditLog.action, "catalog.import.commit"),
+            eq(adminAuditLog.actorUserId, adminId),
+            sql`${adminAuditLog.after}->>'previewId' = ${`outcome-fail-${stamp}`}`,
+          ),
+        );
+      expect(audit).toHaveLength(0);
+      expect(await db.select().from(products).where(eq(products.slug, slug))).toHaveLength(0);
+    });
+
+    it("returns import_commit_conflict for a unique violation instead of a fake success", async () => {
+      const stamp = Date.now();
+      const outcome = await commitCatalogImport({
+        text: jsonCatalog(`outcome-unique-${stamp}`, `OUTCOME-UNIQUE-${stamp}`),
+        filename: "catalog.json",
+        actorId: adminId,
+        previewId: `outcome-unique-${stamp}`,
+      });
+      // Sanity: the fixture itself commits cleanly first, so a later unique
+      // violation is a genuine concurrency signal rather than a fixture error.
+      expect(outcome.ok).toBe(true);
+
+      const conflictSpy = vi
+        .spyOn(catalogService, "createProduct")
+        .mockRejectedValueOnce(Object.assign(new Error("duplicate key value"), { code: "23505" }));
+      const conflict = await commitCatalogImport({
+        text: jsonCatalog(`outcome-unique-2-${stamp}`, `OUTCOME-UNIQUE-2-${stamp}`),
+        filename: "catalog.json",
+        actorId: adminId,
+        previewId: `outcome-unique-2-${stamp}`,
+      });
+      conflictSpy.mockRestore();
+      expect(failedOutcome(conflict).code).toBe("import_commit_conflict");
+    });
+
+    it("returns import_commit_incomplete when the transaction produces no result", async () => {
+      // A missing result must be a failure, not a zero-count "success". The fake
+      // transaction never inserts the audit row, so the receipt lookup misses.
+      const stamp = Date.now();
+      const txSpy = vi
+        .spyOn(db, "transaction")
+        .mockImplementationOnce(async () => undefined as never);
+      const outcome = await commitCatalogImport({
+        text: jsonCatalog(`outcome-missing-${stamp}`, `OUTCOME-MISSING-${stamp}`),
+        filename: "catalog.json",
+        actorId: adminId,
+        previewId: `outcome-missing-${stamp}`,
+      });
+      txSpy.mockRestore();
+      expect(failedOutcome(outcome).code).toBe("import_commit_incomplete");
+    });
+
+    it("replays a committed preview exactly once after a simulated lost response", async () => {
+      // AC-02: retrying the same committed preview returns the original receipt
+      // once and never duplicates products, stock or commit audit entries.
+      const stamp = Date.now();
+      const slug = `outcome-replay-${stamp}`;
+      const sku = `OUTCOME-REPLAY-${stamp}`;
+      const input = {
+        text: jsonCatalog(slug, sku),
+        filename: "catalog.json",
+        actorId: adminId,
+        previewId: `outcome-replay-${stamp}`,
+      };
+      const first = receipt(await commitCatalogImport(input));
+      expect(first.createdProducts).toBe(1);
+
+      const countsBefore = await db
+        .select({ id: adminAuditLog.id })
+        .from(adminAuditLog)
+        .where(
+          and(
+            eq(adminAuditLog.action, "catalog.import.commit"),
+            eq(adminAuditLog.actorUserId, adminId),
+            sql`${adminAuditLog.after}->>'previewId' = ${input.previewId}`,
+          ),
+        );
+      expect(countsBefore).toHaveLength(1);
+
+      const replayOutcome = await commitCatalogImport(input);
+      expect(replayOutcome).toMatchObject({ ok: true, replayed: true });
+      expect(receipt(replayOutcome)).toMatchObject({
+        createdProducts: first.createdProducts,
+        createdVariants: first.createdVariants,
+      });
+
+      // A second retry still replays the same receipt: idempotency does not expire.
+      expect(await commitCatalogImport(input)).toMatchObject({ ok: true, replayed: true });
+
+      expect(await db.select().from(products).where(eq(products.slug, slug))).toHaveLength(1);
+      const countsAfter = await db
+        .select({ id: adminAuditLog.id })
+        .from(adminAuditLog)
+        .where(
+          and(
+            eq(adminAuditLog.action, "catalog.import.commit"),
+            eq(adminAuditLog.actorUserId, adminId),
+            sql`${adminAuditLog.after}->>'previewId' = ${input.previewId}`,
+          ),
+        );
+      expect(countsAfter).toHaveLength(1);
+      const stock = await db
+        .select({ total: inventoryLevels.totalStock })
+        .from(inventoryLevels)
+        .innerJoin(productVariants, eq(productVariants.id, inventoryLevels.variantId))
+        .innerJoin(products, eq(products.id, productVariants.productId))
+        .where(eq(products.slug, slug));
+      expect(stock.map((row) => row.total).sort()).toEqual([3, 7]);
+      await db.delete(products).where(eq(products.slug, slug));
+    });
+  });
+
   it("records transport and objectKeyHash on commitCatalogImport without leaking the raw key", async () => {
     const stamp = Date.now();
     const slug = `import-transport-${stamp}`;
@@ -1037,7 +1277,7 @@ describe("catalog import service (ISS-213)", () => {
       objectKeyHash: "a".repeat(64),
     });
 
-    expect(result).toMatchObject({ ok: true, createdProducts: 1, createdVariants: 2 });
+    expect(receipt(result)).toMatchObject({ ok: true, createdProducts: 1, createdVariants: 2 });
 
     const [audit] = await db
       .select({ after: adminAuditLog.after })

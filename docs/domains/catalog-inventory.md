@@ -215,6 +215,40 @@ existing case-only duplicates and untrimmed SKUs before applying migration
   `<= 4_000_000` bytes when storage is unavailable (`503` or upload failure) and
   keeps `previewTransport` consistent between preview and commit.
 
+**Diagnostics vs. transport failures (GH-308):**
+
+Both transports return the same status for the same outcome; the mapper lives in
+`src/app/api/v1/admin/products/import/_lib/respond.ts`. The import service returns
+a typed `ImportCommitOutcome` (`committed` | `invalid` | `failed`,
+`src/modules/catalog/import/outcome.ts`) instead of one flat result object.
+
+| Outcome     | HTTP          | Body                              | Meaning                                                                                                                                                                                                                                      |
+| ----------- | ------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Preview     | `200`         | `{ data: ImportPreview }`         | The file was read. `ok: false` plus `issues[]` means the operator must fix rows; the same applies to a clean file.                                                                                                                           |
+| `committed` | `200`         | `{ data: ImportCommitResult }`    | Rows and the `catalog.import.commit` audit row exist. `replayed: true` says the receipt came from the audit row, so nothing was written again.                                                                                               |
+| `invalid`   | `200`         | `{ data: { ok: false, issues } }` | An expected conflict or validation finding (`preview_stale`, `deactivations_unconfirmed`, `sku_conflict`/`slug_conflict`, `stock_out_of_range`, `stock_below_reserved`, category and currency codes). The transaction wrote nothing.         |
+| `failed`    | `409` / `500` | `{ error: { code, message } }`    | Unexpected persistence failure. `409 import_commit_conflict` for a unique violation after the committed-audit check; `500 import_commit_failed` for any other throw; `500 import_commit_incomplete` when the transaction returned no result. |
+
+Expected conflicts are **not** server faults, so they stay `200`: the operator
+can act on the row/field codes. `stock_out_of_range`/`stock_below_reserved` are
+caught in the transaction and reported as diagnostics; `preview_stale` means the
+plan hash changed since preview and the wizard refreshes the preview instead of
+retrying blindly. A `failed` outcome is ambiguous only until `findCommittedImport`
+has been checked (before the response and again in the catch block), so no
+response claims a rollback — it says nothing is _reported_ as applied. A lost
+response retried with the same `previewId` returns the original receipt once
+(`replayed: true`) without new products, stock or commit audit rows. Failure
+envelopes carry a fixed code and message only: no SQL, driver text, raw file
+rows, object keys, signed URLs or tokens are serialized or logged.
+
+Request shapes are validated with Zod (`import/contract.ts`) before any storage
+read, preview or write: `objectKey` (blank → `object_key_required`), `confirm`
+(must be the literal `true` → `confirm_required`), `previewToken`
+(`preview_required`), `categoryMap` (object, ≤ 500 keys →
+`invalid_category_map`) and `defaultCategoryId` (`invalid_category`). Actor key
+ownership stays a `404`, and `inventory:manage` is still required when the
+previewed token or preview plan declares inventory changes.
+
 Remaining #213 scope: the background-job path for very large files (GH-213c /
 #227) and background-tier upload caps (#240).
 
@@ -233,8 +267,8 @@ to avoid deadlocks, then moves `available_stock -> reserved_stock`. Commit reduc
 
 ## Tests
 
-`tests/integration/catalog.test.ts` (6), `tests/integration/catalog-import.test.ts` (15),
+`tests/integration/catalog.test.ts` (6), `tests/integration/catalog-import.test.ts` (28),
 `tests/integration/inventory-stock-safety.test.ts` (1), `tests/integration/inventory.test.ts` (3),
 `tests/integration/admin-product.test.ts` (1), `tests/integration/product-customizations.test.ts` (5),
-`tests/unit/catalog-import-parser.test.ts` (14), `tests/unit/catalog-import-token.test.ts` (3),
+`tests/unit/catalog-import-parser.test.ts` (14), `tests/unit/catalog-import-outcome.test.ts` (5), `tests/unit/catalog-import-token.test.ts` (3),
 `tests/unit/pricing.test.ts` (5), `tests/unit/product-customizations.test.ts` (10).
