@@ -134,9 +134,13 @@ single-variant fields it accepts `productType`, `categoryId`, `productAttributes
 object/array shapes and option rules before the transactional catalog service runs.
 Blank optional JSON fields use schema defaults, while malformed or schema-invalid JSON is rejected
 instead of silently discarded. The action also accepts `attributes` as an alias and
-`productMetadata`, `productImages`, and `productOptions` as aliases. This form does
-not configure booking duration, buffer, or assignee mode. Example values for the four
-JSON fields are:
+`productMetadata`, `productImages`, and `productOptions` as aliases. For both
+`images` and `productImages`, `createProductAction` passes normalized positions
+to the service: even a lone image with `sortOrder: 2` occupies slot 0. See
+[the action tests](../../tests/unit/product-create-action.test.ts) and
+[the stored rows](../../tests/integration/dashboard-sprint0.test.ts).
+This form does not configure booking duration, buffer, or assignee mode.
+Example values for the four JSON fields are:
 
 ```json
 {"material":"cotton"}
