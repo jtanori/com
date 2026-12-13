@@ -45,7 +45,9 @@ Edit the focused config modules: `src/config/brand.ts`, `src/config/policy.ts` (
 thresholds), `src/config/features.ts`, `src/config/navigation.ts`, and `src/config/theme.ts`.
 `src/config/store.config.ts` remains a compatibility aggregate; its static shipping threshold is
 `null`. Use the [store currency profile](../../README.md#store-currency-and-legacy-upgrades),
-not a theme constant. Pass the matching policy and currency to `CartProvider` and `PromoBar`.
+not a theme constant. Pass the matching policy and currency to `CartProvider` and
+`PromoBar`. Follow the [layout instructions](#step-3-mount-storefront--portal-routes)
+for the cookie presence and status-page flags.
 When a product price has no currency, omit `Money` or show localized unavailable copy.
 
 Set optional `brandConfig.contactHours` only for languages with approved public
@@ -122,6 +124,7 @@ Copy the following directories into your host Next.js project:
 - `src/modules/*` (including `auth`, `booking`, `cart`, `checkout`, `orders`, `payments`, `store-currency` and their dependencies)
 - `src/themes/*` (Token presets and slot registry)
 - `src/app/actions/*` (Server Actions for auth, commerce, booking, contact, portal)
+- `src/app/guest-cart.ts` (server-only web receipt and cookie lookup)
 
 ### Step 2: Merge Database Schema
 Review the complete `src/infrastructure/db/schema.ts` and journaled migrations, including
@@ -132,7 +135,12 @@ copy a subset of tables or push a schema over a live database. Follow the
 ### Step 3: Mount Storefront & Portal Routes
 Mount the route handlers under your localized App Router tree (`src/app/[locale]/...`) or under a dedicated `/store` prefix. Wrap the mounted layout with `<ThemeProvider>` and `<CartProvider>`.
 
----
+Pass `CartProvider` the explicit `storeCurrency` and `shippingPolicy`, the guest
+cookie's **presence** (`hasSession`), and `statusRoute` to skip reconciliation
+on the incident page. Do not pass the cookie value. Reuse the drawer and cart
+feedback with the [saved-line contract](../specs/PAGES_SPEC.md#33b-cart-localecart).
+An API frontend must instead retain the ID from a successful guest GET and
+[resolve identity](HEADLESS-API.md#cart-x-cart-id-never-a-required-cookie) on every request.
 
 ## 4. Pattern C: Consuming Headless Modules in Custom Frontends
 
@@ -145,7 +153,9 @@ Keep booking and checkout services on the server. For a custom client, use the
 
 1. Query available slots. Reserve the selected UTC interval as the signed-in customer.
 2. Add the returned `bookingNumber` with the same variant, quantity one, and the same
-   authenticated session. Check the current cart and hold before retrying an uncertain add.
+   authenticated session. Activity is checked at both steps. Only an explicit
+   `holdReleased: true` confirms rollback compensation. Check the current cart and
+   booking before retrying an uncertain add; don't repeat the reservation automatically.
 3. Submit checkout with explicit consent within the 15-minute hold window. Do not confirm
    on order creation or provider redirect. The [settlement transaction](../domains/booking.md#reservation-and-lifecycle)
    confirms linked pending bookings. An active order changes expiry eligibility.

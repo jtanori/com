@@ -81,6 +81,16 @@ curl -s ${baseUrl}/api/v1/cart \\
 - \`PATCH /api/v1/cart\` with \`{ itemId, quantity }\` updates a line.
 - \`DELETE /api/v1/cart\` with \`{ itemId }\` removes a line; \`{ clear: true }\` empties the cart.
 - Prices are always server-authoritative; client input never carries labels or deltas.
+- Authenticated user first, otherwise guest header before guest cookie. Read/create the
+  guest cart **before** adding. Do not discard its ID, retry a POST automatically, or
+  match a deleted line by variant. Read again after an error, lost reply or tab change.
+- Use the returned line UUID even when sibling customizations share a variant. Stock
+  applies to their sum. Option references are normalized; text is trimmed. Show the
+  returned line total, not the base price alone. An inactive line is removable by UUID.
+- A retired variant returns 404 for a direct add, slot lookup or new hold. For an
+  already held booking, \`409 booking_cart_add_failed\` means this attachment rolled
+  back. Only \`error.details.holdReleased === true\` confirms release. Otherwise check
+  the cart and the exact booking before reserving again; a timeout is not a rollback.
 
 ## Product titles
 
@@ -230,7 +240,8 @@ inventory, and reassignment endpoints return \`403\` for collaborators.
 | 404 | \`not_found\` / \`*_not_found\` | Missing or non-owned resource |
 | 409 | \`cart_changed\` / \`payment_pending\` / \`insufficient_stock\` / \`booking_conflict\` | Cart snapshot, ambiguous payment, stock, or booking conflict |
 | 409 | \`currency_unconfigured\` / \`currency_mismatch\` / \`shipping_unconfigured\` | Missing store policy or incompatible cart denomination |
-| 409 | \`variant_inactive\` | A selected variant was retired before a new order |
+| 409 | \`variant_inactive\` | A selected variant was retired before a quantity increase or new order |
+| 409 | \`booking_cart_add_failed\` | Verified cart rollback; inspect \`error.details.holdReleased\` |
 | 422 | \`consent_required\` / \`provider_currency_unsupported\` | Acceptance missing or provider cannot process the currency |
 | 502 | \`payment_provider_error\` | Provider rejected the request |
 | 503 | \`legal_unavailable\` | Legal state unknown or live policies not ready |
@@ -261,6 +272,7 @@ export interface AuthSession {
 
 export interface CartItem {
   id: string;
+  isActive: boolean;
   variantId: string;
   productType: "physical" | "digital" | "booking" | "service";
   bookingNumber?: string;
@@ -273,7 +285,7 @@ export interface CartItem {
   totalPriceInCents: number;
   currency: string;
   availableStock: number;
-  selectedOptions: Array<{ optionId: string; optionName: string; valueType: string; valueLabel?: string; text?: string; priceDeltaInCents: number }>;
+  selectedOptions: Array<{ optionId: string; optionName: string; valueType: string; valueId?: string; valueLabel?: string; text?: string; priceDeltaInCents: number }>;
 }
 
 export interface Cart {

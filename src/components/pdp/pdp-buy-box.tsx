@@ -4,13 +4,14 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { formatMoney, isOnSale } from "@/modules/pricing/calculator";
 import type { CurrencyCode } from "@/modules/pricing/types";
+import { CartFeedback } from "@/components/cart/cart-feedback";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { PdpCustomOption, PdpVariant } from "./pdp-types";
 
 export interface PdpBuyBoxProps {
   locale: string;
-  product: { title: string; slug: string; description: string };
+  product: { title: string; slug: string; description: string; productType?: string };
   variants: readonly PdpVariant[];
   selectedVariantId: string;
   selectedVariant?: PdpVariant;
@@ -24,6 +25,7 @@ export interface PdpBuyBoxProps {
   isValidSelection: (option: PdpCustomOption) => boolean;
   onSubmit: FormEventHandler<HTMLFormElement>;
   isUpdating: boolean;
+  needsRefresh?: boolean;
   specifications?: ReactNode;
   booking?: ReactNode;
   details?: ReactNode;
@@ -46,6 +48,7 @@ export function PdpBuyBox({
   isValidSelection,
   onSubmit,
   isUpdating,
+  needsRefresh,
   specifications,
   booking,
   details,
@@ -54,6 +57,7 @@ export function PdpBuyBox({
   const tNavigation = useTranslations("Navigation");
   const tCatalog = useTranslations("Catalog");
   const active = selectedVariant?.isActive === true;
+  const requiresSlot = active && product.productType === "booking";
   const missingRequiredOptions = (customOptions ?? []).filter((option) => option.required && !isValidSelection(option));
 
   return (
@@ -126,7 +130,7 @@ export function PdpBuyBox({
             </fieldset>
           ) : null}
 
-          {active ? (
+          {requiresSlot ? null : active ? (
             <div>
               <label htmlFor="pdp-quantity" className="text-xs font-bold uppercase tracking-wider text-fg-default">{t("quantity")}</label>
               <div className="mt-2 inline-flex items-center rounded-control border border-border-default bg-surface-card">
@@ -218,17 +222,22 @@ export function PdpBuyBox({
             </section>
           ) : null}
 
-          <Button
-            type="submit"
-            disabled={!active || availableStock <= 0 || isUpdating || missingRequiredOptions.length > 0}
-            loading={isUpdating}
-            data-testid="add-to-cart-button"
-            className="w-full"
-          >
-            {!active
-              ? tCatalog("unavailable")
-              : availableStock > 0 ? t("addToCart") : t("outOfStockButton")}
-          </Button>
+          {needsRefresh && <CartFeedback />}
+          {!requiresSlot && (
+            <Button
+              type="submit"
+              disabled={
+                !active || availableStock <= 0 || isUpdating || needsRefresh || missingRequiredOptions.length > 0
+              }
+              loading={isUpdating}
+              data-testid="add-to-cart-button"
+              className="w-full"
+            >
+              {!active
+                ? tCatalog("unavailable")
+                : availableStock > 0 ? t("addToCart") : t("outOfStockButton")}
+            </Button>
+          )}
           {active && availableStock > 0 && missingRequiredOptions.length > 0 ? (
             <p className="text-xs text-status-error" data-testid="missing-required-options">{t("missingRequiredOptions")}</p>
           ) : null}

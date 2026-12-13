@@ -139,7 +139,12 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
             defaultDensity={themeSettings.density}
           >
             <CookieConsentProvider>
-              <CartProvider storeCurrency={storeCurrency} shippingPolicy={shippingPolicy}>
+              <CartProvider
+                storeCurrency={storeCurrency}
+                shippingPolicy={shippingPolicy}
+                hasSession={Boolean(cookieStore.get("commerce_guest_session")?.value)}
+                statusRoute={statusRoute}
+              >
                 <StoreSlot
                   name="PromoBar"
                   fallback={PromoBar}

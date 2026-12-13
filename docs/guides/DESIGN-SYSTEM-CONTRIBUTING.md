@@ -112,6 +112,15 @@ selection. Use `aspect-product` rather than `aspect-4/3` for default product med
 check badge bounds at narrow and wide widths. Run `npm run test:e2e:theme:screens`
 to check locked and switchable deployments, not just the preset token tests.
 
+For the drawer and full cart, share `CartFeedback` and `CartCheckoutButton`.
+`CartReceipt` renders the full-page and checkout lines. Pass only the projection:
+no session or internal booking IDs. Keep the drawer modal's focus return, the
+localized `Alert` and effective line totals, including signed option deltas.
+Use the two `tests/e2e/cart-sync-*.spec.ts` suites. Check a dropped successful
+write, another tab removing the line and a refused increase at the shipping
+threshold against the database, not the drawer's own subtotal. Never show an
+ordinary add for a slot that requires reservation.
+
 For checkout, reuse `CheckoutForm` rather than building a second address editor.
 Use `Field` for the associated hint and correction, not just a banner. Test both
 native required and server validation with `tests/e2e/checkout-country.spec.ts`.

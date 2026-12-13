@@ -23,14 +23,25 @@ and honours duration/buffer.
 
 - `0021_booking_valid_time_range.sql` is a **contract migration**: it requires a positive scheduled window and prevents half-open time-range overlaps for `pending` / `confirmed` bookings assigned to the same collaborator. Adjacent sessions are allowed; completed/cancelled sessions do not occupy the exclusion range. Its deployment is gated from automatic expand releases because legacy builds do not translate the new database refusal to the booking-conflict response. Deploy compatible application code first, then apply 0021 in the approved maintenance window; do not roll back to a build that cannot translate the named constraint violation.
 - Availability generation is bounded by the exact requested UTC window, including the requested UTC date when revalidating a slot around midnight. Reservation rejects a duration that differs from the variant's configured duration before loading availability, resolves explicit collaborator IDs to their canonical database value, and revalidates explicit and automatic assignments alike.
-- `reserveSlotForCheckout` locks the currency profile and checks the variant's denomination
-  before inserting a `pending` hold. This is **not** a stock reservation or an active-variant
-  check. A retired variant may still get a hold (#286).
+- Slot lookup requires an active variant. Before inserting a `pending` hold,
+  `reserveSlotForCheckout` locks the currency profile, then the variant `FOR SHARE`,
+  and checks activity, denomination and slot availability again. If retirement wins,
+  reject the request; a previously displayed slot is not authorization. A provisional
+  appointment is **not** a stock reservation or a guarantee of a successful add.
 - The PDP picker passes `bookingNumber` to `addToCartAction`. `cartService` verifies the
   authenticated owner, matching variant and unlinked pending hold within 15 minutes. Each
   booking gets a distinct quantity-one line. Deleting the line clears `cart_item_id`, not the
-  booking. Only a verified rollback **after** hold validation triggers the add-failure
-  compensation path. Do not assume an early rejection or lost response released a slot.
+  booking. The [cart transaction](catalog-inventory.md#cart-writes-before-reservation)
+  locks the hold before the variant so retirement between reserve and attach cannot
+  strand a verified hold merely by failing the variant lookup first.
+- Only a tagged failure inside that transaction **after** ownership and hold validation
+  starts compensation. The service re-locks the exact ID and number in a separate
+  transaction. It cancels only an unexpired, pending match for the same customer and
+  variant with no cart line, order or order item (`cart_add_failed`). Both transports
+  report `booking_cart_add_failed`; only `holdReleased: true` confirms release.
+  A racing link, expiry or recovery error cannot be treated as a successful release.
+  For a lost reply, including uncertain COMMIT, re-read the cart and check the exact
+  booking. Never compensate a possible success or automatically book again.
 - For a new order, `orderService.checkout` locks the cart before the booking and rechecks
   ownership, age, state and line linkage. A hold on another order is ineligible unless that
   order was cancelled. The order and order-item links commit with the new order.
@@ -94,7 +105,9 @@ See `docs/guides/BACKGROUND-JOBS.md`.
 
 See `tests/unit/{booking-slots,booking-state-machine,jitsi}.test.ts` and
 `tests/integration/{booking-engine,booking-expiry,booking-reminders,booking-email,headless-api}.test.ts`.
-The settlement fixtures exercise local application behavior, not a live payment provider.
+The [transport tests](../../tests/integration/cart-transports.test.ts) also cover a
+blocked reservation, competing attachments, expiry, failed release and lost COMMIT
+acknowledgements. The settlement fixtures exercise local application behavior, not a live payment provider.
 
 ## Admin query windows (ISS-203)
 

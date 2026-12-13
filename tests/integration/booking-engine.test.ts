@@ -291,6 +291,7 @@ describe("Booking Engine Integration", () => {
     });
 
     const released = await compensateProvisionalBookingCartAddFailure({
+      bookingId: reservation.id,
       bookingNumber: reservation.bookingNumber,
       userId: customerId,
       variantId,
@@ -299,6 +300,7 @@ describe("Booking Engine Integration", () => {
     expect(released.cancelReason).toBe("cart_add_failed");
     await expect(
       compensateProvisionalBookingCartAddFailure({
+        bookingId: reservation.id,
         bookingNumber: reservation.bookingNumber,
         userId: `${customerId}-other`,
         variantId,
@@ -457,7 +459,6 @@ describe("Booking Engine Integration", () => {
     if (!originalStock) throw new Error("Booking test inventory row is missing");
 
     let addError: unknown;
-    let compensatedStatus: string | undefined;
     let cartsAfterFailure: Array<{ id: string }> = [];
     let bookingAfterFailure: typeof bookings.$inferSelect | undefined;
     try {
@@ -478,15 +479,6 @@ describe("Booking Engine Integration", () => {
         addError = error;
       }
 
-      if (addError instanceof ProvisionalBookingCartAddFailure) {
-        compensatedStatus = (
-          await compensateProvisionalBookingCartAddFailure({
-            bookingNumber: hold.bookingNumber,
-            userId: customerId,
-            variantId,
-          })
-        ).status;
-      }
       cartsAfterFailure = await db
         .select({ id: carts.id })
         .from(carts)
@@ -506,7 +498,7 @@ describe("Booking Engine Integration", () => {
     }
 
     expect(addError).toBeInstanceOf(ProvisionalBookingCartAddFailure);
-    expect(compensatedStatus).toBe("cancelled");
+    expect(addError).toMatchObject({ bookingId: hold.id, holdReleased: true });
     expect(cartsAfterFailure).toEqual([]);
     expect(bookingAfterFailure).toMatchObject({ status: "cancelled", cartItemId: null });
   });
@@ -547,6 +539,7 @@ describe("Booking Engine Integration", () => {
     });
     await expect(
       compensateProvisionalBookingCartAddFailure({
+        bookingId: hold.id,
         bookingNumber: hold.bookingNumber,
         userId: customerId,
         variantId,

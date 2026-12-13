@@ -16,7 +16,7 @@ import { createDisposableDatabase } from "./disposable-database";
 export const SMOKE_ORIGIN = "https://shop.example.test";
 
 type DatabaseFixture = Awaited<ReturnType<typeof createDisposableDatabase>>;
-interface LegalApp {
+export interface LegalApp {
   url: string;
   database: DatabaseFixture["connection"];
   /** Inspect the bounded log tail without exposing it in test reports. */
@@ -58,6 +58,8 @@ export const test = base.extend<
       | "settings-fault"
       | "gallery"
       | "catalog"
+      | "cart-usd"
+      | "cart-mxn"
       | "facts"
       | "configured-facts"
       | "checkout"
@@ -96,9 +98,13 @@ export const test = base.extend<
       try {
         before = await sharedState();
         await fixture.migrateThrough();
-        const captureCheckout = appScenario === "checkout" || appScenario === "locales";
+        const captureCheckout = ["checkout", "locales", "cart-usd", "cart-mxn"].includes(
+          appScenario,
+        );
         const reviewedStore = appScenario === "configured-facts" && !legalSettingsUnavailable;
-        if (captureCheckout || reviewedStore) await fixture.configureCheckout("USD");
+        if (captureCheckout || reviewedStore) {
+          await fixture.configureCheckout(appScenario === "cart-mxn" ? "MXN" : "USD");
+        }
         await seedLegalDefaults(fixture.connection);
         if (reviewedStore) {
           await promisify(execFile)(

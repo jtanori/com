@@ -11,6 +11,9 @@ const mocks = vi.hoisted(() => ({
   login: vi.fn(),
   register: vi.fn(),
 }));
+vi.mock("@/providers/cart-provider", () => ({
+  useCart: () => ({ isUpdating: false, needsRefresh: false }),
+}));
 vi.mock("next-intl/server", () => ({ getTranslations: async () => (key: string) => key }));
 vi.mock("@/app/actions", () => ({ loginAction: mocks.login, registerAction: mocks.register }));
 vi.mock("@/app/actions/admin", () => ({ updateProductAction: vi.fn() }));

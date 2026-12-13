@@ -177,6 +177,11 @@ retry only refresh after a confirmed commit. In the `ImageDropzone` gallery,
 announce queued cleanup without inviting another removal. These are admin
 behaviors, not theme overrides.
 
+Show distinct cart states for checking, empty, refused, uncertain and ready.
+A recheck is not a second add. Keep an inactive line removable. For a booking,
+show the selected time, one held unit and a separate release or uncertainty
+notice; no unreserved purchase button.
+
 Admin-only components such as `CatalogImportWizard` (ISS-213) follow the same
 manifest, semantic-token, and catalog rules. Reuse the registered component
 instead of creating a second import flow. Its native file input is a dated

@@ -7,6 +7,32 @@ before each batch. Keep partial PRs as **Refs #275**, not **Closes #275**.
 
 ## Current handoff
 
+**Batch A · local scope from `4608a4f`.** #285 (cart synchronization)
+and #286 (retirement and booking eligibility) share one implementation. Both issues were open,
+unassigned and had no conflicting open PR at intake. No tracker changes.
+Keep #280's profile → sorted identity keys (creation/merge) → sorted cart rows
+→ existing booking holds → sorted variant shares → ordered inventory locks
+where applicable. A new slot has no cart or preexisting booking to lock.
+Keep checkout's in-transaction reservation checks. Payment retry, server-side
+order cleanup, API bootstrap/clear semantics and the theme slot contract are
+unchanged. `?placed=1` now requests the receipt instead of erasing it locally.
+See [the ownership boundary](../adr/ADR-008-cart-guest-checkout.md#session-receipts-and-concurrent-writes-285),
+[the locking protocol](../domains/catalog-inventory.md#cart-writes-before-reservation)
+and [booking rollback](../domains/booking.md#reservation-and-lifecycle).
+
+`npm run setup` and `npm run doctor` could not start/diagnose the Docker stack
+(no Docker or `.env.local`). Follow [sandbox instructions](../guides/SANDBOX-TOOLCHAINS.md):
+leave :5433 alone; use `initdb`/`pg_ctl` on a new loopback PostgreSQL 16 :55483,
+verify the owned directory and journal, migrate and seed, configure USD and
+MXN explicitly in disposable fixtures. Check local capture-only Mailpit
+:8026/SMTP :1026 and MinIO :9002; Playwright manages production Next :3000
+(`/api/health`), isolated fixture ports and :3100 packs. Verify with
+`cart-transports.test.ts`, `checkout-retirement.test.ts`, both
+`cart-sync-{usd,mxn}.spec.ts` suites without retries, catalog/design checks
+and `npm run verify`. No live provider requests or deliveries.
+
+### Baseline before Batch A
+
 **Request changes on `32e0a91`.** The [integrated review](GH-275-ACCEPTANCE-REVIEW.md#current-acceptance)
 covers `f7ae3b0` plus [#280](https://github.com/jtanori/com/pull/280) at `873d4fd`.
 The [standard verifier](../../reports/gh-275-recheck/32e0a91/GH-275-VERIFICATION.md#command-2)

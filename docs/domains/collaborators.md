@@ -35,9 +35,12 @@ retry cleanup, or `settings:manage` to refresh runtime configuration.
 
 `collaborator_profiles(display_name, bio, timezone, is_accepting_bookings)`;
 weekly windows in `collaborator_availability`; exceptions in `availability_exceptions`.
-Automatic and explicit slot assignment require an active user accepting bookings. A
+Automatic and explicit slot assignment require an active user accepting bookings.
+An available specialist does not make a retired variant bookable. The
 [provisional hold](booking.md#reservation-and-lifecycle) blocks overlapping sessions
-but does not establish payment or grant access to order totals.
+but does not establish payment or grant access to order totals. A cart rollback can
+release that exact unlinked hold, not the specialist's other appointments. Do not
+expose shopper cart receipts in the collaborator portal.
 
 ## Tests
 

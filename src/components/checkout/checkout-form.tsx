@@ -11,6 +11,8 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { LegalConsent } from "@/components/consent/legal-consent";
+import { CartFeedback } from "@/components/cart/cart-feedback";
+import { useCart } from "@/providers/cart-provider";
 import { Money } from "@/components/ui/money";
 
 export interface CheckoutFormLabels {
@@ -39,6 +41,8 @@ export interface CheckoutFormProps {
   subtotalInCents: number;
   currency: string;
   checkoutBlocked: boolean;
+  /** Fresh attempts only: retirement doesn't invalidate an existing order. */
+  inactiveSku?: string;
 }
 
 export function CheckoutForm({
@@ -49,9 +53,12 @@ export function CheckoutForm({
   subtotalInCents,
   currency,
   checkoutBlocked,
+  inactiveSku,
 }: CheckoutFormProps) {
   const t = useTranslations("Checkout");
+  const { isUpdating, needsRefresh } = useCart();
   const [result, submit, pending] = useActionState(action, null);
+  const retired = inactiveSku ?? (result?.fieldError === "variant" ? result.sku : undefined);
   const country = useRef<HTMLInputElement>(null);
   const review = useRef<HTMLAnchorElement>(null);
   const [invalid, setInvalid] = useState(false);
@@ -92,7 +99,8 @@ export function CheckoutForm({
 
   return (
     <Card padding="lg">
-      <form action={submit} aria-busy={pending}>
+      {needsRefresh && <CartFeedback />}
+      <form action={submit} aria-busy={pending || isUpdating}>
         <fieldset disabled={pending} aria-label={t("title")} className="min-w-0 space-y-6">
           <div className="space-y-4">
             <h2 className="border-b border-border-subtle pb-2 text-lg font-bold">
@@ -155,7 +163,7 @@ export function CheckoutForm({
               </Field>
             </div>
           </div>
-          {result?.fieldError === "variant" && (
+          {retired !== undefined && (
             <Alert
               tone="danger"
               live="assertive"
@@ -169,7 +177,7 @@ export function CheckoutForm({
                 </Link>
               }
             >
-              {t("variantInactive", { sku: result.sku })}
+              {t("variantInactive", { sku: retired })}
             </Alert>
           )}
           <LegalConsent
@@ -187,13 +195,19 @@ export function CheckoutForm({
               <div className="text-2xl font-extrabold text-fg-default">
                 <Money
                   as="data"
+                  data-testid="cart-subtotal"
                   amountInCents={subtotalInCents}
                   currency={currency}
                   locale={locale}
                 />
               </div>
             </div>
-            <Button type="submit" variant="primary" size="lg" disabled={checkoutBlocked}>
+            <Button
+              type="submit"
+              variant="primary"
+              size="lg"
+              disabled={checkoutBlocked || inactiveSku !== undefined || isUpdating || needsRefresh}
+            >
               {labels.placeOrder}
             </Button>
           </div>

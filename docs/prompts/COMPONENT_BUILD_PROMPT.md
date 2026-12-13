@@ -164,6 +164,10 @@ retry only refresh after a confirmed commit. In the `ImageDropzone` gallery,
 announce queued cleanup without inviting another removal. These are admin
 behaviors, not theme overrides.
 
+Reuse `CartFeedback` and `CartCheckoutButton` in the drawer and full cart.
+Compose `CartReceipt` with `CartLineControls` on the page; checkout uses it
+read-only. Never derive a cart line ID or unit price from a display label.
+
 Admin-only components such as `CatalogImportWizard` (ISS-213) follow the same
 manifest, semantic-token, and catalog rules. Reuse the registered component
 instead of creating a second import flow. Its native file input is a dated

@@ -1,6 +1,7 @@
 import type { bookings, orders } from "@/infrastructure/db/schema";
 import type { catalogService } from "@/modules/catalog/service";
 import type { orderService } from "@/modules/orders/service";
+import { toCartSnapshot } from "@/modules/cart/snapshot";
 import type { CartSummary } from "@/modules/cart/types";
 import type { DeliverableRecord } from "@/modules/deliverables/types";
 import type { OperationalAssignedOrder } from "@/modules/collaborators/service";
@@ -88,25 +89,7 @@ export function toCartResponse(cart: CartSummary) {
   return {
     cartId: cart.id,
     userId: cart.userId,
-    currency: cart.currency,
-    itemCount: cart.itemCount,
-    subtotalInCents: cart.subtotalInCents,
-    items: cart.items.map((item) => ({
-      id: item.id,
-      variantId: item.variantId,
-      productType: item.productType,
-      ...(item.bookingNumber ? { bookingNumber: item.bookingNumber } : {}),
-      quantity: item.quantity,
-      productTitle: item.productTitle,
-      variantName: item.variantName,
-      sku: item.sku,
-      unitPriceInCents: item.unitPriceInCents,
-      optionsDeltaInCents: item.optionsDeltaInCents,
-      totalPriceInCents: item.totalPriceInCents,
-      currency: item.currency,
-      availableStock: item.availableStock,
-      selectedOptions: item.selectedOptions,
-    })),
+    ...toCartSnapshot(cart),
   };
 }
 

@@ -94,7 +94,7 @@ export const iss156QueryInventory = [
     file: "src/app/api/v1/_lib/cart.ts",
     entrypoint: "resolveCartId",
     access: ["U", "G"],
-    tables: ["carts", "carts", "carts"],
+    tables: ["carts", "carts"],
   },
   {
     file: "src/app/api/v1/account/bookings/[bookingNumber]/cancel/route.ts",
@@ -290,6 +290,12 @@ export const iss156QueryInventory = [
   },
   {
     file: "src/modules/cart/service.ts",
+    entrypoint: "CartService.findGuestCartId",
+    access: ["G"],
+    tables: ["carts"],
+  },
+  {
+    file: "src/modules/cart/service.ts",
     entrypoint: "CartService.getOrCreateGuestCart",
     access: ["G"],
     tables: ["carts", "carts"],
@@ -314,7 +320,7 @@ export const iss156QueryInventory = [
   },
   {
     file: "src/modules/cart/service.ts",
-    entrypoint: "CartService.addItemForIdentity",
+    entrypoint: "CartService.addToCart",
     access: ["U", "G"],
     tables: ["carts", "carts"],
   },

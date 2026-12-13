@@ -35,7 +35,7 @@ const cartHeader = {
   in: "header",
   required: false,
   description:
-    "Cart UUID returned by any cart response. Required for cross-origin clients that cannot use cookies.",
+    "Authenticated users always use their own cart. Anonymous clients can send this guest cart UUID in preference to a guest cookie. Keep it private; do not send a session ID.",
   schema: { type: "string", format: "uuid" },
 };
 
@@ -113,15 +113,24 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
       "/api/v1/cart": {
         get: {
           tags: ["Cart"],
-          summary: "Read the current cart",
-          security: cookieOrBearerSecurity,
+          summary: "Read or create the current cart",
+          description:
+            "Establish possession before an anonymous add. Re-read after any uncertain change before deciding whether to repeat it.",
+          security: [...cookieOrBearerSecurity, {}],
           parameters: [cartHeader],
-          responses: { 200: jsonResponse("CartEnvelope") },
+          responses: {
+            200: jsonResponse("CartEnvelope"),
+            ...errorResponses(
+              ["400", "invalid_cart_id"],
+              ["404", "cart_not_found"],
+              ["409", "currency_unconfigured or currency_mismatch; no partial totals"],
+            ),
+          },
         },
         post: {
           tags: ["Cart"],
           summary: "Add an item",
-          security: cookieOrBearerSecurity,
+          security: [...cookieOrBearerSecurity, {}],
           parameters: [cartHeader],
           requestBody: { required: true, content: jsonSchema("AddCartItem") },
           responses: {
@@ -129,30 +138,46 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             ...errorResponses(
               ["400", "Validation error"],
               ["401", "Authentication required for booking reservations"],
-              ["409", "Insufficient stock"],
+              ["404", "Cart, active variant or owned reservation not found"],
+              [
+                "409",
+                "insufficient_stock, currency_mismatch, currency_unconfigured, booking_conflict or booking_cart_add_failed (only error.details.holdReleased=true confirms release)",
+              ],
+              ["500", "Unconfirmed outcome; re-read this cart and any reservation before retrying"],
             ),
           },
         },
         patch: {
           tags: ["Cart"],
           summary: "Update an item quantity",
-          security: cookieOrBearerSecurity,
+          security: [...cookieOrBearerSecurity, {}],
           parameters: [cartHeader],
           requestBody: { required: true, content: jsonSchema("UpdateCartItem") },
           responses: {
             200: jsonResponse("CartEnvelope"),
-            ...errorResponses(["404", "Cart item not found"]),
+            ...errorResponses(
+              ["400", "Validation error or invalid_cart_id"],
+              ["404", "Cart or exact line UUID not found"],
+              [
+                "409",
+                "currency_mismatch, currency_unconfigured, insufficient_stock, booking_conflict or variant_inactive (error.details.variantId)",
+              ],
+            ),
           },
         },
         delete: {
           tags: ["Cart"],
           summary: "Remove an item or clear the cart",
-          security: cookieOrBearerSecurity,
+          security: [...cookieOrBearerSecurity, {}],
           parameters: [cartHeader],
           requestBody: { required: false, content: jsonSchema("RemoveCartItem") },
           responses: {
             200: jsonResponse("CartEnvelope"),
-            ...errorResponses(["404", "Cart item not found"]),
+            ...errorResponses(
+              ["400", "Validation error or invalid_cart_id"],
+              ["404", "Cart or exact line UUID not found"],
+              ["409", "currency_unconfigured or currency_mismatch on line removal"],
+            ),
           },
         },
       },
@@ -182,16 +207,26 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             },
             { name: "collaboratorId", in: "query", schema: { type: "string", format: "uuid" } },
           ],
-          responses: { 200: jsonResponse("SlotList") },
+          responses: {
+            200: jsonResponse("SlotList"),
+            ...errorResponses(["404", "Booking configuration absent or variant retired"]),
+          },
         },
       },
       "/api/v1/booking/reserve": {
         post: {
           tags: ["Booking"],
           summary: "Reserve a 15-minute pending slot hold",
-          security: bearerSecurity,
+          security: cookieOrBearerSecurity,
           requestBody: { required: true, content: jsonSchema("ReserveSlot") },
-          responses: { 201: jsonResponse("BookingEnvelope"), ...authResponses },
+          responses: {
+            201: jsonResponse("BookingEnvelope"),
+            ...errorResponses(
+              ["401", "Authentication required"],
+              ["404", "Booking variant or collaborator unavailable"],
+              ["409", "booking_conflict, currency_mismatch or currency_unconfigured"],
+            ),
+          },
         },
       },
       "/api/v1/checkout": {
@@ -1525,10 +1560,31 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
         },
         CartItem: {
           type: "object",
+          required: [
+            "id",
+            "variantId",
+            "productType",
+            "isActive",
+            "quantity",
+            "productTitle",
+            "variantName",
+            "sku",
+            "unitPriceInCents",
+            "optionsDeltaInCents",
+            "totalPriceInCents",
+            "currency",
+            "availableStock",
+            "selectedOptions",
+          ],
           properties: {
             id: { type: "string", format: "uuid" },
             variantId: { type: "string", format: "uuid" },
             productType: { type: "string", enum: ["physical", "digital", "booking", "service"] },
+            isActive: {
+              type: "boolean",
+              description:
+                "Retired lines remain removable by id. Do not offer a new purchase or increase.",
+            },
             bookingNumber: {
               type: "string",
               description: "Present for a linked booking cart line.",
@@ -1539,15 +1595,33 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             sku: { type: "string" },
             unitPriceInCents: { type: "integer" },
             optionsDeltaInCents: { type: "integer" },
-            totalPriceInCents: { type: "integer" },
+            totalPriceInCents: {
+              type: "integer",
+              description: "(unitPriceInCents + optionsDeltaInCents) × quantity",
+            },
             currency: { type: "string" },
             availableStock: { type: "integer" },
-            selectedOptions: { type: "array", items: { type: "object" } },
+            selectedOptions: {
+              type: "array",
+              items: {
+                type: "object",
+                required: ["optionId", "optionName", "valueType", "priceDeltaInCents"],
+                properties: {
+                  optionId: { type: "string", format: "uuid" },
+                  optionName: { type: "string" },
+                  valueType: { type: "string", enum: ["select", "checkbox", "text"] },
+                  valueId: { type: "string", format: "uuid" },
+                  valueLabel: { type: "string" },
+                  text: { type: "string" },
+                  priceDeltaInCents: { type: "integer" },
+                },
+              },
+            },
           },
         },
         Cart: {
           type: "object",
-          required: ["cartId", "itemCount", "subtotalInCents", "items"],
+          required: ["cartId", "currency", "itemCount", "subtotalInCents", "items"],
           properties: {
             cartId: { type: "string", format: "uuid" },
             userId: { type: ["string", "null"], format: "uuid" },

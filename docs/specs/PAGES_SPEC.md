@@ -41,7 +41,7 @@ Every public and customer-facing route is wrapped in the localized root shell:
 | `NextIntlClientProvider`              | `next-intl`                                           | Supplies bilingual translations (`en`, `es-MX`)                                                                                                                                                                |
 | Generated theme CSS + `ThemeProvider` | `src/app/layout.tsx`, `src/themes/theme-provider.tsx` | Root layout loads the checked-in preset CSS; the locale layout server-renders allowlisted `data-theme`, `data-mode`, and `data-density`. Activated pack presets override cookie and client selection; screens alone do not. |
 | `CookieConsentProvider`               | `src/components/consent/*`                            | Manages GDPR/Privacy consent state (`commerce_cookie_consent`)                                                                                                                                                 |
-| `CartProvider`                        | `src/providers/cart-provider.tsx`                     | Manages display-only drawer state; persisted lines require an explicit currency and legacy unconfirmed storage is discarded                                                                                    |
+| `CartProvider`                        | `src/providers/cart-provider.tsx`                     | Checks the current server receipt on open, mutations and invalidation. No browser cart restore.                            |
 | `PromoBar` (Slot)                     | `src/components/layout/promo-bar.tsx`                 | Receives nullable store currency and its shipping policy; hides the threshold when either is unavailable                                                                                                       |
 | `Header` (Slot)                       | `src/components/layout/header.tsx`                    | `[BrandLogo] <-> [Nav Menu] <-> [Search, Locale, Cart, AccountPopover]`                                                                                                                                        |
 | `CartDrawer`                          | `src/components/cart/CartDrawer.tsx`                  | Slide-over cart with free-shipping progress bar & checkout trigger                                                                                                                                             |
@@ -102,8 +102,9 @@ Every public and customer-facing route is wrapped in the localized root shell:
   policy. For an enabled, confirmed offer, show the threshold with `Money`,
   including equality. No minimum if standard shipping or the threshold is zero.
   The root passes the validated pair from the store profile, not untagged cents
-  or a locale default. `/status` skips the profile read. The drawer still uses
-  client state for progress; this is not proof of shipping eligibility (#285, #287).
+  or a locale default. `/status` skips the profile read. Drawer progress uses
+  the last checked subtotal and corresponding policy, not a pending quantity.
+  Checkout revalidates them; this is not a guarantee of a shipping rate.
 
 ### 3.2 Filterable Catalog Page (`/[locale]/catalog`)
 
@@ -194,7 +195,7 @@ Every public and customer-facing route is wrapped in the localized root shell:
   before streaming `ProductPageContent` inside Suspense. That component runs the relational
   read, reads the CSP nonce for JSON-LD, and composes the slots and `CommerceScreen`. The client controller
   delegates to `PdpMediaGallery`, `PdpBuyBox`, `PdpDetails`, and `PdpBooking`.
-- **i18n Namespaces:** `pdp`, `Catalog`, `Booking`
+- **i18n Namespaces:** `pdp`, `Catalog`, `BookingPicker`, `Cart`
 - **Availability:** The default buy box shows inactive choices disabled and unpressed.
   An inactive or removed selection has no submitted variant ID, quantity/customization
   inputs or booking controls. The disabled add action and a localized status point to
@@ -212,7 +213,11 @@ Every public and customer-facing route is wrapped in the localized root shell:
   out the stock badge. Overrides own their layout. Booking products render
   `<StoreSlot name="BookingSlotPicker">` with `{ variantId, durationMinutes }` per active
   choice. Only the selected picker mounts; switching choices resets any slot selection.
-  The fallback formats the selected variant's explicit currency, never a locale default.
+  The buy box formats the selected variant's explicit currency, never a locale default.
+  Use one reserve-and-add action, not an ordinary unreserved add. The fallback
+  waits for a slot, available stock and required option references, then attaches
+  the returned number as quantity one. Announce sign-in, refusal, confirmed release
+  and uncertain outcome separately. Never retry a booking automatically.
 - **Component inventory:** The generated `docs/specs/COMPONENT-CATALOG.md` records shared component
   layer, ownership, and token consumption. For example, `ProductDetailClient`'s root `gap-12` maps to
   the `space-12` token; this is styling metadata, not a page-specific layout override.
@@ -221,7 +226,7 @@ Every public and customer-facing route is wrapped in the localized root shell:
   price (display-only; the cart charges `priceInCents`). Public `products.attributes` render as a
   spec list under the `pdp.specTitle` heading when non-empty.
 - **Purchase-time customizations (ISS-115):** When the product has `product_options`, the PDP
-  renders an input per option between the quantity stepper and Add to Cart — `select` (dropdown
+  renders an input per option before the add or booking control — `select` (dropdown
   with `(+amount)` delta chips), `text` (free text, max 200 chars), `checkbox` (single-value
   add-on). Required options show a `pdp.requiredOptionHint` and gate the submit button until
   satisfied. Only option-id references / free text are sent to `addToCartAction`; labels and
@@ -229,8 +234,32 @@ Every public and customer-facing route is wrapped in the localized root shell:
 
 ### 3.3b Cart (`/[locale]/cart`)
 
-- **Files:** `src/app/[locale]/cart/page.tsx`, `src/components/cart/cart-empty-state.tsx`
+- **Files:** `src/app/[locale]/cart/page.tsx`, `src/components/cart/`,
+  `src/providers/cart-provider.tsx`, `src/app/guest-cart.ts`.
 - **i18n Namespace:** `Cart`
+- **Identity:** use the HTTP-only guest cookie even when signed in, not an API cart ID.
+  Establish it before a first add. Reading or reopening a basket does not create one.
+  See [ADR-008](../adr/ADR-008-cart-guest-checkout.md#session-receipts-and-concurrent-writes-285).
+- **Receipt:** `CartProvider` does not hydrate a basket from storage. Delete v1/v2 entries;
+  keep only the in-memory server projection. Add, update and remove return priced receipts.
+  Use line UUIDs for edits; never guess by variant. Count all customizations against stock.
+  Render resolved labels/text, signed per-unit deltas, quantities, extended line totals
+  and the server subtotal in its own currency. `CartReceipt` is editable on the cart
+  and read-only at checkout; don't quote new shipping for a reusable order there.
+- **Reconciliation:** re-read on open, initial load with a cookie, after every attempted
+  mutation, and on focus, reconnect, page restoration or another tab's invalidation.
+  Don't apply late mutation replies or superseded reads. Keep controls disabled while
+  updating. Suppress drawer progress during updates. A rejected increase must not
+  unlock shipping. Use `CartFeedback` with an assertive `Alert`, including in empty
+  states, and distinguish refusal from an unknown outcome. If the read itself fails,
+  offer a recheck instead of editing stale lines. A recheck never resubmits a write.
+  The built-in PDP and checkout also show the recheck action and disable submission
+  while the cart is unavailable. Refresh the checkout receipt without clearing the
+  mounted contact and address fields.
+- **Recovery:** keep separate booking lines fixed at one. Offer explicit removal of
+  retired variants in the drawer and on the page. A saved order may still be payable;
+  only the server decides whether an existing attempt can be reused.
+
 - **Required Empty State (state 3 — empty cart):** When the cart has no lines the `empty` region
   replaces both `lines` and `summary`: no subtotal, no checkout CTA. It renders `CartEmptyState`
   (`Cart.empty` + `Cart.emptyHint`) with "Continue Shopping" and "Browse the catalog"
@@ -241,10 +270,9 @@ Every public and customer-facing route is wrapped in the localized root shell:
 - **Currency and recovery:** the cart service validates populated carts against the locked store
   currency; an empty cart has `currency: null` when the profile is unconfigured. Checkout redirect
   query errors are notices only when a fresh cart read succeeds. Only a current currency validation
-  failure replaces the lines with recovery UI. Clearing an incompatible cart clears the server rows,
-  resets drawer/session storage only after success, and navigates back to the clean localized cart URL.
-  Drawer storage is versioned and entries without an explicit supported currency are discarded, never
-  relabelled from the current profile.
+  failure offers a destructive recovery action. On confirmed clear, reconcile remaining lines
+  and return to the clean localized cart URL. A currency mismatch is never a partial total,
+  a conversion or permission to relabel a line.
 
 ### 3.4 Checkout & Order Confirmation (`/[locale]/checkout` & `/[locale]/orders/[orderNumber]`)
 
@@ -258,7 +286,9 @@ Every public and customer-facing route is wrapped in the localized root shell:
     `{ fieldError: "country" }` before payment navigation. Keep editable values only in
     the mounted form, never in the error, URL or logs. Consent is still mandatory.
     See [checkout countries](../guides/HEADLESS-API.md#checkout).
-  - A variant can retire after this page loads. On `{ fieldError: "variant", sku }`,
+  - For a new order, a known retired line blocks submission and offers a localized
+    link to review the cart. A reusable order keeps its saved terms. A variant can
+    also retire after the page loads. On `{ fieldError: "variant", sku }`,
     `CheckoutForm` announces the SKU and removal instructions in an assertive
     `Alert` and focuses the localized cart link. Keep the current form values in
     memory. Never discard the basket, replace a line or show a payment error.
@@ -291,8 +321,8 @@ Every public and customer-facing route is wrapped in the localized root shell:
   routes to the order page _without_ `placed=1` — an order that could not be sent for payment is
   never presented as placed.
 - **Open cleanup risk (#275 R-03, TBD):** `?placed=1` mounts `ClearCartOnMount`
-  on an authorized confirmation page, including revisits. This clears the local
-  drawer, not the database. It is not proof that the current cart was purchased.
+  on an authorized confirmation page, including revisits. It closes the drawer
+  and re-reads server lines; the query is not proof that this basket was purchased.
   After session persistence the server removes only unchanged snapshot lines.
   A changed quantity stays in full, not just the increment. Keep the existing
   ownership and order-proof checks. See [retry semantics](../domains/payments.md#retry-semantics).

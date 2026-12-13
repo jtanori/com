@@ -6,6 +6,12 @@ export type CartErrorMessageKey =
   | "insufficientStock"
   | "itemUnavailable"
   | "bookingUnavailable"
+  | "outcomeUnknown"
+  | "syncFailed"
+  | "variantInactive"
+  | "bookingReleased"
+  | "bookingReleaseUnknown"
+  | "bookingSignIn"
   | "cartMutationFailed"
   | "addToCartFailed";
 
@@ -41,6 +47,19 @@ export function cartErrorMessageKey(
       return "itemUnavailable";
     case "booking_conflict":
       return "bookingUnavailable";
+    case "cart_outcome_unknown":
+      return "outcomeUnknown";
+    case "cart_sync_failed":
+      return "syncFailed";
+    case "variant_inactive":
+      return "variantInactive";
+    case "booking_hold_released":
+      return "bookingReleased";
+    case "booking_cart_add_failed":
+      return "bookingReleaseUnknown";
+    case "forbidden":
+      return "bookingSignIn";
+    case "validation_error":
     case "cart_mutation_failed":
       return "cartMutationFailed";
     default:

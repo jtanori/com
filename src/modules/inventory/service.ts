@@ -36,15 +36,20 @@ export class InventoryService {
   }
 
   /** Lock the complete write set before applying a purchase or an import.
+   * Cart checks can share the rows with other readers; they never reserve.
    * ORDER BY, not the order of the IN list, controls row lock acquisition. */
-  async lockStockRows(variantIds: string[], tx: DrizzleTx) {
+  async lockStockRows(
+    variantIds: string[],
+    tx: DrizzleTx,
+    strength: "update" | "share" = "update",
+  ) {
     if (!variantIds.length) return [];
     return tx
       .select()
       .from(inventoryLevels)
       .where(inArray(inventoryLevels.variantId, variantIds))
       .orderBy(inventoryLevels.variantId)
-      .for("update");
+      .for(strength);
   }
 
   /**

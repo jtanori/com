@@ -105,11 +105,20 @@ not a payment failure. Do not send addresses through redirect parameters or logs
 
 [Inactive variants](../domains/payments.md#retired-variants-before-a-new-hold-275-high-06)
 stop **new checkout stock** reservations before calling Stripe or Conekta.
-This does not guard an earlier [booking slot hold](../domains/booking.md#reservation-and-lifecycle). The
-storefront offers a localized return to the cart. API `409 variant_inactive`
+A [booking slot hold](../domains/booking.md#reservation-and-lifecycle) has
+independent activity checks at reservation and cart attachment. A verified
+attachment rollback is not a provider failure. A lost response requires a
+cart and booking read, not a new slot request. The storefront offers a localized return to the cart. API `409 variant_inactive`
 identifies the affected variant, not a pending payment. Do not route the
 shopper to a provider or issue another session to recover. Existing holds
 may still settle or release after retirement, in variant UUID order.
+
+Use the [web cart reader](../../src/app/guest-cart.ts) for server rendering
+and the projected `readCartAction` for client reconciliation. Neither creates
+a cart or selects an account cart on login. For API clients, use the
+[v1 cart contract](../guides/HEADLESS-API.md#cart-x-cart-id-never-a-required-cookie)
+instead: authenticated user first, otherwise a guest cart header before the
+guest cookie. Never forward the web cookie value as the header.
 
 ## Headless API Transport (ADR-031)
 

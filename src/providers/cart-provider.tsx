@@ -1,61 +1,39 @@
 "use client";
 
-import React, { createContext, useContext, useState, useCallback, useEffect } from "react";
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useCallback,
+  useEffect,
+  useRef,
+  useTransition,
+} from "react";
 import { useRouter } from "next/navigation";
 import {
   addToCartAction,
+  prepareCartSessionAction,
+  readCartAction,
   updateCartItemAction,
   removeCartItemAction,
 } from "@/app/actions/commerce";
 import type { ShippingPolicy } from "@/modules/store-currency/types";
-import { stableSelectionsKey } from "@/modules/catalog/customizations";
 import type { SelectedOptionsInput } from "@/modules/catalog/types";
-import { parseStoredCartItems } from "./cart-storage";
-
-/** Cosmetic per-line customization summaries for the drawer (ISS-115). */
-export interface CartItemOptionSummary {
-  name: string;
-  label: string;
-  priceDeltaInCents: number;
-}
-
-export interface CartItem {
-  id: string;
-  variantId: string;
-  title: string;
-  variantName: string;
-  sku: string;
-  unitPriceInCents: number;
-  quantity: number;
-  /** Currency is display-only here; the server resolves and validates the actual variant. */
-  currency: string;
-  /** Option-id -> reference selections sent to the server action (ISS-115). */
-  selectedOptions?: SelectedOptionsInput;
-  /** Display-only summaries resolved on the PDP from server definitions. */
-  optionSummaries?: CartItemOptionSummary[];
-  /** Sum of per-unit deltas behind optionSummaries (display-only). */
-  optionsDeltaInCents?: number;
-  /** Present for a booking line; these lines remain distinct and quantity one. */
-  bookingNumber?: string;
-}
+import type { CartLine, CartSnapshot } from "@/modules/cart/snapshot";
+import { cartInvalidations, discardStoredCart } from "./cart-storage";
 
 export interface AddCartItemInput {
   variantId: string;
-  title: string;
-  variantName: string;
-  sku: string;
-  unitPriceInCents: number;
   quantity: number;
-  currency: string;
   selectedOptions?: SelectedOptionsInput;
-  optionSummaries?: CartItemOptionSummary[];
-  optionsDeltaInCents?: number;
-  /** Present only when the add is tied to a server-created booking hold. */
   bookingNumber?: string;
 }
 
+type MutationResult =
+  { ok: true; cart: CartSnapshot } | { ok: false; code: string; holdReleased?: boolean };
+
 interface CartContextType {
-  items: CartItem[];
+  items: CartLine[];
   itemCount: number;
   subtotalInCents: number;
   currency: string | null;
@@ -63,289 +41,209 @@ interface CartContextType {
   shippingPolicy: ShippingPolicy | null;
   cartErrorCode: string | null;
   clearCartError: () => void;
+  needsRefresh: boolean;
+  refreshCart: () => Promise<void>;
   isCartDrawerOpen: boolean;
   isUpdating: boolean;
   drawerReturnFocusRef: React.MutableRefObject<HTMLElement | null>;
   openCartDrawer: () => void;
   closeCartDrawer: () => void;
-  addItem: (input: AddCartItemInput) => Promise<boolean>;
+  addItem: (input: AddCartItemInput) => Promise<MutationResult>;
   updateItem: (cartItemId: string, quantity: number) => Promise<void>;
   removeItem: (cartItemId: string) => Promise<void>;
   clearCart: () => void;
 }
 
 const CartContext = createContext<CartContextType | undefined>(undefined);
-// v1 entries predate explicit currency and are deliberately discarded instead
-// of being relabelled from the current store profile.
-const STORAGE_KEY = "commerce_drawer_cart_v2";
 
 export function CartProvider({
   children,
   storeCurrency,
   shippingPolicy,
+  hasSession,
+  statusRoute,
 }: {
   children: React.ReactNode;
   storeCurrency: string | null;
   shippingPolicy: ShippingPolicy | null;
+  hasSession: boolean;
+  statusRoute: boolean;
 }) {
   const router = useRouter();
+  const [refreshingPage, startRefresh] = useTransition();
+  const refreshPage = useCallback(() => startRefresh(() => router.refresh()), [router]);
   const [isCartDrawerOpen, setIsCartDrawerOpen] = useState(false);
-  const [isUpdating, setIsUpdating] = useState(false);
-  const [items, setItems] = useState<CartItem[]>([]);
-  const [cartErrorCode, setCartErrorCode] = useState<string | null>(null);
-  const drawerReturnFocusRef = React.useRef<HTMLElement | null>(null);
+  const [cart, setCart] = useState<
+    (CartSnapshot & { shippingPolicy: ShippingPolicy | null }) | null
+  >(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
+  const [reading, setReading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const readNumber = useRef(0);
+  const invalidateReads = useCallback(() => ++readNumber.current, []);
+  const writing = useRef(false);
+  const invalidations = useRef<ReturnType<typeof cartInvalidations>>(null);
+  const drawerReturnFocusRef = useRef<HTMLElement | null>(null);
 
   const captureDrawerReturnFocus = useCallback(() => {
-    if (typeof document === "undefined") return;
-    const activeElement = document.activeElement;
-    if (activeElement instanceof HTMLElement && activeElement !== document.body) {
-      drawerReturnFocusRef.current = activeElement;
-    }
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== document.body)
+      drawerReturnFocusRef.current = active;
   }, []);
+
+  // Only a fresh read can settle the display. A mutation receipt is accurate
+  // at its own commit, but another tab may already have removed that line.
+  const reconcile = useCallback(async () => {
+    if (statusRoute) return;
+    const number = invalidateReads();
+    setReading(true);
+    const result = await readCartAction().catch(() => ({
+      ok: false as const,
+      code: "cart_sync_failed",
+    }));
+    if (number !== readNumber.current) return;
+    if (result.ok) {
+      setCart(result.cart);
+      setReadError(null);
+    } else {
+      // Keep the last receipt, but never offer checkout or shipping from it.
+      setReadError(result.code);
+    }
+    setReading(false);
+  }, [invalidateReads, statusRoute]);
+
+  const refreshCart = useCallback(async () => {
+    await reconcile();
+    // Refresh the server-rendered receipt as well; don't reset unrelated forms.
+    if (/\/(cart|checkout)\/?$/.test(window.location.pathname)) refreshPage();
+  }, [reconcile, refreshPage]);
 
   useEffect(() => {
-    try {
-      const saved = sessionStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const restored = parseStoredCartItems(saved);
-        setItems(restored);
-        if (restored.length === 0) {
-          sessionStorage.removeItem(STORAGE_KEY);
-        } else {
-          sessionStorage.setItem(STORAGE_KEY, JSON.stringify(restored));
-        }
-      }
-    } catch {
-      // Ignore storage errors
-    }
-  }, []);
-
-  const persistItems = (next: CartItem[]) => {
-    setItems(next);
-    try {
-      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // Ignore storage errors
-    }
-  };
+    discardStoredCart();
+    if (statusRoute) return;
+    if (hasSession) void reconcile();
+    const changed = () => void refreshCart();
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) changed();
+    };
+    const channel = cartInvalidations(changed);
+    invalidations.current = channel;
+    window.addEventListener("pageshow", restored);
+    window.addEventListener("focus", changed);
+    window.addEventListener("online", changed);
+    return () => {
+      invalidateReads();
+      channel?.close();
+      invalidations.current = null;
+      window.removeEventListener("pageshow", restored);
+      window.removeEventListener("focus", changed);
+      window.removeEventListener("online", changed);
+    };
+  }, [hasSession, statusRoute, reconcile, refreshCart, invalidateReads]);
 
   const openCartDrawer = useCallback(() => {
     captureDrawerReturnFocus();
     setIsCartDrawerOpen(true);
-  }, [captureDrawerReturnFocus]);
+    void refreshCart();
+  }, [captureDrawerReturnFocus, refreshCart]);
   const closeCartDrawer = useCallback(() => setIsCartDrawerOpen(false), []);
+
+  const mutate = async (write: () => Promise<MutationResult>): Promise<MutationResult> => {
+    // React may not have committed disabled controls before a second click.
+    if (writing.current) return { ok: false, code: "cart_busy" };
+    if (readError) {
+      // No blind retry while a previous outcome is still unreconciled.
+      await refreshCart();
+      return { ok: false, code: "cart_sync_failed" };
+    }
+    writing.current = true;
+    setSaving(true);
+    invalidateReads();
+    try {
+      const result: MutationResult = await write().catch(() => ({
+        ok: false,
+        code: "cart_outcome_unknown",
+      }));
+      setNotice(
+        result.ok
+          ? null
+          : result.code === "booking_cart_add_failed" && result.holdReleased
+            ? "booking_hold_released"
+            : result.code,
+      );
+      invalidations.current?.notify();
+      await reconcile();
+      refreshPage();
+      return result;
+    } finally {
+      writing.current = false;
+      setSaving(false);
+    }
+  };
 
   const addItem = async (input: AddCartItemInput) => {
     captureDrawerReturnFocus();
-    setIsUpdating(true);
-    try {
-      const formData = new FormData();
-      formData.append("variantId", input.variantId);
-      formData.append("quantity", input.quantity.toString());
-      formData.append("selectedOptions", JSON.stringify(input.selectedOptions ?? {}));
-      if (input.bookingNumber) formData.append("bookingNumber", input.bookingNumber);
-      const actionResult = await addToCartAction(formData);
-      if (!actionResult.ok) {
-        setCartErrorCode(actionResult.code);
-        setIsCartDrawerOpen(true);
-        router.refresh();
-        return false;
+    const result = await mutate(async () => {
+      if (!hasSession) {
+        // Serialize *only* first cookie installation across cold tabs. The
+        // browser retains it even if the later successful add reply is lost.
+        if (navigator.locks)
+          await navigator.locks.request("commerce_guest_session", () => prepareCartSessionAction());
+        else await prepareCartSessionAction();
       }
-      if (
-        !storeCurrency ||
-        input.currency !== storeCurrency ||
-        actionResult.currency !== input.currency
-      ) {
-        // A stale server-rendered product must not be locally relabeled after a
-        // profile change. Compare the server-saved cart currency as well as the
-        // render snapshot before writing any display-only line to storage.
-        setCartErrorCode("currency_mismatch");
-        setIsCartDrawerOpen(true);
-        router.refresh();
-        // The server accepted and priced the line against its current profile;
-        // only the stale display copy is rejected. Report the persisted add as
-        // successful so callers do not release a related booking reservation.
-        return true;
-      }
-      setCartErrorCode(null);
-
-      // Ordinary drawer lines merge on variant + identical customization
-      // selections. A booking line represents one specific held slot and must
-      // remain distinct from every other line, even for the same variant.
-      const inputKey = stableSelectionsKey(input.selectedOptions ?? {});
-      const existingIndex = input.bookingNumber
-        ? -1
-        : items.findIndex(
-            (i) =>
-              !i.bookingNumber &&
-              i.variantId === input.variantId &&
-              stableSelectionsKey(i.selectedOptions ?? {}) === inputKey,
-          );
-      if (existingIndex > -1) {
-        const next = [...items];
-        const current = next[existingIndex];
-        if (current) {
-          next[existingIndex] = {
-            ...current,
-            id: actionResult.cartItemId ?? current.id,
-            quantity: current.quantity + input.quantity,
-          };
-          persistItems(next);
-        }
-      } else {
-        persistItems([
-          ...items,
-          {
-            // Booking actions return the persisted UUID so drawer removal and
-            // recovery target the linked cart row. Ordinary display-only lines
-            // keep a deterministic composite id for customization merging.
-            id:
-              actionResult.cartItemId ??
-              (input.bookingNumber
-                ? `booking:${input.bookingNumber}`
-                : `${input.variantId}::${inputKey}`),
-            variantId: input.variantId,
-            title: input.title,
-            variantName: input.variantName,
-            sku: input.sku,
-            unitPriceInCents: input.unitPriceInCents,
-            quantity: input.quantity,
-            currency: input.currency,
-            selectedOptions: input.selectedOptions ?? {},
-            optionSummaries: input.optionSummaries ?? [],
-            optionsDeltaInCents: input.optionsDeltaInCents ?? 0,
-            ...(input.bookingNumber ? { bookingNumber: input.bookingNumber } : {}),
-          },
-        ]);
-      }
-
-      setIsCartDrawerOpen(true);
-      router.refresh();
-      return true;
-    } finally {
-      setIsUpdating(false);
-    }
+      const data = new FormData();
+      data.set("variantId", input.variantId);
+      data.set("quantity", String(input.quantity));
+      data.set("selectedOptions", JSON.stringify(input.selectedOptions ?? {}));
+      if (input.bookingNumber) data.set("bookingNumber", input.bookingNumber);
+      return addToCartAction(data);
+    });
+    setIsCartDrawerOpen(true);
+    return result;
   };
 
-  const updateItem = async (cartItemId: string, quantity: number) => {
-    const line = items.find((item) => item.id === cartItemId);
-    if (line?.bookingNumber && quantity !== 1 && quantity > 0) return;
-    if (quantity <= 0) {
-      await removeItem(cartItemId);
-      return;
-    }
-    if (!line || isUpdating) return;
-
-    setIsUpdating(true);
-    const previous = items;
-    try {
-      const next = items.map((item) => (item.id === cartItemId ? { ...item, quantity } : item));
-      persistItems(next);
-
-      const formData = new FormData();
-      formData.append("itemId", cartItemId);
-      formData.append("variantId", line.variantId);
-      formData.append("selectedOptions", JSON.stringify(line.selectedOptions ?? {}));
-      if (line.bookingNumber) formData.append("bookingNumber", line.bookingNumber);
-      formData.append("quantity", quantity.toString());
-
-      const result = await updateCartItemAction(formData);
-      if (!result.ok) {
-        persistItems(previous);
-        setCartErrorCode(result.code);
-      } else {
-        setCartErrorCode(null);
-      }
-      router.refresh();
-    } catch {
-      persistItems(previous);
-      setCartErrorCode("cart_mutation_failed");
-      router.refresh();
-    } finally {
-      setIsUpdating(false);
-    }
+  const updateItem = async (id: string, quantity: number) => {
+    const data = new FormData();
+    data.set("itemId", id);
+    data.set("quantity", String(quantity));
+    await mutate(() => (quantity === 0 ? removeCartItemAction(data) : updateCartItemAction(data)));
   };
 
-  const removeItem = async (cartItemId: string) => {
-    const line = items.find((item) => item.id === cartItemId);
-    if (!line || isUpdating) return;
-
-    setIsUpdating(true);
-    const previous = items;
-    try {
-      const next = items.filter((item) => item.id !== cartItemId);
-      persistItems(next);
-
-      const formData = new FormData();
-      formData.append("itemId", cartItemId);
-      formData.append("variantId", line.variantId);
-      formData.append("selectedOptions", JSON.stringify(line.selectedOptions ?? {}));
-      if (line.bookingNumber) formData.append("bookingNumber", line.bookingNumber);
-
-      const result = await removeCartItemAction(formData);
-      if (!result.ok) {
-        persistItems(previous);
-        setCartErrorCode(result.code);
-      } else {
-        setCartErrorCode(null);
-      }
-      router.refresh();
-    } catch {
-      persistItems(previous);
-      setCartErrorCode("cart_mutation_failed");
-      router.refresh();
-    } finally {
-      setIsUpdating(false);
-    }
-  };
-
+  // The server already cleared or consumed its lines. Never erase later
+  // purchases from the display based on a confirmation URL or local cache.
   const clearCart = useCallback(() => {
-    setItems([]);
-    setCartErrorCode(null);
+    setNotice(null);
     setIsCartDrawerOpen(false);
-    try {
-      sessionStorage.removeItem(STORAGE_KEY);
-    } catch {
-      // Ignore storage errors
-    }
-  }, []);
-  const clearCartError = useCallback(() => setCartErrorCode(null), []);
-
-  const itemCount = items.reduce((sum, item) => sum + item.quantity, 0);
-  const currencies = new Set(items.map((item) => item.currency).filter(Boolean));
+    invalidations.current?.notify();
+    void reconcile();
+  }, [reconcile]);
+  // A still-mounted layout can predate a store policy or session change.
+  // Never pair one response's amounts with another response's currency.
   const currencyMismatch =
-    items.length > 0 &&
-    (!storeCurrency ||
-      items.some((item) => !item.currency || item.currency !== storeCurrency) ||
-      currencies.size !== 1);
-  const currency = storeCurrency;
-  const subtotalInCents = currencyMismatch
-    ? 0
-    : items.reduce(
-        (sum, item) =>
-          sum + (item.unitPriceInCents + (item.optionsDeltaInCents ?? 0)) * item.quantity,
-        0,
-      );
-
+    readError === "currency_mismatch" ||
+    Boolean(cart && cart.items.some((item) => item.currency !== cart.currency));
   return (
     <CartContext.Provider
       value={{
-        items,
-        itemCount,
-        subtotalInCents,
-        currency,
+        items: cart?.items ?? [],
+        itemCount: cart?.itemCount ?? 0,
+        subtotalInCents: cart?.subtotalInCents ?? 0,
+        currency: cart ? cart.currency : storeCurrency,
         currencyMismatch,
-        shippingPolicy,
-        cartErrorCode,
-        clearCartError,
+        shippingPolicy: cart ? cart.shippingPolicy : shippingPolicy,
+        cartErrorCode: readError ?? notice,
+        clearCartError: () => setNotice(null),
+        needsRefresh: Boolean(readError),
+        refreshCart,
         isCartDrawerOpen,
-        isUpdating,
+        isUpdating: saving || reading || refreshingPage,
         drawerReturnFocusRef,
         openCartDrawer,
         closeCartDrawer,
         addItem,
         updateItem,
-        removeItem,
+        removeItem: (id) => updateItem(id, 0),
         clearCart,
       }}
     >
@@ -356,8 +254,6 @@ export function CartProvider({
 
 export function useCart() {
   const context = useContext(CartContext);
-  if (context === undefined) {
-    throw new Error("useCart must be used within a CartProvider");
-  }
+  if (context === undefined) throw new Error("useCart must be used within a CartProvider");
   return context;
 }

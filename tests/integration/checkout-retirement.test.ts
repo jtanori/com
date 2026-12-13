@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 import { eq, inArray } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
+  bookings,
   cartItems,
   carts,
   inventoryLevels,
@@ -43,6 +44,7 @@ beforeAll(async () => {
   vi.doMock("@/infrastructure/db/client", () => ({ db, sql: fixture.client }));
   vi.stubEnv("STRIPE_SECRET_KEY", "");
   vi.stubEnv("CONEKTA_PRIVATE_KEY", "");
+  vi.stubEnv("EMAIL_PROVIDER", "mailpit");
 
   // A barrier *after* the winning write, inside its actual transaction. Only
   // our disposable DB has these triggers. No sleeps, changes to application
@@ -85,7 +87,15 @@ function captureCheckout(expectedTotal: number) {
       url: "https://checkout.example.test/session",
     });
   });
-  vi.stubGlobal("fetch", transport);
+  // A signed success also queues local confirmation mail. Allow only loopback
+  // Mailpit through. Every other request must hit the provider assertion above.
+  const send = globalThis.fetch;
+  const mail = `${process.env.MAILPIT_URL || "http://localhost:8026"}/api/v1/send`;
+  vi.stubGlobal("fetch", (url: string, init: RequestInit) =>
+    url === mail && ["localhost", "127.0.0.1", "[::1]"].includes(new URL(mail).hostname)
+      ? send(url, init)
+      : transport(url, init),
+  );
   return transport;
 }
 
@@ -157,7 +167,11 @@ async function prepare(mixed = true) {
       .where(inArray(inventoryLevels.variantId, [target.id, other.id]))
       .orderBy(inventoryLevels.variantId),
     purchases: await db.select().from(orders).where(eq(orders.guestEmail, guestEmail)),
-    payments: await db.select({ id: payments.id }).from(payments),
+    payments: await db.select({ id: payments.id }).from(payments).orderBy(payments.id),
+    bookings: await db
+      .select({ id: bookings.id })
+      .from(bookings)
+      .where(inArray(bookings.variantId, [target.id, other.id])),
   });
   return { id, product, target, other, cartId, submit, snapshot, orderInput, orderService };
 }
@@ -355,13 +369,85 @@ async function waitingFor(pid: number) {
   );
 }
 
+/** Process a signed event for the saved session only after the competing
+ * retirement has committed. Neither success nor expiry may reserve again. */
+async function finishRetiredCheckout(
+  cart: Basket,
+  orderId: string,
+  event: "completed" | "expired",
+) {
+  const { paymentService } = await import("@/modules/payments/service");
+  const { StripeAdapter } = await import("@/modules/payments/stripe");
+  const { emailService } = await import("@/modules/email/service");
+  const notify = vi.spyOn(emailService, "sendOrderConfirmation");
+  const sessions = () =>
+    fixture.connection.select().from(payments).where(eq(payments.orderId, orderId));
+  const pending = await sessions();
+  expect(pending).toMatchObject([{ status: "pending", amountInCents: 4676, currency: "USD" }]);
+  const rawBody = JSON.stringify({
+    id: `evt_${randomUUID()}`,
+    type: `checkout.session.${event}`,
+    data: {
+      object: {
+        id: pending[0]!.externalId,
+        amount_total: 4676,
+        currency: "usd",
+        metadata: { orderId },
+      },
+    },
+  });
+  const secret = randomUUID();
+  const signed = {
+    provider: "stripe" as const,
+    rawBody,
+    secret,
+    signatureHeader: StripeAdapter.generateSignatureHeader(rawBody, secret),
+  };
+  const paid = event === "completed";
+  expect(await paymentService.processWebhook(signed)).toMatchObject({ status: "processed" });
+  expect(await paymentService.processWebhook(signed)).toMatchObject({
+    status: "already_processed",
+  });
+  // Drain the asynchronous notification before this suite restores fetch or closes its DB.
+  expect(notify).toHaveBeenCalledTimes(paid ? 1 : 0);
+  if (paid)
+    await expect(notify.mock.results[0]!.value).resolves.toMatchObject({
+      provider: "mailpit",
+      success: true,
+    });
+  expect(await sessions()).toMatchObject([
+    { id: pending[0]!.id, status: paid ? "succeeded" : "failed" },
+  ]);
+  const final = await cart.snapshot();
+  expect(final.purchases).toMatchObject([{ id: orderId, status: paid ? "paid" : "cancelled" }]);
+  expect(final.lines).toEqual([]);
+  expect(final.bookings).toEqual([]);
+  expect(final.stock).toMatchObject(
+    [1, 2].map((quantity) => ({
+      totalStock: paid ? 4 - quantity : 4,
+      availableStock: paid ? 4 - quantity : 4,
+      reservedStock: 0,
+    })),
+  );
+}
+
 for (const writer of ["admin", "import"] as const) {
   describe(`${writer} retirement vs API checkout with PostgreSQL lock witnesses`, () => {
-    it.each(["retirement", "checkout"] as const)("%s commits first", async (winner) => {
+    it.each([
+      ["retirement", null],
+      ["checkout", "completed"],
+      ["checkout", "expired"],
+    ] as const)("%s commits first; subsequent session event: %s", async (winner, event) => {
       const cart = await prepare();
       const retire = await planRetirement(writer, cart);
       const transport = captureCheckout(3600 + 576 + 500);
       const before = await cart.snapshot();
+      expect(before.lines).toHaveLength(2);
+      expect(before.stock).toMatchObject(
+        [4, 4].map((totalStock) => ({ totalStock, availableStock: 4, reservedStock: 0 })),
+      );
+      expect(before.purchases).toEqual([]);
+      expect(before.bookings).toEqual([]);
       const tasks: Promise<void>[] = [];
       const errors: unknown[] = [];
       let response: Response | undefined;
@@ -417,7 +503,11 @@ for (const writer of ["admin", "import"] as const) {
         expect(result.paymentStatus).toBe("session_created");
         expect(transport).toHaveBeenCalledTimes(1);
         const after = await cart.snapshot();
-        expect(after.purchases).toMatchObject([{ orderNumber: result.orderNumber }]);
+        expect(after.purchases).toMatchObject([
+          { orderNumber: result.orderNumber, status: "pending_payment", totalInCents: 4676 },
+        ]);
+        expect(after.payments.length - before.payments.length).toBe(1);
+        expect(after.bookings).toEqual([]);
         expect(after.lines).toEqual([]);
         expect(after.stock.find((row) => row.variantId === cart.target.id)).toMatchObject({
           availableStock: 2,
@@ -437,6 +527,8 @@ for (const writer of ["admin", "import"] as const) {
           sku: cart.target.sku,
         });
         expect(await cart.snapshot()).toEqual(after);
+        await finishRetiredCheckout(cart, replay.id, event);
+        expect(transport).toHaveBeenCalledTimes(1);
       }
     });
   });

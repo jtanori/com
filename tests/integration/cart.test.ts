@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { testCategoryId } from "./helpers/catalog-fixtures";
 import { eq } from "drizzle-orm";
@@ -12,8 +12,10 @@ import { cartService } from "../../src/modules/cart/service";
 import { requireStoreCurrency } from "../../src/modules/store-currency/service";
 import type { StoreCurrency } from "../../src/modules/store-currency/types";
 
-async function holdCartIdentityLock(identityKey: string) {
-  const lockConnection = postgres(runtimeDatabaseUrl(), { max: 1, prepare: false });
+async function holdCartIdentityLock(
+  identityKey: string,
+  lockConnection = postgres(runtimeDatabaseUrl(), { max: 1, prepare: false }),
+) {
   let markAcquired!: () => void;
   let signalRelease!: () => void;
   const acquired = new Promise<void>((resolve) => {
@@ -22,12 +24,24 @@ async function holdCartIdentityLock(identityKey: string) {
   const released = new Promise<void>((resolve) => {
     signalRelease = resolve;
   });
-  const transaction = lockConnection.begin(async (tx) => {
-    await tx`select pg_advisory_xact_lock(hashtextextended(${identityKey}, 0))`;
-    markAcquired();
-    await released;
-  });
-  await acquired;
+  let transaction: Promise<void>;
+  try {
+    transaction = lockConnection.begin(async (tx) => {
+      await tx`select pg_advisory_xact_lock(hashtextextended(${identityKey}, 0))`;
+      markAcquired();
+      await released;
+    });
+    // The callback cannot complete normally before release, but BEGIN or the
+    // lock SELECT can reject without ever reaching markAcquired().
+    await Promise.race([acquired, transaction]);
+  } catch (error) {
+    try {
+      await lockConnection.end({ timeout: 5 });
+    } catch {
+      // Cleanup must not obscure the original acquisition error.
+    }
+    throw error;
+  }
 
   let isReleased = false;
   return {
@@ -53,6 +67,35 @@ function observed<T>(promise: Promise<T>) {
 
 const delay = (milliseconds: number) =>
   new Promise<boolean>((resolve) => setTimeout(() => resolve(false), milliseconds));
+
+describe("identity lock witness", () => {
+  it.each(["throw", "begin", "query"])(
+    "closes and preserves a pre-acquisition %s error",
+    async (stage) => {
+      const failure = new Error("database unavailable");
+      const end = vi.fn(() => {
+        const cleanup = new Error("cleanup also failed");
+        if (stage === "throw") throw cleanup;
+        return Promise.reject(cleanup);
+      });
+      const connection = {
+        end,
+        begin(callback: (query: () => Promise<never>) => Promise<void>) {
+          if (stage === "throw") throw failure;
+          const failed =
+            stage === "begin" ? Promise.reject(failure) : callback(() => Promise.reject(failure));
+          // A regression must fail the assertion, not leave an unhandled rejection.
+          void failed.catch(() => {});
+          return failed;
+        },
+      } as unknown as ReturnType<typeof postgres>;
+      await expect(
+        Promise.race([holdCartIdentityLock("test", connection), delay(250)]),
+      ).rejects.toBe(failure);
+      expect(end).toHaveBeenCalledTimes(1);
+    },
+  );
+});
 
 describe("Integration: Cart Management and Merging", () => {
   let variantId: string;
@@ -217,6 +260,40 @@ describe("Integration: Cart Management and Merging", () => {
     } finally {
       await lock.release();
       await db.delete(carts).where(eq(carts.guestSessionId, guestSessionId));
+    }
+  });
+
+  it("uses one user key for mixed-case merge, creation and first add", async () => {
+    const guest = `guest_${randomUUID()}`;
+    await cartService.addItemForGuestSession(guest, { variantId, quantity: 1 });
+    const user = await identityService.register({
+      email: `merge-${randomUUID()}@commerce.local`,
+      password: randomUUID(),
+    });
+    const lock = await holdCartIdentityLock(`cart:user:${user.id}`);
+    const tasks = [
+      observed(cartService.mergeGuestCart(guest, user.id.toUpperCase())),
+      observed(cartService.getOrCreateUserCart(user.id)),
+      observed(
+        cartService
+          .addItemForUser(user.id.toUpperCase(), { variantId, quantity: 1 })
+          .then((result) => result.cartId),
+      ),
+    ];
+    try {
+      expect(await Promise.race([Promise.race(tasks).then(() => true), delay(100)])).toBe(false);
+      await lock.release();
+      const results = await Promise.all(tasks);
+      const [destination] = await db
+        .select({ id: carts.id })
+        .from(carts)
+        .where(eq(carts.userId, user.id));
+      expect(results).toEqual(Array(3).fill({ status: "fulfilled", value: destination!.id }));
+      expect((await cartService.getCart(destination!.id))?.items).toMatchObject([{ quantity: 2 }]);
+    } finally {
+      await lock.release();
+      await Promise.all(tasks);
+      await db.delete(carts).where(eq(carts.userId, user.id));
     }
   });
 

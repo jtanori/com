@@ -1,8 +1,12 @@
 import { z } from "zod";
+import type { StoreCurrency } from "../store-currency/types";
 import { SelectedOptionsInputSchema, type ResolvedSelectedOption } from "../catalog/types";
 
+// PostgreSQL UUID equality and JS map keys must agree, including lock identities.
+export const CartUuidSchema = z.string().uuid().toLowerCase();
+
 export const AddToCartSchema = z.object({
-  variantId: z.string().uuid(),
+  variantId: CartUuidSchema,
   quantity: z.number().int().positive().default(1),
   /**
    * Purchase-time customization references (ISS-115), keyed by option id.
@@ -22,6 +26,7 @@ export interface CartItemDetail {
   bookingId?: string;
   bookingNumber?: string;
   productType: string;
+  isActive: boolean;
   quantity: number;
   productTitle: string;
   variantName: string;
@@ -46,5 +51,5 @@ export interface CartSummary {
   itemCount: number;
   subtotalInCents: number;
   /** Null only for an empty cart while store currency is unconfigured. */
-  currency: string | null;
+  currency: StoreCurrency | null;
 }

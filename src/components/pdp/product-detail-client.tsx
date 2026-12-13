@@ -48,7 +48,7 @@ export function ProductDetailClient({
   bookingPickers,
 }: ProductDetailClientProps) {
   const tCatalog = useTranslations("Catalog");
-  const { addItem, isUpdating } = useCart();
+  const { addItem, isUpdating, needsRefresh } = useCart();
   const [selectedVariantId, setSelectedVariantId] = useState<string>(variants[0]?.id ?? "");
   const [quantity, setQuantity] = useState(1);
   const [selections, setSelections] = useState<Record<string, { valueId?: string; text?: string }>>({});
@@ -76,45 +76,30 @@ export function ProductDetailClient({
       option.values.some((value) => value.id === selection.valueId);
   };
 
+  const canAdd =
+    selectedVariant?.isActive &&
+    availableStock > 0 &&
+    !(customOptions ?? []).some((option) => option.required && !isValidSelection(option));
+  // Submit only option references or text. The server revalidates and reprices
+  // every option against product_option_values.
+  const selectedOptions: SelectedOptionsInput = {};
+  for (const option of customOptions ?? []) {
+    const selection = selections[option.id];
+    if (!selection || !isValidSelection(option)) continue;
+    if (option.type === "text" && selection.text) {
+      const text = selection.text.trim();
+      selectedOptions[option.id] = { text };
+      continue;
+    }
+    const value = option.values.find((candidate) => candidate.id === selection.valueId);
+    if (!value) continue;
+    selectedOptions[option.id] = { valueId: value.id };
+  }
+
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!selectedVariant?.isActive || availableStock <= 0) return;
-    if ((customOptions ?? []).some((option) => option.required && !isValidSelection(option))) return;
-
-    // Submit only option references or text. The server revalidates and reprices
-    // every option against product_option_values.
-    const selectedOptions: SelectedOptionsInput = {};
-    const optionSummaries: Array<{ name: string; label: string; priceDeltaInCents: number }> = [];
-    let optionsDeltaInCents = 0;
-
-    for (const option of customOptions ?? []) {
-      const selection = selections[option.id];
-      if (!selection || !isValidSelection(option)) continue;
-      if (option.type === "text" && selection.text) {
-        const text = selection.text.trim();
-        selectedOptions[option.id] = { text };
-        optionSummaries.push({ name: option.name, label: text, priceDeltaInCents: 0 });
-        continue;
-      }
-      const value = option.values.find((candidate) => candidate.id === selection.valueId);
-      if (!value) continue;
-      selectedOptions[option.id] = { valueId: value.id };
-      optionSummaries.push({ name: option.name, label: value.value, priceDeltaInCents: value.priceDeltaInCents });
-      optionsDeltaInCents += value.priceDeltaInCents;
-    }
-
-    await addItem({
-      variantId: selectedVariant.id,
-      title: product.title,
-      variantName: selectedVariant.name,
-      sku: selectedVariant.sku,
-      unitPriceInCents: selectedVariant.priceInCents,
-      quantity,
-      currency: selectedVariant.currency,
-      selectedOptions,
-      optionSummaries,
-      optionsDeltaInCents,
-    });
+    if (product.productType === "booking" || !canAdd || isUpdating || needsRefresh) return;
+    await addItem({ variantId: selectedVariant.id, quantity, selectedOptions });
   };
 
   return (
@@ -144,9 +129,13 @@ export function ProductDetailClient({
         isValidSelection={isValidSelection}
         onSubmit={handleSubmit}
         isUpdating={isUpdating}
+        needsRefresh={needsRefresh}
         specifications={<PdpDetails product={product} region="specifications" />}
         booking={
-          <PdpBooking key={selectedVariantId}>
+          <PdpBooking
+            key={selectedVariantId}
+            selectedOptions={canAdd ? selectedOptions : null}
+          >
             {selectedVariant?.isActive ? bookingPickers?.[selectedVariantId] : null}
           </PdpBooking>
         }

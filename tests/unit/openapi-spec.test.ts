@@ -248,6 +248,41 @@ describe("Unit: OpenAPI 3.1 contract coverage", () => {
     expect(updateCartItem.properties.quantity.maximum).toBeUndefined();
   });
 
+  it("describes the safe cart receipt, retirement and ambiguous booking recovery", () => {
+    const line = document.components.schemas.CartItem;
+    expect(line).toMatchObject({
+      properties: {
+        isActive: { type: "boolean" },
+        id: { format: "uuid" },
+        selectedOptions: {
+          items: {
+            properties: { valueId: { format: "uuid" }, priceDeltaInCents: { type: "integer" } },
+          },
+        },
+      },
+    });
+    for (const schema of [line, document.components.schemas.Cart]) {
+      expect(JSON.stringify(schema)).not.toMatch(/guestSessionId|bookingId/);
+    }
+    const cart = document.paths["/api/v1/cart"]!;
+    expect(cart.post).toMatchObject({
+      responses: {
+        404: expect.anything(),
+        409: { description: expect.stringMatching(/booking_cart_add_failed.*holdReleased/) },
+      },
+    });
+    expect(cart.patch).toMatchObject({
+      responses: { 409: { description: expect.stringContaining("variant_inactive") } },
+    });
+    expect(document.paths["/api/v1/booking/slots"]!.get).toMatchObject({
+      responses: { 404: expect.anything() },
+    });
+    expect(document.paths["/api/v1/booking/reserve"]!.post).toMatchObject({
+      responses: { 404: expect.anything(), 409: expect.anything() },
+    });
+    expect(buildAgentSpec("https://store.test")).toContain("error.details.holdReleased");
+  });
+
   it("documents the complete surface with no deferred endpoints", () => {
     expect(document["x-deferred-endpoints"]).toEqual([]);
     expect(document.paths["/api/v1/newsletter"]).toBeDefined();

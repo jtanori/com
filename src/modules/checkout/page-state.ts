@@ -1,8 +1,4 @@
-import {
-  configuredShippingPolicy,
-  getStoreCurrencyProfile,
-} from "@/modules/store-currency/service";
-import type { StoreCurrency } from "@/modules/store-currency/types";
+import type { ShippingPolicy, StoreCurrency } from "@/modules/store-currency/types";
 import { orderService } from "@/modules/orders/service";
 import { paymentService } from "@/modules/payments/service";
 import {
@@ -16,8 +12,10 @@ export async function getCheckoutPageReadiness(input: {
   cartId: string | null;
   items: Array<{ id: string; quantity: number }>;
   currency: StoreCurrency;
+  /** Server policy read under the same profile lock as these lines. */
+  shippingPolicy: ShippingPolicy | null;
 }) {
-  const shippingPolicy = configuredShippingPolicy(await getStoreCurrencyProfile(), input.currency);
+  const { shippingPolicy } = input;
   const existingOrder = input.cartId
     ? await orderService.getLatestOrderByIdempotencyPrefix(
         stableCheckoutIdempotencyKey(input.cartId, input.items),

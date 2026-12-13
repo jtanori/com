@@ -54,6 +54,13 @@ no charge or compensating cancellation is needed. The API returns
 The web action returns `{ fieldError: "variant", sku }` without writing an order
 proof. Keep the cart intact until the shopper chooses which lines to remove.
 
+The drawer and full cart use current cart data, not the payment amount. For a
+fresh, active basket the web receipt quotes standard shipping when the matching
+policy is configured.
+Neither a threshold message nor successful [booking attachment](booking.md#reservation-and-lifecycle)
+reserves inventory. For a matching reusable order the cart and checkout pages
+omit a fresh shipping quote. Stick to the stored attempt and provider.
+
 This check does not retroactively validate a saved order against today's
 catalog. An existing key reuses the original order; settled replay still needs
 valid input and the matching attempt. Commit and release of a prior reservation
@@ -215,8 +222,9 @@ cart snapshot can still start another attempt. This is not a guarantee of
 exactly-once submission across concurrent requests or lost replies (#289).
 Two concurrent submits can both miss the initial order lookup. The unique key
 prevents a second order but one caller can receive `500 internal_error`.
-On authorized confirmation, `?placed=1` still clears the client drawer on mount;
-it does not refetch the server's remaining lines (#290).
+On authorized confirmation, `?placed=1` closes the drawer and requests the current
+server receipt. The URL does not authorize clearing lines. This does **not** fix
+server cleanup when a purchased line's quantity changes in flight (#290).
 
 Checkout errors use stable message keys for the UI:
 

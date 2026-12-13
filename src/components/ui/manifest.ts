@@ -88,7 +88,8 @@ export const componentManifest: ComponentManifestEntry[] = [
     name: "CartDrawer",
     layer: "organism",
     file: "src/components/cart/CartDrawer.tsx",
-    purpose: "Sliding cart with lines, totals, free-shipping progress, and checkout CTA.",
+    purpose:
+      "Sliding cart with confirmed line totals, shipping progress, recovery and checkout CTA.",
     whenToUse:
       "Storefront shell cart overlay, rendered by the locale layout through the typed CartDrawer slot.",
     whenNotToUse:
@@ -111,7 +112,7 @@ export const componentManifest: ComponentManifestEntry[] = [
       "shadow-overlay",
       "max-w-dialog-md",
     ],
-    a11y: ["dialog review pending", "focus trap pending"],
+    a11y: ["named modal dialog", "returns focus on close", "aria-busy during reconciliation"],
     since: "pre-ISS-200",
   },
   {
@@ -119,7 +120,7 @@ export const componentManifest: ComponentManifestEntry[] = [
     layer: "molecule",
     file: "src/components/cart/cart-drawer-items.tsx",
     purpose: "Cart drawer line items, booking quantity state, and mutation feedback.",
-    whenToUse: "Inside CartDrawer to render the local line list and line-level controls.",
+    whenToUse: "Inside CartDrawer to render the current server receipt and line-level controls.",
     whenNotToUse: "The server-backed full cart page or an order summary.",
     status: "stable",
     ownerSurface: ["cart"],
@@ -140,10 +141,80 @@ export const componentManifest: ComponentManifestEntry[] = [
     since: "PR #280",
   },
   {
+    name: "CartCheckoutButton",
+    layer: "molecule",
+    file: "src/components/cart/cart-checkout-button.tsx",
+    purpose:
+      "Localized checkout link that becomes a disabled button while a receipt is unconfirmed.",
+    whenToUse:
+      "On a populated cart page or in the drawer, with the surface's eligibility decision.",
+    whenNotToUse: "Placing an order or retrying a payment directly.",
+    status: "stable",
+    ownerSurface: ["cart"],
+    tokens: [],
+    tokenMode: "composition-only",
+    a11y: ["no active link when disabled"],
+    since: "#285",
+  },
+  {
+    name: "CartFeedback",
+    layer: "molecule",
+    file: "src/components/cart/cart-feedback.tsx",
+    purpose: "Localized refusal, uncertain outcome and recheck actions for the current basket.",
+    whenToUse:
+      "Inside CartProvider in the cart and drawer, and on a failed recheck on the PDP or checkout.",
+    whenNotToUse: "Checkout field correction or irreversible account actions.",
+    status: "stable",
+    ownerSurface: ["cart", "pdp", "checkout"],
+    tokens: [],
+    tokenMode: "composition-only",
+    a11y: ["assertive Alert", "named refresh or dismiss control"],
+    since: "#285",
+  },
+  {
+    name: "CartLineControls",
+    layer: "molecule",
+    file: "src/components/cart/cart-line-controls.tsx",
+    purpose: "Progressive quantity and removal forms targeting one saved line UUID.",
+    whenToUse: "Editable CartReceipt rows on the full cart page.",
+    whenNotToUse: "Changing held quantities, drawer steppers or read-only checkout.",
+    status: "stable",
+    ownerSurface: ["cart"],
+    tokens: ["fg-muted", "status-error"],
+    a11y: ["quantity named by variant and options", "disabled during reconciliation"],
+    since: "#285",
+  },
+  {
+    name: "CartReceipt",
+    layer: "organism",
+    file: "src/components/cart/cart-receipt.tsx",
+    purpose:
+      "Server-rendered lines with resolved options, amounts and applicable standard shipping.",
+    whenToUse: "Full cart (editable) and checkout (read-only) with a projected server snapshot.",
+    whenNotToUse: "Stored order or provider totals, or a new shipping quote during replay.",
+    status: "stable",
+    ownerSurface: ["cart", "checkout"],
+    tokens: [
+      "border-subtle",
+      "surface-card",
+      "fg-default",
+      "fg-muted",
+      "status-success-fg",
+      "status-error",
+      "radius-card",
+      "shadow-card",
+    ],
+    a11y: [
+      "option labels and quantities in text",
+      "retirement instructions alongside the affected line",
+    ],
+    since: "#285",
+  },
+  {
     name: "CartRecoveryButton",
     layer: "molecule",
     file: "src/components/cart/cart-recovery-button.tsx",
-    purpose: "Clears a server-side incompatible cart before removing its local drawer copy.",
+    purpose: "Clears an incompatible cart on the server before refreshing the receipt.",
     whenToUse: "Cart-page recovery when the server cannot safely total the existing cart.",
     whenNotToUse:
       "Removing one valid line or clearing a cart from checkout; use the normal cart actions.",
@@ -392,9 +463,9 @@ export const componentManifest: ComponentManifestEntry[] = [
     layer: "organism",
     file: "src/components/checkout/checkout-form.tsx",
     purpose:
-      "Checkout contact, address correction, retired-variant recovery, legal consent, explicit currency subtotal and submit state.",
+      "Checkout contact, address correction, retired-variant recovery, legal consent, receipt subtotal in its explicit currency and guarded submission while rechecking.",
     whenToUse:
-      "Default fallback for CheckoutScreen; pass translated labels, a validated currency, subtotal, and the server action.",
+      "Default fallback for CheckoutScreen; pass translated labels, a validated currency, subtotal and the server action. Flag known retired SKUs only for new attempts.",
     whenNotToUse:
       "A custom theme screen that owns checkout rendering; pricing, consent validation, and provider work stay in server modules/actions.",
     status: "stable",
@@ -527,7 +598,8 @@ export const componentManifest: ComponentManifestEntry[] = [
     name: "BookingSlotPicker",
     layer: "organism",
     file: "src/components/pdp/booking-slot-picker.tsx",
-    purpose: "Consultation availability grid and selection with localized UTC dates and times.",
+    purpose:
+      "Active consultation slots, localized UTC times and separate hold, release and uncertain-add guidance.",
     whenToUse:
       "Booking product detail pages with the selected variant's required currency prop; never infer a denomination.",
     whenNotToUse: "Admin availability editing; that is a different surface.",
@@ -547,7 +619,7 @@ export const componentManifest: ComponentManifestEntry[] = [
       "radius-control",
       "radius-pill",
     ],
-    a11y: ["grid keyboard review pending", "timezone label pending"],
+    a11y: ["pressed state on slots", "UTC label", "assertive reservation feedback"],
     since: "pre-ISS-200",
   },
   {
@@ -596,7 +668,7 @@ export const componentManifest: ComponentManifestEntry[] = [
     layer: "organism",
     file: "src/components/pdp/pdp-buy-box.tsx",
     purpose:
-      "Product identity, price, variant/customization controls, quantity, and add-to-cart action.",
+      "Product identity and selection. Booking variants require the slot picker instead of direct add.",
     whenToUse: "The primary purchase region on a product detail page.",
     whenNotToUse:
       "Media, booking, or supplemental product facts; use the corresponding PDP region component.",
@@ -649,7 +721,7 @@ export const componentManifest: ComponentManifestEntry[] = [
     layer: "organism",
     file: "src/components/pdp/pdp-booking.tsx",
     purpose:
-      "Named PDP layout region for the optional booking picker; booking behavior stays in its supplied child.",
+      "Supplies eligible option references to the selected booking picker without passing prices.",
     whenToUse: "Composing the booking picker into the product detail buy box.",
     whenNotToUse:
       "Fetching availability or reserving a session; use the route action and booking picker.",
@@ -668,7 +740,7 @@ export const componentManifest: ComponentManifestEntry[] = [
     layer: "organism",
     file: "src/components/pdp/product-detail-client.tsx",
     purpose:
-      "PDP controller for variant selection, matching booking slot, options, applicable facts and cart submission; retired variants are display only.",
+      "PDP controller for variant selection, matching booking slot, options, applicable facts and reference-only cart submission; retired variants are display only.",
     whenToUse:
       "Product detail routes that need client-side variant selection, custom-option validation, and add-to-cart.",
     whenNotToUse:

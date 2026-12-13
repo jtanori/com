@@ -133,15 +133,18 @@ ISS-115 semantics (implemented):
   label + delta), or `text` (no values; free text per line item, ≤200 chars after trim).
   Rules are enforced by `CreateProductSchema`.
 - `cart_items.selected_options` stores option-id → `{ valueId } | { text }` references only.
-  The same variant with identical (normalized) selections merges into one cart line;
-  different selections are distinct lines (no DB uniqueness on `(cart_id, variant_id)`).
+  Compare validated UUIDs in lowercase; reject duplicate case aliases for one option.
+  Trim text without folding its case. Non-booking adds combine only the same variant
+  and normalized selections, independent of key order. Different customizations and
+  separate holds are distinct lines (no uniqueness on `(cart_id, variant_id)`).
 - **Money rule:** price deltas are computed server-side from `product_option_values` only —
   never from client input. Cart line totals and checkout totals use the effective unit price
   (base + per-unit deltas); `order_items.unit_price_in_cents` stores that effective price, so
   `unit * quantity === total` holds on every line.
 - Checkout freezes the resolved selections into `order_items.options_snapshot` (ordered array —
   deliberate deviation from the original `default '{}'` sketch, which cannot express ordering):
-  `{ optionId, optionName, valueType, valueLabel? | text?, priceDeltaInCents }`.
+  `{ optionId, optionName, valueType, valueId?, valueLabel?, text?, priceDeltaInCents }`.
+  Older snapshots need not contain a value ID.
 - Reads are defensive: a stored selection whose option/value no longer exists is skipped
   (writes are gated by validation, so this only happens after merchant deletions).
 
@@ -292,6 +295,32 @@ existing case-only duplicates and untrimmed SKUs before applying migration
 Remaining #213 scope: the background-job path for very large files (GH-213c /
 #227) and background-tier upload caps (#240).
 
+## Cart writes before reservation
+
+The [cart service](../../src/modules/cart/service.ts) follows the checkout lock
+order where applicable. Lock the store profile first. Creation, including first
+add and a merge destination, takes transaction advisory locks on owner keys
+(`cart:guest:` + opaque session or `cart:user:` + canonical user UUID). For a
+merge take both keys in sorted order, then lock cart rows in UUID order. A
+single existing-cart mutation can go straight from profile to cart row.
+
+Validate both populated carts and every line against the store denomination
+before combining amounts. Do not convert, reinterpret or delete on mismatch.
+An explicit clear is separate. Attachments lock the verified provisional hold
+before the variant. A merge locks source holds in UUID order, then checks the
+union of variants on both sides `FOR SHARE` in UUID order, then locks inventory.
+A retired variant aborts the transfer, including creation of a new destination.
+The ordinary non-booking stock cap during a successful merge is unchanged.
+
+Direct adds require an active variant; an increase rechecks activity under a
+share lock. Adds and edits count **all** lines of that variant against available
+stock under the cart lock. Cart checks take `FOR SHARE` on inventory after
+variant checks, so they wait for a stock edit already in progress without
+serializing unrelated shoppers against each other. Reservation and import
+retain `FOR UPDATE`. A shopper can still remove a retired line by its saved UUID.
+Never recover a deleted UUID by matching a sibling's options.
+These checks do not reserve stock or replace checkout validation.
+
 ## Concurrency-safe reservations
 
 `inventoryService.reserveStock` aggregates positive quantities by variant ID.
@@ -318,8 +347,8 @@ If the order wins, it keeps its original line snapshots. Retirement cannot
 prevent committing or releasing an existing hold. Reserve, commit and release
 sum positive quantities per lowercase variant UUID and visit them in UUID
 order, regardless of line order or case. Commit reduces `total_stock`
-and `reserved_stock`; release reverses the reservation. This guard is for new
-holds, not a fix for add, quantity increase, merge or the checkout retry key.
+and `reserved_stock`; release reverses the reservation. Checkout still performs this
+check independently of the cart checks above. The retry key is a separate concern.
 
 ## Public operations
 
@@ -329,6 +358,11 @@ holds, not a fix for add, quantity increase, merge or the checkout retry key.
 `pricing` pure helpers (`calculateOrderTotals`, `formatMoney`).
 
 ## Tests
+
+- `tests/integration/cart.test.ts` and `cart-transports.test.ts` cover owner locks,
+  normalized sibling competition, stale UUIDs, incompatible currencies, retirement
+  and exact booking attachment. `tests/e2e/cart-sync-{usd,mxn}.spec.ts` exercise
+  the server-backed cart through the production storefront.
 
 - `tests/integration/checkout-retirement.test.ts`: disposable PostgreSQL gates
   after a variant update or order insert, observing both blockers via

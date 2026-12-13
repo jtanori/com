@@ -1103,3 +1103,17 @@ and blocked submit state. `CartDrawerItems` reuses `CartEmptyState` and `Money`;
 `CartRecoveryButton` clears local state only after a successful server clear.
 The currency page's dated raw-element exception covers two hidden action fields,
 not its interactive controls. These checks do not establish server/drawer parity.
+
+## 33. Cart reconciliation and booking feedback (#285 / #286, 2026-12-12)
+
+The built-in drawer now discards both legacy storage formats. `CartFeedback`
+and `CartCheckoutButton` cover both the drawer and cart page; `CartReceipt`
+shares option labels, quantities and amounts with checkout. `CartLineControls`
+uses `Input` and `Button` for editable lines. The picker reports release only
+when confirmed. Neither the registered slot contracts nor the token set changed.
+Removed the cart page's obsolete palette and raw-element allowances. The drawer
+retains the existing exception for the percentage bar. Error-mode audit: 157
+palette utilities in 14 files, no new errors, two size warnings. See the
+[batch handoff](SHARED-STOREFRONT-HANDOFF.md)
+for the difference between design checks, cart synchronization and outstanding
+checkout work.

@@ -143,6 +143,11 @@ retry only refresh after a confirmed commit. In the `ImageDropzone` gallery,
 announce queued cleanup without inviting another removal. These are admin
 behaviors, not theme overrides.
 
+Exercise both cart-sync currency fixtures in both languages. Delay one tab's
+increment until another removes the line, drop a successful add reply and
+refuse an increase just below free shipping. Compare server lines, option
+labels, amounts and alerts; do not treat a theme screenshot as evidence.
+
 Admin-only components such as `CatalogImportWizard` (ISS-213) follow the same
 manifest, semantic-token, and catalog rules. Reuse the registered component
 instead of creating a second import flow. Its native file input is a dated

@@ -8,7 +8,7 @@ import { useCart } from "@/providers/cart-provider";
 
 type ClearCartAction = () => Promise<{ ok: boolean }>;
 
-/** Clears an incompatible server cart, then removes its display-only drawer copy. */
+/** Clear an incompatible cart on the server, then reconcile any remaining lines. */
 export function CartRecoveryButton({
   locale,
   label,
@@ -21,7 +21,7 @@ export function CartRecoveryButton({
   clearCartAction: ClearCartAction;
 }) {
   const router = useRouter();
-  const { clearCart } = useCart();
+  const { clearCart, refreshCart } = useCart();
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -39,8 +39,9 @@ export function CartRecoveryButton({
       router.replace(localePath(locale, "/cart"));
       router.refresh();
     } catch {
-      // Keep the local drawer untouched unless the server clear committed.
+      // A missing reply does not prove failure. Check before offering another clear.
       setFailed(true);
+      await refreshCart();
     } finally {
       setPending(false);
     }

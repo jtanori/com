@@ -60,14 +60,17 @@ Use `Authorization: Bearer <token>` on every authenticated request. Tokens are o
 ## Cart: `X-Cart-Id`, never a required cookie
 
 ```bash
-# Read/create a cart; capture data.cartId or the X-Cart-Id response header
+# Guest: initialize before the first write. Keep data.cartId private and send
+# X-Cart-Id on subsequent guest requests, including reads after a lost reply.
+curl -s http://localhost:3000/api/v1/cart
+
+# Signed in: the authenticated user cart takes precedence over guest selectors
 curl -s http://localhost:3000/api/v1/cart \
   -H "Authorization: Bearer $TOKEN"
 
-# Add an item
+# Add to the signed-in basket (for a guest, replace Authorization with X-Cart-Id)
 curl -s http://localhost:3000/api/v1/cart \
   -H "Authorization: Bearer $TOKEN" \
-  -H "X-Cart-Id: $CART_ID" \
   -H 'content-type: application/json' \
   -d '{"variantId":"<variant-uuid>","quantity":1}'
 ```
@@ -78,6 +81,23 @@ curl -s http://localhost:3000/api/v1/cart \
 - `DELETE /api/v1/cart` — `{ itemId }`, or `{ clear: true }`
 - `selectedOptions` (ISS-115) is keyed by option ID and contains value references or free text;
   labels and price deltas are resolved server-side.
+
+Guest precedence is `X-Cart-Id` then the guest cookie. Do not send the cookie
+value as a cart ID. Neither guest selector can open a user cart. GET can create
+a basket. Retain its ID; a lost first anonymous POST alone may leave you
+without a handle. Send one explicit DELETE intention: legacy v1 can **clear**
+the cart if the line ID is absent or `clear` is true (#304).
+
+Successful writes return a complete receipt. Match `items[].id`, never just
+`variantId`. Text is trimmed; option/value UUIDs are canonical. Each selected
+option includes its resolved label and `valueId` or its text, and a signed
+per-unit delta. The line total is `(unitPriceInCents + optionsDeltaInCents) × quantity`.
+Different customizations share the same variant stock limit. A stale line
+returns `404 cart_item_not_found`; an inactive line (`isActive: false`) can
+be removed but not increased (`409 variant_inactive`). Direct adds of retired
+variants return `404 not_found`. Re-read on errors, tab changes or uncertain
+responses. A mutation reply describes its commit, not later writes. Never
+blindly replay an add.
 
 ## Booking: slots → hold → checkout
 
@@ -101,8 +121,12 @@ curl -s http://localhost:3000/api/v1/cart \
 ```
 
 Keep the authenticated session for checkout. A SKU alone cannot identify a slot.
-Check current cart and booking state after a failed or uncertain attachment;
-do not assume every failure released the hold. See [booking lifecycle](../domains/booking.md).
+Slot lookup and new holds for retired variants return `404 not_found`. A verified
+hold followed by an attachment rollback returns `409 booking_cart_add_failed`.
+Only `error.details.holdReleased: true` confirms release. An expired or already
+attached hold can instead produce `409 booking_conflict`. On a missing reply,
+500 or unconfirmed release, check the cart and find the matching booking number
+in `GET /api/v1/account/bookings` as the same customer before choosing another slot. See [booking lifecycle](../domains/booking.md).
 
 ## Checkout
 

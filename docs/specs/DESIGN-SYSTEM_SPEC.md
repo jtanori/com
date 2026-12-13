@@ -755,7 +755,10 @@ implementation makes a decision this section left open, it is recorded here:
 | `Breadcrumbs`                      | trail + current                                                                   |
 | `FileUpload`                       | dropzone + file list + errors — implemented as `ImageDropzone` (§5.4.1, state 10) |
 | `CartEmptyState`                   | empty cart: explanation + continue shopping + browse catalog                      |
-| `CartRecoveryButton`               | clear an incompatible server cart; reset local drawer state only after success    |
+| `CartRecoveryButton`               | clear an incompatible server cart, then check current lines                       |
+| `CartFeedback`                     | shared assertive refusal, uncertainty, dismiss and recheck states                 |
+| `CartLineControls`                 | quantity and removal forms bound to a saved line UUID                             |
+| `CartCheckoutButton`               | checkout link or disabled button, never an active link while reconciling         |
 | `DatePicker` / `Combobox`          | future-ready; headless primitive                                                  |
 
 > The built `Field` atom owns label/control/hint/error composition; do not create a separate
@@ -772,7 +775,8 @@ implementation makes a decision this section left open, it is recorded here:
 | `Footer`                                      | nav groups, legal identity, policy links                                            |
 | `PromoBar`                                    | currency-keyed free-shipping message; hidden when currency or policy is unavailable |
 | `ProductCard` / `ProductGrid`                 | catalog presentation; serializable product data                                     |
-| `CartDrawer`                                  | lines, summary, checkout CTA, empty state                                           |
+| `CartDrawer`                                  | confirmed lines, shipping progress, summary, checkout CTA, recovery, empty state    |
+| `CartReceipt`                                 | one server-priced line list for full cart and checkout, optional editable controls |
 | `PdpMediaGallery` / `PdpBuyBox`               | media and purchase controls, separate organisms                                     |
 | `BookingSlotPicker`                           | slot grid + selection + timezone; requires the selected variant's explicit currency |
 | `CheckoutForm` / `CheckoutSummary`            | address and SKU recovery, explicit subtotal, consent, blocked submit                 |
@@ -800,6 +804,13 @@ Validate text **and** a real link's keyboard outline on the rendered background.
 `LegalConsent`, subtotal and submit `Button`. Use `Field` for a localized country
 error, `Alert` for checkout-wide consent or payment failures. Keep validation and
 navigation decisions on the server, not in the organism.
+A cart denial and a missing response need different localized `Alert` copy.
+Keep the last confirmed quantity while editing; withhold the drawer's threshold
+message until rechecked. A failed read is not an empty cart. Offer refresh
+instead of a blind write retry. Use `Money` for every amount and the server's
+extended total for the line. A booking remains one line per hold; do not render
+ordinary quantity controls or imply that a timeout released a slot.
+
 A retired variant is a cart problem, not an invalid address. Use the same
 form's assertive `Alert`, with the server-returned SKU in the message and
 the focused cart link in `action`. Do not rely on a transient toast.

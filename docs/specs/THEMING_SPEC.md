@@ -59,7 +59,17 @@ registries for region/surface replacements.
 | Bundled **screen pack** overrides | **2 of 10** (`LandingScreen`, `CatalogScreen` in `editorial-reference`); additional pack coverage is optional and separate from default-screen completeness |
 | Surface states                    | `ready`/`loading`/`empty`/`error`/`unauthorized` supported by the shared boundary; catalog loading and empty routes are wired                               |
 | Admin/account/auth surfaces       | `AdminShell` + `AdminTemplate` (22 admin TSX files), `AccountSurface`, `AuthTemplate`, `ErrorTemplate`                                                      |
-| Palette-class debt                | 195 palette utilities in 18 files (#275 consent audit)                                                                                                    |
+| Palette-class debt                | 157 palette utilities in 14 files (#285 / #286 audit)                                                                                                     |
+
+**Cart and booking update (#285 / #286).** No new slot, screen or token. The
+built-in drawer renders a checked server receipt, not a session-storage copy.
+A `CartDrawer` replacement still takes no props. Use `useCart()` to edit a
+saved UUID, wait for reconciliation, announce uncertainty and restore focus.
+A `BookingSlotPicker` replacement still receives the selected active variant ID
+and duration. Keep the surrounding `PdpBooking` region: it supplies the current
+option references to the client picker. Never let a theme choose a different
+variant, supply a price or confirm a hold from the UI. See the
+[cart page contract](PAGES_SPEC.md#33b-cart-localecart).
 
 Two things are deliberately not claimed: the UI is not "fully themed" (ISS-205 owns adoption and
 density migration), and two bundled screen-pack overrides are not ten bundled pack implementations.

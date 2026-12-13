@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  getOrCreateGuestCart: vi.fn(),
+  findGuestCartId: vi.fn(),
   updateItemQuantity: vi.fn(),
 }));
 
@@ -17,7 +17,7 @@ vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 vi.mock("next-intl/server", () => ({ getLocale: async () => "en" }));
 vi.mock("@/modules/cart/service", () => ({
   cartService: {
-    getOrCreateGuestCart: mocks.getOrCreateGuestCart,
+    findGuestCartId: mocks.findGuestCartId,
     updateItemQuantity: mocks.updateItemQuantity,
   },
   ProvisionalBookingCartAddFailure: class ProvisionalBookingCartAddFailure extends Error {},
@@ -50,13 +50,23 @@ function quantityForm(quantity: string): FormData {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.getOrCreateGuestCart.mockResolvedValue("22222222-2222-4222-8222-222222222222");
-  mocks.updateItemQuantity.mockResolvedValue({ id: "cart" });
+  mocks.findGuestCartId.mockResolvedValue("22222222-2222-4222-8222-222222222222");
+  mocks.updateItemQuantity.mockResolvedValue({
+    id: "cart",
+    currency: "USD",
+    guestSessionId: "private",
+    itemCount: 0,
+    items: [],
+    subtotalInCents: 0,
+  });
 });
 
 describe("cart quantity action validation", () => {
   it("lets the service enforce stock for quantities above 999", async () => {
-    await expect(updateCartItemAction(quantityForm("1000"))).resolves.toEqual({ ok: true });
+    await expect(updateCartItemAction(quantityForm("1000"))).resolves.toEqual({
+      ok: true,
+      cart: { currency: "USD", itemCount: 0, items: [], subtotalInCents: 0 },
+    });
     expect(mocks.updateItemQuantity).toHaveBeenCalledWith(
       "22222222-2222-4222-8222-222222222222",
       itemId,
@@ -65,7 +75,7 @@ describe("cart quantity action validation", () => {
     );
   });
 
-  it.each(["-1", "9007199254740992"])(
+  it.each(["-1", "9007199254740992", "", "1.5", "2x"])(
     "still rejects unsafe or negative quantity %s before the service call",
     async (quantity) => {
       await expect(updateCartItemAction(quantityForm(quantity))).resolves.toEqual({

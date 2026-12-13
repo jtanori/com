@@ -250,6 +250,8 @@ export interface ResolvedSelectedOption {
   optionId: string;
   optionName: string;
   valueType: ProductOptionType;
+  /** Canonical reference for a server-resolved select/checkbox value. */
+  valueId?: string;
   /** Purchased label for select/checkbox values. */
   valueLabel?: string;
   /** Purchased free text for text options. */
