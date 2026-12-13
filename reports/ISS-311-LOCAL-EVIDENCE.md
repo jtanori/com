@@ -29,7 +29,8 @@
 | Catalog | `npm run catalog:check` | OK (no UI inventory change) |
 | Integration (ticket subset) | `npx vitest run tests/integration/email.test.ts tests/integration/booking-email.test.ts tests/integration/contact-inbox.test.ts tests/integration/contact-helpdesk.test.ts` | **4 files, 33 passed** |
 | Integration (full suite) | `npx vitest run tests/integration` | 22 files failed / 54 passed, **43 failed / 475 passed / 61 skipped** — **identical** to the same run on the stashed baseline. The failures are the sandbox's missing MinIO/S3 and browser/provider services, not this change. |
-| E2E / build | not run here | requires a production build + Chromium; left to CI |
+| Build | `npm run build` (local, `NODE_ENV=production`) | exit 0, all routes compiled |
+| E2E | not run here | requires Chromium in this sandbox; covered by CI Gate 6 |
 
 The ticket's `pg_isready` step is unavailable in this sandbox (embedded-postgres
 ships only `initdb`, `pg_ctl`, `postgres`); `pg_ctl status` was used instead.
@@ -109,10 +110,26 @@ Submitted subject: `Where is my order?\r\nBcc: attacker@evil.test`
 | booking recipient name `<img src=x onerror=alert(1)>` | escaped in HTML (`&lt;img …`), no attribute executes |
 | booking `voiceOnlyUrl` = `javascript:alert(1)` | **not rendered as a link**; no `javascript:` in HTML |
 
-## 4. What was not verified here
+## 4. Hosted CI (real services)
+
+Run [49167498867](https://github.com/jtanori/com/actions/runs/49167498867) on
+PR #336, commit `04cfc6b`:
+
+| Job | Result |
+| --- | --- |
+| Full System Verification (Static, Unit, Integration, Build) | **pass** (5m49s) — includes the real Mailpit container and the E2E gates |
+| Migration phase / rehearsal, Schema drift | pass |
+| Secret scan (gitleaks), GitGuardian, Dependency audit (npm, production) | pass |
+| Issue linkage (PR only) | pass |
+| Vercel preview | pass |
+
+That run is the real-service verification for the Mailpit half of AC-04. It does
+**not** verify Resend delivery or sender-domain authorization.
+
+## 5. What was not verified here
 
 - Real Mailpit container / SMTP: the stub is HTTP capture only. CI Gate 4 runs
-  the real container against the same assertions.
+  the real container against the same assertions (see §4 — it passed).
 - Real Resend delivery and sender-domain authorization: no key, no external
   delivery attempted. `npm run smoke:resend --dry-run` remains the operator step.
 - `deploy:verify-settings` against a live deployment.
