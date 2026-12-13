@@ -13,16 +13,6 @@ async function addHoodieToCart(page: Page) {
   ]);
 }
 
-async function fillCheckoutForm(page: Page) {
-  await page.fill('input[name="email"]', "e2e-buyer@example.com");
-  await page.fill('input[name="fullName"]', "E2E Buyer");
-  await page.fill('input[name="line1"]', "1 Test Street");
-  await page.fill('input[name="city"]', "Testville");
-  await page.fill('input[name="state"]', "CA");
-  await page.fill('input[name="postalCode"]', "90210");
-  await page.fill('input[name="country"]', "US");
-}
-
 test.describe("Checkout payment states (ISS-105 client half)", () => {
   test("renders the translated payment_failed banner and keeps the form retryable", async ({
     page,
@@ -54,28 +44,19 @@ test.describe("Checkout payment states (ISS-105 client half)", () => {
     await expect(page.getByTestId("payment-error")).toHaveCount(0);
   });
 
-  test("unconfigured checkout lands on confirmation with the not-configured notice", async ({
+  test("unconfigured checkout shows the unavailable state and preserves the cart", async ({
     page,
   }) => {
     await addHoodieToCart(page);
     await page.goto("/en/checkout", { waitUntil: "domcontentloaded" });
-    await fillCheckoutForm(page);
 
-    await page.check('input[name="acceptTerms"]');
-    await page.check('input[name="acceptPrivacy"]');
-
-    await Promise.all([
-      page.waitForURL(/\/orders\/ORD-/, { timeout: 20000 }),
-      page.locator('button[type="submit"]').click(),
-    ]);
-
-    // The deterministic no-provider flow (CI runs without provider credentials)
-    // records the order but keeps the cart so the same bound order/provider can
-    // be retried once credentials are configured.
-    expect(page.url()).toContain("payment=payment_not_configured");
-    await expect(page.getByTestId("payment-notice")).toContainText(
-      "Online payment is not configured",
+    await expect(page.getByTestId("checkout-payment-unavailable")).toContainText(
+      "No payment provider is configured",
     );
+    await expect(page.locator('button[type="submit"]')).toBeDisabled();
+
+    // Without a currency-compatible provider, checkout stays fail-closed before
+    // creating an order or reserving stock. The buyer can still return to the cart.
     await page.goto("/en/cart", { waitUntil: "domcontentloaded" });
     await expect(page.locator("body")).toContainText("Minimalist Wool Hoodie");
   });
