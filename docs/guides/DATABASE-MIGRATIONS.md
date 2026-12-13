@@ -152,8 +152,10 @@ CREATE INDEX CONCURRENTLY idx_orders_assigned_created_id
 Then confirm the index is valid (`pg_index.indisvalid`). Migration 0029 is
 idempotent: when a valid index already exists it skips the build, so the release
 still records 0029 as applied, and fresh databases create the index there. If a
-failed concurrent build left an invalid index, 0029 raises; drop it and rebuild
-concurrently before releasing.
+failed concurrent build left an invalid index, 0029 raises; run `DROP INDEX
+CONCURRENTLY idx_orders_assigned_created_id` outside a transaction, then rebuild
+concurrently before releasing. A plain `DROP INDEX` takes an exclusive lock on
+`orders` and can block checkout traffic while it waits.
 
 ### Unique-index preflight
 
