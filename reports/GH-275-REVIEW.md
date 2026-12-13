@@ -2045,3 +2045,317 @@ HIGH-02/F02 es-MX {"added":200,"update":500,"removed":500,"lineMatchesDb":false,
 Completed checks; nonzero means open storefront regressions.
 Closed browser and local server; removed test-owned DB and cache.
 ```
+
+## Appended 2026-12-13T04:46:07.692Z
+
+- **command**: `git rev-parse HEAD && git status --porcelain && echo BEGIN-post-reservation.cjs && cat "$D/post-reservation.cjs" && echo END-post-reservation.cjs && node --conditions=react-server --require tsx/cjs "$D/post-reservation.cjs" 2>&1`
+- **exit**: 1
+
+```text
+8dfc40215095830120b78ee2314d43e48126276d
+?? docs/planning/issues/GH-275-shared-storefront.md
+BEGIN-post-reservation.cjs
+// #275 post-reservation check. Disposable LOCAL database, no shared DB or HTTP calls.
+const repo = (file) => require(require("node:path").resolve(file));
+const assert = require("node:assert/strict");
+const { randomUUID: id } = require("node:crypto");
+const { createDisposableDatabase } = repo("tests/helpers/disposable-database.ts");
+const { products, productVariants, productOptions, productOptionValues, inventoryLevels, carts, users } = repo(
+  "src/infrastructure/db/schema.ts",
+);
+const { eq } = repo("node_modules/drizzle-orm/index.cjs");
+const check = (key, result, ok) => {
+  console.log(key, JSON.stringify(result), ok ? "PASS" : "FAIL");
+  if (!ok) process.exitCode = 1;
+};
+async function run() {
+  assert.equal(global.conn, undefined);
+  const fixture = await createDisposableDatabase();
+  const db = fixture.connection,
+    sql = fixture.client,
+    original = global.fetch;
+  try {
+    await fixture.migrateThrough();
+    const [dbrow] = await sql`select current_database() as name`;
+    assert.match(dbrow.name, /^iss126_test_[0-9a-f]{32}$/);
+    global.conn = sql;
+    const origin = "https://shop.example.test";
+    Object.assign(process.env, {
+      DATABASE_URL: fixture.url,
+      DATABASE_URL_UNPOOLED: fixture.url,
+      STRIPE_SECRET_KEY: "",
+      CONEKTA_PRIVATE_KEY: "",
+      RESEND_API_KEY: "",
+      APP_URL: origin,
+    });
+    global.fetch = async () => {
+      throw new Error("External calls disabled");
+    };
+    assert.equal(repo("src/infrastructure/db/client.ts").sql, sql);
+    const { NextRequest } = repo("node_modules/next/server.js");
+    const { cartService: cart } = repo("src/modules/cart/service.ts");
+    const cartApi = repo("src/app/api/v1/cart/route.ts");
+    const checkoutApi = repo("src/app/api/v1/checkout/route.ts");
+    const { createCheckoutSession } = repo("src/modules/checkout/service.ts");
+    const { storePolicy } = repo("src/config/policy.ts");
+    await repo("src/modules/compliance/seed.ts").seedLegalDefaults(db);
+    // Explicit fixture numbers for each same-currency cart, not a store profile or provider determination.
+    storePolicy.shipping = { freeThresholdInCents: 10000, standardInCents: 500 };
+    const input = {
+      locale: "en",
+      acceptTerms: true,
+      acceptPrivacy: true,
+      guestEmail: "probe@example.test",
+      shippingAddress: {
+        fullName: "Shopper",
+        line1: "Calle 1",
+        city: "Nogales",
+        state: "Sonora",
+        country: "MX",
+        postalCode: "84000",
+      },
+    };
+    const request = (cartId, route, method, payload) =>
+      new NextRequest(origin + "/api/v1/" + route, {
+        method,
+        headers: { "X-Cart-Id": cartId, "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+    const context = { params: Promise.resolve({}) };
+    async function makeVariant(currency, priceInCents, isActive = true) {
+      const productId = id(),
+        variantId = id();
+      await db.insert(products).values({ id: productId, title: "Probe", slug: productId });
+      await db
+        .insert(productVariants)
+        .values({ id: variantId, productId, currency, priceInCents, isActive, sku: id(), name: "SKU" });
+      await db.insert(inventoryLevels).values({ variantId, totalStock: 4, availableStock: 4 });
+      return { productId, variantId };
+    }
+    async function makeCart(currency) {
+      const cartId = id(),
+        guestSessionId = id();
+      await db.insert(carts).values({ id: cartId, currency, guestSessionId });
+      return { cartId, guestSessionId };
+    }
+    console.log("HIGH-06: current checkout and remaining cart entry points. No outbound credentials.");
+    for (const inactiveAtAdd of [true, false]) {
+      const { cartId, guestSessionId } = await makeCart("USD");
+      const { variantId } = await makeVariant("USD", 1500, !inactiveAtAdd);
+      const added = await cartApi.POST(request(cartId, "cart", "POST", { variantId, quantity: 1 }), context);
+      const before = await cart.getCart(cartId);
+      if (inactiveAtAdd) {
+        check(
+          "HIGH-06 POST retired",
+          { status: added.status, units: before.itemCount },
+          [404, 409, 422].includes(added.status) && !before.itemCount,
+        );
+        if (!before.itemCount) continue;
+      } else {
+        assert.equal(added.status, 200);
+        await db.update(productVariants).set({ isActive: false }).where(eq(productVariants.id, variantId));
+        const edit = await cartApi.PATCH(
+          request(cartId, "cart", "PATCH", { itemId: before.items[0].id, quantity: 2 }),
+          context,
+        );
+        const units = (await cart.getCart(cartId)).itemCount;
+        check(
+          "HIGH-06 PATCH increase after retirement",
+          { status: edit.status, units },
+          [404, 409, 422].includes(edit.status) && units === 1,
+        );
+      }
+      const attempt = await checkoutApi.POST(request(cartId, "checkout", "POST", input), context);
+      const code = (await attempt.json()).error?.code;
+      const [state] = await sql`select available_stock as available, reserved_stock as reserved,
+        (select count(*)::int from orders) as orders, (select count(*)::int from payments) as payments from inventory_levels where variant_id=${variantId}`;
+      const units = (await cart.getCart(cartId)).itemCount;
+      check(
+        "HIGH-06 POST checkout",
+        { inactiveAtAdd, status: attempt.status, code, units, ...state },
+        code === "variant_inactive" &&
+          attempt.status === 409 &&
+          units > 0 &&
+          state.available === 4 &&
+          !state.orders &&
+          !state.reserved &&
+          !state.payments,
+      );
+      if (!inactiveAtAdd) {
+        const userId = id();
+        await db.insert(users).values({ id: userId, email: "buyer@example.test", role: "customer" });
+        const userCart = await cart.getOrCreateUserCart(userId);
+        try {
+          await cart.mergeGuestCart(guestSessionId, userId);
+        } catch (e) {
+          if (e.code !== "variant_inactive") throw e;
+        }
+        const moved = (await cart.getCart(userCart)).itemCount;
+        const retained = (await cart.getCart(cartId))?.itemCount;
+        check("HIGH-06 merge", { moved, guestRemaining: retained ?? "deleted" }, !moved && retained === units);
+      }
+    }
+    console.log(
+      "R-01: serialized line totals on initial submit and retry. First response lost. Second is a synthetic echo, not a charge.",
+    );
+    Object.assign(process.env, { STRIPE_SECRET_KEY: id(), CONEKTA_PRIVATE_KEY: id() });
+    for (const [provider, currency] of [
+      ["stripe", "USD"],
+      ["stripe", "MXN"],
+      ["conekta", "MXN"],
+    ]) {
+      for (const [subtotal, tax, shipping] of [
+        [9999, 1600, 500],
+        [10000, 1600, 0],
+        [10001, 1600, 0],
+        [10004, 1601, 0],
+      ]) {
+        const { cartId } = await makeCart(currency);
+        const { productId, variantId } = await makeVariant(currency, 4450);
+        const optionId = id(),
+          valueId = id();
+        await db.insert(productOptions).values({ id: optionId, productId, type: "select", name: "Gift" });
+        await db
+          .insert(productOptionValues)
+          .values({ id: valueId, optionId, value: "Wrap", priceDeltaInCents: 500 });
+        await cart.addItem(cartId, { variantId, quantity: 2, selectedOptions: { [optionId]: { valueId } } });
+        const extra = await makeVariant(currency, subtotal - 9900);
+        const basket = await cart.addItem(cartId, { variantId: extra.variantId, quantity: 1 });
+        assert.equal(basket.subtotalInCents, subtotal);
+        const submit = () =>
+          createCheckoutSession({ ...input, cartId, baseUrl: origin, paymentProvider: provider });
+        const requests = [];
+        global.fetch = async (url, init) => {
+          assert.equal(init.method, "POST");
+          const key = new Headers(init.headers).get("Idempotency-Key");
+          let orderId;
+          const lines = [];
+          if (provider === "stripe") {
+            assert.equal(url, "https://api.stripe.com/v1/checkout/sessions");
+            const body = new URLSearchParams(init.body);
+            orderId = body.get("metadata[orderId]");
+            for (let i = 0; body.has(`line_items[${i}][quantity]`); i++) {
+              const prefix = `line_items[${i}]`;
+              lines.push({
+                unit: Number(body.get(prefix + "[price_data][unit_amount]")),
+                qty: Number(body.get(prefix + "[quantity]")),
+                currency: body.get(prefix + "[price_data][currency]").toUpperCase(),
+              });
+            }
+          } else {
+            assert.equal(url, "https://api.conekta.io/orders");
+            const body = JSON.parse(init.body);
+            orderId = body.metadata.orderId;
+            for (const l of body.line_items)
+              lines.push({ unit: l.unit_price, qty: l.quantity, currency: body.currency });
+          }
+          assert.ok(
+            lines.length &&
+              lines.every(
+                (l) => l.currency === currency && Number.isSafeInteger(l.qty) && Number.isSafeInteger(l.unit),
+              ),
+          );
+          const sent = lines.reduce((sum, l) => sum + l.unit * l.qty, 0);
+          requests.push({ key, orderId, sent, lines });
+          if (requests.length === 1) throw new TypeError("lost response");
+          const hosted = "https://checkout.example.test/demo";
+          return Response.json(
+            provider === "stripe"
+              ? { id: id(), amount_total: sent, currency: currency.toLowerCase(), url: hosted }
+              : { id: id(), amount: sent, currency, checkout: { url: hosted } },
+          );
+        };
+        await assert.rejects(submit(), (e) => e.code === "payment_pending");
+        assert.equal(requests.length, 1);
+        const { orderId, key, sent } = requests[0];
+        const [saved] =
+          await sql`select subtotal_in_cents as sub, tax_in_cents as tax, shipping_in_cents as ship,
+          total_in_cents as total,currency,status,idempotency_key as family from orders where id=${orderId}`;
+        assert.deepEqual(
+          [saved.sub, saved.tax, saved.ship, saved.total, saved.currency, saved.status],
+          [subtotal, tax, shipping, subtotal + tax + shipping, currency, "pending_payment"],
+        );
+        assert.equal((await cart.getCart(cartId)).itemCount, 3);
+        assert.equal(key, "checkout_" + orderId);
+        const [custom] =
+          await sql`select unit_price_in_cents as unit, quantity, options_snapshot as options from order_items where order_id=${orderId} and variant_id=${variantId}`;
+        assert.deepEqual([custom.unit, custom.quantity, custom.options[0].priceDeltaInCents], [4950, 2, 500]);
+        const result = await submit().catch((e) => ({ paymentStatus: e.code }));
+        assert.equal(requests.length, 2);
+        assert.deepEqual(requests[0], requests[1]);
+        const family = await sql`select id from orders where idempotency_key like ${saved.family + "%"}`;
+        assert.equal(family.length, 1);
+        const [held] =
+          await sql`select sum(reserved_stock)::int as count from inventory_levels where variant_id in (${variantId},${extra.variantId})`;
+        assert.equal(held.count, 3);
+        const paid =
+          await sql`select amount_in_cents as amount,currency from payments where order_id=${orderId}`;
+        const left = (await cart.getCart(cartId)).itemCount;
+        const matched =
+          sent === saved.total &&
+          paid.length === 1 &&
+          paid[0].amount === saved.total &&
+          paid[0].currency === currency;
+        check(
+          "R-01",
+          {
+            provider,
+            currency,
+            subtotal,
+            tax,
+            shipping,
+            saved: saved.total,
+            sentBoth: sent,
+            sameKey: true,
+            oneOrder: true,
+            held: held.count,
+            outcome: result.paymentStatus,
+            paymentRows: paid.length,
+            recorded: paid[0]?.amount,
+            remaining: left,
+          },
+          matched,
+        );
+      }
+    }
+    console.log("Completed 12 two-request fixtures. Nonzero means at least one invariant failed.");
+  } finally {
+    global.fetch = original;
+    delete global.conn;
+    await fixture.close();
+    console.log("Closed only the migrated test database.");
+  }
+}
+run().catch((e) => {
+  console.error(
+    "Harness failed:",
+    e.name,
+    String(e.stack)
+      .split("\n")
+      .find((s) => s.includes("post-reservation.cjs")),
+  );
+  process.exitCode = 2;
+});
+END-post-reservation.cjs
+HIGH-06: current checkout and remaining cart entry points. No outbound credentials.
+HIGH-06 POST retired {"status":200,"units":1} FAIL
+HIGH-06 POST checkout {"inactiveAtAdd":true,"status":409,"code":"variant_inactive","units":1,"available":4,"reserved":0,"orders":0,"payments":0} PASS
+HIGH-06 PATCH increase after retirement {"status":200,"units":2} FAIL
+HIGH-06 POST checkout {"inactiveAtAdd":false,"status":409,"code":"variant_inactive","units":2,"available":4,"reserved":0,"orders":0,"payments":0} PASS
+HIGH-06 merge {"moved":2,"guestRemaining":"deleted"} FAIL
+R-01: serialized line totals on initial submit and retry. First response lost. Second is a synthetic echo, not a charge.
+R-01 {"provider":"stripe","currency":"USD","subtotal":9999,"tax":1600,"shipping":500,"saved":12099,"sentBoth":9999,"sameKey":true,"oneOrder":true,"held":3,"outcome":"session_created","paymentRows":1,"recorded":9999,"remaining":0} FAIL
+R-01 {"provider":"stripe","currency":"USD","subtotal":10000,"tax":1600,"shipping":0,"saved":11600,"sentBoth":10000,"sameKey":true,"oneOrder":true,"held":3,"outcome":"session_created","paymentRows":1,"recorded":10000,"remaining":0} FAIL
+R-01 {"provider":"stripe","currency":"USD","subtotal":10001,"tax":1600,"shipping":0,"saved":11601,"sentBoth":10001,"sameKey":true,"oneOrder":true,"held":3,"outcome":"session_created","paymentRows":1,"recorded":10001,"remaining":0} FAIL
+R-01 {"provider":"stripe","currency":"USD","subtotal":10004,"tax":1601,"shipping":0,"saved":11605,"sentBoth":10004,"sameKey":true,"oneOrder":true,"held":3,"outcome":"session_created","paymentRows":1,"recorded":10004,"remaining":0} FAIL
+R-01 {"provider":"stripe","currency":"MXN","subtotal":9999,"tax":1600,"shipping":500,"saved":12099,"sentBoth":9999,"sameKey":true,"oneOrder":true,"held":3,"outcome":"session_created","paymentRows":1,"recorded":9999,"remaining":0} FAIL
+R-01 {"provider":"stripe","currency":"MXN","subtotal":10000,"tax":1600,"shipping":0,"saved":11600,"sentBoth":10000,"sameKey":true,"oneOrder":true,"held":3,"outcome":"session_created","paymentRows":1,"recorded":10000,"remaining":0} FAIL
+R-01 {"provider":"stripe","currency":"MXN","subtotal":10001,"tax":1600,"shipping":0,"saved":11601,"sentBoth":10001,"sameKey":true,"oneOrder":true,"held":3,"outcome":"session_created","paymentRows":1,"recorded":10001,"remaining":0} FAIL
+R-01 {"provider":"stripe","currency":"MXN","subtotal":10004,"tax":1601,"shipping":0,"saved":11605,"sentBoth":10004,"sameKey":true,"oneOrder":true,"held":3,"outcome":"session_created","paymentRows":1,"recorded":10004,"remaining":0} FAIL
+R-01 {"provider":"conekta","currency":"MXN","subtotal":9999,"tax":1600,"shipping":500,"saved":12099,"sentBoth":9999,"sameKey":true,"oneOrder":true,"held":3,"outcome":"session_created","paymentRows":1,"recorded":9999,"remaining":0} FAIL
+R-01 {"provider":"conekta","currency":"MXN","subtotal":10000,"tax":1600,"shipping":0,"saved":11600,"sentBoth":10000,"sameKey":true,"oneOrder":true,"held":3,"outcome":"session_created","paymentRows":1,"recorded":10000,"remaining":0} FAIL
+R-01 {"provider":"conekta","currency":"MXN","subtotal":10001,"tax":1600,"shipping":0,"saved":11601,"sentBoth":10001,"sameKey":true,"oneOrder":true,"held":3,"outcome":"session_created","paymentRows":1,"recorded":10001,"remaining":0} FAIL
+R-01 {"provider":"conekta","currency":"MXN","subtotal":10004,"tax":1601,"shipping":0,"saved":11605,"sentBoth":10004,"sameKey":true,"oneOrder":true,"held":3,"outcome":"session_created","paymentRows":1,"recorded":10004,"remaining":0} FAIL
+Completed 12 two-request fixtures. Nonzero means at least one invariant failed.
+Closed only the migrated test database.
+```

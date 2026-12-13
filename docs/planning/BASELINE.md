@@ -325,6 +325,36 @@ observations](#275-commerce-baseline-2026-12-13-utc).
 `pending_payment` confirmations with **Former × 2** and **Kept × 1** instead
 of an accessible rejection. No provider keys on these browser fixtures.
 
+## #275 cart and payment retry baseline (`8dfc402`, 2026-12-13 UTC)
+
+[Diagnostic and source](../../reports/GH-275-REVIEW.md#appended-2026-12-13t044607692z),
+exit 1. This is a separate failing check, not a tenth green verification gate.
+It used only this branch's code and an isolated migrated database. For a retired
+SKU, `POST /api/v1/cart` still returned 200 (one unit), `PATCH /api/v1/cart`
+increased one to two and guest merge moved both units and deleted the source
+cart. Both fresh `POST /api/v1/checkout` attempts returned `409 variant_inactive`,
+with four available and no orders or payments.
+
+**R-01:** Stripe USD/MXN and Conekta MXN are serializer fixtures, not proof
+of merchant support. Each cart had two units at 4,450 + 500 customization
+and a second line. The first request lost its response; the second received
+a synthetic hosted-session response echoing the actual serialized sum. The
+order, key and three reserved units were stable, but all 12 pairs sent the
+wrong amounts. The branch wrote one mismatched pending payment per pair,
+returned `session_created` and emptied the cart. No external call or charge.
+
+| Subtotal | Tax | Shipping | Saved order | Serialized on both requests and recorded for payment |
+|---:|---:|---:|---:|---:|
+| 9,999 | 1,600 | 500 | 12,099 | 9,999 |
+| 10,000 | 1,600 | 0 | 11,600 | 10,000 |
+| 10,001 | 1,600 | 0 | 11,601 | 10,001 |
+| 10,004 | 1,601 | 0 | 11,605 | 10,004 |
+
+Numbers are minor units, with the same explicitly set 10,000/500 test rule
+for each isolated same-denomination case. No store policy decision. Repeat
+against the integrated #276 revision using its actual configuration and
+serializer checks, **not** a second set of tax and shipping lines.
+
 ## ISS-190 current-branch baseline (`aed0b68`, 2026-12-09)
 
 - Active branch: `arena/aa07484b-com`, clean at issue start, based on

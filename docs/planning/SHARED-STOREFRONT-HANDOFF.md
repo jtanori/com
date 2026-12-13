@@ -9,11 +9,13 @@ before each batch. Keep partial PRs as **Refs #275**, not **Closes #275**.
 in step 7 and steps 11–13. This includes
 [approved release and rollback smoke](#release-and-rollback-verification),
 [locale URLs](#locale-verification), [checkout countries](#country-verification)
-and [shared UI](#shared-ui-verification). **Six criteria still open:** HIGH-06, HIGH-02/F02,
+and [shared UI](#shared-ui-verification). **Six criteria still open:**
+[HIGH-06 (partial)](#checkout-reservation-verification), HIGH-02/F02,
 R-02, R-01, R-03 and [HIGH-04 (partial)](#public-shopping-information).
-See the [failing baseline](BASELINE.md#275-commerce-baseline-2026-12-13-utc).
-Recheck #280 and coordinate on the final currency revision before overlapping
-changes. No hosted CI, live provider, release or issue closure is implied.
+Compare the [original failures](BASELINE.md#275-commerce-baseline-2026-12-13-utc)
+with the [currency checkpoint](#currency-checkpoint-after-reservation-verification)
+before further changes on shared paths. No hosted CI for this branch, live
+provider, release or issue closure is implied.
 
 ## Start here
 
@@ -204,7 +206,7 @@ shipping, provider or retry-key decisions changed.
 
 Review [#276](https://github.com/jtanori/com/issues/276) and the
 [PR #280 handoff](https://github.com/jtanori/com/pull/280#issuecomment-7661806467).
-`fd168b1` is a comparison point, not proof of a fix. Inspect the **final SHA**,
+`fd168b1` and `21267ea` are comparison points, not proof of a fix. Inspect the **final SHA**,
 lock order, cart response and W3–W6 results before overlapping edits. Reuse the
 currency/profile, stock, shipping, provider and `Money` paths. Do not introduce
 parallel locks, FX or duplicate tax/shipping lines. If the revision is not
@@ -268,7 +270,7 @@ Same local services, only the obsolete issue draft untracked. All times UTC.
   as raw data, not a sale, stock match or offer. Browser checks include real
   booking lookup requests for two distinct active IDs and no picker after
   retirement; no reservation. The two journeys also passed under each pack.
-- **HIGH-06 remains failed at the server boundary.** Presentation alone does
+- **At `6c8d55f` HIGH-06 failed at the server boundary.** Presentation alone does
   not cover stale tabs, direct requests, cart merge, orders or races. On the
   03:36 UTC recheck, #275/#276 were unchanged, #280 still `fd168b1`, failing
   full verification with changes requested. Recheck and coordinate before
@@ -314,11 +316,83 @@ Only the old issue draft was untracked. Same sandbox services and limits as abov
   banner stays hidden. Drawer progress, cart agreement and currency-specific
   shipping and provider support still require HIGH-02 and #276.
 - At 04:20 UTC #275/#276 and #280 were unchanged (`fd168b1`, changes
-  requested, full verification failing). Next independent HIGH-06 check:
-  exercise the existing inventory reservation boundary on disposable
-  PostgreSQL, including actual admin edit and import transactions in both
-  commit orders. Verify a stale checkout and removal in both languages.
-  Keep profile, cart, pricing, retry and provider changes out of that batch.
+  requested, full verification failing). The later checkpoint below supersedes
+  that PR status.
+
+### Checkout reservation verification
+
+**HIGH-06, new order boundary verified locally; cart entry points still failed.**
+`8dfc40215095830120b78ee2314d43e48126276d`, 2026-12-13 UTC:
+[before](BASELINE.md#275-retirement-at-checkout-baseline-2026-12-13-utc),
+[full run](../../reports/GH-275-VERIFICATION.md#appended-2026-12-13t044513831z),
+[nine rows](../../reports/GH-275-VERIFICATION.md#appended-2026-12-13t044514397z),
+[focused checks](../../reports/GH-275-VERIFICATION.md#appended-2026-12-13t044551337z),
+[separate failing cart and payment checks](../../reports/GH-275-REVIEW.md#appended-2026-12-13t044607692z).
+Only the old issue draft was untracked. No migrations, currency policy, payment
+adapter, retry-key or cart-service changes in this batch.
+
+- `npm run verify` 04:37:37–04:45:13, capture and wrapper exited 0. All nine
+  gates once: 1,971 unit (156 files), 574 integration (77), build, Chromium
+  152 passed / 3 conditional skips, `atelier-sample` 14 / 2 skipped and
+  `editorial-reference` 15 / 1 skipped covering the pack-only cases. No flaky
+  passes. Two design warnings, negative UUID traces, capture-only email and
+  sandbox limits as above. Reports matched; restored the tracked release report.
+- OpenAPI 12/12 and the nine PostgreSQL tests three times. The disposable
+  database held the first writer after a retirement update or order insert.
+  `pg_blocking_pids` identified the second session waiting on the ordered
+  variant read. All four interleavings passed in each run: actual editor
+  update and import by omission, each winning and losing to API checkout.
+  Retirement first: `409 variant_inactive`, unchanged cart and stock, no new
+  order or payment. Checkout first: original SKU, title and quantities,
+  one reservation per variant and the same order on key replay. Separate
+  cases cover missing rows, inactive-only and mixed carts, API removal,
+  commit/release after retirement, paid replay and cancelled retry. The paid
+  transition was local inventory/status work, not a payment event.
+- Chromium 6/6 (`--repeat-each=3 --retries=0`). Retired a variant while the
+  checkout form was open in each language. It announced the SKU, focused
+  the cart link, kept the editable values and issued no proof. Enter and
+  explicit removal led to one order with only the retained SKU. No provider
+  credentials. This used the full cart, **not** drawer reconciliation.
+- The separate [negative matrix](BASELINE.md#275-cart-and-payment-retry-baseline-8dfc402-2026-12-13-utc)
+  exited 1. Checkout refused the retired SKU in both API probes, but add,
+  increase and merge still accepted it. Twelve initial/retry serializer pairs
+  on this branch still missed tax and, where applicable, shipping. To repeat,
+  copy the source between the `BEGIN-post-reservation.cjs` and `END-post-reservation.cjs`
+  lines to a scratch directory exported as `D`; run the recorded Node command
+  from the root with the local test environment below. No provider network.
+
+### Currency checkpoint after reservation verification
+
+At 04:46 UTC #275 and #276 remained open. [PR #280](https://github.com/jtanori/com/pull/280)
+advanced to [`21267eadc4dd15f66e508a618972216946817ee5`](https://github.com/jtanori/com/commit/21267eadc4dd15f66e508a618972216946817ee5).
+Its [hosted verification](https://github.com/jtanori/com/actions/runs/49066155257/job/150928841295)
+succeeded, including live integration, browser and pack steps. The review still
+requested changes. No final W3–W6 response. This is **not** hosted evidence
+for our branch. Compared the 135 proposed paths against `0c6222f..8dfc402`:
+55 in common, not necessarily 55 conflicts. Reviewed patches only; did not
+apply the PR. Before integrating, recheck its head, review and handoff.
+
+- **HIGH-06/HIGH-02:** the proposal checks activity on add and aggregates
+  sibling quantities on update. Extend its transactions, not a parallel lock
+  scheme. Profile precedes cart; identity-based add also has an owner lock
+  and prechecks the variant before cart creation. Check all owner paths,
+  including get-or-create and merge. Keep variant locks ordered before stock
+  across editor/import, new reservations, increases and merge. The proposed
+  add action returns `{ ok, currency }` on success, not a safe line snapshot.
+  Neither a currency response nor filtered local storage proves F02.
+- **Checkout form:** both branches added `src/components/checkout/checkout-form.tsx`.
+  Combine the proposed currency/shipping/provider block with our empty inputs,
+  country validation, consent, retirement recovery, locale-aware links and
+  formatting. Do not restore `defaultValue="MX"`, `maxLength={2}` or demo
+  contact details. Rebuild the component catalog and rerun the five profiles.
+- **R-02/R-01/R-03:** the proposal prices a locked cart, binds the provider
+  (migration 0025 changed) and adds shipping/tax lines. Retest the retry key
+  against that same cart and run the serialized matrix against saved orders.
+  Its unconfigured path keeps a pending cart for same-provider retry, unlike
+  this revision. Reconcile those control cases explicitly. After a persisted
+  session it still calls `clearCart(cartId)`; scope cleanup to purchased lines
+  and reconcile the drawer on confirmation, including revisits. Verify all
+  of this on the final integrated SHA before marking any criterion complete.
 
 ## Shared UI and URL rollout
 
