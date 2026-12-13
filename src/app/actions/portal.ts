@@ -1,12 +1,22 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { db } from "@/infrastructure/db/client";
 import { users, bookings, orders, jobs } from "@/infrastructure/db/schema";
 import { eq } from "drizzle-orm";
 import { getCurrentSessionToken, getCurrentUser } from "@/modules/auth/service";
 import { revokeSessions } from "@/modules/auth/session-security";
 import { hashPassword } from "@/modules/identity/password";
+import { verifyCurrentCredentials } from "@/modules/identity/reauth";
+import { revokeOtherSessions } from "@/modules/identity/service";
+import {
+  beginMfaEnrollment,
+  clearPendingMfaEnrollment,
+  confirmMfaEnrollment,
+  disableMfa,
+} from "@/modules/identity/mfa-enrollment";
+import { consumeRateLimit } from "@/modules/rate-limit/service";
 import { assertCan, isStaff, ASSIGNABLE_ROLES, type UserRole } from "@/modules/auth/permissions";
 import {
   changeUserRole,
@@ -25,7 +35,6 @@ import { defaultWorker } from "@/modules/jobs/worker";
 import "@/modules/jobs/register-handlers";
 import { jobService } from "@/modules/jobs/service";
 import { SKIPPED_BUDGET_ERROR } from "@/modules/ai-deliverables/service";
-import crypto from "crypto";
 
 /**
  * Revalidate the admin order surfaces (list + detail, both locales) after an
@@ -427,38 +436,139 @@ export async function drainJobsAction(): Promise<void> {
   revalidatePath("/es-MX/admin/jobs");
 }
 
-export async function changeCustomerPasswordAction(formData: FormData): Promise<void> {
-  const actor = await getCurrentUser();
-  if (!actor) return;
-
-  const newPassword = String(formData.get("newPassword") || "");
-  if (newPassword.length < 8) return;
-
-  const passwordHash = await hashPassword(newPassword);
-  await db.update(users).set({ passwordHash, updatedAt: new Date() }).where(eq(users.id, actor.id));
-
-  revalidatePath("/en/account");
-  revalidatePath("/es-MX/account");
+function revalidateAccountSecurity(): void {
+  for (const locale of ["en", "es-MX"]) {
+    revalidatePath(`/${locale}/account`);
+  }
 }
 
-export async function toggleCustomerMfaAction(formData: FormData): Promise<void> {
-  const actor = await getCurrentUser();
-  if (!actor) return;
+/** Security actions report through bounded query flags, never through state. */
+function accountSecurityRedirect(locale: string, params: Record<string, string>): never {
+  redirect(`/${locale}/account?tab=security&${new URLSearchParams(params).toString()}`);
+}
 
-  const actionType = String(formData.get("mfaAction") || "enable");
-  if (actionType === "enable") {
-    const secret = crypto.randomBytes(16).toString("hex").toUpperCase();
-    await db
-      .update(users)
-      .set({ mfaEnabled: true, mfaSecret: secret, updatedAt: new Date() })
-      .where(eq(users.id, actor.id));
-  } else {
-    await db
-      .update(users)
-      .set({ mfaEnabled: false, mfaSecret: null, updatedAt: new Date() })
-      .where(eq(users.id, actor.id));
+function securityFields(formData: FormData) {
+  return {
+    locale: String(formData.get("locale") || "en"),
+    currentPassword: String(formData.get("currentPassword") || ""),
+    totpCode: String(formData.get("totpCode") || ""),
+  };
+}
+
+/**
+ * Password change requires the current password and, when a factor is enabled,
+ * a current code (ISS-314). Other sessions are revoked after the change.
+ */
+export async function changeCustomerPasswordAction(formData: FormData): Promise<void> {
+  const { locale, currentPassword, totpCode } = securityFields(formData);
+  const actor = await getCurrentUser();
+  if (!actor) redirect(`/${locale}/login`);
+
+  const newPassword = String(formData.get("newPassword") || "");
+  if (newPassword.length < 8) {
+    accountSecurityRedirect(locale, { securityError: "password" });
   }
 
-  revalidatePath("/en/account");
-  revalidatePath("/es-MX/account");
+  const decision = await consumeRateLimit("password_change", `user:${actor.id}`);
+  if (decision && !decision.allowed) {
+    accountSecurityRedirect(locale, { securityError: "rate_limited" });
+  }
+
+  if (
+    !(await verifyCurrentCredentials({ userId: actor.id, password: currentPassword, totpCode }))
+  ) {
+    accountSecurityRedirect(locale, { securityError: "reauth" });
+  }
+
+  const passwordHash = await hashPassword(newPassword);
+  await db
+    .update(users)
+    .set({ passwordHash, updatedAt: new Date() })
+    .where(eq(users.id, actor.id));
+  await revokeOtherSessions(actor.id, await getCurrentSessionToken());
+  revalidateAccountSecurity();
+  accountSecurityRedirect(locale, { securityNotice: "password" });
+}
+
+/**
+ * Step 1 of enrollment/replacement: prove the current credentials, then store a
+ * pending secret. Nothing is enabled until `confirmMfaSetupAction` sees a valid
+ * code; an existing factor stays active while a replacement is pending.
+ */
+export async function beginMfaSetupAction(formData: FormData): Promise<void> {
+  const { locale, currentPassword, totpCode } = securityFields(formData);
+  const actor = await getCurrentUser();
+  if (!actor) redirect(`/${locale}/login`);
+
+  const decision = await consumeRateLimit("mfa_setup", `user:${actor.id}`);
+  if (decision && !decision.allowed) {
+    accountSecurityRedirect(locale, { securityError: "rate_limited" });
+  }
+
+  if (
+    !(await verifyCurrentCredentials({ userId: actor.id, password: currentPassword, totpCode }))
+  ) {
+    accountSecurityRedirect(locale, { securityError: "reauth" });
+  }
+
+  await beginMfaEnrollment(actor.id);
+  revalidateAccountSecurity();
+  accountSecurityRedirect(locale, { mfaSetup: "1" });
+}
+
+/** Step 2: a valid code enables the pending factor exactly once. */
+export async function confirmMfaSetupAction(formData: FormData): Promise<void> {
+  const locale = String(formData.get("locale") || "en");
+  const actor = await getCurrentUser();
+  if (!actor) redirect(`/${locale}/login`);
+
+  const decision = await consumeRateLimit("mfa_verify", `user:${actor.id}`);
+  if (decision && !decision.allowed) {
+    accountSecurityRedirect(locale, { securityError: "rate_limited" });
+  }
+
+  const result = await confirmMfaEnrollment(actor.id, String(formData.get("totpCode") || ""));
+  if (result === "invalid") {
+    accountSecurityRedirect(locale, { mfaSetup: "1", securityError: "code" });
+  }
+  if (result === "expired") {
+    accountSecurityRedirect(locale, { securityError: "expired" });
+  }
+
+  await revokeOtherSessions(actor.id, await getCurrentSessionToken());
+  revalidateAccountSecurity();
+  accountSecurityRedirect(locale, { securityNotice: "mfa_enabled" });
+}
+
+export async function cancelMfaSetupAction(formData: FormData): Promise<void> {
+  const locale = String(formData.get("locale") || "en");
+  const actor = await getCurrentUser();
+  if (!actor) redirect(`/${locale}/login`);
+
+  await clearPendingMfaEnrollment(actor.id);
+  revalidateAccountSecurity();
+  accountSecurityRedirect(locale, { securityNotice: "mfa_cancelled" });
+}
+
+/** Disabling requires the password and the current factor (ISS-314 AC-03). */
+export async function disableMfaAction(formData: FormData): Promise<void> {
+  const { locale, currentPassword, totpCode } = securityFields(formData);
+  const actor = await getCurrentUser();
+  if (!actor) redirect(`/${locale}/login`);
+
+  const decision = await consumeRateLimit("mfa_verify", `user:${actor.id}`);
+  if (decision && !decision.allowed) {
+    accountSecurityRedirect(locale, { securityError: "rate_limited" });
+  }
+
+  if (
+    !(await verifyCurrentCredentials({ userId: actor.id, password: currentPassword, totpCode }))
+  ) {
+    accountSecurityRedirect(locale, { securityError: "reauth" });
+  }
+
+  await disableMfa(actor.id);
+  await revokeOtherSessions(actor.id, await getCurrentSessionToken());
+  revalidateAccountSecurity();
+  accountSecurityRedirect(locale, { securityNotice: "mfa_disabled" });
 }

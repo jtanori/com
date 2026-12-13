@@ -81,7 +81,10 @@ describe("Unit: rate-limit decision (ISS-127 AC-12)", () => {
       "contact",
       "email_change",
       "email_verification",
+      "mfa_setup",
+      "mfa_verify",
       "newsletter",
+      "password_change",
       "privacy_request",
     ]);
     for (const scope of Object.keys(RATE_LIMIT_WINDOWS) as Array<keyof typeof RATE_LIMIT_WINDOWS>) {

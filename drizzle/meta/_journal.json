@@ -211,6 +211,13 @@
       "when": 1797180263749,
       "tag": "0029_orders_assigned_created_id",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1797196811887,
+      "tag": "0030_user_mfa_enrollment",
+      "breakpoints": true
     }
   ]
 }

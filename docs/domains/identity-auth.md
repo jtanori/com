@@ -9,7 +9,7 @@ Registration, credential login, session cookie issuance/validation, MFA settings
 
 ## Tables
 
-- `users(id uuid pk, email unique, password_hash, role, is_active, mfa_secret, mfa_enabled, timestamps)`
+- `users(id uuid pk, email unique, password_hash, role, is_active, mfa_secret, mfa_enabled, mfa_pending_secret, mfa_pending_expires_at, timestamps)`
   - `role` is constrained to `customer`, `collaborator`, `admin`, `owner`.
 - `sessions(id uuid pk, user_id -> users cascade, token unique, expires_at, created_at)`
 - `app_settings(key varchar pk, value jsonb, updated_at)` — `owner_governance` is the lock row
@@ -113,9 +113,22 @@ Registration, credential login, session cookie issuance/validation, MFA settings
 
 ## MFA (TOTP)
 
-- `modules/identity/totp.ts`: RFC 6238 HMAC-SHA1, 30-second step, 6 digits, 20-byte secret.
+- `modules/identity/totp.ts`: RFC 6238 HMAC-SHA1, 30-second step, 6 digits. New
+  enrolments generate 20 random bytes encoded as base32 and stored with a
+  `base32:` prefix; unprefixed hex rows from before ISS-314 still verify.
+  `buildOtpAuthUri()` produces the `otpauth://` link shown during setup.
 - Verification accepts the current counter +/-1 step (ISS-109), constant-time compare.
-- Enrolment: account page -> `actions/portal.ts` sets `mfa_enabled/mfa_secret`.
+- **Two-step enrolment (ISS-314).** `beginMfaSetupAction` requires the current
+  password (and the current factor when one is active) before writing a *pending*
+  secret with a 10-minute expiry. `confirmMfaSetupAction` requires a valid code
+  and moves the pending value into `mfa_secret` with a conditional update, so a
+  replay or concurrent confirmation cannot enable twice. Cancel and expiry clear
+  the pending pair; replacing a factor leaves the old one active until confirmed.
+- The account route projects only verification state and the *pending* secret. The
+  active `mfa_secret` is never selected into props or rendered.
+- **Fresh proof for sensitive changes.** Password changes, disabling and replacing
+  a factor require the current password plus a current code when a factor is
+  enabled (`verifyCurrentCredentials`). Success revokes every other session.
 - Enforcement: `loginAction` requires a valid `totp` field when enabled; the login page exposes it (`Auth.totpLabel`).
 
 ## Known limitations
@@ -127,7 +140,9 @@ Registration, credential login, session cookie issuance/validation, MFA settings
 
 ## Tests
 
-`tests/integration/auth.test.ts` (5), `tests/integration/auth-session.test.ts` (1), `tests/unit/totp.test.ts` (4).
+`tests/integration/auth.test.ts` (5), `tests/integration/auth-session.test.ts` (4),
+`tests/integration/auth-mfa.test.ts` (5), `tests/integration/account-mfa.test.tsx` (7),
+`tests/unit/totp.test.ts` (8).
 
 ## Session transport
 

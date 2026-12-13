@@ -510,6 +510,8 @@ _Never trust a claim without evidence._
 
 ## Sessions
 
+Two-factor authentication is optional per account and enrolled in two steps: a password check creates a pending base32 key with a 10-minute expiry, and a valid authenticator code confirms it. Password changes and disabling or replacing the factor require the current password (and the current code when enabled), and revoke every other session. The active secret is never selected into the account page or rendered; only pending setup material is shown. See `docs/domains/identity-auth.md`.
+
 Authentication uses DB-backed session tokens stored in the `commerce_session_user` cookie (30-day TTL, rotated on login, inactive users rejected). Issuance is a single `INSERT … SELECT` gated on `users.is_active = true`, so a deactivated account cannot obtain a session even if the deactivation lands between the credential check and issuance; login surfaces report the same generic credentials error. Administrators with `users:manage` can revoke a user's sessions or all sessions from the users page; both operations are audited. Revocation is serialized against containment and revalidates the presented session, current role, active state, and expiry inside the transaction; stale actions fail closed without a success audit. Rejected credentials generate a bounded per-reason security signal, not a count of attempts. See `docs/security/SECURITY.md` for limits and `docs/specs/ADMIN_SPEC.md` for the admin access matrix.
 
 Database security: the read-only [runtime role inventory](docs/security/DATABASE-ROLE-INVENTORY.md) provides partial checks, not a production-security or TLS identity certification.

@@ -30,6 +30,14 @@ Evidence lives in the referenced modules and their tests; this document records 
 
 - TOTP (RFC 6238, 30s step, 6 digits) with +/-1 step drift tolerance and constant-time comparison.
 - Enforced in `loginAction` when `users.mfa_enabled` is true.
+- Enrolment is two-step: a password check writes only a pending secret (10-minute expiry), and the
+  factor becomes active only after a valid code confirms it. Replays, cancellation and concurrent
+  confirmation cannot enable or rotate a factor. New secrets are base32 (`base32:` prefix) so an
+  authenticator app can import them; legacy hex rows still verify.
+- The active secret is never selected into the account page projection or rendered. Only pending
+  setup material is shown, and only for its bounded lifetime.
+- Password changes and disabling/replacing a factor require the current password and, when enabled,
+  a current code. Success revokes every other session for the account.
 - No replay cache: a code remains valid for its whole window (~90s with drift).
 - No forced enrolment for privileged roles yet.
 

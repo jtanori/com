@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { db } from "@/infrastructure/db/client";
 import { users, sessions } from "@/infrastructure/db/schema";
 import { type UserRole } from "@/modules/auth/permissions";
@@ -207,9 +207,32 @@ export async function invalidateSession(token: string): Promise<void> {
   await db.delete(sessions).where(eq(sessions.token, sid));
 }
 
+/**
+ * Revoke every session for this account except the one making the request
+ * (ISS-314). Password and MFA changes use this after a successful
+ * re-authentication, so a stolen session cannot outlive the credential change.
+ */
+export async function revokeOtherSessions(
+  userId: string,
+  currentToken: string | null,
+  database: typeof db = db,
+): Promise<number> {
+  const keep = currentToken ? sessionLookupKey(currentToken) : null;
+  const deleted = await database
+    .delete(sessions)
+    .where(
+      keep
+        ? and(eq(sessions.userId, userId), ne(sessions.token, keep))
+        : eq(sessions.userId, userId),
+    )
+    .returning({ id: sessions.id });
+  return deleted.length;
+}
+
 export const identityService = {
   register: registerUser,
   authenticate: authenticateUser,
   validateSession: validateSessionToken,
   invalidateSession,
+  revokeOtherSessions,
 };
