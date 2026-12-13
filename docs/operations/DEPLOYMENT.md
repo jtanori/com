@@ -17,7 +17,9 @@ Playwright suite against the ephemeral stack. It intentionally defines CI-only
 `EMAIL_ALLOW_MAILPIT_IN_PRODUCTION=true`. These are not production values and
 must not be confused with the `PROD_*` release contract; removing them makes
 session/order-proof issuance and the Mailpit E2E fail closed. The step has a
-20-minute bound so a wedged E2E run fails instead of holding the release.
+20-minute bound, and the whole `release` job has a 60-minute bound, so a wedged
+E2E run or a hang before/after Gate 6 (checkout, Docker, migrations, deploy)
+fails instead of holding the release until an operator cancels it.
 
 > **Creating a separate site?** Start with
 > [`../guides/FORK-TO-PRODUCTION.md`](../guides/FORK-TO-PRODUCTION.md). It covers
