@@ -30,7 +30,8 @@ export interface RawVariant {
   sku: string;
   name: string;
   priceInCents: number;
-  currency: string;
+  /** Present only when explicitly included by the import source. */
+  currency?: string;
   options: Record<string, string>;
   /** Parsed stock value; `stockProvided` says whether a numeric value was supplied. */
   initialStock: number;

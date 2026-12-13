@@ -56,9 +56,11 @@ Two constraints shape the solution:
 ### 4. Checkout contract
 
 - `POST /api/v1/checkout` calls a new shared `createCheckoutSession()` service. It preserves the
-  ISS-105 invariants: deterministic `not_configured` flow with no outbound provider call,
-  cancelled-order retry with a fresh order key, definitive failures cancel/release stock,
-  ambiguous failures keep `pending_payment`, and the cart clears only after an outcome.
+  ISS-105 invariants: no configured provider returns `402 payment_not_configured` before an
+  order or inventory reservation is created (configured but currency-incompatible providers return
+  `422 provider_currency_unsupported`), cancelled-order retries use a fresh order key,
+  definitive provider failures cancel/release stock, ambiguous failures keep `pending_payment`,
+  and the cart clears only after a provider session is persisted.
 - Provider payloads (`clientSecret`, `redirectUrl` internals) are never returned; only the
   contract fields (`redirectUrl`, `paymentStatus`, `provider`) are exposed.
 

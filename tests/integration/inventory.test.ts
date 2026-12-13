@@ -58,7 +58,7 @@ describe("Integration: Concurrency-Safe Inventory Engine", () => {
     const excessiveQty = current.availableStock + 1000;
 
     await expect(
-      inventoryService.reserveStock([{ variantId: testVariantId, quantity: excessiveQty }])
+      inventoryService.reserveStock([{ variantId: testVariantId, quantity: excessiveQty }]),
     ).rejects.toThrowError(InsufficientStockError);
   });
 

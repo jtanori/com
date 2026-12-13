@@ -18,7 +18,8 @@ import { activeThemeConfig } from "./theme";
 export interface StoreConfig {
   brand: BrandConfig;
   merch: {
-    freeShippingThresholdInCents: number;
+    /** Resolved from store_currency_settings at request time; null in the static compatibility config. */
+    freeShippingThresholdInCents: number | null;
     returnWindowDays: number;
     supportedPaymentBadges: string[];
   };
@@ -32,7 +33,7 @@ export interface StoreConfig {
 export const storeConfig: StoreConfig = {
   brand: brandConfig,
   merch: {
-    freeShippingThresholdInCents: storePolicy.shipping.freeThresholdInCents,
+    freeShippingThresholdInCents: null,
     returnWindowDays: storePolicy.returns.windowDays,
     supportedPaymentBadges: storePolicy.payments.supportedBadges,
   },

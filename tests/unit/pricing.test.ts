@@ -52,11 +52,12 @@ describe("Pricing Engine (Integer Minor Units)", () => {
     expect(formatMoney(35000, "MXN", "es-MX")).toContain("350.00");
   });
 
-  it("does not throw on missing or invalid locale/currency", () => {
-    expect(() => formatMoney(1999, "USD", "")).not.toThrow();
+  it("tolerates an invalid locale without changing currency and rejects missing currency", () => {
     expect(formatMoney(1999, "USD", "")).toBe("$19.99");
-    expect(() => formatMoney(1999, "us" as never, "en-US")).not.toThrow();
-    expect(formatMoney(1999, "" as never, "en-US")).toBe("$19.99");
+    expect(formatMoney(1999, "USD", "not_a_locale")).toBe("$19.99");
+    expect(formatMoney(35000, "MXN", "en-US")).toContain("MX$");
+    expect(() => formatMoney(1999, "us" as never, "en-US")).toThrow(RangeError);
+    expect(() => formatMoney(1999, "" as never, "en-US")).toThrow(RangeError);
   });
 
   it("flags a sale only when the compare-at price is strictly higher (ISS-113)", () => {

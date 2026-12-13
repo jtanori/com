@@ -39,9 +39,9 @@ export function calculateOrderTotals(params: {
   shippingInCents?: number;
   taxRateBps?: number; // e.g. 1600 for 16% IVA, 825 for 8.25% sales tax
   discountRule?: DiscountRule;
-  currency?: CurrencyCode;
+  currency: CurrencyCode;
 }): PriceBreakdown {
-  const currency = params.currency ?? "USD";
+  const currency = params.currency;
   const shippingInCents = Math.max(0, Math.round(params.shippingInCents ?? 0));
   const taxRateBps = Math.max(0, Math.round(params.taxRateBps ?? 0));
 
@@ -78,7 +78,7 @@ export function calculateOrderTotals(params: {
  */
 export function formatMoney(
   amountInCents: number,
-  currency: CurrencyCode = "USD",
+  currency: CurrencyCode,
   locale = "en-US",
 ): string {
   return formatMoneyValue(amountInCents, currency, locale);

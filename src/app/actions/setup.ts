@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { createHash } from "node:crypto";
 import { getCurrentUser } from "@/modules/auth/service";
 import { can } from "@/modules/auth/permissions";
+import { DomainError } from "@/infrastructure/errors/domain-error";
 import {
   acceptDisclaimer,
   goLive,
@@ -20,8 +21,8 @@ import {
  * All four steps are optional and resumable. Nothing here refuses to proceed
  * because the legal content is incomplete — the only hard requirements are
  * authorization (you must be the owner) and, for GO LIVE, that the operator was
- * shown the warnings. The owner's direction was explicit: provide the tools,
- * warn clearly, and let them choose.
+ * shown the warnings and that the store currency is explicitly configured.
+ * Legal readiness remains advisory; currency safety is an enforced prerequisite.
  */
 
 function requireOwner(actor: Awaited<ReturnType<typeof getCurrentUser>>) {
@@ -89,7 +90,17 @@ export async function goLiveAction(formData: FormData): Promise<void> {
   const locale = String(formData.get("locale") ?? "en");
   const actor = requireOwner(await getCurrentUser());
 
-  await goLive({ actor, actorUserId: actor.id });
+  try {
+    await goLive({ actor, actorUserId: actor.id });
+  } catch (error) {
+    // The wizard shows this prerequisite before submit, but keep the action
+    // actionable if the profile changes or becomes unavailable between render
+    // and commit.
+    if (error instanceof DomainError && error.code === "currency_unconfigured") {
+      redirect(`/${locale}/admin/setup?step=live&error=currency_unconfigured`);
+    }
+    throw error;
+  }
   revalidatePath(`/${locale}/admin/setup`);
   revalidatePath(`/${locale}/admin/compliance`);
   revalidatePath("/[locale]", "layout");

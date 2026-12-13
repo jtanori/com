@@ -15,10 +15,18 @@ import {
 } from "@/modules/compliance/editor";
 import { LEGAL_IDENTITY_FIELDS } from "@/modules/compliance/types";
 import { LegalEditError } from "@/modules/compliance/validation";
+import { DomainError } from "@/infrastructure/errors/domain-error";
 
 export interface LegalActionState {
   status: "idle" | "success" | "error";
-  code?: "saved" | "conflict" | "invalid" | "not_found" | "review_required" | "unavailable";
+  code?:
+    | "saved"
+    | "conflict"
+    | "invalid"
+    | "not_found"
+    | "review_required"
+    | "currency_unconfigured"
+    | "unavailable";
   fields?: string[];
 }
 
@@ -33,6 +41,9 @@ async function mutate(
   } catch (error) {
     if (error instanceof LegalEditError)
       return { status: "error", code: error.code, fields: error.fields };
+    if (error instanceof DomainError && error.code === "currency_unconfigured") {
+      return { status: "error", code: "currency_unconfigured" };
+    }
     if (error instanceof z.ZodError)
       return {
         status: "error",

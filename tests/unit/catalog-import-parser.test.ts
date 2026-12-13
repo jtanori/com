@@ -41,6 +41,7 @@ describe("catalog import parser (ISS-213)", () => {
     const tsv = "slug\ttitle\tsku\tvariantName\tprice\na\tA\tA-1\tOne\t10";
     const parsedTsv = parseImportFile({ text: tsv, filename: "catalog.tsv" });
     expect(parsedTsv.products[0]?.variants[0]?.priceInCents).toBe(1000);
+    expect(parsedTsv.products[0]?.variants[0]?.currency).toBeUndefined();
 
     const json = JSON.stringify([
       {
@@ -55,6 +56,7 @@ describe("catalog import parser (ISS-213)", () => {
     const parsedJson = parseImportFile({ text: json, filename: "catalog.json" });
     expect(parsedJson.products[0]?.slug).toBe("b");
     expect(parsedJson.products[0]?.variants[0]?.priceInCents).toBe(1200);
+    expect(parsedJson.products[0]?.variants[0]?.currency).toBeUndefined();
     expect(parsedJson.records).toBe(1);
 
     const ndjson = [
@@ -213,7 +215,7 @@ describe("catalog import parser (ISS-213)", () => {
       filename: "catalog.csv",
     });
     expect(minimal.products[0]!.variants[0]!.presence.currency).toBe(false);
-    expect(minimal.products[0]!.variants[0]!.currency).toBe("USD");
+    expect(minimal.products[0]!.variants[0]!.currency).toBeUndefined();
     expect(minimal.products[0]!.variants[0]!.stockProvided).toBe(false);
     expect(minimal.products[0]!.variants[0]!.stockMode).toBeUndefined();
     expect(minimal.products[0]!.variants[0]!.isActive).toBeUndefined();

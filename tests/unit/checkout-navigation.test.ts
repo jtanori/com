@@ -12,7 +12,7 @@ function result(overrides: Partial<CheckoutNavigationResult> = {}): CheckoutNavi
   return {
     orderNumber: "ORD-TEST-0001",
     redirectUrl: null,
-    paymentStatus: "not_configured",
+    paymentStatus: "already_settled",
     ...overrides,
   };
 }
@@ -43,16 +43,6 @@ describe("planCheckoutNavigation (ISS-105 client half)", () => {
       orderNumber: "ORD-TEST-0001",
       placed: false,
       notice: null,
-    });
-  });
-
-  it("marks the deterministic unconfigured flow with the payment_not_configured notice", () => {
-    const plan = planCheckoutNavigation({ result: result({ paymentStatus: "not_configured" }) });
-    expect(plan).toEqual({
-      kind: "order_confirmation",
-      orderNumber: "ORD-TEST-0001",
-      placed: true,
-      notice: "payment_not_configured",
     });
   });
 

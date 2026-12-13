@@ -23,7 +23,10 @@ const uploadSpy = vi.spyOn(storageService, "uploadFile");
 const deleteSpy = vi.spyOn(storageService, "deleteFile");
 const downloadSpy = vi.spyOn(storageService, "downloadFile");
 
-function request(path: string, init: { method: string; body?: BodyInit; token?: string }): NextRequest {
+function request(
+  path: string,
+  init: { method: string; body?: BodyInit; token?: string },
+): NextRequest {
   return new NextRequest(`${BASE}${path}`, {
     method: init.method,
     headers: {
@@ -90,16 +93,22 @@ describe("ISS-218 product image contract", () => {
     uploadSpy.mockResolvedValue({ key: "mock", bucket: "mock" });
 
     const responses = await Promise.all([
-      uploadPOST(request(`/api/v1/admin/products/${productId}/images`, {
-        method: "POST",
-        token: adminToken,
-        body: PNG.buffer.slice(0) as ArrayBuffer,
-      }), params(productId)),
-      uploadPOST(request(`/api/v1/admin/products/${productId}/images`, {
-        method: "POST",
-        token: adminToken,
-        body: PNG.buffer.slice(0) as ArrayBuffer,
-      }), params(productId)),
+      uploadPOST(
+        request(`/api/v1/admin/products/${productId}/images`, {
+          method: "POST",
+          token: adminToken,
+          body: PNG.buffer.slice(0) as ArrayBuffer,
+        }),
+        params(productId),
+      ),
+      uploadPOST(
+        request(`/api/v1/admin/products/${productId}/images`, {
+          method: "POST",
+          token: adminToken,
+          body: PNG.buffer.slice(0) as ArrayBuffer,
+        }),
+        params(productId),
+      ),
     ]);
 
     expect(responses.map((response) => response.status).sort()).toEqual([201, 422]);

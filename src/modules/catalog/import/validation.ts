@@ -1,5 +1,12 @@
 import { inArray, sql } from "drizzle-orm";
-import { db } from "@/infrastructure/db/client";
+import { DomainError } from "@/infrastructure/errors/domain-error";
+import { db, type DrizzleTx } from "@/infrastructure/db/client";
+import {
+  getStoreCurrencyProfile,
+  lockStoreCurrencyForProductWrite,
+} from "@/modules/store-currency/service";
+import { StoreCurrencySchema } from "@/modules/store-currency/types";
+import type { CurrencyCode } from "@/modules/pricing/types";
 import {
   categories,
   inventoryLevels,
@@ -15,6 +22,7 @@ import {
   type CreateProductInput,
   type UpdateProductInput,
 } from "../types";
+import { isVariantCurrencyWriteAllowed } from "../variant-currency";
 import type { ImportIssue, ParsedCatalog, RawProduct, RawVariant } from "./types";
 import { resolveCategoryValue, type CategoryLike } from "../categories";
 import {
@@ -36,7 +44,7 @@ const MAX_INT4 = 2_147_483_647;
 
 type CatalogDatabase = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-type ImportCurrency = "USD" | "MXN" | "EUR" | "CAD";
+type ImportCurrency = "USD" | "MXN";
 type ImportProductType = "physical" | "digital" | "booking" | "service";
 const MAX_OPTIONS_PER_PRODUCT = 50;
 
@@ -226,6 +234,36 @@ export async function classifyCatalog(
 ): Promise<ClassifiedCatalog> {
   const database = options.database ?? db;
   const issues: ImportIssue[] = [...parsed.issues];
+  let currencyProfile:
+    | Awaited<ReturnType<typeof getStoreCurrencyProfile>>
+    | Awaited<ReturnType<typeof lockStoreCurrencyForProductWrite>>;
+  try {
+    currencyProfile = options.lock
+      ? await lockStoreCurrencyForProductWrite(database as DrizzleTx)
+      : await getStoreCurrencyProfile(database);
+  } catch (error) {
+    if (!(error instanceof DomainError) || error.code !== "currency_unconfigured") throw error;
+    // Commit holds the currency profile lock for the entire write plan. Keep
+    // the same actionable issue as preview when the locked profile is missing;
+    // do not turn it into a generic import failure.
+    currencyProfile = null;
+  }
+  const storeCurrencyResult = StoreCurrencySchema.safeParse(currencyProfile?.currency);
+  if (!storeCurrencyResult.success) {
+    issues.push({
+      row: null,
+      field: "currency",
+      message: "Set the store currency explicitly before previewing or importing prices.",
+      code: "currency_unconfigured",
+    });
+    return {
+      plan: { products: [], hasStockChanges: false, requiresInventoryCapability: false },
+      categorySelection: { requiresDefaultCategory: false, unresolved: [] },
+      issues,
+      summary: { ...emptySummary(), errors: issues.length },
+    };
+  }
+  const storeCurrency = storeCurrencyResult.data;
   const variantCount = parsed.products.reduce((sum, product) => sum + product.variants.length, 0);
   const imageCount = parsed.products.reduce(
     (sum, product) => sum + (Array.isArray(product.images) ? product.images.length : 0),
@@ -739,15 +777,43 @@ export async function classifyCatalog(
         continue;
       }
 
+      const targetCurrency = variant.presence.currency
+        ? variant.currency
+        : (existingVariant?.currency ?? storeCurrency);
+      const targetIsActive = variant.isActive ?? existingVariant?.isActive ?? true;
+      if (
+        !isVariantCurrencyWriteAllowed({
+          storeCurrency,
+          targetCurrency,
+          targetPriceInCents: variant.priceInCents,
+          targetIsActive,
+          ...(existingVariant
+            ? {
+                storedVariant: {
+                  currency: existingVariant.currency,
+                  priceInCents: existingVariant.priceInCents,
+                },
+              }
+            : {}),
+        })
+      ) {
+        pushIssue(
+          issues,
+          variant.row,
+          "currency",
+          `Variant currency ${targetCurrency} does not match store currency ${storeCurrency}`,
+          "currency_mismatch",
+        );
+        continue;
+      }
+
       if (existingVariant && existing) {
         updateVariants.push({
           id: existingVariant.id,
           name: variant.name,
           sku: existingVariant.sku,
           priceInCents: variant.priceInCents,
-          currency: (variant.presence.currency
-            ? variant.currency
-            : existingVariant.currency) as ImportCurrency,
+          currency: targetCurrency as CurrencyCode,
           compareAtPriceInCents: variant.presence.compareAtPriceInCents
             ? variant.compareAtPriceInCents
             : existingVariant.compareAtPriceInCents,
@@ -835,7 +901,7 @@ export async function classifyCatalog(
           name: variant.name,
           sku: variant.sku,
           priceInCents: variant.priceInCents,
-          currency: (variant.presence.currency ? variant.currency : "USD") as ImportCurrency,
+          currency: targetCurrency as ImportCurrency,
           compareAtPriceInCents: variant.presence.compareAtPriceInCents
             ? variant.compareAtPriceInCents
             : undefined,
@@ -861,7 +927,7 @@ export async function classifyCatalog(
           name: variant.name,
           sku: variant.sku,
           priceInCents: variant.priceInCents,
-          currency: (variant.presence.currency ? variant.currency : "USD") as ImportCurrency,
+          currency: targetCurrency as ImportCurrency,
           options: variant.presence.options ? variant.options : {},
           isActive: variant.isActive ?? true,
           initialStock: variant.stockProvided ? variant.initialStock : 0,

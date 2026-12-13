@@ -32,7 +32,7 @@ export async function ProductPageContent({
     title: product.title,
     description: product.description ?? "",
     priceInCents: firstVariant?.priceInCents ?? 0,
-    currency: firstVariant?.currency ?? "USD",
+    currency: firstVariant?.currency ?? null,
     productType: product.productType as PdpSlotProps["product"]["productType"],
     images: images.map((image) => ({
       url: productImageUrl(product.id, image.id, image.url),
@@ -53,20 +53,21 @@ export async function ProductPageContent({
   const BookingSlotFallback = ({ variantId }: { variantId: string; durationMinutes: number }) => {
     const variant =
       enrichedVariants.find((candidate) => candidate.id === variantId) ?? firstVariant;
-    if (!variant) return null;
+    if (!variant?.currency) return null;
     return (
       <BookingSlotPicker
         variantId={variantId}
         variantName={variant.name}
         productTitle={product.title}
         priceInCents={variant.priceInCents}
+        currency={variant.currency}
         sku={variant.sku}
       />
     );
   };
 
   const bookingPicker =
-    product.productType === "booking" && firstVariant ? (
+    product.productType === "booking" && firstVariant?.currency ? (
       // product_variants has no duration column; bookings default to 30 minutes.
       <StoreSlot
         name="BookingSlotPicker"
@@ -141,7 +142,7 @@ export async function ProductPageContent({
             title: product.title,
             description: product.description ?? "",
             priceInCents: firstVariant?.priceInCents ?? 0,
-            currency: firstVariant?.currency ?? "USD",
+            currency: firstVariant?.currency ?? null,
             productType: product.productType ?? undefined,
           },
           variants: enrichedVariants.map((variant) => ({

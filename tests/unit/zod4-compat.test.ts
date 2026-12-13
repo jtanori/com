@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { CreateProductSchema, SelectedOptionsInputSchema } from "@/modules/catalog/types";
+import {
+  CreateProductSchema,
+  SelectedOptionsInputSchema,
+  UpdateProductSchema,
+} from "@/modules/catalog/types";
 import { invalidIdentityFields } from "@/modules/compliance/validation";
 import { LEGAL_IDENTITY_FIELDS } from "@/modules/compliance/types";
 import { z } from "zod";
@@ -36,6 +40,38 @@ describe("Unit: zod 4 upgrade compatibility (ISS-160)", () => {
     expect(parsed.attributes).toEqual({});
     expect(parsed.metadata).toEqual({});
     expect(parsed).not.toHaveProperty("bogus");
+  });
+
+  it("accepts historical currencies only on update inputs", () => {
+    const variantId = "11111111-1111-4111-8111-111111111111";
+    const update = (currency: string) =>
+      UpdateProductSchema.safeParse({
+        title: "Historical product",
+        slug: "historical-product",
+        categoryId: variantId,
+        variants: [
+          {
+            id: variantId,
+            name: "Legacy",
+            sku: "LEGACY-1",
+            priceInCents: 1200,
+            currency,
+            isActive: false,
+          },
+        ],
+      });
+
+    expect(update("EUR").success).toBe(true);
+    expect(update("CAD").success).toBe(true);
+    expect(update("GBP").success).toBe(false);
+    expect(
+      CreateProductSchema.safeParse({
+        title: "New product",
+        slug: "new-product",
+        categoryId: variantId,
+        variants: [{ name: "New", sku: "NEW-1", priceInCents: 1200, currency: "EUR" }],
+      }).success,
+    ).toBe(false);
   });
 
   it("still reports issues with stable paths", () => {

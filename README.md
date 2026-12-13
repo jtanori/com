@@ -85,6 +85,27 @@ npm run db:seed
 npm run db:seed:legal # explicit demo settings/legal drafts required for checkout
 ```
 
+### Store currency and legacy upgrades
+
+Migration `0025_store_currency_profile` creates the singleton store-currency profile. A genuinely
+fresh database (including the untouched `{}` `owner_governance` bootstrap row) starts in MXN, so the
+normal migration-then-seed flow works. Existing databases are deliberately left unconfigured when
+legacy records exist: the USD database defaults and stored product prices are not reliable evidence
+of the intended currency. After migrating a legacy store, an owner must open **Admin → Settings →
+Currency**, reconcile the existing prices without automatic conversion, and save a denomination before
+running price-sensitive seeds/imports or adding items to carts. Checkout also requires a shipping
+policy for the active currency; it remains unavailable until the owner configures one. This is a checkout prerequisite, not a GO LIVE gate; an explicitly configured store currency is required before GO LIVE.
+
+The profile is authoritative for new variant prices, populated-cart totals, currency-specific
+shipping, and the immutable currency snapshot on each order. Empty carts carry no denomination
+(`currency: null`); populated carts and orders never borrow a currency from locale or a database
+fallback. Go-live locks the currency while leaving shipping policies editable. An owner can make
+an audited post-live currency change only after explicit authorization and price-review confirmation;
+amounts are never converted and the lock remains in place. See
+[`docs/guides/DATABASE-MIGRATIONS.md`](docs/guides/DATABASE-MIGRATIONS.md) for the expand rollout:
+legacy cart/product/order defaults remain only for N-1 writer compatibility and must be removed, if
+still needed, in a separately approved contract release after those writers are retired.
+
 ### Two commerce seeders, different fixtures
 
 ```bash
@@ -220,10 +241,11 @@ The CLI uses the direct/unpooled migration URL and never accepts a password.
 
 `/[locale]/admin/setup` walks the owner through four resumable steps: claim
 ownership (the flow above), read our software disclaimer, review the legal
-editors, and go live. **Nothing in it blocks.** Going live shows what is still
-unresolved — draft copy, missing identity fields, disabled jurisdiction packs —
-records that you were shown it, and proceeds. Draft notices stay visible on the
-storefront until you replace the draft copy.
+editors, and go live. Legal-readiness warnings do not block publication: going
+live shows what is still unresolved — draft copy, missing identity fields,
+disabled jurisdiction packs — records that you were shown it, and proceeds. An
+explicit store currency is a separate go-live prerequisite. Draft notices stay
+visible on the storefront until you replace the draft copy.
 
 You can stay in `demo` indefinitely, and you can return to `demo` after going
 live. Enforcing a transition would not protect anyone: any gate can be

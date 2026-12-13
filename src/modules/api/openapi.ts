@@ -126,7 +126,11 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
           requestBody: { required: true, content: jsonSchema("AddCartItem") },
           responses: {
             200: jsonResponse("CartEnvelope"),
-            ...errorResponses(["400", "Validation error"], ["409", "Insufficient stock"]),
+            ...errorResponses(
+              ["400", "Validation error"],
+              ["401", "Authentication required for booking reservations"],
+              ["409", "Insufficient stock"],
+            ),
           },
         },
         patch: {
@@ -146,7 +150,10 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
           security: cookieOrBearerSecurity,
           parameters: [cartHeader],
           requestBody: { required: false, content: jsonSchema("RemoveCartItem") },
-          responses: { 200: jsonResponse("CartEnvelope") },
+          responses: {
+            200: jsonResponse("CartEnvelope"),
+            ...errorResponses(["404", "Cart item not found"]),
+          },
         },
       },
       "/api/v1/booking/slots": {
@@ -192,18 +199,22 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
           tags: ["Checkout"],
           summary: "Create an order and a provider session",
           description:
-            "When the selected provider is unconfigured, the order is created as pending_payment and no outbound call is made (paymentStatus=not_configured).",
+            "If no provider is configured, checkout returns 402 payment_not_configured before creating an order or reserving inventory; the cart is retained. If configured providers cannot process the store currency, it returns 422 provider_currency_unsupported. Successful responses use paymentStatus=session_created or already_settled.",
           security: cookieOrBearerSecurity,
           parameters: [cartHeader],
           requestBody: { required: true, content: jsonSchema("CheckoutRequest") },
           responses: {
             200: jsonResponse("CheckoutResult"),
-            422: { description: "Terms/privacy acceptance missing or false" },
+            422: {
+              description:
+                "Terms/privacy acceptance missing or false, or configured providers cannot process the store currency",
+              content: jsonSchema("Error"),
+            },
             503: { description: "Legal state unknown or live policies not reviewed" },
             ...errorResponses(
               ["400", "Missing cart/email"],
-              ["402", "Definitive payment failure"],
-              ["409", "Payment pending or stock conflict"],
+              ["402", "No configured provider or definitive payment failure"],
+              ["409", "Cart changed, payment pending, stock conflict, or booking conflict"],
             ),
           },
         },
@@ -809,7 +820,11 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             { name: "q", in: "query", schema: { type: "string" } },
             { name: "active", in: "query", schema: { type: "string", enum: ["0", "1"] } },
             { name: "page", in: "query", schema: { type: "integer", minimum: 1 } },
-            { name: "pageSize", in: "query", schema: { type: "integer", minimum: 1, maximum: 100 } },
+            {
+              name: "pageSize",
+              in: "query",
+              schema: { type: "integer", minimum: 1, maximum: 100 },
+            },
           ],
           responses: { 200: jsonResponse("CategoryList"), ...authResponses },
         },
@@ -1441,6 +1456,12 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             variantId: { type: "string", format: "uuid" },
             quantity: { type: "integer", minimum: 1, default: 1 },
             selectedOptions: { $ref: "#/components/schemas/SelectedOptions" },
+            bookingNumber: {
+              type: "string",
+              maxLength: 100,
+              description:
+                "Required for booking variants after POST /api/v1/booking/reserve; the reservation must belong to the authenticated customer.",
+            },
           },
         },
         UpdateCartItem: {
@@ -1463,6 +1484,11 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
           properties: {
             id: { type: "string", format: "uuid" },
             variantId: { type: "string", format: "uuid" },
+            productType: { type: "string", enum: ["physical", "digital", "booking", "service"] },
+            bookingNumber: {
+              type: "string",
+              description: "Present for a linked booking cart line.",
+            },
             quantity: { type: "integer" },
             productTitle: { type: "string" },
             variantName: { type: "string" },
@@ -1481,7 +1507,7 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
           properties: {
             cartId: { type: "string", format: "uuid" },
             userId: { type: ["string", "null"], format: "uuid" },
-            currency: { type: "string" },
+            currency: { type: ["string", "null"] },
             itemCount: { type: "integer" },
             subtotalInCents: { type: "integer" },
             items: { type: "array", items: { $ref: "#/components/schemas/CartItem" } },
@@ -1551,7 +1577,7 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
                 },
                 paymentStatus: {
                   type: "string",
-                  enum: ["session_created", "not_configured", "already_settled"],
+                  enum: ["session_created", "already_settled"],
                 },
                 provider: { type: "string", enum: ["stripe", "conekta"] },
                 order: { $ref: "#/components/schemas/OrderSummary" },

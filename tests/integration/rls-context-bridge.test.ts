@@ -26,7 +26,7 @@ describe("explicit pre-enforcement user context bridge", () => {
     fixture = await createDisposableDatabase();
     await fixture.migrateThrough();
     await fixture.client`INSERT INTO users (id, email, role) VALUES (${a}, 'bridge-a@example.test', 'customer'), (${b}, 'bridge-b@example.test', 'customer')`;
-    await fixture.client`INSERT INTO orders (user_id, order_number, subtotal_in_cents, total_in_cents) VALUES (${a}, 'BRIDGE-A', 1, 1), (${b}, 'BRIDGE-B', 1, 1)`;
+    await fixture.client`INSERT INTO orders (user_id, order_number, currency, subtotal_in_cents, total_in_cents) VALUES (${a}, 'BRIDGE-A', 'USD', 1, 1), (${b}, 'BRIDGE-B', 'USD', 1, 1)`;
 
     await fixture.client.unsafe(
       `CREATE ROLE "${role}" LOGIN PASSWORD '${rolePassword}' NOSUPERUSER NOBYPASSRLS NOCREATEROLE`,

@@ -26,24 +26,32 @@ Everything else — the draft banner, the readiness checks, the legal pages —
 behaves the same in both modes. Going live does **not** withdraw the draft
 banner: it stays visible until the draft copy is actually replaced.
 
-## Why it does not block
+## Legal warnings and the currency prerequisite
 
-Any hard gate can be satisfied by pasting arbitrary text into the legal
-editors, so a gate protects nobody while breaking legitimate preview
+Legal-readiness warnings are advisory. A hard gate on draft copy or missing
+identity fields can be satisfied by pasting arbitrary text into the legal
+editors, so it would protect nobody while breaking legitimate preview
 deployments. The wizard therefore:
 
-- shows every unresolved readiness problem on the GO LIVE screen;
+- shows every unresolved legal-readiness problem on the GO LIVE screen;
 - records the exact warning list, and whether the operator acknowledged it,
   in `setup.went_live`;
-- proceeds anyway.
+- proceeds with publication despite those legal warnings.
 
-"A deployment that went live with three unresolved warnings" is therefore a
-fact you can query afterwards, which is the only durable form of a warning.
+An explicitly configured store currency is a separate go-live prerequisite.
+The GO LIVE action locks the currency profile atomically with the transition;
+if a legacy store has not reconciled its denomination, the action fails and
+returns the owner to the currency settings page. Shipping policy is still not
+a go-live prerequisite, although checkout remains blocked until an active
+currency policy is configured.
 
-What still fails closed is unrelated to business policy and unchanged: a
-database outage, an unknown compliance mode and a damaged schema all continue
-to fail closed, because those are data-integrity conditions rather than a
-judgement about how someone should run their business.
+"A deployment that went live with three unresolved legal warnings" is
+therefore a fact you can query afterwards, which is the durable form of a
+warning.
+
+Data-integrity conditions still fail closed: a database outage, an unknown
+compliance mode, a damaged schema, or an unconfigured store currency cannot be
+ignored.
 
 ## Reading the state
 

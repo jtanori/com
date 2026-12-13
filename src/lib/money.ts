@@ -9,23 +9,28 @@
  */
 
 /**
- * Formats integer minor units to a localized currency string.
- *
- * Invalid/unknown locale and currency inputs degrade to `en-US`/`USD` instead of
- * throwing, matching the previous `formatMoney` contract in the pricing module.
+ * Formats integer minor units to a localized currency string. Currency is a
+ * required monetary fact; invalid currency input is never relabeled as USD.
  */
-export function formatMoney(amountInCents: number, currency = "USD", locale = "en-US"): string {
+export function formatMoney(amountInCents: number, currency: string, locale = "en-US"): string {
   const safeAmount = Number.isFinite(amountInCents) ? amountInCents : 0;
   const amount = safeAmount / 100;
+  const normalizedCurrency = typeof currency === "string" ? currency.trim().toUpperCase() : "";
+  if (!/^[A-Z]{3}$/.test(normalizedCurrency)) {
+    throw new RangeError("A valid ISO 4217 currency code is required to format money");
+  }
   const safeLocale = typeof locale === "string" && locale.trim() ? locale.trim() : "en-US";
-  const safeCurrency =
-    typeof currency === "string" && /^[A-Za-z]{3}$/.test(currency) ? currency.toUpperCase() : "USD";
   try {
     return new Intl.NumberFormat(safeLocale, {
       style: "currency",
-      currency: safeCurrency,
+      currency: normalizedCurrency,
     }).format(amount);
   } catch {
-    return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(amount);
+    // An invalid locale may use a neutral presentation locale, but the money
+    // remains denominated in the same explicit currency.
+    return new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: normalizedCurrency,
+    }).format(amount);
   }
 }

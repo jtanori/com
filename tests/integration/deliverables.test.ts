@@ -71,7 +71,7 @@ describe("Integration: Digital Deliverables Full Workflow", () => {
         contentType: "application/pdf",
         metadata: { version: "1.0.0" },
       },
-      pdfBuffer
+      pdfBuffer,
     );
 
     expect(deliverable.id).toBeDefined();

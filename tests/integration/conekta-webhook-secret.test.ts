@@ -1,11 +1,9 @@
-import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
-import { testCategoryId } from "./helpers/catalog-fixtures";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { db } from "../../src/infrastructure/db/client";
+import { orders } from "../../src/infrastructure/db/schema";
 import { POST as conektaWebhookHandler } from "../../src/app/api/webhooks/conekta/route";
 import { ConektaAdapter } from "../../src/modules/payments/conekta";
-import { catalogService } from "../../src/modules/catalog/service";
-import { cartService } from "../../src/modules/cart/service";
-import { orderService } from "../../src/modules/orders/service";
 
 /**
  * ISS-122 production-parity evidence: with ONLY the documented
@@ -15,12 +13,10 @@ import { orderService } from "../../src/modules/orders/service";
  * `CONEKTA_SECRET_KEY`, so a deployment configured per `.env.example` would
  * have verified against the public dev-default secret.
  *
- * Complements tests/integration/webhooks.test.ts, whose hermetic fixtures
- * stub BOTH variable names to the same value (ISS-120) and are untouched.
+ * The order fixture is explicitly MXN and bound to Conekta. It must not model
+ * a USD legacy order as eligible for a provider that only accepts MXN.
  */
 describe("Integration: Conekta webhook secret resolution (ISS-122 production parity)", () => {
-  let testVariantId: string;
-
   const PARITY_SECRET = "whsec_prod_parity_secret_A";
   const WRONG_SECRET = "key_forged_secret_B";
 
@@ -34,49 +30,25 @@ describe("Integration: Conekta webhook secret resolution (ISS-122 production par
     vi.unstubAllEnvs();
   });
 
-  beforeAll(async () => {
-    const prod = await catalogService.createProduct({
-      categoryId: await testCategoryId(),
-      title: `Conekta Parity Product ${Date.now()}`,
-      slug: `conekta-parity-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-      variants: [
-        {
-          name: "Standard",
-          sku: `SKU-PARITY-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-          priceInCents: 5500,
-          currency: "USD",
-          initialStock: 30,
-        },
-      ],
-    });
-    const full = await catalogService.getProductById(prod.id);
-    testVariantId = full!.variants[0]!.id;
-  });
-
   async function createPendingOrder(emailPrefix: string) {
-    const cartId = await cartService.getOrCreateGuestCart(`${emailPrefix}_${Date.now()}`);
-    await cartService.addItem(cartId, { variantId: testVariantId, quantity: 1 });
-    return orderService.checkout({
-      cartId,
-      guestEmail: `${emailPrefix}@commerce.local`,
-      idempotencyKey: `idem_iss122_${emailPrefix}_${Date.now()}`,
-      shippingAddress: {
-        fullName: "Parity User",
-        line1: "123 Main St",
-        city: "Austin",
-        state: "TX",
-        postalCode: "78701",
-        country: "US",
-      },
-      billingAddress: {
-        fullName: "Parity User",
-        line1: "123 Main St",
-        city: "Austin",
-        state: "TX",
-        postalCode: "78701",
-        country: "US",
-      },
-    });
+    const token = `${emailPrefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const [order] = await db
+      .insert(orders)
+      .values({
+        orderNumber: `ORD-ISS122-${token}`,
+        guestEmail: `${token}@commerce.local`,
+        status: "pending_payment",
+        currency: "MXN",
+        paymentProvider: "conekta",
+        subtotalInCents: 5500,
+        taxInCents: 0,
+        shippingInCents: 0,
+        totalInCents: 5500,
+        idempotencyKey: `idem_iss122_${token}`,
+      })
+      .returning();
+    if (!order) throw new Error("Failed to create MXN Conekta webhook fixture");
+    return order;
   }
 
   function parityPayload(orderId: string, amountInCents: number) {
@@ -87,7 +59,7 @@ describe("Integration: Conekta webhook secret resolution (ISS-122 production par
         object: {
           id: `ord_parity_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
           amount: amountInCents,
-          currency: "usd",
+          currency: "mxn",
           metadata: { orderId },
         },
       },
@@ -104,7 +76,7 @@ describe("Integration: Conekta webhook secret resolution (ISS-122 production par
         method: "POST",
         headers: { "x-conekta-signature": signature },
         body: rawBody,
-      })
+      }),
     );
 
     expect(response.status).toBe(200);
@@ -123,7 +95,7 @@ describe("Integration: Conekta webhook secret resolution (ISS-122 production par
         method: "POST",
         headers: { "x-conekta-signature": forged },
         body: rawBody,
-      })
+      }),
     );
 
     expect(response.status).toBe(400);

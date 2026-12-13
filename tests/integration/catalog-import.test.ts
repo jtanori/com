@@ -8,6 +8,7 @@ import {
   inventoryLevels,
   productVariants,
   products,
+  storeCurrencySettings,
   users,
 } from "../../src/infrastructure/db/schema";
 import {
@@ -16,6 +17,7 @@ import {
 } from "../../src/modules/catalog/import/service";
 import { catalogService } from "../../src/modules/catalog/service";
 import { inventoryService } from "../../src/modules/inventory/service";
+import { requireStoreCurrency } from "../../src/modules/store-currency/service";
 
 let adminId: string;
 
@@ -81,6 +83,126 @@ describe("catalog import service (ISS-213)", () => {
     expect(preview.ok).toBe(true);
     expect(preview.summary).toMatchObject({ products: 1, variants: 2, errors: 0 });
     expect(after).toHaveLength(before.length);
+  });
+
+  it("previews and commits an unchanged inactive legacy-currency variant", async () => {
+    const storeCurrency = await requireStoreCurrency();
+    const legacyCurrency = storeCurrency === "USD" ? "MXN" : "USD";
+    const suffix = Date.now();
+    const slug = `import-legacy-currency-${suffix}`;
+    const sku = `IMP-LEGACY-CURRENCY-${suffix}`;
+    const product = await catalogService.createProduct({
+      categoryId: await testCategoryId(),
+      title: `Legacy import ${suffix}`,
+      slug,
+      variants: [
+        {
+          name: "Historical",
+          sku,
+          priceInCents: 1500,
+          currency: storeCurrency,
+          initialStock: 0,
+        },
+      ],
+    });
+    const [variant] = await db
+      .select({ id: productVariants.id })
+      .from(productVariants)
+      .where(eq(productVariants.sku, sku));
+    if (!variant) throw new Error("Expected the legacy import variant fixture");
+    await db
+      .update(productVariants)
+      .set({ currency: legacyCurrency, isActive: false })
+      .where(eq(productVariants.id, variant.id));
+
+    const importText = (changes: Record<string, unknown> = {}) =>
+      JSON.stringify([
+        {
+          slug,
+          title: `Imported legacy ${suffix}`,
+          category: "test-category",
+          variants: [{ sku, name: "Historical", priceInCents: 1500, ...changes }],
+        },
+      ]);
+
+    try {
+      const text = importText();
+      const preview = await previewCatalogImport({ text, filename: "catalog.json" });
+      expect(preview.ok).toBe(true);
+      expect(preview.issues).toEqual([]);
+
+      const committed = await commitCatalogImport({
+        text,
+        filename: "catalog.json",
+        actorId: adminId,
+        previewId: `legacy-currency-${suffix}`,
+        expectedPlanHash: preview.planHash,
+      });
+      expect(committed).toMatchObject({ ok: true, updatedProducts: 1, updatedVariants: 1 });
+      const [preserved] = await db
+        .select({
+          currency: productVariants.currency,
+          priceInCents: productVariants.priceInCents,
+          isActive: productVariants.isActive,
+        })
+        .from(productVariants)
+        .where(eq(productVariants.id, variant.id));
+      expect(preserved).toEqual({ currency: legacyCurrency, priceInCents: 1500, isActive: false });
+
+      for (const invalidChange of [
+        { currency: storeCurrency },
+        { priceInCents: 1501 },
+        { isActive: true },
+      ]) {
+        const rejected = await previewCatalogImport({
+          text: importText(invalidChange),
+          filename: "catalog.json",
+        });
+        expect(rejected.ok).toBe(false);
+        expect(rejected.issues).toEqual(
+          expect.arrayContaining([expect.objectContaining({ code: "currency_mismatch" })]),
+        );
+      }
+    } finally {
+      await db.delete(products).where(eq(products.id, product.id));
+    }
+  });
+
+  it("preserves the actionable currency issue when commit holds an unconfigured profile lock", async () => {
+    const [profile] = await db
+      .select()
+      .from(storeCurrencySettings)
+      .where(eq(storeCurrencySettings.id, 1));
+    if (!profile) throw new Error("Expected the migrated store currency profile");
+
+    const suffix = Date.now();
+    const slug = `import-unconfigured-${suffix}`;
+    const sku = `IMP-UNCONFIGURED-${suffix}`;
+    try {
+      await db
+        .update(storeCurrencySettings)
+        .set({ currency: null, currencyLockedAt: null })
+        .where(eq(storeCurrencySettings.id, 1));
+
+      const result = await commitCatalogImport({
+        text: jsonCatalog(slug, sku),
+        filename: "catalog.json",
+        actorId: adminId,
+        previewId: `preview-unconfigured-${suffix}`,
+      });
+
+      expect(result.ok).toBe(false);
+      expect(result.issues).toEqual(
+        expect.arrayContaining([expect.objectContaining({ code: "currency_unconfigured" })]),
+      );
+      const inserted = await db.select().from(products).where(eq(products.slug, slug));
+      expect(inserted).toHaveLength(0);
+    } finally {
+      await db
+        .update(storeCurrencySettings)
+        .set({ currency: profile.currency, currencyLockedAt: profile.currencyLockedAt })
+        .where(eq(storeCurrencySettings.id, 1));
+    }
   });
 
   it("commits products, variants, stock, and an audit row in one transaction", async () => {

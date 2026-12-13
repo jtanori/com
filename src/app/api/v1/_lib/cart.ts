@@ -32,7 +32,13 @@ export async function resolveCartId(
   const create = options.create ?? true;
 
   if (user) {
-    return cartService.getOrCreateUserCart(user.id);
+    const [existing] = await db
+      .select({ id: carts.id })
+      .from(carts)
+      .where(eq(carts.userId, user.id))
+      .limit(1);
+    if (existing) return existing.id;
+    return create ? cartService.getOrCreateUserCart(user.id) : null;
   }
 
   const headerCartId = request.headers.get(CART_ID_HEADER);
@@ -61,7 +67,13 @@ export async function resolveCartId(
 
   const cookieSession = request.cookies.get(CART_COOKIE_NAME)?.value;
   if (cookieSession) {
-    return cartService.getOrCreateGuestCart(cookieSession);
+    const [existing] = await db
+      .select({ id: carts.id })
+      .from(carts)
+      .where(eq(carts.guestSessionId, cookieSession))
+      .limit(1);
+    if (existing) return existing.id;
+    return create ? cartService.getOrCreateGuestCart(cookieSession) : null;
   }
 
   if (!create) return null;

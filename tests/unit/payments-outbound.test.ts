@@ -3,10 +3,18 @@ import { StripeAdapter } from "../../src/modules/payments/stripe";
 import { ConektaAdapter } from "../../src/modules/payments/conekta";
 import {
   paymentService,
+  nextPaymentStatus,
   upsertPaymentRecord,
+  validateWebhookOrderSnapshot,
   type PaymentStore,
 } from "../../src/modules/payments/service";
-import { PaymentProviderError, type PaymentOrderInput } from "../../src/modules/payments/types";
+import {
+  PaymentProviderError,
+  WebhookValidationError,
+  providerSupportsCurrency,
+  validatePaymentOrder,
+  type PaymentOrderInput,
+} from "../../src/modules/payments/types";
 import {
   CheckoutPaymentError,
   nextOrderAttemptKey,
@@ -126,6 +134,58 @@ describe("Outbound payment session creation", () => {
       currency: "USD",
       providerStatus: "open",
     });
+  });
+
+  it("compacts oversized Stripe product carts and preserves shipping, tax, and the exact total", async () => {
+    vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_large_cart");
+    const productItems = Array.from({ length: 99 }, (_, index) => ({
+      title: `Product ${index + 1}`,
+      unitPriceInCents: 100,
+      quantity: 1,
+    }));
+    const shipping = {
+      title: "Shipping",
+      unitPriceInCents: 400,
+      quantity: 1,
+      kind: "shipping" as const,
+    };
+    const tax = { title: "Tax", unitPriceInCents: 200, quantity: 1, kind: "tax" as const };
+    const totalInCents =
+      productItems.length * 100 + shipping.unitPriceInCents + tax.unitPriceInCents;
+    const order: PaymentOrderInput = {
+      ...stripeOrder,
+      totalInCents,
+      items: [...productItems, shipping, tax],
+    };
+    fetchMock.mockResolvedValue(
+      jsonResponse({
+        id: "cs_large_cart",
+        url: "https://checkout.stripe.test/cs_large_cart",
+        status: "open",
+        amount_total: totalInCents,
+        currency: "usd",
+      }),
+    );
+
+    await stripe.createPaymentSession(order, "idem_stripe_large_cart");
+
+    const form = new URLSearchParams(String(firstFetchCall().init.body));
+    const lines: Array<{ name: string; unitAmount: number; quantity: number }> = [];
+    for (let index = 0; form.has(`line_items[${index}][price_data][currency]`); index += 1) {
+      lines.push({
+        name: form.get(`line_items[${index}][price_data][product_data][name]`) ?? "",
+        unitAmount: Number(form.get(`line_items[${index}][price_data][unit_amount]`)),
+        quantity: Number(form.get(`line_items[${index}][quantity]`)),
+      });
+    }
+    expect(lines).toEqual([
+      { name: "Products (99 lines)", unitAmount: 9900, quantity: 1 },
+      { name: "Shipping", unitAmount: 400, quantity: 1 },
+      { name: "Tax", unitAmount: 200, quantity: 1 },
+    ]);
+    expect(lines.reduce((sum, line) => sum + line.unitAmount * line.quantity, 0)).toBe(
+      totalInCents,
+    );
   });
 
   it("surfaces Stripe 4xx responses as non-retryable structured errors", async () => {
@@ -255,6 +315,31 @@ describe("Outbound payment session creation", () => {
     });
   });
 
+  it.each([
+    {
+      missing: "currency",
+      body: {
+        id: "ord_conekta_missing_currency",
+        amount: 14500,
+        checkout: { url: "https://pay.conekta.test/checkout/missing-currency" },
+      },
+    },
+    {
+      missing: "hosted checkout URL",
+      body: { id: "ord_conekta_missing_url", amount: 14500, currency: "MXN" },
+    },
+  ])(
+    "treats an incomplete Conekta 2xx response missing $missing as ambiguous",
+    async ({ body }) => {
+      vi.stubEnv("CONEKTA_PRIVATE_KEY", "key_test_incomplete_response");
+      fetchMock.mockResolvedValue(jsonResponse(body));
+
+      await expect(
+        conekta.createPaymentSession(conektaOrder, "idem_conekta_incomplete_response"),
+      ).rejects.toMatchObject({ code: "invalid_response", retryable: true });
+    },
+  );
+
   it("surfaces Conekta 422 responses as non-retryable structured errors", async () => {
     vi.stubEnv("CONEKTA_PRIVATE_KEY", "key_test_123");
     fetchMock.mockResolvedValue(
@@ -292,6 +377,159 @@ describe("Outbound payment session creation", () => {
 
     expect(result.status).toBe("created");
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends an explicit MXN denomination to Stripe regardless of the order locale", async () => {
+    vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_mxn");
+    fetchMock.mockResolvedValue(
+      jsonResponse({
+        id: "cs_mxn",
+        url: "https://checkout.stripe.test/cs_mxn",
+        amount_total: 5900,
+        currency: "mxn",
+      }),
+    );
+    const order = { ...stripeOrder, currency: "MXN" };
+
+    const result = await stripe.createPaymentSession(order, "idem_stripe_mxn");
+    const form = new URLSearchParams(String(firstFetchCall().init.body));
+
+    expect(form.get("line_items[0][price_data][currency]")).toBe("mxn");
+    expect(result).toMatchObject({ currency: "MXN", amountInCents: 5900 });
+  });
+
+  it("rejects Conekta USD before any outbound request", async () => {
+    await expect(
+      paymentService.createPaymentSession("conekta", stripeOrder, "idem_conekta_usd"),
+    ).rejects.toMatchObject({ code: "unsupported_currency" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      missing: "amount",
+      body: {
+        id: "cs_missing_amount",
+        url: "https://checkout.stripe.test/cs_missing_amount",
+        currency: "usd",
+      },
+    },
+    {
+      missing: "currency",
+      body: {
+        id: "cs_missing_currency",
+        url: "https://checkout.stripe.test/cs_missing_currency",
+        amount_total: 5900,
+      },
+    },
+  ])(
+    "does not infer a missing Stripe response $missing from the requested order",
+    async ({ body }) => {
+      vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_missing_response_value");
+      fetchMock.mockResolvedValue(jsonResponse(body));
+
+      await expect(
+        stripe.createPaymentSession(stripeOrder, "idem_stripe_missing_response"),
+      ).rejects.toMatchObject({ code: "invalid_response", retryable: true });
+    },
+  );
+
+  it("rejects a provider response that changes the order currency", async () => {
+    vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_response_mismatch");
+    fetchMock.mockResolvedValue(
+      jsonResponse({
+        id: "cs_wrong_currency",
+        url: "https://checkout.stripe.test/cs_wrong_currency",
+        amount_total: 5900,
+        currency: "mxn",
+      }),
+    );
+
+    await expect(
+      paymentService.createPaymentSession("stripe", stripeOrder, "idem_stripe_response_mismatch"),
+    ).rejects.toMatchObject({ code: "invalid_response", retryable: true });
+  });
+});
+
+describe("Payment currency and amount invariants", () => {
+  it("declares supported USD/MXN provider combinations", () => {
+    expect(providerSupportsCurrency("stripe", "USD")).toBe(true);
+    expect(providerSupportsCurrency("stripe", "MXN")).toBe(true);
+    expect(providerSupportsCurrency("conekta", "MXN")).toBe(true);
+    expect(providerSupportsCurrency("conekta", "USD")).toBe(false);
+  });
+
+  it("requires all provider line items, shipping and tax to reconcile exactly", () => {
+    const order: PaymentOrderInput = {
+      ...conektaOrder,
+      totalInCents: 14500 + 500 + 2320,
+      items: [
+        { title: "Consultoría", unitPriceInCents: 14500, quantity: 1 },
+        { title: "Shipping", unitPriceInCents: 500, quantity: 1 },
+        { title: "Tax", unitPriceInCents: 2320, quantity: 1 },
+      ],
+    };
+    expect(() => validatePaymentOrder("conekta", order)).not.toThrow();
+    expect(() =>
+      validatePaymentOrder("conekta", { ...order, totalInCents: order.totalInCents + 1 }),
+    ).toThrow(PaymentProviderError);
+  });
+
+  it("rejects webhook amount or currency that differs from the immutable order snapshot", () => {
+    const order = { totalInCents: 5900, currency: "USD" };
+    const matching = { provider: "stripe" as const, amountInCents: 5900, currency: "USD" };
+    expect(() => validateWebhookOrderSnapshot(matching, order)).not.toThrow();
+    expect(() => validateWebhookOrderSnapshot({ ...matching, amountInCents: 5901 }, order)).toThrow(
+      WebhookValidationError,
+    );
+    expect(() => validateWebhookOrderSnapshot({ ...matching, currency: "MXN" }, order)).toThrow(
+      WebhookValidationError,
+    );
+    expect(() =>
+      validateWebhookOrderSnapshot(
+        { provider: "conekta", amountInCents: 5900, currency: "USD" },
+        order,
+      ),
+    ).toThrow(WebhookValidationError);
+  });
+});
+
+describe("Webhook payment status reconciliation", () => {
+  it.each([
+    { existing: "succeeded", incoming: "pending", expected: "succeeded" },
+    { existing: "succeeded", incoming: "failed", expected: "succeeded" },
+    { existing: "refunded", incoming: "pending", expected: "refunded" },
+    { existing: "refunded", incoming: "failed", expected: "refunded" },
+    { existing: "failed", incoming: "pending", expected: "failed" },
+    { existing: "failed", incoming: "succeeded", expected: "succeeded" },
+    { existing: "succeeded", incoming: "refunded", expected: "refunded" },
+  ])("keeps $existing monotonic against $incoming", ({ existing, incoming, expected }) => {
+    expect(nextPaymentStatus(existing, incoming)).toBe(expected);
+  });
+
+  it("uses Stripe's attempted amount and marks a declined PaymentIntent retryable", () => {
+    const secret = "stripe_decline_fixture_secret";
+    const rawBody = JSON.stringify({
+      id: "evt_declined_payment_intent",
+      type: "payment_intent.payment_failed",
+      data: {
+        object: {
+          id: "pi_declined_payment_intent",
+          amount: stripeOrder.totalInCents,
+          amount_received: 0,
+          currency: "usd",
+          metadata: { orderId: stripeOrder.id },
+        },
+      },
+    });
+    const signature = StripeAdapter.generateSignatureHeader(rawBody, secret);
+    const event = new StripeAdapter().parseWebhookEvent(rawBody, signature, secret);
+
+    expect(event).toMatchObject({
+      amountInCents: stripeOrder.totalInCents,
+      status: "failed",
+      retryableFailure: true,
+    });
   });
 });
 

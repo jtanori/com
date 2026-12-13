@@ -1,16 +1,21 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.hoisted(() => vi.resetModules());
-const mocks = vi.hoisted(() => ({ user: vi.fn(), query: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  user: vi.fn(),
+  categoryChoices: vi.fn(),
+  currencyProfile: vi.fn(),
+}));
 vi.mock("@/modules/auth/service", () => ({ getCurrentUser: mocks.user }));
-vi.mock("@/infrastructure/db/client", () => ({
-  db: { select: () => ({ from: () => ({ orderBy: mocks.query }) }) },
+vi.mock("@/modules/catalog/categories", () => ({
+  listCategoryChoices: mocks.categoryChoices,
+  categoryName: (category: { name: string }) => category.name,
+}));
+vi.mock("@/modules/store-currency/service", () => ({
+  getStoreCurrencyProfile: mocks.currencyProfile,
 }));
 vi.mock("@/app/actions/admin", () => ({ createProductAction: vi.fn() }));
-vi.mock("@/components/catalog/catalog-import-wizard", () => ({
-  CatalogImportWizard: () => null,
-}));
+vi.mock("@/components/catalog/catalog-import-wizard", () => ({ CatalogImportWizard: () => null }));
 vi.mock("next-intl/server", () => ({ getTranslations: async () => (key: string) => key }));
 vi.mock("next/navigation", () => ({
   redirect: (url: string) => {
@@ -21,31 +26,35 @@ import NewProductPage from "@/app/[locale]/admin/products/new/page";
 import ImportProductsPage from "@/app/[locale]/admin/products/import/page";
 
 const params = Promise.resolve({ locale: "en" });
+const category = {
+  id: "category-id",
+  name: "Category",
+  slug: "category",
+  translations: {},
+  sortOrder: 0,
+};
+
 beforeEach(() => {
   mocks.user.mockReset();
-  mocks.query.mockReset();
+  mocks.categoryChoices.mockReset();
+  mocks.currencyProfile.mockReset();
+  mocks.categoryChoices.mockResolvedValue({ assignable: [category], hasAny: true });
+  mocks.currencyProfile.mockResolvedValue({ currency: "USD" });
 });
 
 describe("product-create route", () => {
-  it("rejects unauthorized callers before querying categories", async () => {
+  it("rejects unauthorized callers before querying categories or currency", async () => {
     mocks.user.mockResolvedValue({ role: "collaborator" });
     await expect(NewProductPage({ params, searchParams: Promise.resolve({}) })).rejects.toThrow(
       "REDIRECT:/en/login",
     );
-    expect(mocks.query).not.toHaveBeenCalled();
+    expect(mocks.categoryChoices).not.toHaveBeenCalled();
+    expect(mocks.currencyProfile).not.toHaveBeenCalled();
   });
-  it("renders original and new labelled fields and validation feedback", async () => {
+
+  it("renders required category and the active MXN store currency with validation feedback", async () => {
     mocks.user.mockResolvedValue({ role: "admin" });
-    mocks.query.mockResolvedValue([
-      {
-        id: "category-id",
-        name: "Category",
-        slug: "category",
-        translations: {},
-        sortOrder: 0,
-        isActive: true,
-      },
-    ]);
+    mocks.currencyProfile.mockResolvedValue({ currency: "MXN" });
     const html = renderToStaticMarkup(
       await NewProductPage({ params, searchParams: Promise.resolve({ error: "invalid_input" }) }),
     );
@@ -75,11 +84,14 @@ describe("product-create route", () => {
     expect(html).toContain("createInvalidInput");
     expect(html).toContain('pattern="[a-z0-9-]+"');
     expect(html).toContain("focus-visible:ring-focus");
+    const currencySelect = html.match(/<select id="productCurrency"[\s\S]*?<\/select>/)?.[0];
+    expect(currencySelect).toContain('<option value="MXN" selected="">MXN</option>');
+    expect(currencySelect).not.toContain('<option value="USD" selected="">USD</option>');
   });
 
-  it("blocks product creation when no categories exist", async () => {
+  it("blocks creation when no active category exists", async () => {
     mocks.user.mockResolvedValue({ role: "admin" });
-    mocks.query.mockResolvedValue([]);
+    mocks.categoryChoices.mockResolvedValue({ assignable: [], hasAny: false });
     const html = renderToStaticMarkup(
       await NewProductPage({ params, searchParams: Promise.resolve({}) }),
     );
@@ -91,16 +103,7 @@ describe("product-create route", () => {
 
   it("asks the operator to activate a category when all are inactive", async () => {
     mocks.user.mockResolvedValue({ role: "admin" });
-    mocks.query.mockResolvedValue([
-      {
-        id: "inactive-id",
-        name: "Inactive",
-        slug: "inactive",
-        translations: {},
-        sortOrder: 0,
-        isActive: false,
-      },
-    ]);
+    mocks.categoryChoices.mockResolvedValue({ assignable: [], hasAny: true });
     const html = renderToStaticMarkup(
       await NewProductPage({ params, searchParams: Promise.resolve({}) }),
     );
@@ -109,10 +112,12 @@ describe("product-create route", () => {
     expect(html).toContain("/en/admin/categories?active=0");
     expect(html).not.toContain('name="productTitle"');
   });
+});
 
-  it("blocks the import wizard when no categories exist", async () => {
+describe("product-import route", () => {
+  it("blocks import when no active category exists", async () => {
     mocks.user.mockResolvedValue({ role: "admin" });
-    mocks.query.mockResolvedValue([]);
+    mocks.categoryChoices.mockResolvedValue({ assignable: [], hasAny: false });
     const html = renderToStaticMarkup(await ImportProductsPage({ params }));
     expect(html).toContain("categoryPrerequisiteTitle");
     expect(html).toContain("/en/admin/categories/new");
@@ -121,16 +126,7 @@ describe("product-create route", () => {
 
   it("asks the operator to activate a category before importing", async () => {
     mocks.user.mockResolvedValue({ role: "admin" });
-    mocks.query.mockResolvedValue([
-      {
-        id: "inactive-id",
-        name: "Inactive",
-        slug: "inactive",
-        translations: {},
-        sortOrder: 0,
-        isActive: false,
-      },
-    ]);
+    mocks.categoryChoices.mockResolvedValue({ assignable: [], hasAny: true });
     const html = renderToStaticMarkup(await ImportProductsPage({ params }));
     expect(html).toContain("categoryActivatePrerequisiteTitle");
     expect(html).toContain("/en/admin/categories?active=0");

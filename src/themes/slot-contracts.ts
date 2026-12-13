@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { LegalIdentity } from "@/modules/compliance/types";
+import type { ShippingPolicy } from "@/modules/store-currency/types";
 
 export interface HeroSlotProps {
   title?: string;
@@ -17,7 +18,7 @@ export interface ProductCardSlotProps {
   title: string;
   description?: string | null;
   priceInCents: number;
-  currency: string;
+  currency: string | null;
   /** Display-only "was" price (ISS-113). Never feeds checkout or providers. */
   compareAtPriceInCents?: number | null;
   thumbnailUrl?: string | null;
@@ -58,7 +59,7 @@ export interface PdpSlotProps {
     title: string;
     description: string;
     priceInCents: number;
-    currency: string;
+    currency: string | null;
     productType?: "physical" | "digital" | "service" | "booking";
     images?: Array<{ url: string; altText: string }>;
   };
@@ -66,7 +67,7 @@ export interface PdpSlotProps {
 }
 
 export type SlotPropsMap = {
-  PromoBar: Record<string, never>;
+  PromoBar: { currency?: string | null; shippingPolicy?: ShippingPolicy | null };
   Header: NavbarSlotProps;
   Footer: FooterSlotProps;
   HeroSection: HeroSlotProps;
@@ -77,7 +78,7 @@ export type SlotPropsMap = {
       title: string;
       description?: string | null;
       priceInCents: number;
-      currency: string;
+      currency: string | null;
       thumbnailUrl?: string | null;
       availableStock?: number;
     }>;

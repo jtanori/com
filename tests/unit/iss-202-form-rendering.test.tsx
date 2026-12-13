@@ -30,6 +30,7 @@ vi.mock("next/navigation", () => ({
 import LoginPage from "@/app/[locale]/login/page";
 import RegisterPage from "@/app/[locale]/register/page";
 import SetupPage from "@/app/[locale]/admin/setup/page";
+import { CheckoutForm, type CheckoutFormLabels } from "@/components/checkout/checkout-form";
 import {
   ProductDetailsForm,
   type ProductDetailsFormProps,
@@ -98,6 +99,7 @@ describe("ISS-202 route form markup", () => {
         complete: false,
       })),
       configuration: { detail: "config", generatedDeliverablesEnabled: false },
+      currencyConfigured: true,
       warnings: ["review legal"],
     });
     const html = renderToStaticMarkup(
@@ -115,6 +117,30 @@ describe("ISS-202 route form markup", () => {
     expect(html).toContain("review legal");
     expect(html.match(/name="locale" value="en"/g)).toHaveLength(4);
   });
+  it("requires configured currency before rendering a GO LIVE form", async () => {
+    mocks.user.mockResolvedValue({ role: "owner" });
+    mocks.can.mockReturnValue(true);
+    mocks.setup.mockResolvedValue({
+      complete: false,
+      steps: ["disclaimer", "legal", "configuration", "live"].map((id) => ({
+        id,
+        title: id,
+        detail: id,
+        complete: false,
+      })),
+      configuration: { detail: "config", generatedDeliverablesEnabled: false },
+      currencyConfigured: false,
+      warnings: [],
+    });
+
+    const html = renderToStaticMarkup(
+      await SetupPage({ params, searchParams: Promise.resolve({}) }),
+    );
+    expect(html).toContain('data-testid="setup-currency-prerequisite"');
+    expect(html).toContain('href="/en/admin/settings/currency"');
+    expect(html).toMatch(/data-testid="setup-go-live"[^>]*disabled/);
+    expect(html.match(/name="locale" value="en"/g)).toHaveLength(3);
+  });
   it("renders product fields, choices and dynamic row controls", () => {
     const labels = new Proxy(
       {},
@@ -124,6 +150,7 @@ describe("ISS-202 route form markup", () => {
       <ProductDetailsForm
         productId="p1"
         locale="en"
+        defaultCurrency="USD"
         categories={[]}
         labels={labels}
         initial={{
@@ -177,4 +204,56 @@ describe("ISS-202 route form markup", () => {
     expect(html).toContain('data-testid="save-product"');
     expect(html).toContain("focus-visible:ring-focus");
   });
+});
+
+describe("shared CheckoutForm", () => {
+  const labels = new Proxy({}, { get: (_, key) => String(key) }) as CheckoutFormLabels;
+
+  it.each([false, true])(
+    "preserves consent and submit state when checkoutBlocked=%s",
+    (blocked) => {
+      const html = renderToStaticMarkup(
+        <CheckoutForm
+          action={async () => undefined}
+          locale="es-MX"
+          labels={labels}
+          demoNotice="Demo mode"
+          subtotalInCents={12345}
+          currency="MXN"
+          checkoutBlocked={blocked}
+        />,
+      );
+
+      for (const [id, name] of [
+        ["checkout-email", "email"],
+        ["checkout-full-name", "fullName"],
+        ["checkout-address-line1", "line1"],
+        ["checkout-city", "city"],
+        ["checkout-state", "state"],
+        ["checkout-postal-code", "postalCode"],
+        ["checkout-country", "country"],
+      ]) {
+        expect(html).toContain(`for="${id}"`);
+        expect(html).toContain(`id="${id}"`);
+        expect(html).toContain(`name="${name}"`);
+      }
+      expect(html).toContain('data-testid="checkout-legal-consent"');
+      expect(html).toContain('href="/es-MX/terms"');
+      expect(html).toContain('href="/es-MX/privacy"');
+      expect(html).toContain("Demo mode");
+      expect(html).toContain('data-slot="money"');
+      expect(html).toContain('data-currency="MXN"');
+      expect(html).toContain('data-locale="es-MX"');
+      expect(html).toContain('value="12345"');
+      expect(html).toContain("123.45");
+      if (blocked) {
+        expect(html).toMatch(/<button(?=[^>]*type="submit")(?=[^>]*\sdisabled(?:=""|[\s>]))[^>]*>/);
+      } else {
+        expect(html).toMatch(/<button(?=[^>]*type="submit")[^>]*>/);
+        expect(html).not.toMatch(
+          /<button(?=[^>]*type="submit")(?=[^>]*\sdisabled(?:=""|[\s>]))[^>]*>/,
+        );
+      }
+    },
+  );
 });

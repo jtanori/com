@@ -9,9 +9,11 @@ import {
   inventoryLevels,
   bookingConfigs,
   categories,
+  storeCurrencySettings,
 } from "../src/infrastructure/db/schema";
 import { hashPassword } from "../src/modules/identity/password";
 import { assertDemoSeedAllowed } from "../src/infrastructure/db/production-guard";
+import { StoreCurrencySchema } from "../src/modules/store-currency/types";
 import { eq } from "drizzle-orm";
 
 async function ensureCategory(slug: string, name: string): Promise<string> {
@@ -39,6 +41,16 @@ async function seed() {
 
   const isClean = process.argv.includes("--clean");
   assertDemoSeedAllowed("[Seed]", { clean: isClean });
+  const [currencyProfile] = await db
+    .select({ currency: storeCurrencySettings.currency })
+    .from(storeCurrencySettings)
+    .where(eq(storeCurrencySettings.id, 1))
+    .limit(1);
+  const parsedCurrency = StoreCurrencySchema.safeParse(currencyProfile?.currency);
+  if (!parsedCurrency.success) {
+    throw new Error("Configure the store currency before seeding price data.");
+  }
+  const storeCurrency = parsedCurrency.data;
   if (isClean) {
     console.log("[Seed] --clean flag passed: clearing booking, catalog, and user data...");
     await db.delete(bookingConfigs);
@@ -213,6 +225,7 @@ async function seed() {
         sku: "HOODIE-BLK-M",
         name: "Black / Medium",
         priceInCents: 12000,
+        currency: storeCurrency,
         // ISS-113 demo data: display-only sale price + logistics fields.
         // Checkout always charges priceInCents (12000), never the compare-at.
         compareAtPriceInCents: 15000,
@@ -276,6 +289,7 @@ async function seed() {
         sku: "CONSULT-30M",
         name: "30-Minute Consultation",
         priceInCents: 7500,
+        currency: storeCurrency,
         isActive: true,
         createdAt: new Date(),
         updatedAt: new Date(),

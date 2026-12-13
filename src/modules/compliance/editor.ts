@@ -9,6 +9,7 @@ import {
 } from "@/infrastructure/db/schema";
 import { assertCan } from "@/modules/auth/permissions";
 import type { CurrentUser } from "@/modules/auth/service";
+import { lockStoreCurrencyForGoLive } from "@/modules/store-currency/service";
 import { resolveLegalIdentity } from "./identity";
 import { buildLegalBundle } from "./bundle";
 import { evaluateCompliance } from "./readiness";
@@ -147,6 +148,10 @@ export async function saveLegalJurisdiction(
   const owner = requireOwner(actor);
   const input = JurisdictionEditSchema.parse(raw);
   return connection.transaction(async (tx) => {
+    // The legal-settings action is a second go-live entry point besides the
+    // setup wizard. Always acquire the currency row lock first, before the
+    // legal-settings lock, so neither path can publish the store unlocked.
+    if (input.complianceMode === "live") await lockStoreCurrencyForGoLive(owner, tx);
     const before = await lockedSettings(tx);
     if (before.revision !== input.expectedRevision) throw new LegalEditError("conflict");
     // Enabling a pack inserts only absent drafts; disabling it never deletes content.

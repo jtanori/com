@@ -1,10 +1,10 @@
 /**
  * First-run setup wizard state (ISS-131).
  *
- * The wizard guides an operator from a fresh install to a live storefront. It
- * never blocks: every step can be completed, skipped, or returned to, and the
- * GO LIVE confirmation warns about remaining readiness problems without
- * refusing to proceed.
+ * The wizard guides an operator from a fresh install to a live storefront.
+ * Legal-readiness steps remain advisory, but GO LIVE requires an explicitly
+ * configured store currency so checkout cannot start with an unknown
+ * denomination. The operator can return to the other steps at any time.
  *
  * Why it does not enforce anything: any hard gate can be satisfied by pasting
  * arbitrary text into the legal editors, so a block would protect nobody while
@@ -19,8 +19,8 @@
  */
 import "server-only";
 import { desc, eq } from "drizzle-orm";
-import { db, type Database } from "@/infrastructure/db/client";
-import { adminAuditLog } from "@/infrastructure/db/schema";
+import { db, type Database, type DrizzleTx } from "@/infrastructure/db/client";
+import { adminAuditLog, storeCurrencySettings } from "@/infrastructure/db/schema";
 import { countActiveOwners } from "@/modules/authorization/owner-governance";
 import { LEGAL_DISCLAIMER } from "@/config/legal-disclaimer";
 import { saveLegalJurisdiction } from "@/modules/compliance/editor";
@@ -28,6 +28,8 @@ import { readComplianceReport } from "@/modules/compliance/repository";
 import { legalSettings } from "@/infrastructure/db/schema";
 import { ADMIN_SETTINGS } from "@/modules/settings/registry";
 import { getResolvedSettings } from "@/modules/settings/service";
+import { lockStoreCurrencyForGoLive } from "@/modules/store-currency/service";
+import { StoreCurrencySchema } from "@/modules/store-currency/types";
 
 /** Audit actions this wizard owns. Not reused anywhere else. */
 export const SETUP_AUDIT = {
@@ -104,6 +106,8 @@ export interface SetupState {
   warnings: string[];
   /** Current legal mode, or "unknown" when it could not be read. */
   mode: "demo" | "live" | "unknown";
+  /** Currency must be explicitly reconciled before the GO LIVE action can commit. */
+  currencyConfigured: boolean;
   /** ISS-182: what the deployment's config vars seeded, for the review step. */
   configuration: SetupConfigurationReview;
 }
@@ -115,18 +119,20 @@ interface AuditRow {
 }
 
 async function readSetupAudit(database: Database): Promise<AuditRow[]> {
-  return database
-    .select({
-      action: adminAuditLog.action,
-      after: adminAuditLog.after,
-      createdAt: adminAuditLog.createdAt,
-    })
-    .from(adminAuditLog)
-    // Scope by entity type only. Filtering by actor would make one operator's
-    // acceptance invisible to a second operator on the same install, and the
-    // acceptance belongs to the install, not to the person who clicked it.
-    .where(eq(adminAuditLog.entityType, SETUP_ENTITY))
-    .orderBy(desc(adminAuditLog.createdAt));
+  return (
+    database
+      .select({
+        action: adminAuditLog.action,
+        after: adminAuditLog.after,
+        createdAt: adminAuditLog.createdAt,
+      })
+      .from(adminAuditLog)
+      // Scope by entity type only. Filtering by actor would make one operator's
+      // acceptance invisible to a second operator on the same install, and the
+      // acceptance belongs to the install, not to the person who clicked it.
+      .where(eq(adminAuditLog.entityType, SETUP_ENTITY))
+      .orderBy(desc(adminAuditLog.createdAt))
+  );
 }
 
 /**
@@ -140,6 +146,19 @@ export function acceptedCurrentDisclaimer(rows: AuditRow[]): boolean {
       row.action === SETUP_AUDIT.disclaimerAccepted &&
       row.after?.version === LEGAL_DISCLAIMER.version,
   );
+}
+
+async function readCurrencyConfigured(database: Database): Promise<boolean> {
+  try {
+    const [profile] = await database
+      .select({ currency: storeCurrencySettings.currency })
+      .from(storeCurrencySettings)
+      .where(eq(storeCurrencySettings.id, 1))
+      .limit(1);
+    return StoreCurrencySchema.safeParse(profile?.currency).success;
+  } catch {
+    return false;
+  }
 }
 
 export async function readSetupState(database: Database = db): Promise<SetupState> {
@@ -172,8 +191,13 @@ export async function readSetupState(database: Database = db): Promise<SetupStat
 
   // ISS-182: the wizard reviews the configuration that the deployment's config
   // vars seeded. It is a review, not a gate: nothing here can block going live.
-  const configuration = await readConfigurationReview();
-  const configurationReviewed = audit.some((row) => row.action === SETUP_AUDIT.configurationReviewed);
+  const [configuration, currencyConfigured] = await Promise.all([
+    readConfigurationReview(),
+    readCurrencyConfigured(database),
+  ]);
+  const configurationReviewed = audit.some(
+    (row) => row.action === SETUP_AUDIT.configurationReviewed,
+  );
 
   const disclaimerAccepted = acceptedCurrentDisclaimer(audit);
   const editorsReviewed = audit.some((row) => row.action === SETUP_AUDIT.editorsReviewed);
@@ -229,6 +253,7 @@ export async function readSetupState(database: Database = db): Promise<SetupStat
     disclaimerAccepted,
     warnings,
     mode,
+    currencyConfigured,
     configuration,
   };
 }
@@ -311,7 +336,7 @@ export async function recordWentLive(
     /** True when the operator accepted despite warnings. */
     acknowledgedWarnings: boolean;
   },
-  database: Database = db,
+  database: Database | DrizzleTx = db,
 ): Promise<void> {
   await database.insert(adminAuditLog).values({
     actorUserId: input.actorUserId,
@@ -356,8 +381,9 @@ async function readLegalMode(database: Database): Promise<SetupState["mode"]> {
  * second place for those invariants to drift.
  *
  * What this adds on top is the setup audit row: *that the operator was shown
- * the remaining warnings and proceeded anyway*. Readiness never decides
- * whether the call succeeds.
+ * the remaining legal-readiness warnings and proceeded anyway*. Those warnings
+ * do not block go-live; the explicitly configured currency profile is a
+ * separate safety prerequisite and is locked in this same transaction.
  */
 export async function goLive(
   input: {
@@ -368,34 +394,43 @@ export async function goLive(
 ): Promise<{ warnings: string[] }> {
   const state = await readSetupState(database);
 
-  // Re-read rather than trusting the caller's revision: the wizard page may
-  // have been open while someone else edited settings in another tab.
-  const [settings] = await database
-    .select({ revision: legalSettings.revision, jurisdictionPacks: legalSettings.jurisdictionPacks })
-    .from(legalSettings)
-    .where(eq(legalSettings.id, 1))
-    .limit(1);
+  await database.transaction(async (tx) => {
+    // Profile lock and legal go-live commit together. An unknown legacy profile
+    // blocks the transition; no database default or product price is inferred.
+    await lockStoreCurrencyForGoLive(input.actor, tx);
 
-  await saveLegalJurisdiction(
-    input.actor,
-    {
-      expectedRevision: settings?.revision ?? 1,
-      complianceMode: "live",
-      jurisdictionPacks: (settings?.jurisdictionPacks ?? []).filter(
-        (pack): pack is "mx" => pack === "mx",
-      ),
-    },
-    database,
-  );
+    // Re-read rather than trusting the caller's revision: the wizard page may
+    // have been open while someone else edited settings in another tab.
+    const [settings] = await tx
+      .select({
+        revision: legalSettings.revision,
+        jurisdictionPacks: legalSettings.jurisdictionPacks,
+      })
+      .from(legalSettings)
+      .where(eq(legalSettings.id, 1))
+      .limit(1);
 
-  await recordWentLive(
-    {
-      actorUserId: input.actorUserId,
-      warnings: state.warnings,
-      acknowledgedWarnings: state.warnings.length > 0,
-    },
-    database,
-  );
+    await saveLegalJurisdiction(
+      input.actor,
+      {
+        expectedRevision: settings?.revision ?? 1,
+        complianceMode: "live",
+        jurisdictionPacks: (settings?.jurisdictionPacks ?? []).filter(
+          (pack): pack is "mx" => pack === "mx",
+        ),
+      },
+      tx,
+    );
+
+    await recordWentLive(
+      {
+        actorUserId: input.actorUserId,
+        warnings: state.warnings,
+        acknowledgedWarnings: state.warnings.length > 0,
+      },
+      tx,
+    );
+  });
 
   return { warnings: state.warnings };
 }
