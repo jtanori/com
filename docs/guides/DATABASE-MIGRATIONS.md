@@ -76,12 +76,30 @@ locale, or address. An owner must explicitly reconcile existing prices and save 
 The active-currency shipping policy is separately configured there and is required for checkout, but
 its absence does not block go-live. An explicitly configured store currency is required before go-live.
 
-`store_currency_settings.currency` is authoritative for new variant writes and populated carts;
-empty carts have no denomination and are written with `NULL`. Checkout reads and locks that profile,
-validates provider support and PostgreSQL integer money bounds before reserving stock, and snapshots
-the denomination into the order. Go-live locks the currency; a post-live change remains owner-only
-and requires an audited explicit override plus price-review confirmation. No order/payment amount is
-converted or rewritten. Shipping schedules remain keyed by currency.
+`store_currency_settings.currency` is authoritative for new variant writes and populated carts.
+Empty-cart summaries use that profile when configured and remain `null` in the current API when the
+profile is unconfigured. For code-rollback compatibility, new writers persist the configured profile
+currency on empty cart rows; while the profile is unconfigured, the historical USD column default is
+retained only as a compatibility label, never as application currency truth. Saving an explicit
+currency refreshes only empty cart rows; populated carts are never relabeled by that backfill. The
+column remains nullable for legacy rows, which current readers continue to handle. Checkout reads and
+locks the profile, validates provider support and PostgreSQL integer money bounds before reserving
+stock, and snapshots the denomination into the order. Go-live locks the currency; a post-live change
+remains owner-only and requires an audited explicit override plus price-review confirmation. No
+order/payment amount is converted or rewritten. Shipping schedules remain keyed by currency.
+
+These writes preserve the previous release's string-valued response for carts created or cleared by
+this release and leave the configured denomination on an empty cart for that version to reuse. They
+do not make a pre-currency build a safe target after MXN pricing is live: such a build may still
+create USD-default carts or ignore the explicit profile. Before rolling back any release that may
+have written `NULL` cart currencies, verify that the target has nullable-aware readers; never repair a
+populated legacy cart by guessing its denomination. Cart-row compatibility also does not make a pre-0027 checkout safe for in-flight provider attempts:
+that code ignores the stored provider binding and may open a second payable session. Before a code-only
+rollback to any build that predates provider binding, freeze new checkout attempts and reconcile every
+`pending_payment` order with the payment provider until its session is terminal and its final webhook
+state is recorded. If any attempt remains ambiguous, do not roll back to that build; restore the
+configured provider or keep the binding-aware release running. The database binding does not make
+older checkout code safe.
 
 The cart USD default and the legacy USD defaults on variants/orders are intentionally retained in
 this expand release so still-running N-1 writers remain compatible. The former draft contract that

@@ -108,15 +108,21 @@ is blocked for a new order. It creates no order or inventory reservation. For lo
 but versions are marked `demo:` and are not reviewed live consent. See
 [Legal compliance](LEGAL-COMPLIANCE.md) for owner review and production readiness.
 
-| `paymentStatus`   | Meaning                                                                    |
-| ----------------- | -------------------------------------------------------------------------- |
-| `session_created` | Provider session exists; redirect to `redirectUrl`.                        |
-| `not_configured`  | No provider keys configured; order is `pending_payment`, no payment taken. |
-| `already_settled` | Order was already paid/settled.                                            |
+| `paymentStatus`   | Meaning                                             |
+| ----------------- | --------------------------------------------------- |
+| `session_created` | Provider session exists; redirect to `redirectUrl`. |
+| `already_settled` | Order was already paid/settled.                     |
 
-Definitive provider failures return `402` and cancel/release stock. Ambiguous failures return
-`409` and keep the order `pending_payment`. The cart is cleared only after an outcome. Provider
-payloads/client secrets are never returned.
+A new attempt with no configured provider returns `402 payment_not_configured` before creating an
+order or reserving stock; an existing pending order remains bound to its original provider and
+reservation. If configured providers cannot process the store currency, checkout returns
+`422 provider_currency_unsupported`. A cart change between the initial read and locked order
+snapshot returns `409 cart_changed` before order creation or reservation; refresh the cart and retry.
+Definitive provider failures return `402 payment_failed` and release the order reservation, while
+ambiguous failures return `409 payment_pending` and keep it. Failed attempts leave current cart
+contents available. After a provider session is persisted, checkout removes only unchanged lines
+captured by its snapshot; later additions or edits remain in the cart. Provider payloads/client
+secrets are never returned.
 
 ## Account and admin
 
@@ -185,6 +191,7 @@ prompt drafts.
 | `401 unauthorized`        | Bearer token expired/logged out; call `/auth/login` again.                      |
 | `404` on storefront pages | `HEADLESS_STOREFRONT_ONLY=true`; use the admin/API/spec paths.                  |
 | `402 payment_failed`      | Definitive provider rejection; the order was cancelled and stock released.      |
+| `409 cart_changed`        | Refresh the cart and retry; no new order or reservation was created.            |
 | `409 payment_pending`     | Ambiguous provider outcome; retry or wait for the webhook.                      |
 | `422 consent_required`    | Present both legal controls and send literal true booleans after acceptance.    |
 | `503 legal_unavailable`   | Owner legal readiness/DB availability; do not bypass consent or invent demo.    |

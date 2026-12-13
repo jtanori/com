@@ -26,6 +26,10 @@ const CONTRACTS = {
     status: 409,
     message: "Store currency settings changed. Refresh and try again.",
   },
+  cart_changed: {
+    status: 409,
+    message: "The cart changed while checkout was being prepared. Review it and try again.",
+  },
   shipping_unconfigured: {
     status: 409,
     message: "Shipping prices are not configured for the store currency.",

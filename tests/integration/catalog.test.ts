@@ -7,6 +7,7 @@ import { catalogService } from "../../src/modules/catalog/service";
 import { db } from "../../src/infrastructure/db/client";
 import { products, productVariants } from "../../src/infrastructure/db/schema";
 import { requireStoreCurrency } from "../../src/modules/store-currency/service";
+import type { CurrencyCode } from "../../src/modules/pricing/types";
 import type { StoreCurrency } from "../../src/modules/store-currency/types";
 
 describe("Integration: Catalog Module", () => {
@@ -328,7 +329,7 @@ describe("Integration: Catalog Module", () => {
         name: variant.name,
         sku: variant.sku,
         priceInCents: variant.priceInCents,
-        currency: variant.currency as "USD" | "MXN",
+        currency: variant.currency as CurrencyCode,
         options: variant.options,
         isActive: variant.isActive,
       })),
@@ -373,4 +374,63 @@ describe("Integration: Catalog Module", () => {
       ),
     ).rejects.toMatchObject({ code: "currency_mismatch" });
   });
+
+  it.each(["EUR", "CAD"] as const)(
+    "allows an unchanged inactive historical %s variant through the edit schema",
+    async (historicalCurrency) => {
+      const suffix = `${historicalCurrency.toLowerCase()}-${Date.now()}`;
+      const product = await catalogService.createProduct({
+        categoryId: await testCategoryId(),
+        title: `Historical edit ${suffix}`,
+        slug: `historical-edit-${suffix}`,
+        variants: [
+          {
+            name: "Historical",
+            sku: `HISTORICAL-${suffix}`,
+            priceInCents: 1500,
+            currency: storeCurrency,
+            initialStock: 0,
+          },
+        ],
+      });
+      const current = await catalogService.getProductById(product.id);
+      if (!current?.variants[0]) throw new Error("Expected the historical variant fixture");
+      const variant = current.variants[0];
+      await db
+        .update(productVariants)
+        .set({ currency: historicalCurrency, isActive: false })
+        .where(eq(productVariants.id, variant.id));
+
+      try {
+        await catalogService.updateProduct(product.id, {
+          title: `${product.title} edited`,
+          slug: product.slug,
+          categoryId: product.categoryId,
+          productType: "physical",
+          attributes: {},
+          variants: [
+            {
+              id: variant.id,
+              name: variant.name,
+              sku: variant.sku,
+              priceInCents: variant.priceInCents,
+              currency: historicalCurrency,
+              isActive: false,
+              initialStock: 0,
+            },
+          ],
+        });
+
+        const after = await catalogService.getProductById(product.id);
+        expect(after?.title).toBe(`${product.title} edited`);
+        expect(after?.variants[0]).toMatchObject({
+          currency: historicalCurrency,
+          priceInCents: 1500,
+          isActive: false,
+        });
+      } finally {
+        await db.delete(products).where(eq(products.id, product.id));
+      }
+    },
+  );
 });

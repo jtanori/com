@@ -6,6 +6,7 @@ import {
   lockStoreCurrencyForProductWrite,
 } from "@/modules/store-currency/service";
 import { StoreCurrencySchema } from "@/modules/store-currency/types";
+import type { CurrencyCode } from "@/modules/pricing/types";
 import {
   categories,
   inventoryLevels,
@@ -21,6 +22,7 @@ import {
   type CreateProductInput,
   type UpdateProductInput,
 } from "../types";
+import { isVariantCurrencyWriteAllowed } from "../variant-currency";
 import type { ImportIssue, ParsedCatalog, RawProduct, RawVariant } from "./types";
 import { resolveCategoryValue, type CategoryLike } from "../categories";
 import {
@@ -778,9 +780,22 @@ export async function classifyCatalog(
       const targetCurrency = variant.presence.currency
         ? variant.currency
         : (existingVariant?.currency ?? storeCurrency);
+      const targetIsActive = variant.isActive ?? existingVariant?.isActive ?? true;
       if (
-        !StoreCurrencySchema.safeParse(targetCurrency).success ||
-        targetCurrency !== storeCurrency
+        !isVariantCurrencyWriteAllowed({
+          storeCurrency,
+          targetCurrency,
+          targetPriceInCents: variant.priceInCents,
+          targetIsActive,
+          ...(existingVariant
+            ? {
+                storedVariant: {
+                  currency: existingVariant.currency,
+                  priceInCents: existingVariant.priceInCents,
+                },
+              }
+            : {}),
+        })
       ) {
         pushIssue(
           issues,
@@ -798,7 +813,7 @@ export async function classifyCatalog(
           name: variant.name,
           sku: existingVariant.sku,
           priceInCents: variant.priceInCents,
-          currency: targetCurrency as ImportCurrency,
+          currency: targetCurrency as CurrencyCode,
           compareAtPriceInCents: variant.presence.compareAtPriceInCents
             ? variant.compareAtPriceInCents
             : existingVariant.compareAtPriceInCents,

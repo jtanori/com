@@ -52,8 +52,9 @@ describe("product-create route", () => {
     expect(mocks.currencyProfile).not.toHaveBeenCalled();
   });
 
-  it("renders required category and store-currency fields with validation feedback", async () => {
+  it("renders required category and the active MXN store currency with validation feedback", async () => {
     mocks.user.mockResolvedValue({ role: "admin" });
+    mocks.currencyProfile.mockResolvedValue({ currency: "MXN" });
     const html = renderToStaticMarkup(
       await NewProductPage({ params, searchParams: Promise.resolve({ error: "invalid_input" }) }),
     );
@@ -83,7 +84,9 @@ describe("product-create route", () => {
     expect(html).toContain("createInvalidInput");
     expect(html).toContain('pattern="[a-z0-9-]+"');
     expect(html).toContain("focus-visible:ring-focus");
-    expect(html).toContain('value="USD"');
+    const currencySelect = html.match(/<select id="productCurrency"[\s\S]*?<\/select>/)?.[0];
+    expect(currencySelect).toContain('<option value="MXN" selected="">MXN</option>');
+    expect(currencySelect).not.toContain('<option value="USD" selected="">USD</option>');
   });
 
   it("blocks creation when no active category exists", async () => {

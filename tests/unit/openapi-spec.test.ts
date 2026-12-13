@@ -108,11 +108,14 @@ describe("Unit: OpenAPI 3.1 contract coverage", () => {
     };
     expect(checkoutOperation.description).toContain("402 payment_not_configured");
     expect(checkoutOperation.responses["402"]?.description).toContain("No configured provider");
+    expect(checkoutOperation.responses["409"]?.description).toContain("Cart changed");
 
     const agentSpec = buildAgentSpec("https://api.example.com");
     expect(agentSpec).toContain("bookingNumber");
     expect(agentSpec).toContain("payment_not_configured");
     expect(agentSpec).toContain("before creating an order or reserving stock");
+    expect(agentSpec).toContain("409 cart_changed");
+    expect(agentSpec).toContain("only unchanged lines captured by its snapshot");
   });
 
   it("requires explicit consent and documents 422/503 without client version inputs (ISS-126)", () => {
@@ -126,14 +129,37 @@ describe("Unit: OpenAPI 3.1 contract coverage", () => {
     expect(request.properties.privacyVersion).toBeUndefined();
     expect(request.properties.consentAcceptedAt).toBeUndefined();
     const checkout = document.paths["/api/v1/checkout"]!.post as {
-      responses: Record<string, unknown>;
+      responses: Record<
+        string,
+        { content?: Record<string, { schema?: { $ref?: string } }> } | undefined
+      >;
     };
-    expect(checkout.responses["422"]).toBeDefined();
+    expect(checkout.responses["422"]?.content?.["application/json"]?.schema?.$ref).toBe(
+      "#/components/schemas/Error",
+    );
     expect(checkout.responses["503"]).toBeDefined();
     const spec = buildAgentSpec("https://store.test");
     expect(spec).toContain('"acceptTerms":true,"acceptPrivacy":true');
     expect(spec).toContain("consent_required");
     expect(spec).toContain("legal_unavailable");
+  });
+
+  it("documents booking-cart authentication errors and the stock-based quantity range", () => {
+    const addCart = document.paths["/api/v1/cart"]!.post as {
+      responses: Record<
+        string,
+        { content?: Record<string, { schema?: { $ref?: string } }> } | undefined
+      >;
+    };
+    expect(addCart.responses["401"]?.content?.["application/json"]?.schema?.$ref).toBe(
+      "#/components/schemas/Error",
+    );
+
+    const updateCartItem = document.components.schemas.UpdateCartItem as {
+      properties: { quantity: { minimum?: number; maximum?: number } };
+    };
+    expect(updateCartItem.properties.quantity.minimum).toBe(0);
+    expect(updateCartItem.properties.quantity.maximum).toBeUndefined();
   });
 
   it("documents the complete surface with no deferred endpoints", () => {

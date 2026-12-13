@@ -191,7 +191,8 @@
     "currencyProfileRequired": "La moneda de la tienda no está configurada. El propietario debe reconciliarla antes de pagar.",
     "currencyMismatch": "Este carrito contiene precios en una moneda diferente a la de la tienda. Vacía el carrito incompatible para continuar.",
     "shippingUnavailable": "No hay envío configurado para esta moneda. El pago no estará disponible hasta que el propietario agregue una política.",
-    "providerCurrencyUnsupported": "El proveedor de pagos configurado no admite esta moneda. El propietario debe configurar un proveedor compatible."
+    "providerCurrencyUnsupported": "El proveedor de pagos configurado no admite esta moneda. El propietario debe configurar un proveedor compatible.",
+    "cartChanged": "Tu carrito cambió al iniciar el pago. Revisa el carrito actual e inténtalo de nuevo."
   },
   "Admin": {
     "pagination": "Paginación",
@@ -1189,7 +1190,7 @@
     "openLegalEditors": "Abrir los editores legales",
     "markReviewed": "He revisado mis documentos",
     "liveMeans": "Publicar significa que el checkout registrará tus versiones legales publicadas como el consentimiento que aceptó el cliente, en lugar de las de demostración. Puedes volver al modo demostración cuando quieras.",
-    "currencyPrerequisite": "Reconcilia y guarda una moneda explícita para la tienda y una política de envío antes de publicar. Los precios existentes no se convierten.",
+    "currencyPrerequisite": "Reconcilia y guarda una moneda explícita para la tienda antes de publicar. Los precios existentes no se convierten. La política de envío es independiente: el pago seguirá bloqueado hasta configurar una política para la moneda activa.",
     "openCurrencySettings": "Abrir configuración de moneda",
     "warningsHeading": "Aún sin resolver:",
     "goLiveAnyway": "Puedes publicar y corregir después estas advertencias sobre el contenido legal. Los avisos de borrador seguirán visibles hasta que reemplaces el texto; primero debes configurar la moneda de la tienda.",

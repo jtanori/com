@@ -444,8 +444,10 @@ export const carts = pgTable(
     userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }),
     guestSessionId: varchar("guest_session_id", { length: 255 }),
     // Keep the legacy default during expand for still-running N-1 writers.
-    // Current writers pass null for empty carts and the profile currency for
-    // priced carts; this default is compatibility-only, never application truth.
+    // Current writers persist the profile currency for configured carts, and
+    // use this USD value only as an empty, unconfigured-cart compatibility label;
+    // current summaries never infer store currency from it. NULL remains valid
+    // for legacy rows.
     currency: varchar("currency", { length: 3 }).$type<string | null>().default("USD"),
     ...timestamps,
   },

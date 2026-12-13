@@ -24,6 +24,19 @@ import { providerSupportsCurrency, type PaymentProviderName } from "@/modules/pa
 import { CheckoutInput, CheckoutInputSchema, OrderStatus } from "./types";
 
 const POSTGRES_INTEGER_MAX = 2_147_483_647;
+type CheckoutCartSnapshot = ReadonlyArray<{ id: string; quantity: number }>;
+
+function matchesCheckoutCartSnapshot(
+  actual: Array<{ id: string; quantity: number }>,
+  expected: CheckoutCartSnapshot,
+): boolean {
+  if (actual.length !== expected.length) return false;
+  const expectedById = new Map(expected.map((line) => [line.id, line.quantity]));
+  return (
+    expectedById.size === expected.length &&
+    actual.every((line) => expectedById.get(line.id) === line.quantity)
+  );
+}
 
 function assertPostgresMoney(value: number, field: string): void {
   if (!Number.isSafeInteger(value) || value < 0 || value > POSTGRES_INTEGER_MAX) {
@@ -57,7 +70,7 @@ export class OrderService {
    * Atomically executes checkout with concurrency-safe inventory holds,
    * price verification, address recording, and item point-in-time snapshots.
    */
-  async checkout(rawInput: CheckoutInput) {
+  async checkout(rawInput: CheckoutInput, expectedCartSnapshot?: CheckoutCartSnapshot) {
     const input = CheckoutInputSchema.parse(rawInput);
 
     if (!input.userId && !input.guestEmail) {
@@ -102,6 +115,18 @@ export class OrderService {
       );
       if (!cart || cart.items.length === 0) {
         throw new DomainError("not_found", "Cart is empty or not found.");
+      }
+      if (
+        expectedCartSnapshot &&
+        !matchesCheckoutCartSnapshot(
+          cart.items.map((item) => ({ id: item.id, quantity: item.quantity })),
+          expectedCartSnapshot,
+        )
+      ) {
+        throw new DomainError(
+          "cart_changed",
+          "The cart changed while checkout was being prepared. Review it and try again.",
+        );
       }
       const shippingPolicy = configuredShippingPolicy(currencyProfile, currencyProfile.currency);
       if (!shippingPolicy) {
@@ -298,7 +323,7 @@ export class OrderService {
       // 3f. Clear shopping cart unless the caller defers it. Checkout defers
       // clearing so a definitive payment failure keeps the cart retryable.
       if (input.clearCart) {
-        await cartService.clearCartInTransaction(tx, input.cartId);
+        await cartService.clearCartInTransaction(tx, input.cartId, currencyProfile.currency);
       }
 
       return order;

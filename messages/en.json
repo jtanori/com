@@ -191,7 +191,8 @@
     "currencyProfileRequired": "Store currency is not configured. An owner must reconcile it before checkout.",
     "currencyMismatch": "This cart contains prices in a different currency from the store. Clear the incompatible cart before continuing.",
     "shippingUnavailable": "Shipping is not configured for this store currency. Checkout is unavailable until the owner adds a shipping policy.",
-    "providerCurrencyUnsupported": "The configured payment provider does not support this store currency. Checkout is unavailable until the owner configures a supported provider."
+    "providerCurrencyUnsupported": "The configured payment provider does not support this store currency. Checkout is unavailable until the owner configures a supported provider.",
+    "cartChanged": "Your cart changed while checkout was starting. Review the current cart and try again."
   },
   "Admin": {
     "pagination": "Pagination",
@@ -1189,7 +1190,7 @@
     "openLegalEditors": "Open the legal editors",
     "markReviewed": "I have reviewed my documents",
     "liveMeans": "Going live means checkout will record your published legal versions as the consent a customer accepted, instead of the demo-prefixed ones. You can switch back to demo at any time.",
-    "currencyPrerequisite": "Reconcile and save an explicit store currency and shipping policy before going live. Existing prices are not converted.",
+    "currencyPrerequisite": "Reconcile and save an explicit store currency before going live. Existing prices are not converted. Shipping policy is separate: checkout remains unavailable until a policy is configured for the active currency.",
     "openCurrencySettings": "Open currency settings",
     "warningsHeading": "Still unresolved:",
     "goLiveAnyway": "You can go live and fix these legal-content warnings later. Draft notices will stay visible on your storefront until you replace the draft copy; store currency must be configured first.",

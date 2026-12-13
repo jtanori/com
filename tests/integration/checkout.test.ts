@@ -108,6 +108,54 @@ describe("Integration: Idempotent Checkout and Point-in-Time Order Preservation"
     expect(replayOrder?.orderNumber).toBe(order.orderNumber);
   });
 
+  it("rejects a changed checkout cart snapshot before reserving stock or creating an order", async () => {
+    const cartId = await cartService.getOrCreateGuestCart(`checkout_snapshot_${Date.now()}`);
+    const initialCart = await cartService.addItem(cartId, { variantId, quantity: 1 });
+    const snapshot = initialCart.items.map(({ id, quantity }) => ({ id, quantity }));
+    const idempotencyKey = `checkout-snapshot-${Date.now()}`;
+    const [beforeStock] = await db
+      .select()
+      .from(inventoryLevels)
+      .where(eq(inventoryLevels.variantId, variantId));
+
+    await cartService.addItem(cartId, { variantId, quantity: 1 });
+    const address = {
+      fullName: "Checkout Snapshot Test",
+      line1: "123 Main St",
+      city: "Austin",
+      state: "TX",
+      postalCode: "78701",
+      country: "US",
+    };
+    await expect(
+      orderService.checkout(
+        {
+          cartId,
+          guestEmail: "checkout-snapshot@commerce.local",
+          idempotencyKey,
+          shippingAddress: address,
+          billingAddress: address,
+          clearCart: false,
+        },
+        snapshot,
+      ),
+    ).rejects.toMatchObject({ code: "cart_changed" });
+
+    const [afterStock] = await db
+      .select()
+      .from(inventoryLevels)
+      .where(eq(inventoryLevels.variantId, variantId));
+    const [createdOrder] = await db
+      .select()
+      .from(orders)
+      .where(eq(orders.idempotencyKey, idempotencyKey));
+    const changedCart = await cartService.getCart(cartId);
+    expect(afterStock).toEqual(beforeStock);
+    expect(createdOrder).toBeUndefined();
+    expect(changedCart?.items).toMatchObject([{ id: snapshot[0]?.id, quantity: 2 }]);
+    await cartService.clearCart(cartId);
+  });
+
   it("rejects an unsafe stored shipping policy before reserving inventory", async () => {
     const [profile] = await db
       .select()

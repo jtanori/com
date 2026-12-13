@@ -284,6 +284,12 @@ export const iss156QueryInventory = [
   },
   {
     file: "src/modules/cart/service.ts",
+    entrypoint: "syncEmptyCartCurrency",
+    access: ["U", "G", "S"],
+    tables: ["cart_items", "carts"],
+  },
+  {
+    file: "src/modules/cart/service.ts",
     entrypoint: "CartService.getOrCreateGuestCart",
     access: ["G"],
     tables: ["carts", "carts"],
@@ -335,6 +341,12 @@ export const iss156QueryInventory = [
     entrypoint: "CartService.removeItem",
     access: ["U", "G"],
     tables: ["cart_items", "cart_items", "carts"],
+  },
+  {
+    file: "src/modules/cart/service.ts",
+    entrypoint: "CartService.clearCheckoutSnapshot",
+    access: ["U", "G", "S"],
+    tables: ["cart_items", "cart_items", "cart_items", "carts"],
   },
   {
     file: "src/modules/cart/service.ts",
@@ -569,5 +581,11 @@ export const iss156QueryInventory = [
       "deliverables",
       "deliverables",
     ],
+  },
+  {
+    file: "src/modules/store-currency/service.ts",
+    entrypoint: "updateStoreCurrencyProfile",
+    access: ["A"],
+    tables: ["carts"],
   },
 ] as const satisfies readonly Iss156QueryInventoryEntry[];

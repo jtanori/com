@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CurrencyCodeSchema } from "@/modules/pricing/types";
 import { StoreCurrencySchema } from "@/modules/store-currency/types";
 
 // ---------------------------------------------------------------------------
@@ -137,7 +138,10 @@ export const UpdateProductSchema = z.object({
         name: z.string().min(1).max(255),
         sku: z.string().trim().min(1).max(100),
         priceInCents: z.number().int().nonnegative(),
-        currency: StoreCurrencySchema.optional(),
+        // Existing inactive variants may carry a historical EUR/CAD snapshot.
+        // The service permits only an unchanged inactive row to preserve it;
+        // new variants are still checked against the active store currency.
+        currency: CurrencyCodeSchema.optional(),
         compareAtPriceInCents: z.number().int().nonnegative().nullable().optional(),
         weightGrams: z.number().int().nonnegative().nullable().optional(),
         dimensionsJson: z.record(z.string(), z.number()).nullable().optional(),

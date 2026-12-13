@@ -124,10 +124,8 @@ export async function createCheckoutSession(
   // configured provider that supports the store currency; existing pending
   // orders always keep their stored provider binding.
   let provider: PaymentProviderName = input.paymentProvider ?? "stripe";
-  const baseKey = stableCheckoutIdempotencyKey(
-    input.cartId,
-    cart.items.map((item) => ({ id: item.id, quantity: item.quantity })),
-  );
+  const checkoutCartSnapshot = cart.items.map((item) => ({ id: item.id, quantity: item.quantity }));
+  const baseKey = stableCheckoutIdempotencyKey(input.cartId, checkoutCartSnapshot);
 
   const shippingAddress: AddressInput = input.shippingAddress;
   const billingAddress: AddressInput = input.billingAddress ?? shippingAddress;
@@ -160,12 +158,15 @@ export async function createCheckoutSession(
     orderProvider: PaymentProviderName,
     consent: ReturnType<typeof resolveCheckoutConsent>,
   ) =>
-    orderService.checkout({
-      ...checkoutInput,
-      paymentProvider: orderProvider,
-      consent,
-      idempotencyKey,
-    });
+    orderService.checkout(
+      {
+        ...checkoutInput,
+        paymentProvider: orderProvider,
+        consent,
+        idempotencyKey,
+      },
+      checkoutCartSnapshot,
+    );
   let order = await orderService.getLatestOrderByIdempotencyPrefix(baseKey);
   if (!order) {
     // Fail closed on current legal readiness before reporting provider
@@ -307,7 +308,10 @@ export async function createCheckoutSession(
     throw new CheckoutPaymentError("payment_pending", provider, error);
   }
 
-  await cartService.clearCart(input.cartId);
+  await cartService.clearCheckoutSnapshot(
+    input.cartId,
+    cart.items.map((item) => ({ id: item.id, quantity: item.quantity })),
+  );
 
   return {
     orderNumber: order.orderNumber,

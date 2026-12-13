@@ -126,7 +126,11 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
           requestBody: { required: true, content: jsonSchema("AddCartItem") },
           responses: {
             200: jsonResponse("CartEnvelope"),
-            ...errorResponses(["400", "Validation error"], ["409", "Insufficient stock"]),
+            ...errorResponses(
+              ["400", "Validation error"],
+              ["401", "Authentication required for booking reservations"],
+              ["409", "Insufficient stock"],
+            ),
           },
         },
         patch: {
@@ -204,12 +208,13 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             422: {
               description:
                 "Terms/privacy acceptance missing or false, or configured providers cannot process the store currency",
+              content: jsonSchema("Error"),
             },
             503: { description: "Legal state unknown or live policies not reviewed" },
             ...errorResponses(
               ["400", "Missing cart/email"],
               ["402", "No configured provider or definitive payment failure"],
-              ["409", "Payment pending, stock conflict, or booking conflict"],
+              ["409", "Cart changed, payment pending, stock conflict, or booking conflict"],
             ),
           },
         },

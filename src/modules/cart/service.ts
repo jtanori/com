@@ -116,19 +116,27 @@ function findCartLine(cart: LoadedCart, itemId: string, fallback?: CartLineFallb
   const exact = cart.items.find((item) => item.id === itemId);
   if (exact || !fallback) return exact;
 
-  const candidates = fallback.bookingNumber
-    ? cart.items.filter(
-        (item) =>
-          item.variantId === fallback.variantId &&
-          item.booking?.bookingNumber === fallback.bookingNumber,
-      )
-    : cart.items.filter(
-        (item) =>
-          item.variantId === fallback.variantId &&
-          !item.booking &&
-          stableSelectionsKey(item.selectedOptions ?? {}) ===
-            stableSelectionsKey(fallback.selectedOptions),
-      );
+  if (fallback.bookingNumber) {
+    if (itemId !== `booking:${fallback.bookingNumber}`) return undefined;
+    const candidates = cart.items.filter(
+      (item) =>
+        item.variantId === fallback.variantId &&
+        item.booking?.bookingNumber === fallback.bookingNumber,
+    );
+    return candidates.length === 1 ? candidates[0] : undefined;
+  }
+
+  // Only browser-storage composite IDs from the pre-persisted-line format may
+  // recover by variant/options. A missing UUID is stale and must never mutate
+  // a different persisted line that happens to have the same contents.
+  if (!itemId.includes("::")) return undefined;
+  const candidates = cart.items.filter(
+    (item) =>
+      item.variantId === fallback.variantId &&
+      !item.booking &&
+      stableSelectionsKey(item.selectedOptions ?? {}) ===
+        stableSelectionsKey(fallback.selectedOptions),
+  );
   return candidates.length === 1 ? candidates[0] : undefined;
 }
 
@@ -256,20 +264,53 @@ async function lockCartRow(tx: DrizzleTx, cartId: string) {
   return cart ?? null;
 }
 
+const EMPTY_CART_COMPATIBILITY_CURRENCY = "USD";
+
+function persistedEmptyCartCurrency(storeCurrency: StoreCurrency | null): string {
+  // The profile, not this compatibility value, is authoritative in current
+  // readers. Keeping a string on empty carts preserves the N-1 cart response
+  // contract; an explicit profile save replaces this fallback with its currency.
+  return storeCurrency ?? EMPTY_CART_COMPATIBILITY_CURRENCY;
+}
+
+async function optionalStoreCurrency(tx: DrizzleTx): Promise<StoreCurrency | null> {
+  try {
+    return (await lockStoreCurrencyForCheckout(tx)).currency;
+  } catch (error) {
+    if (error instanceof DomainError && error.code === "currency_unconfigured") return null;
+    throw error;
+  }
+}
+
+async function syncEmptyCartCurrency(tx: DrizzleTx, cartId: string, currency: string) {
+  if (!(await lockCartRow(tx, cartId))) return;
+  const [line] = await tx
+    .select({ id: cartItems.id })
+    .from(cartItems)
+    .where(eq(cartItems.cartId, cartId))
+    .limit(1);
+  if (line) return;
+  await tx.update(carts).set({ currency, updatedAt: new Date() }).where(eq(carts.id, cartId));
+}
+
 export class CartService {
   async getOrCreateGuestCart(guestSessionId: string): Promise<string> {
     return db.transaction(async (tx) => {
+      const emptyCurrency = persistedEmptyCartCurrency(await optionalStoreCurrency(tx));
       await lockCartIdentity(tx, { guestSessionId });
       const [existing] = await tx
         .select({ id: carts.id })
         .from(carts)
         .where(eq(carts.guestSessionId, guestSessionId))
         .limit(1);
-      if (existing) return existing.id;
+      if (existing) {
+        await syncEmptyCartCurrency(tx, existing.id, emptyCurrency);
+        return existing.id;
+      }
 
       const [created] = await tx
         .insert(carts)
-        .values({ guestSessionId, currency: null })
+        .values({ guestSessionId, currency: emptyCurrency })
         .returning({ id: carts.id });
       if (!created) throw new Error("Failed to create guest cart");
       return created.id;
@@ -278,17 +319,21 @@ export class CartService {
 
   async getOrCreateUserCart(userId: string): Promise<string> {
     return db.transaction(async (tx) => {
+      const emptyCurrency = persistedEmptyCartCurrency(await optionalStoreCurrency(tx));
       await lockCartIdentity(tx, { userId });
       const [existing] = await tx
         .select({ id: carts.id })
         .from(carts)
         .where(eq(carts.userId, userId))
         .limit(1);
-      if (existing) return existing.id;
+      if (existing) {
+        await syncEmptyCartCurrency(tx, existing.id, emptyCurrency);
+        return existing.id;
+      }
 
       const [created] = await tx
         .insert(carts)
-        .values({ userId, currency: null })
+        .values({ userId, currency: emptyCurrency })
         .returning({ id: carts.id });
       if (!created) throw new Error("Failed to create user cart");
       return created.id;
@@ -301,20 +346,15 @@ export class CartService {
    */
   async getCart(cartId: string): Promise<CartSummary | null> {
     return db.transaction(async (tx) => {
-      let storeCurrency: StoreCurrency | null = null;
-      try {
-        storeCurrency = (await lockStoreCurrencyForCheckout(tx)).currency;
-      } catch (error) {
-        if (!(error instanceof DomainError) || error.code !== "currency_unconfigured") throw error;
-      }
-
+      const storeCurrency = await optionalStoreCurrency(tx);
+      await syncEmptyCartCurrency(tx, cartId, persistedEmptyCartCurrency(storeCurrency));
       const cart = await loadCart(tx, cartId);
       return cart ? summarizeCart(cart, storeCurrency) : null;
     });
   }
 
   /** Read and lock a cart inside an order/cart transaction that already holds the profile lock. */
-  async getCartInTransaction(tx: DrizzleTx, cartId: string, currency: StoreCurrency) {
+  async getCartInTransaction(tx: DrizzleTx, cartId: string, currency: StoreCurrency | null) {
     if (!(await lockCartRow(tx, cartId))) return null;
     const cart = await loadCart(tx, cartId);
     return cart ? summarizeCart(cart, currency) : null;
@@ -665,7 +705,7 @@ export class CartService {
 
   async removeItem(cartId: string, itemId: string, fallback?: CartLineFallback) {
     return db.transaction(async (tx) => {
-      const { currency: storeCurrency } = await lockStoreCurrencyForCheckout(tx);
+      const storeCurrency = await optionalStoreCurrency(tx);
       if (!(await lockCartRow(tx, cartId))) return null;
       const cart = await loadCart(tx, cartId);
       if (!cart) return null;
@@ -686,7 +726,7 @@ export class CartService {
       if (!remaining) {
         await tx
           .update(carts)
-          .set({ currency: null, updatedAt: new Date() })
+          .set({ currency: persistedEmptyCartCurrency(storeCurrency), updatedAt: new Date() })
           .where(eq(carts.id, cartId));
         return this.getCartInTransaction(tx, cartId, storeCurrency);
       }
@@ -696,17 +736,66 @@ export class CartService {
 
   /** Explicitly clears even an incompatible legacy cart so the buyer can recover. */
   async clearCart(cartId: string) {
-    await db.transaction((tx) => this.clearCartInTransaction(tx, cartId));
+    await db.transaction(async (tx) => {
+      const emptyCurrency = persistedEmptyCartCurrency(await optionalStoreCurrency(tx));
+      if (!(await lockCartRow(tx, cartId))) return;
+      await this.clearCartInTransaction(tx, cartId, emptyCurrency);
+    });
+  }
+
+  /**
+   * Removes only unchanged cart lines captured by a completed checkout. Lines
+   * added or edited while the provider request was in flight stay available;
+   * linked booking holds remain owned by their order.
+   */
+  async clearCheckoutSnapshot(
+    cartId: string,
+    snapshot: ReadonlyArray<{ id: string; quantity: number }>,
+  ) {
+    if (snapshot.length === 0) return;
+    await db.transaction(async (tx) => {
+      const storeCurrency = await optionalStoreCurrency(tx);
+      if (!(await lockCartRow(tx, cartId))) return;
+
+      const expectedQuantity = new Map(snapshot.map((line) => [line.id, line.quantity]));
+      const currentLines = await tx
+        .select({ id: cartItems.id, quantity: cartItems.quantity })
+        .from(cartItems)
+        .where(
+          and(eq(cartItems.cartId, cartId), inArray(cartItems.id, [...expectedQuantity.keys()])),
+        )
+        .for("update");
+      const unchangedIds = currentLines
+        .filter((line) => expectedQuantity.get(line.id) === line.quantity)
+        .map((line) => line.id);
+      if (unchangedIds.length > 0) {
+        await tx
+          .delete(cartItems)
+          .where(and(eq(cartItems.cartId, cartId), inArray(cartItems.id, unchangedIds)));
+      }
+
+      const [remaining] = await tx
+        .select({ id: cartItems.id })
+        .from(cartItems)
+        .where(eq(cartItems.cartId, cartId))
+        .limit(1);
+      if (!remaining) {
+        await tx
+          .update(carts)
+          .set({
+            currency: persistedEmptyCartCurrency(storeCurrency),
+            updatedAt: new Date(),
+          })
+          .where(eq(carts.id, cartId));
+      }
+    });
   }
 
   /** Clear the cart in the caller's transaction without opening a nested transaction. */
-  async clearCartInTransaction(tx: DrizzleTx, cartId: string) {
+  async clearCartInTransaction(tx: DrizzleTx, cartId: string, currency: string) {
     if (!(await lockCartRow(tx, cartId))) return;
     await tx.delete(cartItems).where(eq(cartItems.cartId, cartId));
-    await tx
-      .update(carts)
-      .set({ currency: null, updatedAt: new Date() })
-      .where(eq(carts.id, cartId));
+    await tx.update(carts).set({ currency, updatedAt: new Date() }).where(eq(carts.id, cartId));
   }
 
   /**
@@ -715,12 +804,8 @@ export class CartService {
    */
   async mergeGuestCart(guestSessionId: string, userId: string) {
     return db.transaction(async (tx) => {
-      let storeCurrency: StoreCurrency | null = null;
-      try {
-        storeCurrency = (await lockStoreCurrencyForCheckout(tx)).currency;
-      } catch (error) {
-        if (!(error instanceof DomainError) || error.code !== "currency_unconfigured") throw error;
-      }
+      const storeCurrency = await optionalStoreCurrency(tx);
+      const emptyCurrency = persistedEmptyCartCurrency(storeCurrency);
 
       // Merge must coordinate with first-cart creation for both identities. Lock
       // both keys in a stable order so concurrent merges cannot deadlock.
@@ -741,10 +826,13 @@ export class CartService {
           .from(carts)
           .where(eq(carts.userId, userId))
           .limit(1);
-        if (existingUserCart) return existingUserCart.id;
+        if (existingUserCart) {
+          await syncEmptyCartCurrency(tx, existingUserCart.id, emptyCurrency);
+          return existingUserCart.id;
+        }
         const [createdUserCart] = await tx
           .insert(carts)
-          .values({ userId, currency: null })
+          .values({ userId, currency: emptyCurrency })
           .returning({ id: carts.id });
         if (!createdUserCart) throw new Error("Failed to create user cart");
         return createdUserCart.id;
@@ -755,7 +843,7 @@ export class CartService {
       if (!userCartId) {
         const [created] = await tx
           .insert(carts)
-          .values({ userId, currency: null })
+          .values({ userId, currency: emptyCurrency })
           .returning({ id: carts.id });
         if (!created) throw new Error("Failed to create user cart");
         userCartId = created.id;
@@ -887,7 +975,7 @@ export class CartService {
         variantTotals.set(guestItem.variantId, currentTotal + addQuantity);
       }
 
-      const mergedCurrency = userLines.length > 0 ? storeCurrency : null;
+      const mergedCurrency = emptyCurrency;
       await tx
         .update(carts)
         .set({ currency: mergedCurrency, updatedAt: new Date() })

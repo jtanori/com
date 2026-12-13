@@ -10,7 +10,7 @@ import { resolveApiUser } from "../_lib/auth";
 
 const UpdateItemSchema = z.object({
   itemId: z.string().uuid(),
-  quantity: z.number().int().min(0).max(999),
+  quantity: z.number().int().min(0),
 });
 
 const RemoveItemSchema = z.object({

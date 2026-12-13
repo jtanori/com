@@ -24,6 +24,7 @@ import {
   type OptionDefinition,
   type ProductOptionType,
 } from "./types";
+import { isVariantCurrencyWriteAllowed } from "./variant-currency";
 
 type CatalogTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -339,21 +340,22 @@ export class CatalogService {
       for (const variant of input.variants) {
         const storedVariant = variant.id ? variantById.get(variant.id) : undefined;
         const targetCurrency = variant.currency ?? storedVariant?.currency ?? storeCurrency;
-        if (storedVariant && storedVariant.currency !== storeCurrency) {
-          // Preserve an inactive legacy denomination so historical snapshots
-          // remain accurate. Compatible product edits may keep that row as-is,
-          // but cannot activate, reprice, or relabel it into the store currency.
-          const safeLegacyVariant =
-            variant.isActive === false &&
-            variant.priceInCents === storedVariant.priceInCents &&
-            targetCurrency === storedVariant.currency;
-          if (!safeLegacyVariant) {
-            throw new DomainError(
-              "currency_mismatch",
-              `Variant currency ${targetCurrency} does not match store currency ${storeCurrency}.`,
-            );
-          }
-        } else if (targetCurrency !== storeCurrency) {
+        if (
+          !isVariantCurrencyWriteAllowed({
+            storeCurrency,
+            targetCurrency,
+            targetPriceInCents: variant.priceInCents,
+            targetIsActive: variant.isActive,
+            ...(storedVariant
+              ? {
+                  storedVariant: {
+                    currency: storedVariant.currency,
+                    priceInCents: storedVariant.priceInCents,
+                  },
+                }
+              : {}),
+          })
+        ) {
           throw new DomainError(
             "currency_mismatch",
             `Variant currency ${targetCurrency} does not match store currency ${storeCurrency}.`,

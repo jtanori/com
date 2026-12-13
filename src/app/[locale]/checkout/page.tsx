@@ -32,6 +32,7 @@ const CHECKOUT_DOMAIN_ERROR_CODES = [
   "shipping_unconfigured",
   "provider_currency_unsupported",
   "booking_conflict",
+  "cart_changed",
 ] as const;
 
 type CheckoutDomainErrorCode = (typeof CHECKOUT_DOMAIN_ERROR_CODES)[number];
@@ -158,7 +159,9 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
                 ? "currencyMismatch"
                 : checkoutError === "shipping_unconfigured"
                   ? "shippingUnavailable"
-                  : "providerCurrencyUnsupported",
+                  : checkoutError === "cart_changed"
+                    ? "cartChanged"
+                    : "providerCurrencyUnsupported",
           )}
         </Alert>
       )}

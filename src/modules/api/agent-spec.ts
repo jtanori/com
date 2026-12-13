@@ -135,7 +135,7 @@ Checkout semantics (ISS-105 contract):
 | \`session_created\` | Provider session exists | Redirect to \`redirectUrl\` |
 | \`already_settled\` | Order already paid/settled | Show the order confirmation |
 
-When no provider is configured, checkout returns \`402 payment_not_configured\` before creating an order or reserving stock; the cart remains unchanged. If configured providers cannot process the store currency, the response is \`422 provider_currency_unsupported\`. A definitive provider failure also returns \`402 payment_failed\` and releases the order reservation. An ambiguous failure keeps the order \`pending_payment\` and returns \`409 payment_pending\`. The cart is cleared only after a provider session is persisted. Provider payloads (including client secrets) are never returned by this API.
+When no provider is configured, checkout returns \`402 payment_not_configured\` before creating an order or reserving stock; the cart remains unchanged. If configured providers cannot process the store currency, the response is \`422 provider_currency_unsupported\`. A definitive provider failure also returns \`402 payment_failed\` and releases the order reservation. A cart change between the initial read and locked order snapshot returns HTTP 409 cart_changed before order or reservation creation; refresh and retry. An ambiguous failure keeps the order \`pending_payment\` and returns \`409 payment_pending\`. After a provider session is persisted, checkout removes only unchanged lines captured by its snapshot; later additions or edits remain in the cart. Provider payloads (including client secrets) are never returned by this API.
 
 ## Recipes
 
@@ -187,7 +187,7 @@ inventory, and reassignment endpoints return \`403\` for collaborators.
 | 402 | \`payment_not_configured\` / \`payment_failed\` | No provider configured or definitive provider failure |
 | 403 | \`forbidden\` | Missing RBAC capability |
 | 404 | \`not_found\` / \`*_not_found\` | Missing or non-owned resource |
-| 409 | \`payment_pending\` / \`insufficient_stock\` / \`booking_conflict\` | Ambiguous payment, stock, or booking conflict |
+| 409 | cart_changed / \`payment_pending\` / \`insufficient_stock\` / \`booking_conflict\` | Cart snapshot, ambiguous payment, stock, or booking conflict |
 | 422 | \`consent_required\` / \`provider_currency_unsupported\` | Acceptance missing or provider cannot process the currency |
 | 502 | \`payment_provider_error\` | Provider rejected the request |
 | 503 | \`legal_unavailable\` | Legal state unknown or live policies not ready |

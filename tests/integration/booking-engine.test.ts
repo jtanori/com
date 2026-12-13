@@ -585,6 +585,15 @@ describe("Booking Engine Integration", () => {
     expect(linked?.orderItemId).toBeTruthy();
     expect(linked?.cartItemId).toBe(mergedCart?.items[0]?.id);
 
+    await cartService.clearCart(userCartId);
+    const [afterShopperClear] = await db.select().from(bookings).where(eq(bookings.id, hold.id));
+    expect(afterShopperClear).toMatchObject({
+      orderId: order.id,
+      status: "pending",
+      cartItemId: null,
+    });
+    expect((await cartService.getCart(userCartId))?.items).toHaveLength(0);
+
     await db
       .update(bookings)
       .set({ createdAt: new Date(Date.now() - 16 * 60 * 1000) })
@@ -592,13 +601,109 @@ describe("Booking Engine Integration", () => {
     await processExpiredPendingBookings();
     const [stillHeld] = await db.select().from(bookings).where(eq(bookings.id, hold.id));
     expect(stillHeld?.status).toBe("pending");
-    expect((await cartService.getCart(userCartId))?.items).toHaveLength(1);
+    expect((await cartService.getCart(userCartId))?.items).toHaveLength(0);
 
     await expect(orderService.cancelPendingOrderAndReleaseStock(order.id)).resolves.toBe(true);
     await processExpiredPendingBookings();
     const [expired] = await db.select().from(bookings).where(eq(bookings.id, hold.id));
     expect(expired?.status).toBe("cancelled");
     expect((await cartService.getCart(userCartId))?.items).toHaveLength(0);
+  });
+
+  it("clears only the checkout snapshot when another booking is added during the provider round trip", async () => {
+    const start = new Date();
+    const slots = await getAvailableSlotsForVariant({
+      variantId,
+      startDate: start,
+      endDate: new Date(start.getTime() + 7 * 24 * 60 * 60 * 1000),
+      collaboratorId,
+    });
+    const firstSlot = slots[0];
+    const secondSlot = slots.find((slot) => slot.start.getTime() !== firstSlot?.start.getTime());
+    if (!firstSlot || !secondSlot) throw new Error("Expected two distinct booking slots");
+
+    const purchasedHold = await reserveSlotForCheckout({
+      variantId,
+      customerId,
+      scheduledStartAt: firstSlot.start,
+      scheduledEndAt: firstSlot.end,
+      collaboratorId,
+    });
+    const cartId = await cartService.getOrCreateGuestCart(
+      `booking-roundtrip-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    );
+    cartIds.add(cartId);
+    const originalCart = await cartService.addItem(
+      cartId,
+      { variantId, quantity: 1 },
+      { bookingNumber: purchasedHold.bookingNumber, userId: customerId },
+    );
+    const purchasedLine = originalCart.items[0];
+    if (!purchasedLine) throw new Error("Expected the original booking line");
+
+    const address = {
+      fullName: "Booking Roundtrip Test",
+      line1: "123 Coastal Road",
+      city: "Puerto Peñasco",
+      state: "Sonora",
+      postalCode: "83550",
+      country: "MX",
+    };
+    const provider = storeCurrency === "MXN" ? "conekta" : "stripe";
+    const order = await orderService.checkout({
+      cartId,
+      userId: customerId,
+      paymentProvider: provider,
+      idempotencyKey: `booking-roundtrip-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      shippingAddress: address,
+      billingAddress: address,
+      clearCart: false,
+    });
+    orderIds.add(order.id);
+
+    const addedHold = await reserveSlotForCheckout({
+      variantId,
+      customerId,
+      scheduledStartAt: secondSlot.start,
+      scheduledEndAt: secondSlot.end,
+      collaboratorId,
+    });
+    const cartAfterNewBooking = await cartService.addItem(
+      cartId,
+      { variantId, quantity: 1 },
+      { bookingNumber: addedHold.bookingNumber, userId: customerId },
+    );
+    const addedLine = cartAfterNewBooking.items.find(
+      (item) => item.bookingNumber === addedHold.bookingNumber,
+    );
+    if (!addedLine) throw new Error("Expected the new booking line");
+
+    // This call occurs after order creation, standing in for the provider
+    // request finishing. It must remove only the purchased line captured above.
+    await cartService.clearCheckoutSnapshot(cartId, [
+      { id: purchasedLine.id, quantity: purchasedLine.quantity },
+    ]);
+    const afterCheckoutCleanup = await cartService.getCart(cartId);
+    expect(afterCheckoutCleanup?.items).toMatchObject([
+      { id: addedLine.id, bookingNumber: addedHold.bookingNumber },
+    ]);
+    const [purchasedBooking] = await db
+      .select()
+      .from(bookings)
+      .where(eq(bookings.id, purchasedHold.id));
+    expect(purchasedBooking).toMatchObject({
+      orderId: order.id,
+      status: "pending",
+      cartItemId: null,
+    });
+
+    await cartService.clearCart(cartId);
+    const [stillOrderOwned] = await db
+      .select()
+      .from(bookings)
+      .where(eq(bookings.id, purchasedHold.id));
+    expect(stillOrderOwned).toMatchObject({ orderId: order.id, status: "pending" });
+    expect((await cartService.getCart(cartId))?.items).toHaveLength(0);
   });
 
   it("rolls back a guest-cart merge when a linked booking hold has expired", async () => {
@@ -686,6 +791,22 @@ describe("Booking Engine Integration", () => {
       billingAddress: address,
     });
     orderIds.add(order.id);
+    const paymentIntentId = `pi_booking_paid_${Date.now()}`;
+    await paymentService.persistPaymentSession({
+      orderId: order.id,
+      provider: "stripe",
+      session: {
+        status: "created",
+        provider: "stripe",
+        externalId: `session_booking_${order.id}`,
+        clientSecret: null,
+        redirectUrl: `https://checkout.example.test/${order.id}`,
+        amountInCents: order.totalInCents,
+        currency: order.currency,
+        providerStatus: "unpaid",
+        raw: { id: `session_booking_${order.id}`, payment_intent: paymentIntentId },
+      },
+    });
 
     const webhookSecret = "booking_payment_webhook_secret_123";
     const rawBody = JSON.stringify({
@@ -693,7 +814,7 @@ describe("Booking Engine Integration", () => {
       type: "payment_intent.succeeded",
       data: {
         object: {
-          id: `pi_booking_paid_${Date.now()}`,
+          id: paymentIntentId,
           amount: order.totalInCents,
           amount_received: order.totalInCents,
           currency: order.currency.toLowerCase(),

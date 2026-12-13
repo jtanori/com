@@ -153,7 +153,7 @@ export async function addToCartAction(formData: FormData) {
 export async function updateCartItemAction(formData: FormData) {
   const itemId = String(formData.get("itemId") ?? "");
   const quantity = Number.parseInt(String(formData.get("quantity") ?? ""), 10);
-  if (!Number.isSafeInteger(quantity) || quantity < 0 || quantity > 999) {
+  if (!Number.isSafeInteger(quantity) || quantity < 0) {
     return { ok: false as const, code: "validation_error" };
   }
 

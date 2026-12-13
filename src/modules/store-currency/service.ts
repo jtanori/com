@@ -1,6 +1,12 @@
 import "server-only";
 import { eq, sql } from "drizzle-orm";
-import { adminAuditLog, legalSettings, storeCurrencySettings } from "@/infrastructure/db/schema";
+import {
+  adminAuditLog,
+  carts,
+  cartItems,
+  legalSettings,
+  storeCurrencySettings,
+} from "@/infrastructure/db/schema";
 import { DomainError } from "@/infrastructure/errors/domain-error";
 import { db, type Database, type DrizzleTx } from "@/infrastructure/db/client";
 import { can } from "@/modules/auth/permissions";
@@ -215,6 +221,22 @@ export async function updateStoreCurrencyProfile(input: {
         JSON.stringify(oldPolicies[currency] ?? null) !==
         JSON.stringify(nextPolicies[currency] ?? null),
     );
+    const configuredCurrency = StoreCurrencySchema.safeParse(currencyAfter);
+    if (configuredCurrency.success) {
+      // Empty carts contain no historical money, so keep their persisted
+      // compatibility label aligned with the explicit profile. Populated carts
+      // are never relabeled here.
+      await tx
+        .update(carts)
+        .set({ currency: configuredCurrency.data, updatedAt: new Date() })
+        .where(
+          sql`${carts.currency} IS DISTINCT FROM ${configuredCurrency.data}
+            AND NOT EXISTS (
+              SELECT 1 FROM ${cartItems}
+              WHERE ${cartItems.cartId} = ${carts.id}
+            )`,
+        );
+    }
     if (!currencyOrLockChanged && policyChanges.length === 0) return before;
 
     const [after] = await tx

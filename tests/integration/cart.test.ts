@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeAll } from "vitest";
+import { randomUUID } from "node:crypto";
 import { testCategoryId } from "./helpers/catalog-fixtures";
 import { eq } from "drizzle-orm";
 import postgres from "postgres";
 import { db } from "../../src/infrastructure/db/client";
-import { carts } from "../../src/infrastructure/db/schema";
+import { carts, storeCurrencySettings } from "../../src/infrastructure/db/schema";
 import { runtimeDatabaseUrl } from "../../src/infrastructure/db/urls";
 import { identityService } from "../../src/modules/identity/service";
 import { catalogService } from "../../src/modules/catalog/service";
@@ -91,6 +92,67 @@ describe("Integration: Cart Management and Merging", () => {
     expect(updated?.subtotalInCents).toBe(11800);
   });
 
+  it("keeps empty-cart persistence readable by N-1 without treating its fallback as store truth", async () => {
+    const [profile] = await db
+      .select()
+      .from(storeCurrencySettings)
+      .where(eq(storeCurrencySettings.id, 1));
+    if (!profile) throw new Error("Expected the store currency profile");
+
+    const cartId = await cartService.getOrCreateGuestCart(`cart-currency-compat-${Date.now()}`);
+    const [created] = await db
+      .select({ currency: carts.currency })
+      .from(carts)
+      .where(eq(carts.id, cartId));
+    expect(created?.currency).toBe(storeCurrency);
+
+    await cartService.addItem(cartId, { variantId, quantity: 1 });
+    await cartService.clearCart(cartId);
+    const [cleared] = await db
+      .select({ currency: carts.currency })
+      .from(carts)
+      .where(eq(carts.id, cartId));
+    expect(cleared?.currency).toBe(storeCurrency);
+
+    try {
+      await db
+        .update(storeCurrencySettings)
+        .set({ currency: null, currencyLockedAt: null })
+        .where(eq(storeCurrencySettings.id, 1));
+      const unconfiguredCartId = await cartService.getOrCreateGuestCart(
+        `cart-currency-unconfigured-${Date.now()}`,
+      );
+      const [unconfiguredRow] = await db
+        .select({ currency: carts.currency })
+        .from(carts)
+        .where(eq(carts.id, unconfiguredCartId));
+      expect(unconfiguredRow?.currency).toBe("USD");
+      expect((await cartService.getCart(unconfiguredCartId))?.currency).toBeNull();
+    } finally {
+      await db
+        .update(storeCurrencySettings)
+        .set({ currency: profile.currency, currencyLockedAt: profile.currencyLockedAt })
+        .where(eq(storeCurrencySettings.id, 1));
+    }
+  });
+
+  it("leaves an edited cart line intact when clearing a completed checkout snapshot", async () => {
+    const cartId = await cartService.getOrCreateGuestCart(`checkout-line-edit-${Date.now()}`);
+    const original = await cartService.addItem(cartId, { variantId, quantity: 1 });
+    const originalLine = original.items[0];
+    if (!originalLine) throw new Error("Expected the original checkout cart line");
+
+    await cartService.addItem(cartId, { variantId, quantity: 1 });
+    await cartService.clearCheckoutSnapshot(cartId, [
+      { id: originalLine.id, quantity: originalLine.quantity },
+    ]);
+
+    expect(await cartService.getCart(cartId)).toMatchObject({
+      items: [{ id: originalLine.id, quantity: 2 }],
+    });
+    await cartService.clearCart(cartId);
+  });
+
   it("serializes a user-cart lookup with the first item add", async () => {
     const user = await identityService.register({
       email: `cart_lock_user_${Date.now()}_${Math.random().toString(36).slice(2, 7)}@commerce.local`,
@@ -158,7 +220,7 @@ describe("Integration: Cart Management and Merging", () => {
     }
   });
 
-  it("resolves persisted cart lines when a legacy drawer ID is stale", async () => {
+  it("resolves legacy composite IDs but rejects stale persisted cart UUIDs", async () => {
     const guestSessionId = `guest_drawer_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const added = await cartService.addItemForGuestSession(guestSessionId, {
       variantId,
@@ -176,6 +238,25 @@ describe("Integration: Cart Management and Merging", () => {
     const removed = await cartService.removeItem(added.cartId, staleDrawerId, fallback);
     expect(removed?.items).toHaveLength(0);
     await expect(cartService.removeItem(added.cartId, staleDrawerId, fallback)).resolves.toBeNull();
+
+    const current = await cartService.addItemForGuestSession(guestSessionId, {
+      variantId,
+      quantity: 1,
+    });
+    const currentLineId = current.cart.items[0]?.id;
+    expect(currentLineId).toBeTruthy();
+    const stalePersistedId = randomUUID();
+    expect(stalePersistedId).not.toBe(currentLineId);
+
+    await expect(
+      cartService.updateItemQuantity(current.cartId, stalePersistedId, 2, fallback),
+    ).resolves.toBeNull();
+    await expect(
+      cartService.removeItem(current.cartId, stalePersistedId, fallback),
+    ).resolves.toBeNull();
+    expect(await cartService.getCart(current.cartId)).toMatchObject({
+      items: [{ id: currentLineId, quantity: 1 }],
+    });
   });
 
   it("merges guest cart into authenticated user cart upon login", async () => {

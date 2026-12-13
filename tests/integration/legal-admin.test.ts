@@ -5,11 +5,14 @@ import { and, count, eq, inArray } from "drizzle-orm";
 import { db, type DrizzleTx } from "@/infrastructure/db/client";
 import {
   adminAuditLog,
+  carts,
+  cartItems,
   legalDocuments,
   legalDocumentVersions,
   legalSettings,
   orders,
   payments,
+  productVariants,
   sessions,
   storeCurrencySettings,
   users,
@@ -208,6 +211,51 @@ describe("PR #280 store-currency owner workflow", () => {
         );
       expect(audit?.before).toMatchObject({ currency: "MXN", policy: null });
       expect(audit?.after).toMatchObject({ currency: "MXN", policy: testPolicy });
+    }));
+
+  it("backfills empty cart currency labels when the owner configures a profile", async () =>
+    rollbackTest(async (tx) => {
+      const [profile] = await tx
+        .select()
+        .from(storeCurrencySettings)
+        .where(eq(storeCurrencySettings.id, 1));
+      if (!profile) throw new Error("Expected the store currency profile");
+      const targetCurrency = profile.currency === "MXN" ? "USD" : "MXN";
+      const guestSessionId = `currency-empty-cart-${randomUUID()}`;
+      const [cart] = await tx
+        .insert(carts)
+        .values({ guestSessionId, currency: null })
+        .returning({ id: carts.id });
+      const [variant] = await tx.select({ id: productVariants.id }).from(productVariants).limit(1);
+      if (!cart || !variant) throw new Error("Expected the cart and variant fixtures");
+      const [populatedCart] = await tx
+        .insert(carts)
+        .values({ guestSessionId: `${guestSessionId}-populated`, currency: null })
+        .returning({ id: carts.id });
+      if (!populatedCart) throw new Error("Expected the populated cart fixture");
+      await tx.insert(cartItems).values({ cartId: populatedCart.id, variantId: variant.id });
+
+      await updateStoreCurrencyProfile({
+        actor: owner(),
+        database: tx,
+        raw: {
+          expectedRevision: profile.revision,
+          currency: targetCurrency,
+          confirmExistingPrices: true,
+          confirmPostLiveCurrencyChange: true,
+        },
+      });
+
+      const [updatedCart] = await tx
+        .select({ currency: carts.currency })
+        .from(carts)
+        .where(eq(carts.id, cart.id));
+      const [unchangedPopulatedCart] = await tx
+        .select({ currency: carts.currency })
+        .from(carts)
+        .where(eq(carts.id, populatedCart.id));
+      expect(updatedCart?.currency).toBe(targetCurrency);
+      expect(unchangedPopulatedCart?.currency).toBeNull();
     }));
 
   it("requires an audited owner override and price review while preserving historical order/payment money", async () =>

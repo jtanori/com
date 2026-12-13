@@ -5,6 +5,7 @@ import { eq, inArray } from "drizzle-orm";
 import { db } from "@/infrastructure/db/client";
 import {
   bookingConfigs,
+  carts,
   collaboratorAvailability,
   collaboratorProfiles,
   orders,
@@ -126,12 +127,19 @@ function collectMoneyKeys(value: unknown, found: string[] = []): string[] {
 
 function request(
   pathname: string,
-  options: { method?: string; body?: unknown; token?: string; cartId?: string } = {},
+  options: {
+    method?: string;
+    body?: unknown;
+    token?: string;
+    cartId?: string;
+    cookie?: string;
+  } = {},
 ): NextRequest {
   const headers: Record<string, string> = {};
   if (options.body !== undefined) headers["content-type"] = "application/json";
   if (options.token) headers.authorization = `Bearer ${options.token}`;
   if (options.cartId) headers["x-cart-id"] = options.cartId;
+  if (options.cookie) headers.cookie = options.cookie;
 
   return new NextRequest(`${BASE}${pathname}`, {
     method: options.method ?? "GET",
@@ -255,6 +263,23 @@ describe("Integration: Headless API journey (zero-cookie client)", () => {
 
   afterAll(() => {
     vi.unstubAllEnvs();
+  });
+
+  it("treats an empty guest-session cookie as absent on an anonymous first add", async () => {
+    const response = await cartPOST(
+      request("/api/v1/cart", {
+        method: "POST",
+        cookie: "commerce_guest_session=",
+        body: { variantId, quantity: 1 },
+      }),
+      emptyContext,
+    );
+    expect(response.status, await response.clone().text()).toBe(200);
+    const body = (await response.json()) as Envelope<CartData>;
+    expect(body.data.cartId).toMatch(/^[0-9a-f-]{36}$/i);
+    expect(body.data.items).toHaveLength(1);
+    expect(response.headers.get("x-cart-id")).toBe(body.data.cartId);
+    await db.delete(carts).where(eq(carts.id, body.data.cartId));
   });
 
   it("registers/logs in and browses the catalog with no cookie", async () => {
