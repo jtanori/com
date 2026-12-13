@@ -116,6 +116,16 @@ and `Recovery fixture` on the supposedly empty landing page. The app's database 
 worker-scoped, not file-scoped; the retry had a fresh worker. Give the catalog its own
 worker option and assert the empty precondition without deleting any other suite's data.
 
+### Admin stream hand-off (2ff22f5)
+
+The catalog rerun no longer needed a retry for the empty store. The unrelated
+`admin-ops.spec.ts:29` assertion did need one: the `admin-sessions` locator resolved
+first to a hidden section, then to two sections. See the [appended run](../../reports/GH-275-VERIFICATION.md).
+After applying the [existing readiness check](../../reports/E2E-STREAMING-INVESTIGATION.md)
+before strict ops assertions, `npx playwright test tests/e2e/admin-ops.spec.ts tests/e2e/streaming.spec.ts --retries=0 --repeat-each=3`
+passed 15/15, exit 0, including the persistent duplicate negative control. No timeout,
+retry policy, or production page change. Include these checks in the next full run.
+
 ## ISS-190 current-branch baseline (`aed0b68`, 2026-12-09)
 
 - Active branch: `arena/aa07484b-com`, clean at issue start, based on
