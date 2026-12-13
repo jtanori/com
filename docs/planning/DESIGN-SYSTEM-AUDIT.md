@@ -1076,3 +1076,10 @@ tokens; removed both palette exceptions (9 + 5). Error mode: 181 occurrences
 in 16 files, zero new errors, two size warnings. Check the [public contract](../specs/PAGES_SPEC.md#public-shopping-information)
 with `storefront-facts.spec.ts`. The policy slot tests are not proof of a store
 currency, authoritative drawer progress or provider account capabilities.
+
+## 30. Checkout recovery — 2026-12-13 UTC (#275 HIGH-06, partial)
+
+`CheckoutForm` now distinguishes the rejected country from a retired SKU.
+An invalid country focuses its input. A retired SKU uses `Alert` and focuses
+the localized `Link` back to the cart. No extra component or palette exception. `checkout-retirement.spec.ts` covers the stale form,
+assertive message, Enter navigation and explicit removal in both languages.

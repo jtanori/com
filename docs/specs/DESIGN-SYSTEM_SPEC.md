@@ -799,6 +799,9 @@ Validate text **and** a real link's keyboard outline on the rendered background.
 `LegalConsent`, subtotal and submit `Button`. Use `Field` for a localized country
 error, `Alert` for checkout-wide consent or payment failures. Keep validation and
 navigation decisions on the server, not in the organism.
+A retired variant is a cart problem, not an invalid address. Use the same
+form's assertive `Alert`, with the server-returned SKU in the message and
+the focused cart link in `action`. Do not rely on a transient toast.
 
 ### 4.5 API conventions (all components)
 

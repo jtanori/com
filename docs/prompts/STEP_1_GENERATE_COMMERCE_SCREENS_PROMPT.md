@@ -163,6 +163,8 @@ notice links separate from the complete `ConsentCheckbox` labels.
 
 Keep an explicit country input in `CheckoutForm`. Treat `{ fieldError: "country" }`
 as a focused local error, not a payment failure. Never default, infer or truncate the code.
+Include a separate retired-variant state: name the SKU, explain removal and
+focus the link to the cart. Keep unrelated selections intact.
 
 ## Admin feature components
 

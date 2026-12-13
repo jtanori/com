@@ -11,7 +11,11 @@ import { SelectedOptionsInputSchema, type SelectedOptionsInput } from "@/modules
 import { getCurrentUser } from "@/modules/auth/service";
 import { can } from "@/modules/auth/permissions";
 import { inventoryService } from "@/modules/inventory/service";
-import { StockBelowReservedError, StockOutOfRangeError } from "@/modules/inventory/types";
+import {
+  InactiveVariantError,
+  StockBelowReservedError,
+  StockOutOfRangeError,
+} from "@/modules/inventory/types";
 import type { PaymentProviderName } from "@/modules/payments/types";
 import { siteUrl } from "@/modules/seo/site-url";
 import { CheckoutCountrySchema } from "@/modules/orders/types";
@@ -108,7 +112,7 @@ export interface CheckoutActionResult {
   provider: PaymentProviderName;
 }
 
-export type CheckoutFieldError = { fieldError: "country" };
+export type CheckoutFieldError = { fieldError: "country" } | { fieldError: "variant"; sku: string };
 
 export async function checkoutAction(
   formData: FormData,
@@ -167,7 +171,14 @@ export async function checkoutAction(
     paymentProvider: requestedProvider(formData),
     locale: await getLocale(),
     baseUrl: siteUrl(),
+  }).catch((error: unknown) => {
+    // The SKU is already visible in this buyer's cart. No cart/session ID,
+    // address, internal error or order proof belongs in the failure response.
+    if (error instanceof InactiveVariantError)
+      return { fieldError: "variant", sku: error.sku } as const;
+    throw error;
   });
+  if ("fieldError" in result) return result;
 
   // ISS-181: remember that *this browser* placed this order, so the
   // confirmation page can be shown without asking the buyer to re-type their

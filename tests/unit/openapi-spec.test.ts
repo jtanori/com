@@ -125,6 +125,18 @@ describe("Unit: OpenAPI 3.1 contract coverage", () => {
     expect(buildAgentSpec("https://api.example.com")).toContain("ISO 3166-1 alpha-2");
   });
 
+  it("distinguishes a retired variant from a pending payment on checkout", () => {
+    const codes = ["payment_pending", "insufficient_stock", "variant_inactive"];
+    const spec = buildAgentSpec("https://store.test");
+    for (const code of codes) {
+      expect(document.paths["/api/v1/checkout"]!.post).toMatchObject({
+        responses: { 409: { description: expect.stringContaining(code) } },
+      });
+      expect(spec).toContain(code);
+    }
+    expect(spec).toContain("error.details.variantId");
+  });
+
   it("keeps shipping and tax out of the checkout request contract (F1)", () => {
     const checkoutRequest = document.components.schemas["CheckoutRequest"] as {
       properties: Record<string, { enum?: string[] }>;

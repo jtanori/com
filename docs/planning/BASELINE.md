@@ -309,6 +309,22 @@ After the first changes the browser suite failed 6/6 on the test's
 JSON-LD element with `textContent()` instead. Six passed on the same build,
 comparing the parsed questions and answers to the visible copy.
 
+## #275 retirement at checkout baseline (2026-12-13 UTC)
+
+At `24da34b` with the initial new tests only, against the production build
+from `3282872`, both TypeScript checks passed. Isolated PostgreSQL 16.16:
+`npx vitest run tests/integration/checkout-retirement.test.ts --reporter verbose`
+exited 1 (7 failed, 1 passed). Both inactive-only and mixed baskets reached
+the intercepted Stripe transport (`409 payment_pending` rather than a variant
+conflict). A cancelled retry returned 200. The four intended lock-wait checks
+failed; the paid replay was already working. See also the [original service
+observations](#275-commerce-baseline-2026-12-13-utc).
+
+`npx playwright test tests/e2e/checkout-retirement.spec.ts --retries=0` exited
+1 (2 failed). After deactivation with the form open, both locales reached
+`pending_payment` confirmations with **Former × 2** and **Kept × 1** instead
+of an accessible rejection. No provider keys on these browser fixtures.
+
 ## ISS-190 current-branch baseline (`aed0b68`, 2026-12-09)
 
 - Active branch: `arena/aa07484b-com`, clean at issue start, based on

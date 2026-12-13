@@ -85,6 +85,12 @@ alpha-2 codes (see [payments](../domains/payments.md#address-validation-before-p
 An invalid code returns a field name on web or `400 validation_error` via API,
 not a payment failure. Do not send addresses through redirect parameters or logs.
 
+[Inactive variants](../domains/payments.md#retired-variants-before-a-new-hold-275-high-06)
+stop **new** reservations in PostgreSQL before calling Stripe or Conekta. The
+storefront offers a localized return to the cart. API `409 variant_inactive`
+identifies the affected variant, not a pending payment. Do not route the
+shopper to a provider or issue another session to recover.
+
 ## Headless API Transport (ADR-031)
 
 `/api/v1/*` and `/spec*` are first-party HTTP surfaces, not external integrations. They reuse the
@@ -93,7 +99,7 @@ existing domain services (no second commerce implementation) and add:
 | Concern         | Contract                                                                                                                              |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | Auth            | `Authorization: Bearer <sessions.token>` first, existing cookie as fallback.                                                          |
-| Cart            | `X-Cart-Id` header (cookie-free); every cart/checkout response returns the id.                                                        |
+| Cart            | `X-Cart-Id` (cookie-free) on cart/checkout success; keep the ID across errors.                                                        |
 | CORS            | `CORS_ALLOWED_ORIGINS` allowlist; reflected origin + `Vary: Origin` + credentials; no wildcard-with-credentials; `OPTIONS` preflight. |
 | Spec            | `GET /spec` (OpenAPI 3.1 JSON) and `GET /spec/agent` (Markdown recipes). `SPEC_PUBLIC_ENABLED=false` requires an admin Bearer token.  |
 | API-only mode   | `HEADLESS_STOREFRONT_ONLY=true` 404s public storefront pages, keeps admin/login/API/spec.                                             |

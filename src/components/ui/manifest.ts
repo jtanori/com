@@ -338,13 +338,19 @@ export const componentManifest: ComponentManifestEntry[] = [
     name: "CheckoutForm",
     layer: "organism",
     file: "src/components/checkout/checkout-form.tsx",
-    purpose: "Checkout contact and shipping fields with localized country correction in place.",
+    purpose:
+      "Checkout contact and shipping fields with inline country correction and a cart recovery link for retired variants.",
     whenToUse: "CheckoutScreen with the route's action, LegalConsent, subtotal and submit control.",
     whenNotToUse: "Order creation, pricing, payment or consent decisions; those stay server-side.",
     status: "stable",
     ownerSurface: ["checkout"],
     tokens: ["border-subtle"],
-    a11y: ["associated labels", "country hint and alert", "focus on the rejected field"],
+    a11y: [
+      "associated labels",
+      "country hint and alert",
+      "focus on the rejected field",
+      "assertive retirement alert with a focused link to the cart",
+    ],
     since: "GH-275",
   },
   {

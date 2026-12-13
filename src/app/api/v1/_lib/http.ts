@@ -5,7 +5,7 @@ import { ZodError, type ZodTypeAny, type z } from "zod";
 import { CheckoutPaymentError } from "@/modules/payments/checkout";
 import { PaymentProviderError } from "@/modules/payments/types";
 import { LegalConsentError } from "@/modules/compliance/consent";
-import { InsufficientStockError } from "@/modules/inventory/types";
+import { InactiveVariantError, InsufficientStockError } from "@/modules/inventory/types";
 import { runWithRequestContext } from "@/infrastructure/logging/logger";
 
 export interface ApiRouteContext<TParams extends Record<string, string> = Record<string, string>> {
@@ -106,6 +106,16 @@ export function toErrorResponse(error: unknown): NextResponse {
       502,
       "payment_provider_error",
       "The payment provider rejected the request",
+    );
+  }
+  if (error instanceof InactiveVariantError) {
+    return errorResponse(
+      409,
+      error.code,
+      "Remove the unavailable variant from your cart to continue.",
+      {
+        variantId: error.variantId,
+      },
     );
   }
   if (error instanceof InsufficientStockError) {

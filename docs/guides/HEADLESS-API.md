@@ -119,6 +119,14 @@ consent, before cart, order or payment work. Inspect
 `error.details.fieldErrors.shippingAddress` or `.billingAddress`, keep the cart
 and correct the form in place. Do not infer a country, log values or put them in URLs.
 
+`409 variant_inactive` at checkout means a variant is no longer for sale, even
+if it has stock. No new order, inventory reservation or provider session was
+created. Keep the existing cart ID. Read the cart and match `error.details.variantId`
+to `items[].variantId`. Show the affected SKU and offer to remove each matching
+line by **its own** `id` (`DELETE /api/v1/cart` with `{ "itemId": "<line-uuid>" }`).
+Never send the variant ID as a line ID or omit `itemId` for a line removal.
+Do not substitute a sibling, auto-clear the cart or poll for a payment.
+
 `503 legal_unavailable` means legal data is unreadable/unknown or live readiness
 is blocked for a new order. It creates no order or inventory reservation. For local setup, run
 `npm run db:seed:legal` after migrations: explicitly known demo remains usable,
@@ -234,6 +242,7 @@ prompt drafts.
 | `404` on storefront pages | `HEADLESS_STOREFRONT_ONLY=true`; use the admin/API/spec paths.                  |
 | `402 payment_failed`      | Definitive provider rejection; the order was cancelled and stock released.      |
 | `409 payment_pending`     | Ambiguous provider outcome; retry or wait for the webhook.                      |
+| `409 variant_inactive`    | Match the variant and offer line removal, not a payment retry.                  |
 | `422 consent_required`    | Present both legal controls and send literal true booleans after acceptance.    |
 | `503 legal_unavailable`   | Owner legal readiness/DB availability; do not bypass consent or invent demo.    |
 | `/spec` returns `401`     | `SPEC_PUBLIC_ENABLED=false`; send a staff Bearer token or a session cookie.     |

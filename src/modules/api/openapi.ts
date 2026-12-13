@@ -203,7 +203,10 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             ...errorResponses(
               ["400", "Missing cart/email or validation_error (including invalid address country)"],
               ["402", "Definitive payment failure"],
-              ["409", "Payment pending or stock conflict"],
+              [
+                "409",
+                "payment_pending, insufficient_stock or variant_inactive (error.details.variantId; remove affected lines before retrying)",
+              ],
             ),
           },
         },
@@ -1458,7 +1461,8 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             shippingAddress: { $ref: "#/components/schemas/Address" },
             billingAddress: {
               $ref: "#/components/schemas/Address",
-              description: "Only an omitted billing address inherits the validated shipping address.",
+              description:
+                "Only an omitted billing address inherits the validated shipping address.",
             },
             paymentProvider: { type: "string", enum: ["stripe", "conekta"] },
             locale: {

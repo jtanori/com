@@ -1,0 +1,409 @@
+import { randomUUID } from "node:crypto";
+import { NextRequest } from "next/server";
+import { eq, inArray } from "drizzle-orm";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  cartItems,
+  carts,
+  inventoryLevels,
+  orders,
+  payments,
+  products,
+  productVariants,
+  users,
+} from "@/infrastructure/db/schema";
+import { seedLegalDefaults } from "@/modules/compliance/seed";
+import { stableCheckoutIdempotencyKey } from "@/modules/payments/checkout";
+import { createDisposableDatabase } from "../helpers/disposable-database";
+
+// Real migrations, catalog writers, API handlers, cart, order and inventory services.
+// Only the connection target is redirected. No payment traffic leaves this process.
+let fixture: Awaited<ReturnType<typeof createDisposableDatabase>>;
+const actorId = randomUUID();
+const address = {
+  fullName: "Fixture",
+  line1: "Calle 1",
+  city: "Nogales",
+  state: "Sonora",
+  postalCode: "84000",
+  country: "MX",
+};
+const context = { params: Promise.resolve({}) };
+
+beforeAll(async () => {
+  vi.resetModules();
+  fixture = await createDisposableDatabase();
+  await fixture.migrateThrough();
+  const db = fixture.connection;
+  await seedLegalDefaults(db);
+  await db.insert(users).values({ id: actorId, role: "admin", email: "editor@merchant.test" });
+  vi.doMock("@/infrastructure/db/client", () => ({ db, sql: fixture.client }));
+  vi.stubEnv("STRIPE_SECRET_KEY", "");
+  vi.stubEnv("CONEKTA_PRIVATE_KEY", "");
+
+  // A barrier *after* the winning write, inside its actual transaction. Only
+  // our disposable DB has these triggers. No sleeps, changes to application
+  // transactions or assertions based on which promise finishes first.
+  const sql = fixture.client;
+  await sql`create function hold_writer() returns trigger language plpgsql as $$
+    begin
+      perform pg_advisory_xact_lock(275, TG_ARGV[0]::integer);
+      return new;
+    end $$`;
+  await sql`create trigger hold_retirement after update of is_active on product_variants
+    for each row when (old.is_active and not new.is_active) execute function hold_writer('1')`;
+  await sql`create trigger hold_order after insert on orders
+    for each row execute function hold_writer('2')`;
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  vi.stubEnv("STRIPE_SECRET_KEY", "");
+});
+afterAll(async () => {
+  vi.unstubAllEnvs();
+  vi.doUnmock("@/infrastructure/db/client");
+  vi.resetModules();
+  await fixture?.close();
+});
+
+async function prepare(mixed = true) {
+  const db = fixture.connection;
+  const { cartService } = await import("@/modules/cart/service");
+  const { POST } = await import("@/app/api/v1/checkout/route");
+  const { orderService } = await import("@/modules/orders/service");
+  const id = randomUUID();
+  const product = { title: "Original title", slug: `test-${id}` };
+  await db.insert(products).values({ ...product, id });
+  const variant = (name: string, variantId: string) => ({
+    id: variantId,
+    name,
+    sku: `${name}-${id}`,
+    priceInCents: 1200,
+    currency: "USD" as const,
+  });
+  // Insert and submit the admin edit in descending UUID order, not lock order.
+  const ids = [randomUUID(), randomUUID()].sort();
+  const target = variant("Target", ids[1]!);
+  const other = variant("Other", ids[0]!);
+  const variants = [target, other];
+  await db.insert(productVariants).values(variants.map((v) => ({ ...v, productId: id })));
+  await db
+    .insert(inventoryLevels)
+    .values(variants.map((v) => ({ variantId: v.id, availableStock: 4, totalStock: 4 })));
+  const cartId = randomUUID();
+  const guestSessionId = randomUUID();
+  const guestEmail = `${id}@merchant.test`;
+  await db.insert(carts).values({ id: cartId, guestSessionId, currency: "USD" });
+  if (mixed) await cartService.addItem(cartId, { variantId: other.id, quantity: 1 });
+  const cart = await cartService.addItem(cartId, { variantId: target.id, quantity: 2 });
+  const orderInput = {
+    cartId,
+    guestEmail,
+    shippingAddress: address,
+    billingAddress: address,
+    clearCart: false,
+    idempotencyKey: stableCheckoutIdempotencyKey(cartId, cart!.items),
+  };
+  const submit = () =>
+    POST(
+      new NextRequest("http://localhost:3000/api/v1/checkout", {
+        method: "POST",
+        headers: { "X-Cart-Id": cartId, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          guestEmail,
+          shippingAddress: address,
+          acceptPrivacy: true,
+          acceptTerms: true,
+        }),
+      }),
+      context,
+    );
+  const snapshot = async () => ({
+    lines: await db
+      .select()
+      .from(cartItems)
+      .where(eq(cartItems.cartId, cartId))
+      .orderBy(cartItems.id),
+    stock: await db
+      .select()
+      .from(inventoryLevels)
+      .where(inArray(inventoryLevels.variantId, [target.id, other.id]))
+      .orderBy(inventoryLevels.variantId),
+    purchases: await db.select().from(orders).where(eq(orders.guestEmail, guestEmail)),
+    payments: await db.select({ id: payments.id }).from(payments),
+  });
+  return { id, product, target, other, cartId, submit, snapshot, orderInput, orderService };
+}
+
+type Basket = Awaited<ReturnType<typeof prepare>>;
+
+async function planRetirement(writer: "admin" | "import", { id, product, target, other }: Basket) {
+  const edited = { ...product, title: "Updated title" };
+  if (writer === "admin") {
+    const { catalogService } = await import("@/modules/catalog/service");
+    return async () => {
+      await catalogService.updateProduct(id, {
+        ...edited,
+        variants: [
+          { ...target, isActive: false },
+          { ...other, id: other.id.toUpperCase() },
+        ],
+      });
+    };
+  }
+  // Full replacement through the real preview/commit path: omit Target.
+  const { commitCatalogImport, previewCatalogImport } =
+    await import("@/modules/catalog/import/service");
+  const { name, sku, priceInCents, currency } = other;
+  const file = {
+    filename: "products.json",
+    text: JSON.stringify([{ ...edited, variants: [{ name, sku, priceInCents, currency }] }]),
+  };
+  const preview = await previewCatalogImport(file);
+  expect(preview).toMatchObject({ ok: true, deactivations: [{ variantId: target.id }] });
+  return async () => {
+    const result = await commitCatalogImport({
+      ...file,
+      actorId,
+      previewId: randomUUID(),
+      expectedPlanHash: preview.planHash,
+      confirmDeactivations: true,
+    });
+    expect(result).toMatchObject({ ok: true, deactivatedVariants: 1 });
+  };
+}
+
+async function expectBlocked(response: Response, cart: Basket) {
+  expect(response.status).toBe(409);
+  expect(await response.json()).toEqual({
+    error: {
+      code: "variant_inactive",
+      message: "Remove the unavailable variant from your cart to continue.",
+      details: { variantId: cart.target.id },
+    },
+  });
+}
+
+it.each([false, true])(
+  "rejects an inactive selection before payment (mixed cart: %s); removal works",
+  async (mixed) => {
+    const cart = await prepare(mixed);
+    const db = fixture.connection;
+    await db
+      .update(productVariants)
+      .set({ isActive: false })
+      .where(
+        mixed ? eq(productVariants.id, cart.target.id) : eq(productVariants.productId, cart.id),
+      );
+    const before = await cart.snapshot();
+    const { paymentService } = await import("@/modules/payments/service");
+    const create = vi.spyOn(paymentService, "createPaymentSession");
+    const persist = vi.spyOn(paymentService, "persistPaymentSession");
+    const network = vi.fn(async () => {
+      throw new Error("No provider permitted");
+    });
+    vi.stubGlobal("fetch", network);
+    vi.stubEnv("STRIPE_SECRET_KEY", "fixture-only");
+    await expectBlocked(await cart.submit(), cart);
+    expect(create).not.toHaveBeenCalled();
+    expect(persist).not.toHaveBeenCalled();
+    expect(network).not.toHaveBeenCalled();
+    expect(await cart.snapshot()).toEqual(before);
+    const itemId = before.lines.find((line) => line.variantId === cart.target.id)!.id;
+    const { DELETE } = await import("@/app/api/v1/cart/route");
+    const removal = await DELETE(
+      new NextRequest("http://localhost:3000/api/v1/cart", {
+        method: "DELETE",
+        headers: { "X-Cart-Id": cart.cartId, "Content-Type": "application/json" },
+        body: JSON.stringify({ itemId }),
+      }),
+      context,
+    );
+    expect(removal.status).toBe(200);
+    expect((await cart.snapshot()).lines).toEqual(
+      before.lines.filter((line) => line.id !== itemId),
+    );
+    if (mixed) {
+      vi.stubEnv("STRIPE_SECRET_KEY", "");
+      const accepted = await cart.submit();
+      expect(accepted.status).toBe(200);
+      const after = await cart.snapshot();
+      expect(after.purchases).toHaveLength(1);
+      expect(after.lines).toEqual([]);
+      expect(after.stock.find((row) => row.variantId === cart.other.id)).toMatchObject({
+        availableStock: 3,
+        reservedStock: 1,
+      });
+      expect(after.stock.find((row) => row.variantId === cart.target.id)).toMatchObject({
+        availableStock: 4,
+        reservedStock: 0,
+      });
+    }
+  },
+);
+
+it.each(["paid", "cancelled"] as const)(
+  "retire after reservation: allow a %s transition, recheck only a fresh attempt",
+  async (status) => {
+    const cart = await prepare();
+    const order = await cart.orderService.checkout(cart.orderInput);
+    const retire = await planRetirement("admin", cart);
+    await retire();
+    if (status === "paid") {
+      // Apply the local inventory/status transition, not a provider event.
+      const { inventoryService } = await import("@/modules/inventory/service");
+      const saved = await cart.orderService.getOrderById(order.id);
+      await fixture.connection.transaction(async (tx) => {
+        await inventoryService.commitStock(
+          saved!.items.map(({ variantId, quantity }) => {
+            if (!variantId) throw new Error("Retirement must preserve the order reference");
+            return { variantId, quantity };
+          }),
+          tx,
+        );
+        await cart.orderService.updateOrderStatus(order.id, "paid", tx);
+      });
+    } else {
+      expect(await cart.orderService.cancelPendingOrderAndReleaseStock(order.id)).toBe(true);
+    }
+    const before = await cart.snapshot();
+    expect(before.purchases).toMatchObject([{ id: order.id, status }]);
+    const remaining = status === "paid" ? 2 : 4;
+    expect(before.stock.find((row) => row.variantId === cart.target.id)).toMatchObject({
+      totalStock: remaining,
+      availableStock: remaining,
+      reservedStock: 0,
+    });
+    const response = await cart.submit();
+    if (status === "paid") {
+      expect(response.status).toBe(200);
+      expect((await response.json()).data).toMatchObject({
+        orderNumber: order.orderNumber,
+        paymentStatus: "already_settled",
+      });
+    } else await expectBlocked(response, cart);
+    expect(await cart.snapshot()).toEqual(before);
+  },
+);
+
+it("checks the complete set before reserving even part of it, including missing rows", async () => {
+  const cart = await prepare();
+  const { inventoryService } = await import("@/modules/inventory/service");
+  const unavailable = randomUUID();
+  const before = await cart.snapshot();
+  await expect(
+    inventoryService.reserveStock([
+      { variantId: cart.target.id, quantity: 1 },
+      { variantId: unavailable, quantity: 1 },
+    ]),
+  ).rejects.toMatchObject({ name: "InsufficientStockError", variantId: unavailable, available: 0 });
+  const retire = await planRetirement("admin", cart);
+  await retire();
+  await expect(
+    cart.orderService.checkout({ ...cart.orderInput, clearCart: true }),
+  ).rejects.toMatchObject({
+    code: "variant_inactive",
+    variantId: cart.target.id,
+    sku: cart.target.sku,
+  });
+  expect(await cart.snapshot()).toEqual(before);
+});
+
+async function waitingFor(pid: number) {
+  return vi.waitFor(
+    async () => {
+      const rows = await fixture.client`select pid, query, wait_event from pg_stat_activity
+      where datname=current_database() and wait_event_type='Lock'
+      and ${pid} = any(pg_blocking_pids(pid))`;
+      expect(rows).toHaveLength(1);
+      return rows[0]!;
+    },
+    { timeout: 4000 },
+  );
+}
+
+for (const writer of ["admin", "import"] as const) {
+  describe(`${writer} retirement vs API checkout with PostgreSQL lock witnesses`, () => {
+    it.each(["retirement", "checkout"] as const)("%s commits first", async (winner) => {
+      const cart = await prepare();
+      const retire = await planRetirement(writer, cart);
+      const before = await cart.snapshot();
+      const tasks: Promise<void>[] = [];
+      const errors: unknown[] = [];
+      let response: Response | undefined;
+      function start(operation: typeof winner) {
+        const work =
+          operation === "retirement"
+            ? retire()
+            : cart.submit().then((res) => {
+                response = res;
+              });
+        tasks.push(
+          work.catch((error: unknown) => {
+            errors.push(error);
+          }),
+        );
+      }
+      try {
+        await fixture.client.begin(async (tx) => {
+          const [gate] =
+            await tx`select pg_backend_pid() as pid, pg_advisory_xact_lock(275, ${winner === "retirement" ? 1 : 2})`;
+          start(winner);
+          const first = await waitingFor(gate!.pid);
+          expect(first.wait_event).toBe("advisory");
+          start(winner === "retirement" ? "checkout" : "retirement");
+          const second = await waitingFor(first.pid);
+          expect(second.pid).not.toBe(first.pid);
+          expect(second.query).toMatch(
+            /from "product_variants".*order by "product_variants"\."id"/i,
+          );
+          expect(second.query).toContain(winner === "retirement" ? "for share" : "for update");
+        });
+      } finally {
+        // Release the barrier even on a failed assertion, then drain both sessions.
+        await Promise.all(tasks);
+      }
+      expect(errors).toEqual([]);
+      const current = await fixture.connection
+        .select({ id: productVariants.id, active: productVariants.isActive })
+        .from(productVariants)
+        .where(eq(productVariants.productId, cart.id))
+        .orderBy(productVariants.id);
+      expect(current).toEqual([
+        { id: cart.other.id, active: true },
+        { id: cart.target.id, active: false },
+      ]);
+      if (winner === "retirement") {
+        await expectBlocked(response!, cart);
+        expect(await cart.snapshot()).toEqual(before);
+      } else {
+        expect(response!.status).toBe(200);
+        const result = (await response!.json()).data;
+        expect(result.paymentStatus).toBe("not_configured");
+        const after = await cart.snapshot();
+        expect(after.purchases).toMatchObject([{ orderNumber: result.orderNumber }]);
+        expect(after.lines).toEqual([]);
+        expect(after.stock.find((row) => row.variantId === cart.target.id)).toMatchObject({
+          availableStock: 2,
+          reservedStock: 2,
+        });
+        expect(after.stock.find((row) => row.variantId === cart.other.id)).toMatchObject({
+          availableStock: 3,
+          reservedStock: 1,
+        });
+        const replay = await cart.orderService.checkout(cart.orderInput);
+        expect(replay.id).toBe(after.purchases[0]!.id);
+        const saved = await cart.orderService.getOrderById(replay.id);
+        expect(saved!.items).toHaveLength(2);
+        expect(saved!.items.find((item) => item.variantId === cart.target.id)).toMatchObject({
+          productTitle: cart.product.title,
+          quantity: 2,
+          sku: cart.target.sku,
+        });
+        expect(await cart.snapshot()).toEqual(after);
+      }
+    });
+  });
+}

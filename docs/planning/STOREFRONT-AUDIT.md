@@ -636,3 +636,10 @@ an explicit server currency and matching policy. The landing, FAQ and product
 surfaces no longer assert unconditional delivery, timing, returns or individual
 payment methods. Public support hours are opt-in by language. The drawer and
 cross-currency proof remain open. See [display rules](../specs/PAGES_SPEC.md#public-shopping-information).
+
+### 2026-12-13 UTC addendum — #275 HIGH-06 reservation boundary
+
+The [new hold check](../domains/catalog-inventory.md#concurrency-safe-reservations)
+now covers inactive variants after the PDP or checkout page was rendered.
+The shopper can remove the SKU on the full cart page. This does not resolve
+add, increase, merge, drawer synchronization or ISS-192's other findings.

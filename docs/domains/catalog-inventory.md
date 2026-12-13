@@ -210,9 +210,29 @@ Remaining #213 scope: the background-job path for very large files (GH-213c /
 
 ## Concurrency-safe reservations
 
-`modules/inventory/service.ts` locks rows with `SELECT ... FOR UPDATE`, sorting variant IDs deterministically
-to avoid deadlocks, then moves `available_stock -> reserved_stock`. Commit reduces `total_stock` and
-`reserved_stock`; release reverses the reservation.
+`inventoryService.reserveStock` aggregates positive quantities by variant ID.
+Inside the order transaction it reads the selected `product_variants` in UUID
+order `FOR SHARE`. This conflicts with deactivation, including a non-key update.
+An inactive SKU rejects the whole attempt **before** locking or changing stock;
+a missing variant fails as unavailable stock. An earlier PDP or cart read is not
+purchase authorization. With the locks still held, take `inventory_levels` in
+variant ID order `FOR UPDATE`, check all quantities, then move `available_stock`
+to `reserved_stock`. Both locking reads use SQL `ORDER BY`; a sorted `IN` list
+alone would not fix lock order. Standalone reservations use their own transaction.
+
+Catalog writers keep the existing gallery → product lock order. The admin editor
+locks the existing variants in ascending UUID order **before** processing form
+rows. The omission pass compares canonical returned IDs with that pre-write set,
+so it neither retires new inserts nor mistakes UUID case for omission. Synchronous
+import commit locks existing variants across **all** affected products in that
+same order before applying a plan in slug order. Preview takes no write locks.
+Neither form nor file order controls the lock order.
+
+If retirement commits first, the waiting reservation observes the inactive row.
+If the order wins, it keeps its original line snapshots. Retirement cannot
+prevent committing or releasing an existing hold. Commit reduces `total_stock`
+and `reserved_stock`; release reverses the reservation. This guard is for new
+holds, not a fix for add, quantity increase, merge or the checkout retry key.
 
 ## Public operations
 
@@ -222,6 +242,12 @@ to avoid deadlocks, then moves `available_stock -> reserved_stock`. Commit reduc
 `pricing` pure helpers (`calculateOrderTotals`, `formatMoney`).
 
 ## Tests
+
+- `tests/integration/checkout-retirement.test.ts`: disposable PostgreSQL gates
+  after a variant update or order insert, observing both blockers via
+  `pg_blocking_pids`. Covers the editor, import preview/commit, replay, release,
+  paid inventory transition, mixed baskets and removal. Browser counterpart:
+  `tests/e2e/checkout-retirement.spec.ts`.
 
 - `tests/integration/product-image-contract.test.ts`: authenticated route handlers, PostgreSQL
   lock waits, real S3-compatible operations, legacy/mismatched keys and public metadata.

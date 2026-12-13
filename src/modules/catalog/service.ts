@@ -306,11 +306,20 @@ export class CatalogService {
 
       if (!product) throw new DomainError("not_found", "Product not found");
 
+      // Reuse the omission read to lock *before* updating in form order.
+      // Checkout takes shared locks in this same UUID order; taking them
+      // one at a time in input order can deadlock a multi-variant purchase.
+      const existingRows = await tx
+        .select({ id: productVariants.id, isActive: productVariants.isActive })
+        .from(productVariants)
+        .where(eq(productVariants.productId, id))
+        .orderBy(productVariants.id)
+        .for("update");
+
       // --- Variants: update existing (by id) or insert new -----------------
       const existingVariantIds = new Set<string>();
       for (const variantInput of input.variants) {
         if (variantInput.id) {
-          existingVariantIds.add(variantInput.id);
           const updated = await tx
             .update(productVariants)
             .set({
@@ -330,6 +339,7 @@ export class CatalogService {
           if (updated.length === 0) {
             throw new DomainError("not_found", "Variant not found on this product");
           }
+          existingVariantIds.add(updated[0]!.id);
         } else {
           const [variant] = await tx
             .insert(productVariants)
@@ -347,8 +357,6 @@ export class CatalogService {
             })
             .returning();
           if (variant) {
-            // The omission pass must not deactivate the variant we just added.
-            existingVariantIds.add(variant.id);
             await tx.insert(inventoryLevels).values({
               variantId: variant.id,
               totalStock: variantInput.initialStock,
@@ -363,10 +371,6 @@ export class CatalogService {
       // Variants referenced by order_items / cart_items / bookings must stay
       // addressable, so an admin removing a variant row from the edit form
       // deactivates it instead of deleting it.
-      const existingRows = await tx
-        .select({ id: productVariants.id, isActive: productVariants.isActive })
-        .from(productVariants)
-        .where(eq(productVariants.productId, id));
       const omittedVariantIds = existingRows
         .filter((row) => row.isActive && !existingVariantIds.has(row.id))
         .map((row) => row.id);

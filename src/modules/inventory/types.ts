@@ -33,6 +33,19 @@ export class StockBelowReservedError extends Error {
   }
 }
 
+/** Unlike low stock, lowering the quantity cannot make this SKU purchasable. */
+export class InactiveVariantError extends Error {
+  readonly code = "variant_inactive";
+
+  constructor(
+    readonly variantId: string,
+    readonly sku: string,
+  ) {
+    super("Cannot reserve an inactive variant.");
+    this.name = "InactiveVariantError";
+  }
+}
+
 export class InsufficientStockError extends Error {
   public readonly variantId: string;
   public readonly requested: number;

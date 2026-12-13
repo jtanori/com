@@ -145,6 +145,8 @@ correction with `ConsentCheckbox` in both languages.
 
 Wire `CheckoutForm` to the route action. On a country error, preserve editable values
 in memory; never put addresses into a URL or log. Verify `checkout-country.spec.ts`.
+Handle `{ fieldError: "variant", sku }` before payment navigation. Keep the
+cart intact and test the recovery link with `checkout-retirement.spec.ts`.
 
 ## Admin feature components
 

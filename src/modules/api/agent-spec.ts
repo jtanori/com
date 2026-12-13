@@ -153,6 +153,11 @@ and uppercases (\`mx\` → \`MX\`), never truncates or guesses. Missing, blank o
 invalid codes return 400 \`validation_error\` with no order or payment attempt.
 Correct the field in place; never put address data in URLs or logs.
 
+On \`409 variant_inactive\`, no new order was created. Match
+\`error.details.variantId\` against the cart items. Offer removal using each
+matching line's \`id\` as \`itemId\`; never substitute another variant or clear
+the entire cart. This is not an ambiguous payment outcome.
+
 Checkout semantics (ISS-105 contract):
 
 | \`paymentStatus\` | Meaning | Client action |
@@ -217,6 +222,7 @@ inventory, and reassignment endpoints return \`403\` for collaborators.
 | 403 | \`forbidden\` | Missing RBAC capability |
 | 404 | \`not_found\` / \`*_not_found\` | Missing or non-owned resource |
 | 409 | \`payment_pending\` / \`insufficient_stock\` | Ambiguous payment or stock conflict |
+| 409 | \`variant_inactive\` | A selected variant was retired before a new order |
 | 422 | \`consent_required\` | Terms/privacy acceptance missing or false |
 | 502 | \`payment_provider_error\` | Provider rejected the request |
 | 503 | \`legal_unavailable\` | Legal state unknown or live policies not ready |

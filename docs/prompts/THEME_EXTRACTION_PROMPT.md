@@ -177,6 +177,8 @@ link from its neighboring checkbox label.
 
 Map address examples to hints, never submitted defaults. Preserve `CheckoutForm`'s
 localized field errors, visible labels and focus rather than baking in a country.
+Preserve the checkout recovery state for a retired SKU. Extract presentation,
+not a rule to auto-select or delete a line.
 
 ## Admin feature components
 

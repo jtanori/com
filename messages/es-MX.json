@@ -168,6 +168,8 @@
     "country": "País",
     "countryHint": "Usa dos letras, por ejemplo MX o US.",
     "countryInvalid": "Escribe un código de país válido de dos letras.",
+    "variantInactive": "La variante con SKU {sku} ya no está disponible. Elimínala del carrito para continuar.",
+    "reviewCart": "Revisar carrito",
     "placeOrder": "Realizar Pedido",
     "paymentNotConfigured": "El pago en línea no está configurado en esta tienda. Tu pedido quedó registrado.",
     "paymentFailed": "No pudimos iniciar el pago. Tu pedido fue cancelado y no se realizó ningún cargo.",

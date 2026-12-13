@@ -10,6 +10,8 @@ import {
 } from "react";
 import { useTranslations } from "next-intl";
 import type { CheckoutFieldError } from "@/app/actions/commerce";
+import { Link } from "@/i18n/navigation";
+import { Alert } from "@/components/ui/alert";
 import { Card } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -24,6 +26,7 @@ export function CheckoutForm({ action, children }: CheckoutFormProps) {
   const t = useTranslations("Checkout");
   const [result, submit, pending] = useActionState(action, null);
   const country = useRef<HTMLInputElement>(null);
+  const review = useRef<HTMLAnchorElement>(null);
   const [invalid, setInvalid] = useState(false);
   // A resolved action resets uncontrolled inputs. Keep only these editable
   // fields in this mounted form, never in the URL, browser storage or the
@@ -54,6 +57,9 @@ export function CheckoutForm({ action, children }: CheckoutFormProps) {
     if (result?.fieldError === "country") {
       setInvalid(true);
       country.current?.focus();
+    } else if (result?.fieldError === "variant") {
+      setInvalid(false);
+      review.current?.focus();
     }
   }, [result]);
 
@@ -110,6 +116,19 @@ export function CheckoutForm({ action, children }: CheckoutFormProps) {
               </Field>
             </div>
           </div>
+          {result?.fieldError === "variant" && (
+            <Alert
+              tone="danger"
+              live="assertive"
+              action={
+                <Link ref={review} href="/cart" className="font-semibold underline">
+                  {t("reviewCart")}
+                </Link>
+              }
+            >
+              {t("variantInactive", { sku: result.sku })}
+            </Alert>
+          )}
           {children}
         </fieldset>
       </form>

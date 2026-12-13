@@ -149,6 +149,8 @@ and the contact/newsletter notice links separately from their checkboxes.
 
 Retain `CheckoutForm` and its associated country hint, error and focus handling. Test
 correction without resetting editable fields or putting the address in the URL.
+Retain its retirement `Alert` and focused, canonical cart link in both languages.
+A retired selection must not trigger a provider redirect.
 
 ## Admin feature components
 

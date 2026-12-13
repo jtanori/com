@@ -129,6 +129,8 @@ on contact and newsletter. A successful policy popup alone cannot detect nesting
 
 Run `checkout-country.spec.ts` in both locales. Check native required and server
 errors, keyboard focus, accessible descriptions, retained entries and no address leaks.
+Run `checkout-retirement.spec.ts` too: after retirement check the announced SKU,
+keyboard return to the cart, removal and a new order with only the retained line.
 
 ## Admin feature components
 

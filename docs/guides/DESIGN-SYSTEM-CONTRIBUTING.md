@@ -115,6 +115,9 @@ to check locked and switchable deployments, not just the preset token tests.
 For checkout, reuse `CheckoutForm` rather than building a second address editor.
 Use `Field` for the associated hint and correction, not just a banner. Test both
 native required and server validation with `tests/e2e/checkout-country.spec.ts`.
+For a retired SKU, use `Alert` with the cart recovery link rather than marking
+an address field invalid. In `tests/e2e/checkout-retirement.spec.ts` check the
+localized announcement, focus and keyboard navigation through removal.
 
 For runtime configuration, extend `SettingsForm` rather than creating another
 editor. Preserve its per-field labels, explicit resets, and comparison tokens.

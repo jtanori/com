@@ -1,7 +1,8 @@
 import { eq, inArray, sql } from "drizzle-orm";
 import { db, DrizzleTx } from "../../infrastructure/db/client";
-import { inventoryLevels } from "../../infrastructure/db/schema";
+import { inventoryLevels, productVariants } from "../../infrastructure/db/schema";
 import {
+  InactiveVariantError,
   InsufficientStockError,
   InventoryReservationItem,
   StockBelowReservedError,
@@ -37,15 +38,36 @@ export class InventoryService {
 
     if (aggregated.size === 0) return;
 
-    // Sort variant IDs deterministically to prevent deadlock
     const sortedVariantIds = Array.from(aggregated.keys()).sort();
 
     const executeReservation = async (transaction: DrizzleTx) => {
-      // Lock all matching inventory level rows
+      // A cart read (or an earlier stock check) is not purchase authorization.
+      // FOR SHARE conflicts with retirement, including a non-key UPDATE. If
+      // the editor wins we see the updated row; otherwise our order holds the
+      // lock through commit. Do not gate settlement or release of an old hold.
+      const variants = await transaction
+        .select({
+          id: productVariants.id,
+          isActive: productVariants.isActive,
+          sku: productVariants.sku,
+        })
+        .from(productVariants)
+        .where(inArray(productVariants.id, sortedVariantIds))
+        .orderBy(productVariants.id)
+        .for("share");
+      const byId = new Map(variants.map((variant) => [variant.id, variant]));
+      for (const id of sortedVariantIds) {
+        const variant = byId.get(id);
+        if (!variant) throw new InsufficientStockError(id, aggregated.get(id)!, 0);
+        if (!variant.isActive) throw new InactiveVariantError(id, variant.sku);
+      }
+
+      // ORDER BY, not the order of the IN list, controls row lock acquisition.
       const lockedRows = await transaction
         .select()
         .from(inventoryLevels)
         .where(inArray(inventoryLevels.variantId, sortedVariantIds))
+        .orderBy(inventoryLevels.variantId)
         .for("update");
 
       const rowMap = new Map(lockedRows.map((r) => [r.variantId, r]));

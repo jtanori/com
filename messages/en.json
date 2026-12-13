@@ -168,6 +168,8 @@
     "country": "Country",
     "countryHint": "Use two letters, for example MX or US.",
     "countryInvalid": "Enter a valid two-letter country code.",
+    "variantInactive": "The variant with SKU {sku} is no longer available. Remove it from your cart to continue.",
+    "reviewCart": "Review cart",
     "placeOrder": "Place Order",
     "paymentNotConfigured": "Online payment is not configured for this store. Your order has been recorded.",
     "paymentFailed": "We couldn't start the payment. Your order was cancelled and no charge was made.",

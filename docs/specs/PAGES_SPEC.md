@@ -240,6 +240,12 @@ Every public and customer-facing route is wrapped in the localized root shell:
     `{ fieldError: "country" }` before payment navigation. Keep editable values only in
     the mounted form, never in the error, URL or logs. Consent is still mandatory.
     See [checkout countries](../guides/HEADLESS-API.md#checkout).
+  - A variant can retire after this page loads. On `{ fieldError: "variant", sku }`,
+    `CheckoutForm` announces the SKU and removal instructions in an assertive
+    `Alert` and focuses the localized cart link. Keep the current form values in
+    memory. Never discard the basket, replace a line or show a payment error.
+    The shopper removes the affected lines on the full cart page and can submit
+    the remaining selection with fresh consent.
   - Customization selections (ISS-115) are snapshotted into `order_items.options_snapshot`
     (option name, purchased label/text, frozen price delta) during the checkout transaction;
     order totals include the server-computed deltas via the effective unit price. The order

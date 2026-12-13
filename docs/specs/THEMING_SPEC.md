@@ -418,6 +418,9 @@ The default checkout uses `CheckoutForm` for in-place country correction. Keep
 from the theme, locale or currency. On `{ fieldError: "country" }` focus the
 field and associate the translated error. Retain editable fields only in memory.
 Never encode addresses in a link, log, error payload or persistent draft.
+On `{ fieldError: "variant", sku }`, retain the localized retirement alert and
+focus a real link to the full cart. Follow the storefront URL policy. An
+in-stock sibling is not permission to change the buyer's choice.
 
 A custom CheckoutScreen must use the reusable `LegalConsent` (or equivalent
 unchecked required terms/privacy controls with localized links outside their

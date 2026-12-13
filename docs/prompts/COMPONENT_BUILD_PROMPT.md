@@ -150,6 +150,8 @@ on both default and inverse surfaces, including hover and selection.
 
 Reuse `CheckoutForm`, `Field` and `Input` for country correction. Preserve the label,
 hint, focused inline error and editable fields. Keep `LegalConsent` separate from field state.
+For a retired variant, reuse the form's assertive `Alert` with the SKU and a
+focused cart link. Do not add a second checkout or a substitution control.
 
 ## Admin feature components
 

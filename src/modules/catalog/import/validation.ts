@@ -386,26 +386,33 @@ export async function classifyCatalog(
   }
 
   const existingProductIds = existingProducts.map((product) => product.id);
+  // Commit applies products in slug order, which can differ from the order
+  // in which a checkout needs their variants. Lock the complete set first,
+  // before updating a single SKU or touching inventory. Preview is read-only.
+  const loadVariants = async (): Promise<ExistingVariant[]> => {
+    if (!existingProductIds.length) return [];
+    const query = database
+      .select({
+        id: productVariants.id,
+        productId: productVariants.productId,
+        sku: productVariants.sku,
+        name: productVariants.name,
+        priceInCents: productVariants.priceInCents,
+        currency: productVariants.currency,
+        compareAtPriceInCents: productVariants.compareAtPriceInCents,
+        weightGrams: productVariants.weightGrams,
+        dimensionsJson: productVariants.dimensionsJson,
+        options: productVariants.options,
+        isActive: productVariants.isActive,
+        updatedAt: productVariants.updatedAt,
+      })
+      .from(productVariants)
+      .where(inArray(productVariants.productId, existingProductIds))
+      .orderBy(productVariants.id);
+    return options.lock ? query.for("update") : query;
+  };
   const [allVariants, optionsRows, imageRows] = await Promise.all([
-    existingProductIds.length > 0
-      ? database
-          .select({
-            id: productVariants.id,
-            productId: productVariants.productId,
-            sku: productVariants.sku,
-            name: productVariants.name,
-            priceInCents: productVariants.priceInCents,
-            currency: productVariants.currency,
-            compareAtPriceInCents: productVariants.compareAtPriceInCents,
-            weightGrams: productVariants.weightGrams,
-            dimensionsJson: productVariants.dimensionsJson,
-            options: productVariants.options,
-            isActive: productVariants.isActive,
-            updatedAt: productVariants.updatedAt,
-          })
-          .from(productVariants)
-          .where(inArray(productVariants.productId, existingProductIds))
-      : Promise.resolve([] as ExistingVariant[]),
+    loadVariants(),
     existingProductIds.length > 0
       ? database
           .select({

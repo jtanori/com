@@ -37,6 +37,23 @@ normal checkout rules apply. The web form retains editable fields in memory;
 its error result contains only the field name. See the
 [API error contract](../guides/HEADLESS-API.md#checkout).
 
+## Retired variants before a new hold (#275 HIGH-06)
+
+A fresh attempt, including a retry after cancellation, uses the
+[transactional reservation check](catalog-inventory.md#concurrency-safe-reservations).
+A retired variant rejects the whole basket before any stock transfer, order
+insert or session creation. Provider configuration may already have been read;
+no charge or compensating cancellation is needed. The API returns
+`409 variant_inactive` with `error.details.variantId`, **not** `payment_pending`.
+The web action returns `{ fieldError: "variant", sku }` without writing an order
+proof. Keep the cart intact until the shopper chooses which lines to remove.
+
+This check does not retroactively validate a saved order against today's
+catalog. An existing key reuses the original order; settled replay still needs
+valid input and the matching attempt. Commit and release of a prior reservation
+remain possible. This does not couple the retry key or price to the cart read
+(R-02) or change the scope of later cleanup (R-03).
+
 ## Public checkout identity (#275 HIGH-04)
 
 The web form has no provider picker. The action forwards only a recognized
