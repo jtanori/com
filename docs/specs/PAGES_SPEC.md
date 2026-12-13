@@ -316,8 +316,13 @@ Every public and customer-facing route is wrapped in the localized root shell:
   provider `redirectUrl` (Stripe/Conekta hosted page). `payment_failed` / `payment_pending`
   re-render `/checkout?payment=<code>` with the translated `Checkout.paymentFailed` /
   `Checkout.paymentPending` banner (allowlisted codes only). The buyer can
-  review the retained cart. Reconcile pending or unknown outcomes before
-  resubmitting. See [payment limitations](../domains/payments.md#configured-provider-failures).
+  review the retained cart. An in-flight submit or unusable provider 2xx
+  (including JSON `null`) shows the pending alert, not a confirmation or a
+  decline. Do not resubmit automatically. Reconcile first; the same buyer and
+  unchanged cart can retry on the bound order. `cart_changed` requests review
+  when the basket changed or the buyer does not match; an empty checkout
+  redirects to the cart. Do not issue an order proof on either conflict.
+  See [payment failures](../domains/payments.md#configured-provider-failures).
   `payment_not_configured` returns to checkout, not to a placed order. Pending
   retries retain their original provider; settled replay goes to confirmation.
   A `session_created` result without a `redirectUrl`

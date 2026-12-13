@@ -36,3 +36,10 @@ from browser storage or infer removal from a confirmation URL.
 For creation and merge see [cart locking](../domains/catalog-inventory.md#cart-writes-before-reservation).
 This coordinates participating writers; it is not a uniqueness migration for
 historical duplicates or an exactly-once guarantee for repeated POSTs.
+
+## Checkout replay (#289)
+
+The order key describes a basket, not a buyer. Before returning an existing
+order or resuming a provider session, [match the buyer](../domains/identity-auth.md#checkout-replay-289).
+A change of account or transition between guest and account checkout does
+not transfer an order or confer a signed confirmation proof.

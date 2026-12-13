@@ -234,7 +234,10 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
           tags: ["Checkout"],
           summary: "Create an order and a provider session",
           description:
-            "If no provider is configured, checkout returns 402 payment_not_configured before creating an order or reserving inventory; the cart is retained. If configured providers cannot process the store currency, it returns 422 provider_currency_unsupported. Successful responses use paymentStatus=session_created or already_settled.",
+            "A new attempt without a configured provider returns 402 payment_not_configured before creating an order or reserving inventory. " +
+            "If configured providers cannot process the store currency, it returns 422 provider_currency_unsupported. " +
+            "Successful responses use paymentStatus=session_created or already_settled. A session is not proof of payment. " +
+            "For 409 payment_pending keep the same buyer and cart unchanged. Reconcile before retrying; the same attempt reuses the bound provider and key.",
           security: cookieOrBearerSecurity,
           parameters: [cartHeader],
           requestBody: { required: true, content: jsonSchema("CheckoutRequest") },
@@ -248,11 +251,16 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             503: { description: "Legal state unknown or live policies not reviewed" },
             ...errorResponses(
               ["400", "Missing cart/email or validation_error (including invalid address country)"],
-              ["402", "No configured provider or definitive payment failure"],
+              [
+                "402",
+                "No configured provider (payment_not_configured; existing reservation retained) or definitive payment_failed (reservation released)",
+              ],
+              ["404", "Cart empty or not found on the initial read"],
               [
                 "409",
-                "Cart changed (cart_changed), currency_unconfigured, currency_mismatch, shipping_unconfigured, " +
-                  "payment_pending, insufficient_stock, booking_conflict or variant_inactive (error.details.variantId; remove affected lines before retrying)",
+                "Cart changed or buyer mismatch (cart_changed; review before retrying), currency_unconfigured, currency_mismatch, shipping_unconfigured, " +
+                  "payment_pending (in-flight request, ambiguous provider response including 2xx JSON null or amount/currency mismatch, or unconfirmed persistence or cleanup), " +
+                  "payment_snapshot_conflict, insufficient_stock, booking_conflict or variant_inactive (error.details.variantId; remove affected lines before retrying)",
               ],
             ),
           },

@@ -1,6 +1,7 @@
 # Domain: Payments & Webhook Ledger
 
-Sources: `modules/payments/{stripe,conekta,service,checkout}.ts`, `app/actions/commerce.ts`,
+Sources: `modules/{orders,checkout}/service.ts`, `modules/payments/{stripe,conekta,service,checkout,types}.ts`,
+`app/actions/commerce.ts`,
 `app/api/webhooks/{stripe,conekta}/route.ts`, `processed_webhook_events`, `payments` tables.
 
 Payment-triggered emails use the shared email service: production selects Resend and local/CI uses Mailpit. See [EMAIL-PROVIDERS](../guides/EMAIL-PROVIDERS.md) for selection and fail-closed configuration.
@@ -140,7 +141,7 @@ Checkout uses two different keys:
   base key and cancelled order ID derive the same key. The UNIQUE constraint
   prevents duplicate rows for that key, not for two different cart snapshots.
 - **Provider idempotency key**: `checkout_<orderId>`, scoped per order.
-  A retry of the same pending order sends the same key. A fresh order gets a
+  Any further request for that pending order sends the same key. A fresh order gets a
   fresh key. A pending order keeps the same provider; the key alone would not
   deduplicate requests sent to different providers.
 
@@ -200,28 +201,55 @@ After an order is reserved:
   or a session amount/currency mismatch after the provider may have created it) keep the order
   `pending_payment` and keep the reservation. Retry the same order with the same provider idempotency
   key; do not create a new attempt or release stock until the outcome is reconciled.
-- A failure persisting a created session also reports `payment_pending`. Reconcile
-  unclassified exceptions and lost replies before another submit: a 500, a 2xx or
-  a redirect alone is not evidence of settlement or the absence of a session.
-  In particular, both adapters read `.id` on a parsed JSON `null` before their
-  invalid-response classification. The API returns `500 internal_error` instead
-  of `409 payment_pending` while the order and reservation remain pending (#288).
+- The shared `readSessionResponse` requires an object before either adapter
+  reads its fields. An empty body, invalid JSON, JSON `null`, arrays and other
+  non-objects are **not** declines. The adapters require a nonblank ID, safe
+  integer amount, explicit currency and HTTPS redirect. `createPaymentSession`
+  compares provider, amount and currency with the order. An invalid success
+  response yields `409 payment_pending`, no new payment row and no redirect.
+- Failure to persist also reports `payment_pending`. If persistence committed
+  but cart cleanup rolled back, the order already has a payment. A same-buyer
+  retry with the same cart can use `savedCheckoutRedirect` without another
+  provider call. This requires a configured provider, consistent binding and a
+  pending, explicitly recorded hosted session. A webhook alone is not such a
+  session. Conflicting session IDs or URLs need reconciliation, not a guess.
 
 ### Retry semantics
 
-A `cancelled` order is a failed attempt, not a settled checkout. A retry of
-that cart must qualify for a new order before requesting another session.
-For a matching key, `paid` and later statuses are settled and do not create
-another session. A replay that finds the same `pending_payment` order reuses its
-bound provider and key. For a **new** attempt, `createCheckoutSession` passes
-the line IDs and quantities used to derive the key to `orderService.checkout`.
-The transaction locks the profile then cart, rejects a changed snapshot with
-`409 cart_changed` before stock/order writes and computes shipping from the
-locked policy and server subtotal. Refresh the cart before retrying. A different
-cart snapshot can still start another attempt. This is not a guarantee of
-exactly-once submission across concurrent requests or lost replies (#289).
-Two concurrent submits can both miss the initial order lookup. The unique key
-prevents a second order but one caller can receive `500 internal_error`.
+1. `createCheckoutSession` derives the attempt key from the database cart UUID
+   and sorted line UUIDs with quantities. Different contents can start another
+   order. Do not edit the cart or automatically resubmit after a lost reply.
+   Reconcile first. A redirect is not proof of payment.
+2. A new attempt validates current consent, legal readiness and provider
+   availability. `orderService.checkout` locks the currency profile then the cart.
+   A separate lookup **after** waiting for the cart row sees the winning order
+   at PostgreSQL READ COMMITTED, before another reservation or insert. On a
+   miss, compare the original line IDs and quantities with the locked cart.
+   A changed or emptied basket returns `409 cart_changed` before placing an
+   order. Use locked policy, server prices and option deltas, validate booking
+   holds and reserve stock in [the existing order](catalog-inventory.md#concurrency-safe-reservations).
+3. Authorize a replay with `assertCheckoutBuyer`: same account or still a
+   guest with the matching email. Otherwise return `cart_changed` without
+   issuing an order proof. Keep the stored consent, addresses, provider and
+   money. A matching settled order needs no provider. A `cancelled` order
+   requires a **new** attempt using the cancelled order's ID and fresh checks.
+4. `bindPaymentProvider` checks historical payments under the order lock.
+   `claimCheckoutDispatch` conditionally updates a pending order's
+   `metadata.checkoutDispatch` with a unique ID and a database-clock expiry.
+   An overlapping submit can recover the saved result or receive
+   `409 payment_pending`. No database transaction stays open over HTTP.
+   The caller releases its own claim in `finally`. If a worker stops or
+   release fails, the claim can be replaced after 60 seconds (twice the
+   provider timeout). This is not a payment expiry or stock release. A
+   superseded caller cannot persist, cancel or release the new claim. Any
+   subsequent HTTP request still uses the same provider key.
+5. `persistPaymentSession` checks the claim and order under the same lock
+   as signed events. A prior signed expiry keeps the order cancelled and
+   cart retryable. Settlement wins over a late redirect. Enrich explicitly
+   linked payment rows only; never append an unrelated pending row to a
+   settled order. Stock is changed by settlement or conditional cancellation,
+   not by session persistence.
+
 On authorized confirmation, `?placed=1` closes the drawer and requests the current
 server receipt. The URL does not authorize clearing lines. This does **not** fix
 server cleanup when a purchased line's quantity changes in flight (#290).
@@ -239,7 +267,7 @@ Classified adapter failures are `PaymentProviderError` instances carrying `provi
 
 - HTTP failures use `http_<status>` (for example `http_402`, `http_503`).
 - Transport failures use `timeout` or `network_error`.
-- Invalid JSON and missing IDs use `invalid_response`. See the [2xx limitations](#configured-provider-failures).
+- Invalid JSON and missing IDs use `invalid_response`. See the [2xx checks](#configured-provider-failures).
 - Invalid idempotency keys use `invalid_idempotency_key`.
 - Invalid Stripe session input uses `invalid_request`.
 - 4xx responses are non-retryable except `429`; `5xx`, `429`, timeout, and network errors are retryable.
@@ -280,7 +308,11 @@ placed order.
 `tests/unit/payments-outbound.test.ts`, `tests/unit/payments.test.ts`,
 `tests/integration/payments.test.ts`, `tests/integration/webhooks.test.ts`,
 `tests/integration/payments-checkout.test.ts` (checkout-persist → webhook upsert, and
-cancel → fresh order retry). Gate 6 checks blocked checkout on the unconfigured app.
+cancel → fresh order retry). `checkout-attempts.test.ts` uses blocked PostgreSQL
+sessions, captures form/JSON requests after serialization and races signed
+events against delayed replies. `checkout-dispatch.test.ts` covers worker loss,
+rollback and late results. Gate 6 checks blocked checkout on the unconfigured
+app and `checkout-retry.spec.ts` checks both locales with a local Stripe reply.
 The disposable country, retirement and locale journeys capture serialized HTTP locally
 and follow the return path with a **pending** payment. They do not verify a provider
 account, payment processing or settlement.

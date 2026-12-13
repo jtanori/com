@@ -188,16 +188,22 @@ never relabel the amount.
 A new attempt with no configured provider returns `402 payment_not_configured` before creating an
 order or reserving stock; an existing pending order remains bound to its original provider and
 reservation. If configured providers cannot process the store currency, checkout returns
-`422 provider_currency_unsupported`. A cart change between the initial read and locked order
-snapshot returns `409 cart_changed` before order creation or reservation; refresh the cart and retry.
-Definitive provider failures return `402 payment_failed` and release the order reservation, while
-ambiguous failures return `409 payment_pending` and keep it. Failed attempts leave current cart
-contents available. After a provider session is persisted, checkout removes only unchanged lines
-captured by its snapshot; later additions or edits remain in the cart. Provider payloads/client
-secrets are never returned. A session is not proof of payment. An `internal_error` can
-coexist with a pending order, including on simultaneous submissions or a JSON `null`
-provider response. Reconcile an uncertain submit before changing the cart or starting
-a new attempt; see [retry semantics](../domains/payments.md#retry-semantics).
+`422 provider_currency_unsupported`. Losing credentials on a pending order
+also returns `402 payment_not_configured` without switching providers.
+
+| Checkout response | What to do |
+| --- | --- |
+| `409 cart_changed` | Re-read the cart and check the active account or guest email. A changed or emptied basket between the first read and order creation is stale. Possession of a cart does not authorize another buyer's order. |
+| `409 payment_pending` | Do not clear the cart, switch providers or automatically repeat the POST. Another request may be in flight. A provider 2xx (including JSON `null`, missing ID or mismatched amount/currency) can be unusable. Persistence or cleanup might also be unconfirmed. Reconcile first. Keep the same buyer and basket for a retry on the original order and provider key. |
+| `409 payment_snapshot_conflict` | Have the operator reconcile conflicting payment records. Do not start over. |
+| `402 payment_failed` | Definitive failure: the reservation is released. The next attempt must qualify for a new order. |
+
+Concurrent submissions for the same attempt can recover the same session or
+return a conflict. A changed basket can open another order. After persistence
+checkout removes only unchanged lines captured by its snapshot; later additions
+or edits remain in the cart. If that cleanup rolls back, a retry can recover the
+saved redirect. A session is not proof of payment. Provider payloads/client
+secrets are never returned. See [retry semantics](../domains/payments.md#retry-semantics).
 
 ## Account and admin
 

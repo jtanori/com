@@ -92,8 +92,12 @@ strings from signed links when testing redirects.
 - Stripe and Conekta webhooks verified with HMAC-SHA256 over the raw body.
 - Replay protection ledger `processed_webhook_events(unique provider,event_id)`.
 - **Known risk:** webhook secret defaults exist for development; production must set
-  `STRIPE_WEBHOOK_SECRET` / `CONEKYA_WEBHOOK_SECRET` (fail-closed guard is recommended when unset).
-- Checkout currently creates `pending_payment` orders; outbound intents are pending ISS-105.
+  `STRIPE_WEBHOOK_SECRET` / `CONEKTA_WEBHOOK_SECRET` (fail-closed guard is recommended when unset).
+- Hosted checkout creates `pending_payment` orders. The cart key does not grant
+  [replay rights](../domains/identity-auth.md#checkout-replay-289). A pending
+  response must not include the provider payload, order details or a proof.
+  A redirect or return URL is not evidence of payment. Keep dispatch claims
+  internal and continue to verify signed events against immutable amounts.
 
 ## Background endpoints
 

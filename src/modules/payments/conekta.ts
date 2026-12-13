@@ -6,6 +6,9 @@ import {
   PaymentProviderError,
   WebhookValidationError,
   PaymentSessionResult,
+  PROVIDER_TIMEOUT_MS,
+  isSecureProviderUrl,
+  readSessionResponse,
   requireIdempotencyKey,
   toHttpPaymentError,
   toNetworkPaymentError,
@@ -13,23 +16,6 @@ import {
 } from "./types";
 
 const CONEKTA_ORDERS_URL = "https://api.conekta.io/orders";
-const PROVIDER_TIMEOUT_MS = 30_000;
-
-function isSecureProviderUrl(value: string): boolean {
-  try {
-    return new URL(value).protocol === "https:";
-  } catch {
-    return false;
-  }
-}
-
-interface ConektaOrderResponse {
-  id?: string;
-  amount?: number | null;
-  currency?: string | null;
-  payment_status?: string;
-  checkout?: { url?: string | null } | null;
-}
 
 /**
  * Resolves the Conekta webhook verification secret (ISS-122).
@@ -245,27 +231,20 @@ export class ConektaAdapter implements PaymentProviderAdapter {
       throw await toHttpPaymentError("conekta", response);
     }
 
-    let body: ConektaOrderResponse;
-    try {
-      body = (await response.json()) as ConektaOrderResponse;
-    } catch (error) {
-      throw new PaymentProviderError({
-        provider: "conekta",
-        code: "invalid_response",
-        message: "Conekta returned a response that was not valid JSON",
-        retryable: true,
-        cause: error,
-      });
-    }
-
+    const body = await readSessionResponse("conekta", response);
+    const checkout = body.checkout;
     if (
       typeof body.id !== "string" ||
       !body.id.trim() ||
+      typeof body.amount !== "number" ||
       !Number.isSafeInteger(body.amount) ||
       typeof body.currency !== "string" ||
       !body.currency.trim() ||
-      typeof body.checkout?.url !== "string" ||
-      !isSecureProviderUrl(body.checkout.url)
+      (body.payment_status != null && typeof body.payment_status !== "string") ||
+      !checkout ||
+      typeof checkout !== "object" ||
+      !("url" in checkout) ||
+      !isSecureProviderUrl(checkout.url)
     ) {
       throw new PaymentProviderError({
         provider: "conekta",
@@ -281,11 +260,11 @@ export class ConektaAdapter implements PaymentProviderAdapter {
       provider: "conekta",
       externalId: body.id.trim(),
       clientSecret: null,
-      redirectUrl: body.checkout?.url ?? null,
-      amountInCents: body.amount as number,
+      redirectUrl: checkout.url,
+      amountInCents: body.amount,
       currency: body.currency.trim().toUpperCase(),
       providerStatus: body.payment_status ?? "unknown",
-      raw: body as Record<string, unknown>,
+      raw: body,
     };
   }
 }

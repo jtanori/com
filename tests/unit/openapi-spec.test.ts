@@ -155,6 +155,25 @@ describe("Unit: OpenAPI 3.1 contract coverage", () => {
     expect(spec).toContain("error.details.variantId");
   });
 
+  it("tells both API audiences to reconcile an ambiguous 2xx rather than start over", () => {
+    const operation = document.paths["/api/v1/checkout"]!.post as {
+      description: string;
+      responses: Record<string, { description: string }>;
+    };
+    const spec = buildAgentSpec("https://store.test");
+    for (const text of [spec, operation.description + operation.responses[409]!.description]) {
+      expect(text).toContain("409 payment_pending");
+      expect(text).toMatch(/2xx.*JSON null.*amount\/currency mismatch/);
+      expect(text).toContain("payment_snapshot_conflict");
+      expect(text).toContain("same buyer and cart unchanged");
+      expect(text).toContain("bound provider and key");
+    }
+    for (const text of [spec, operation.responses[402]!.description]) {
+      expect(text).toContain("payment_failed");
+      expect(text).toContain("payment_not_configured");
+    }
+  });
+
   it("allows an unconfigured empty cart to expose a null currency without a fallback", () => {
     const cart = document.components.schemas.Cart as {
       properties: Record<string, { type?: string | string[] }>;

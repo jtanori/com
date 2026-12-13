@@ -63,6 +63,7 @@ export const test = base.extend<
       | "facts"
       | "configured-facts"
       | "checkout"
+      | "checkout-retry"
       | "media"
       | "consent"
       | "locales"
@@ -98,9 +99,13 @@ export const test = base.extend<
       try {
         before = await sharedState();
         await fixture.migrateThrough();
-        const captureCheckout = ["checkout", "locales", "cart-usd", "cart-mxn"].includes(
-          appScenario,
-        );
+        const captureCheckout = [
+          "checkout",
+          "checkout-retry",
+          "locales",
+          "cart-usd",
+          "cart-mxn",
+        ].includes(appScenario);
         const reviewedStore = appScenario === "configured-facts" && !legalSettingsUnavailable;
         if (captureCheckout || reviewedStore) {
           await fixture.configureCheckout(appScenario === "cart-mxn" ? "MXN" : "USD");
@@ -177,6 +182,7 @@ export const test = base.extend<
             env: {
               ...process.env,
               // Local checkout journeys must never inherit an external payment account.
+              TEST_PENDING_ONCE: appScenario === "checkout-retry" ? "true" : "false",
               STRIPE_SECRET_KEY: captureCheckout
                 ? "local-session-only"
                 : appScenario === "configured-facts"

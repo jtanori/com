@@ -80,6 +80,17 @@ Registration, credential login, session cookie issuance/validation, MFA settings
   state. The only form-supplied role is the target role in user management, validated against
   `ASSIGNABLE_ROLES` and the actor's capabilities.
 
+## Checkout replay (#289)
+
+The [web session cart and the API cart](../adr/ADR-008-cart-guest-checkout.md#session-receipts-and-concurrent-writes-285)
+can resolve differently. Cart possession and the attempt key do not authorize
+access to an order. `assertCheckoutBuyer` requires the original account ID
+for an owned order; a matching contact address cannot replace it. Guest
+replay requires an anonymous caller and the original guest address (matching
+case-insensitively). This is not verification of an email address. There is no
+staff override for checkout replay. A mismatch returns `cart_changed`, not an
+order number, redirect or signed proof. This does not alter order-page access.
+
 ## Roles and owner governance (ISS-124)
 
 - `customer` → no portal capabilities.

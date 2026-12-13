@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { DomainError } from "@/infrastructure/errors/domain-error";
 import { db, type Database, type DrizzleTx } from "../../infrastructure/db/client";
 import {
@@ -20,6 +20,7 @@ import {
   PaymentSessionCreated,
   PaymentSessionResult,
   ParsedWebhookEvent,
+  isSecureProviderUrl,
   providerSupportsCurrency,
   validatePaymentOrder,
 } from "./types";
@@ -65,15 +66,6 @@ export function nextPaymentStatus(existingStatus: string | null, incomingStatus:
     return existingStatus ?? incomingStatus;
   }
   return incomingStatus;
-}
-
-function isSecureProviderUrl(value: unknown): value is string {
-  if (typeof value !== "string") return false;
-  try {
-    return new URL(value).protocol === "https:";
-  } catch {
-    return false;
-  }
 }
 
 function addIdentifier(ids: Set<string>, value: unknown): void {
@@ -222,9 +214,8 @@ export function createDrizzlePaymentStore(client: Database | DrizzleTx): Payment
 }
 
 /**
- * Update-or-insert by external_id. This is the only write path for payment rows:
- * checkout stores the created session, and webhooks update the same row rather
- * than inserting a duplicate (external_id is UNIQUE).
+ * Store-level upsert by external_id. Hosted checkout and webhooks use the
+ * locked, alias-aware persistence paths in PaymentService below.
  */
 export async function upsertPaymentRecord(
   input: PaymentRecordValues & { externalId: string },
@@ -298,6 +289,35 @@ export class PaymentService {
     return session;
   }
 
+  /** A previous call may have committed the session but lost the cleanup
+   * acknowledgement. Only a single, explicitly persisted hosted session is
+   * replayable. Binding has already checked provider, amount and currency.
+   * A webhook-only row is not a hosted session. */
+  savedCheckoutRedirect(rows: PaymentRow[], provider: PaymentProviderName): string | null {
+    let saved: { id: string; url: string } | undefined;
+    for (const row of rows) {
+      const { providerSessionExternalId: id, redirectUrl } = row.payload;
+      if (id === undefined) continue;
+      if (
+        typeof id !== "string" ||
+        !id.trim() ||
+        !isSecureProviderUrl(redirectUrl) ||
+        row.provider !== provider ||
+        row.status !== "pending" ||
+        (saved && (saved.id !== id || saved.url !== redirectUrl))
+      ) {
+        throw new PaymentProviderError({
+          provider,
+          code: "payment_snapshot_conflict",
+          message: "A stored checkout session needs reconciliation",
+          retryable: true,
+        });
+      }
+      saved = { id, url: redirectUrl };
+    }
+    return saved?.url ?? null;
+  }
+
   /**
    * Persists the created session in payments.payload, keyed by external_id.
    * clientSecret/redirectUrl live only in payload; no schema columns are added.
@@ -306,7 +326,9 @@ export class PaymentService {
     orderId: string;
     provider: PaymentProviderName;
     session: PaymentSessionCreated;
-  }): Promise<void> {
+    /** Checkout must still own the remote request under the order lock. */
+    dispatchId?: string;
+  }): Promise<string> {
     const { orderId, provider, session } = params;
     if (
       typeof session.externalId !== "string" ||
@@ -335,7 +357,7 @@ export class PaymentService {
     });
     addIdentifier(sessionIdentifiers, externalId);
 
-    await db.transaction(async (tx) => {
+    return db.transaction(async (tx) => {
       // Webhooks and outbound persistence take the same order lock. The provider
       // binding is committed before the network request, so a conflicting retry
       // is rejected without creating a second remote session.
@@ -343,6 +365,8 @@ export class PaymentService {
         .select({
           totalInCents: orders.totalInCents,
           currency: orders.currency,
+          status: orders.status,
+          dispatchId: sql<string | null>`${orders.metadata} #>> '{checkoutDispatch,id}'`,
           paymentProvider: orders.paymentProvider,
         })
         .from(orders)
@@ -351,6 +375,14 @@ export class PaymentService {
         .limit(1);
       if (!order) throw new DomainError("not_found", "Order not found for payment session.");
 
+      if (params.dispatchId !== undefined && params.dispatchId !== order.dispatchId) {
+        throw new PaymentProviderError({
+          provider,
+          code: "stale_dispatch",
+          message: "Checkout request no longer owns this order",
+          retryable: true,
+        });
+      }
       if (order.paymentProvider !== provider) {
         throw new PaymentProviderError({
           provider,
@@ -372,6 +404,9 @@ export class PaymentService {
           retryable: true,
         });
       }
+
+      // A signed expiry may have released stock while HTTP was in flight.
+      if (order.status === "cancelled") return order.status;
 
       // Check every explicit provider ID globally before linking any rows. A
       // session ID or alias already assigned to another order is a hard conflict.
@@ -414,6 +449,10 @@ export class PaymentService {
 
       const matchingPayments = paymentRowsMatchingIdentifiers(sessionIdentifiers, orderPayments);
       if (matchingPayments.length === 0) {
+        // A signed settlement may concern a different provider identifier.
+        // Never append a new pending payment to a settled order, or infer an
+        // alias without evidence. Explicit matches below can still be enriched.
+        if (order.status !== "pending_payment") return order.status;
         await tx.insert(payments).values({
           orderId,
           provider,
@@ -432,7 +471,7 @@ export class PaymentService {
             externalPaymentAliases: [...sessionIdentifiers].filter((id) => id !== externalId),
           },
         });
-        return;
+        return order.status;
       }
 
       // Older releases could store a Checkout Session and PaymentIntent as
@@ -447,6 +486,7 @@ export class PaymentService {
           })
           .where(eq(payments.id, payment.id));
       }
+      return order.status;
     });
   }
 

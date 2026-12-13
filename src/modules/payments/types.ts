@@ -8,6 +8,8 @@ export class WebhookValidationError extends Error {
 
 export type PaymentProviderName = "stripe" | "conekta";
 
+export const PROVIDER_TIMEOUT_MS = 30_000;
+
 /** Enabled provider/currency pairs for this product; unsupported requests fail before order side effects. */
 export const PROVIDER_SUPPORTED_CURRENCIES = {
   stripe: ["USD", "MXN"],
@@ -187,6 +189,33 @@ export function requireIdempotencyKey(provider: PaymentProviderName, idempotency
       message: `${provider} createPaymentSession requires a non-empty idempotency key`,
     });
   }
+}
+
+export function isSecureProviderUrl(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  try {
+    return new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+/** A 2xx reply can still be empty, truncated or a JSON scalar. The provider
+ * may already have opened a session. Never treat these as a decline. */
+export async function readSessionResponse(
+  provider: PaymentProviderName,
+  response: Response,
+): Promise<Record<string, unknown>> {
+  const value: unknown = await response.json().catch(() => null);
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw new PaymentProviderError({
+      provider,
+      code: "invalid_response",
+      message: "Payment session response must be a JSON object",
+      retryable: true,
+    });
+  }
+  return value as Record<string, unknown>;
 }
 
 export function toNetworkPaymentError(

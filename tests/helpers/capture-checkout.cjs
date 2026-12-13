@@ -10,6 +10,7 @@ assert.match(db.pathname, /^\/iss126_test_[a-f0-9]{32}$/);
 assert.equal(process.env.STRIPE_SECRET_KEY, "local-session-only");
 assert.equal(process.env.CONEKTA_PRIVATE_KEY, "");
 
+const attempted = new Set();
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : input);
@@ -30,6 +31,15 @@ globalThis.fetch = async (input, init) => {
       Number(fields.get(`${key}[quantity]`));
   }
   assert.ok(Number.isSafeInteger(total) && total > 0);
+  // On the retry journey the first request for *each* key is ambiguous.
+  if (process.env.TEST_PENDING_ONCE === "true") {
+    const key = new Headers(init.headers).get("Idempotency-Key");
+    assert.equal(key, `checkout_${fields.get("metadata[orderId]")}`);
+    if (!attempted.has(key)) {
+      attempted.add(key);
+      return Response.json(null);
+    }
+  }
   return Response.json({
     id: `cs_test_${randomUUID()}`,
     status: "open",

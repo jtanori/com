@@ -185,7 +185,12 @@ Checkout semantics (ISS-105 contract):
 | \`session_created\` | Provider session exists | Redirect to \`redirectUrl\` |
 | \`already_settled\` | Order already paid/settled | Show the order confirmation |
 
-When no provider is configured, checkout returns \`402 payment_not_configured\` before creating an order or reserving stock; the cart remains unchanged. If configured providers cannot process the store currency, the response is \`422 provider_currency_unsupported\`. A definitive provider failure also returns \`402 payment_failed\` and releases the order reservation. A cart change between the initial read and locked order snapshot returns HTTP 409 cart_changed before order or reservation creation; refresh and retry. An ambiguous failure keeps the order \`pending_payment\` and returns \`409 payment_pending\`. After a provider session is persisted, checkout removes only unchanged lines captured by its snapshot; later additions or edits remain in the cart. Provider payloads (including client secrets) are never returned by this API.
+- Without credentials a new attempt returns \`402 payment_not_configured\` before creating an order or reserving stock. Configured but incompatible providers yield \`422 provider_currency_unsupported\`. If the bound provider loses credentials, a pending order keeps its reservation and returns \`402 payment_not_configured\`; restore the same provider.
+- \`409 cart_changed\`: the basket changed before creation or the buyer does not match. Re-read the cart and check the active account or guest email. Do not switch identities to recover an order.
+- \`409 payment_pending\`: another submit is in flight or the outcome is unclear. This includes a provider 2xx with invalid JSON, JSON null, missing fields or an amount/currency mismatch. Session persistence or cleanup may also be unconfirmed. Do not assume success, cancel, clear the cart or automatically resubmit. Reconcile first. With the same buyer and cart unchanged, retrying reuses the bound provider and key. A different basket can start a different order. Resolve \`409 payment_snapshot_conflict\` with the operator before continuing.
+- \`402 payment_failed\`: definitive failure. The reservation is released; the next attempt requires a fresh check. A provider redirect is not evidence of settlement.
+
+After a provider session is persisted, checkout removes only unchanged lines captured by its snapshot; later additions or edits remain in the cart. Provider payloads (including client secrets) are never returned by this API.
 
 ## Recipes
 

@@ -79,10 +79,16 @@ Provider idempotency is scoped per order (`checkout_<orderId>`). A definitive fa
 order and releases stock, and the next submit creates a fresh order attempt and provider key.
 Ambiguous failures—including timeout/network/5xx/429, incomplete 2xx responses, or a response whose
 amount/currency cannot be reconciled—keep the order pending and reservation intact; retry with the
-same order and key rather than creating another attempt or releasing stock. An API 500
-can also leave a pending order, including a JSON `null` session reply. See
-[response classification](../domains/payments.md#configured-provider-failures) and
-[retry and cleanup limits](../domains/payments.md#retry-semantics).
+same order and key rather than creating another attempt or releasing stock. Even a
+provider 2xx containing JSON `null` maps to `409 payment_pending`. The cart stays
+available; neither a 2xx nor a redirect proves settlement. See [response checks](../domains/payments.md#configured-provider-failures).
+
+On a lookup miss checkout checks again after taking the cart lock. Replaying
+an order also requires the same buyer. A pending order has one active dispatch
+claim across workers. The claim expires independently of the reservation and
+never replaces provider idempotency. Concurrent callers can receive
+`payment_pending`. A committed hosted session can be recovered after cleanup
+rollback without another POST. See [retry semantics](../domains/payments.md#retry-semantics).
 
 Checkout and webhooks lock the order and validate provider plus amount/currency against its immutable
 snapshot. `payments.external_id` is unique globally; historical orders may retain separate rows for
@@ -92,9 +98,9 @@ order/provider alone. It preserves external IDs and money snapshots, rejects con
 does not require a one-row-per-order migration in this rollout. The created session and verified
 aliases live in `payments.payload`; that is also the only home for `clientSecret` / `redirectUrl`.
 
-**Implemented:** locked order → provider binding → remote session → `payments.payload` →
-redirect/cancel URL, with definitive failures cancelling/releasing stock and ambiguous failures
-keeping the reservation. The webhook snapshot gate rejects mismatched money before recording the
+**Implemented:** order and binding → conditional dispatch claim → remote session
+(outside any transaction) → locked persistence in `payments.payload` → scoped cleanup.
+Signed settlement or expiry before persistence takes precedence over a late redirect. The webhook snapshot gate rejects mismatched money before recording the
 event. The checkout page consumes `redirectUrl` (ISS-105 client half; PR #34).
 
 After consent but before cart or provider work, the shared address schema

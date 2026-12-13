@@ -81,7 +81,8 @@ export function providerIdempotencyKey(orderId: string): string {
 /**
  * Derives the next order attempt key after a cancelled order. Keying off the
  * cancelled order id keeps concurrent retries idempotent: both derive the same
- * next key and the UNIQUE `orders.idempotency_key` constraint picks a winner.
+ * next key. Checkout checks that key again under the cart lock; the UNIQUE
+ * `orders.idempotency_key` constraint is the final database backstop.
  */
 export function nextOrderAttemptKey(baseKey: string, cancelledOrderId: string): string {
   return `${baseKey}_r_${cancelledOrderId}`;

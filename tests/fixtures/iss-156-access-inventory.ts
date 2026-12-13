@@ -485,7 +485,19 @@ export const iss156QueryInventory = [
     file: "src/modules/orders/service.ts",
     entrypoint: "OrderService.checkout",
     access: ["U", "G"],
-    tables: ["bookings", "bookings", "orders", "orders", "orders", "order_items"],
+    tables: ["bookings", "bookings", "orders", "orders", "orders", "orders", "order_items"],
+  },
+  {
+    file: "src/modules/orders/service.ts",
+    entrypoint: "OrderService.claimCheckoutDispatch",
+    access: ["S"],
+    tables: ["orders"],
+  },
+  {
+    file: "src/modules/orders/service.ts",
+    entrypoint: "OrderService.releaseCheckoutDispatch",
+    access: ["S"],
+    tables: ["orders"],
   },
   {
     file: "src/modules/orders/service.ts",

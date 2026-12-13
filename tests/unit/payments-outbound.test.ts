@@ -78,6 +78,28 @@ describe("Outbound payment session creation", () => {
     vi.unstubAllEnvs();
   });
 
+  it.each([null, false, 0, "OK", []].map((body) => ({ body })))(
+    "classifies non-object JSON $body in a 2xx response as ambiguous for both providers",
+    async ({ body }) => {
+      vi.stubEnv("STRIPE_SECRET_KEY", "fixture-only");
+      vi.stubEnv("CONEKTA_PRIVATE_KEY", "fixture-only");
+      fetchMock.mockImplementation(async () => jsonResponse(body));
+      for (const [adapter, order] of [
+        [stripe, stripeOrder],
+        [conekta, conektaOrder],
+      ] as const) {
+        await expect(
+          adapter.createPaymentSession(order, "idem_unreadable_response"),
+        ).rejects.toMatchObject({
+          provider: adapter.name,
+          code: "invalid_response",
+          retryable: true,
+        });
+      }
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    },
+  );
+
   it("reports Stripe not_configured without calling fetch when the key is absent", async () => {
     const result = await stripe.createPaymentSession(stripeOrder, "idem_stripe_unconfigured");
 
