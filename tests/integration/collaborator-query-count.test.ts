@@ -353,11 +353,14 @@ describe("ISS-302 collaborator order scoping", () => {
 describe("ISS-302 statement counts", () => {
   const pageOptions = { limit: 2, offset: 0 };
 
-  it("uses one parent query, two batched child reads, and one optional count", async () => {
+  it("uses one snapshot for the page and total, plus two batched child reads", async () => {
+    // begin + isolation setup + page + count + commit + items + shipping
+    // addresses. The page and count share a read-only repeatable-read snapshot
+    // so a concurrent reassignment cannot return a row the total excludes.
     const withTotal = await measure((database) =>
       assignedOrders(collabAId, { ...pageOptions, includeTotal: true }, database),
     );
-    expect(withTotal.statements).toHaveLength(4);
+    expect(withTotal.statements).toHaveLength(7);
 
     const withoutTotal = await measure((database) =>
       assignedOrders(collabAId, pageOptions, database),
@@ -366,10 +369,12 @@ describe("ISS-302 statement counts", () => {
   });
 
   it("performs no child reads for an empty page", async () => {
+    // begin + isolation setup + empty page + count + commit; no child query is
+    // issued.
     const { statements } = await measure((database) =>
       assignedOrders(collabBId, { limit: 25, offset: 100, includeTotal: true }, database),
     );
-    expect(statements).toHaveLength(2);
+    expect(statements).toHaveLength(5);
   });
 
   it("keeps the count flat as assigned rows grow", async () => {
@@ -413,11 +418,12 @@ describe("ISS-302 statement counts", () => {
     expect(unassigned.statements).toHaveLength(1);
   });
 
-  it("reads a session page and its count in two statements", async () => {
+  it("reads a session page and its count in one snapshot", async () => {
+    // begin + isolation setup + page + count + commit.
     const withTotal = await measure((database) =>
       collaboratorSessions(collabAId, { limit: 2, includeTotal: true }, database),
     );
-    expect(withTotal.statements).toHaveLength(2);
+    expect(withTotal.statements).toHaveLength(5);
 
     const withoutTotal = await measure((database) =>
       collaboratorSessions(collabAId, { limit: 2 }, database),

@@ -17,11 +17,26 @@ export const SessionStatusSchema = z.enum([
   "no_show",
 ]);
 
+/**
+ * A bound that normalizes outside years 0001–9999 is rejected before it reaches
+ * SQL. An offset-bearing value near the minimum can convert to year 0000, which
+ * PostgreSQL rejects; without this the API returned 500 instead of 400.
+ */
+const SessionBoundSchema = z
+  .string()
+  .datetime({ offset: true })
+  .refine((value) => {
+    const milliseconds = Date.parse(value);
+    if (!Number.isFinite(milliseconds)) return false;
+    const year = new Date(milliseconds).getUTCFullYear();
+    return year >= 1 && year <= 9999;
+  }, "session bound must normalize to a year PostgreSQL accepts (0001-9999)");
+
 export const AdminSessionListQuerySchema = z.object({
   status: SessionStatusSchema.optional(),
   collaboratorId: z.string().uuid().optional(),
-  from: z.string().datetime({ offset: true }).optional(),
-  to: z.string().datetime({ offset: true }).optional(),
+  from: SessionBoundSchema.optional(),
+  to: SessionBoundSchema.optional(),
   limit: z.coerce.number().int().min(1).max(200).optional(),
   offset: z.coerce.number().int().min(0).optional(),
 });
@@ -41,18 +56,20 @@ export async function listSessionsForAdmin(options: AdminSessionListQuery) {
   });
   const where = conditions.length > 0 ? and(...conditions) : undefined;
 
-  const [rows, totals] = await Promise.all([
-    db
-      .select()
-      .from(bookings)
-      .where(where)
-      .orderBy(desc(bookings.scheduledStartAt))
-      .limit(Math.min(Math.max(options.limit ?? 50, 1), 200))
-      .offset(Math.max(options.offset ?? 0, 0)),
-    db.select({ value: count() }).from(bookings).where(where),
-  ]);
-
-  return { rows, total: Number(totals[0]?.value ?? 0) };
+  return db.transaction(
+    async (tx) => {
+      const rows = await tx
+        .select()
+        .from(bookings)
+        .where(where)
+        .orderBy(desc(bookings.scheduledStartAt))
+        .limit(Math.min(Math.max(options.limit ?? 50, 1), 200))
+        .offset(Math.max(options.offset ?? 0, 0));
+      const totals = await tx.select({ value: count() }).from(bookings).where(where);
+      return { rows, total: Number(totals[0]?.value ?? 0) };
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
 }
 
 export async function getSessionForAdmin(bookingNumber: string) {

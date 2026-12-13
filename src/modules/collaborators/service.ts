@@ -104,6 +104,72 @@ function toOperationalAssignedOrder(
   };
 }
 
+/**
+ * postgres.js rejects a statement with more than 65,535 bound parameters. Child
+ * reads bind one parameter per order id, so an unbounded caller with a very
+ * large assignment set could fail before rendering. Five thousand ids per chunk
+ * stays far below the driver limit and leaves ordinary pages at one chunk.
+ */
+const CHILD_READ_CHUNK_SIZE = 5_000;
+
+async function readInChunks<T>(
+  ids: string[],
+  read: (chunk: string[]) => Promise<T[]>,
+): Promise<T[]> {
+  const rows: T[] = [];
+  for (let start = 0; start < ids.length; start += CHILD_READ_CHUNK_SIZE) {
+    rows.push(...(await read(ids.slice(start, start + CHILD_READ_CHUNK_SIZE))));
+  }
+  return rows;
+}
+
+/**
+ * Read an assigned-order page and its filtered total from one read-only
+ * snapshot, so a concurrent reassignment cannot return a row the total excludes.
+ */
+async function readOrderPage(
+  database: typeof db,
+  where: SQL | undefined,
+  options: { limit?: number; offset?: number },
+): Promise<{ rows: OrderRow[]; total: number }> {
+  return database.transaction(
+    async (tx) => {
+      const rows = await tx
+        .select()
+        .from(orders)
+        .where(where)
+        .orderBy(desc(orders.createdAt), desc(orders.id))
+        .limit(options.limit ?? 2147483647)
+        .offset(options.offset ?? 0);
+      const counted = await tx.select({ value: count() }).from(orders).where(where);
+      return { rows, total: Number(counted[0]?.value ?? 0) };
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
+}
+
+/** Same snapshot contract for the collaborator-scoped session list. */
+async function readSessionPage(
+  database: typeof db,
+  where: SQL | undefined,
+  options: { limit?: number; offset?: number },
+): Promise<{ sessions: BookingRow[]; total: number }> {
+  return database.transaction(
+    async (tx) => {
+      const sessions = await tx
+        .select()
+        .from(bookings)
+        .where(where)
+        .orderBy(desc(bookings.scheduledStartAt), desc(bookings.id))
+        .limit(options.limit ?? 2147483647)
+        .offset(options.offset ?? 0);
+      const counted = await tx.select({ value: count() }).from(bookings).where(where);
+      return { sessions, total: Number(counted[0]?.value ?? 0) };
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
+}
+
 export class CollaboratorService {
   async ensureCollaboratorProfile(userId: string, fallbackName?: string) {
     const [existing] = await db
@@ -294,26 +360,40 @@ export class CollaboratorService {
 
     const where = and(...conditions);
 
-    const rows = await database
-      .select()
-      .from(orders)
-      .where(where)
-      .orderBy(desc(orders.createdAt), desc(orders.id))
-      .limit(options.limit ?? 2147483647)
-      .offset(options.offset ?? 0);
+    let rows: OrderRow[];
+    let total: number | undefined;
+    if (options.includeTotal) {
+      // Rows and total must describe the same snapshot: a reassignment between
+      // the two reads would otherwise return a row with a count that excludes it.
+      const snapshot = await readOrderPage(database, where, options);
+      rows = snapshot.rows;
+      total = snapshot.total;
+    } else {
+      rows = await database
+        .select()
+        .from(orders)
+        .where(where)
+        .orderBy(desc(orders.createdAt), desc(orders.id))
+        .limit(options.limit ?? 2147483647)
+        .offset(options.offset ?? 0);
+    }
 
     let items: OrderItemRow[] = [];
     let addresses: OrderAddressRow[] = [];
     const orderIds = rows.map((row) => row.id);
     if (orderIds.length > 0) {
       [items, addresses] = await Promise.all([
-        database.select().from(orderItems).where(inArray(orderItems.orderId, orderIds)),
-        database
-          .select()
-          .from(orderAddresses)
-          .where(
-            and(inArray(orderAddresses.orderId, orderIds), eq(orderAddresses.type, "shipping")),
-          ),
+        readInChunks(orderIds, (chunk) =>
+          database.select().from(orderItems).where(inArray(orderItems.orderId, chunk)),
+        ),
+        readInChunks(orderIds, (chunk) =>
+          database
+            .select()
+            .from(orderAddresses)
+            .where(
+              and(inArray(orderAddresses.orderId, chunk), eq(orderAddresses.type, "shipping")),
+            ),
+        ),
       ]);
     }
 
@@ -327,12 +407,6 @@ export class CollaboratorService {
     for (const address of addresses) {
       if (!shippingByOrder.has(address.orderId)) shippingByOrder.set(address.orderId, address);
     }
-
-    const total = options.includeTotal
-      ? Number(
-          (await database.select({ value: count() }).from(orders).where(where))[0]?.value ?? 0,
-        )
-      : undefined;
 
     return {
       orders: rows.map((row) =>
@@ -442,23 +516,20 @@ export class CollaboratorService {
     });
     const where = and(...conditions);
 
-    const [sessions, totals] = await Promise.all([
-      database
-        .select()
-        .from(bookings)
-        .where(where)
-        .orderBy(desc(bookings.scheduledStartAt), desc(bookings.id))
-        .limit(options.limit ?? 2147483647)
-        .offset(options.offset ?? 0),
-      options.includeTotal
-        ? database.select({ value: count() }).from(bookings).where(where)
-        : Promise.resolve([] as { value: number }[]),
-    ]);
+    if (options.includeTotal) {
+      // One snapshot for the page and the total, for the same reason as orders.
+      return readSessionPage(database, where, options);
+    }
 
-    return {
-      sessions,
-      ...(options.includeTotal ? { total: Number(totals[0]?.value ?? 0) } : {}),
-    };
+    const sessions = await database
+      .select()
+      .from(bookings)
+      .where(where)
+      .orderBy(desc(bookings.scheduledStartAt), desc(bookings.id))
+      .limit(options.limit ?? 2147483647)
+      .offset(options.offset ?? 0);
+
+    return { sessions };
   }
 }
 

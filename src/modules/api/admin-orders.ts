@@ -31,18 +31,22 @@ export async function listOrdersForAdmin(options: AdminOrderListOptions = {}) {
   }
 
   const where = and(...conditions);
-  const [rows, totals] = await Promise.all([
-    db
-      .select()
-      .from(orders)
-      .where(where)
-      .orderBy(desc(orders.createdAt), desc(orders.id))
-      .limit(Math.min(Math.max(options.limit ?? 50, 1), 200))
-      .offset(Math.max(options.offset ?? 0, 0)),
-    db.select({ value: count() }).from(orders).where(where),
-  ]);
-
-  return { rows, total: Number(totals[0]?.value ?? 0) };
+  // Rows and total from one snapshot, so a concurrent status change cannot
+  // return a row the count excludes.
+  return db.transaction(
+    async (tx) => {
+      const rows = await tx
+        .select()
+        .from(orders)
+        .where(where)
+        .orderBy(desc(orders.createdAt), desc(orders.id))
+        .limit(Math.min(Math.max(options.limit ?? 50, 1), 200))
+        .offset(Math.max(options.offset ?? 0, 0));
+      const totals = await tx.select({ value: count() }).from(orders).where(where);
+      return { rows, total: Number(totals[0]?.value ?? 0) };
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
 }
 
 export function getOrderForAdmin(orderNumber: string) {
