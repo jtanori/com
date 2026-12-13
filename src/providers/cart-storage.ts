@@ -6,8 +6,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function isSafeInteger(value: unknown): value is number {
+  return Number.isSafeInteger(value);
+}
+
 function isNonNegativeInteger(value: unknown): value is number {
-  return Number.isSafeInteger(value) && (value as number) >= 0;
+  return isSafeInteger(value) && (value as number) >= 0;
 }
 
 function isStoredCartItem(value: unknown): value is CartItem {
@@ -22,12 +26,16 @@ function isStoredCartItem(value: unknown): value is CartItem {
     !Number.isSafeInteger(value.quantity) ||
     (value.quantity as number) < 1 ||
     typeof value.currency !== "string" ||
-    !VALID_CURRENCIES.has(value.currency)
+    !VALID_CURRENCIES.has(value.currency) ||
+    (value.bookingNumber !== undefined &&
+      (typeof value.bookingNumber !== "string" ||
+        value.bookingNumber.length === 0 ||
+        value.quantity !== 1))
   ) {
     return false;
   }
 
-  if (value.optionsDeltaInCents !== undefined && !isNonNegativeInteger(value.optionsDeltaInCents)) {
+  if (value.optionsDeltaInCents !== undefined && !isSafeInteger(value.optionsDeltaInCents)) {
     return false;
   }
   if (value.optionSummaries !== undefined) {
@@ -38,7 +46,7 @@ function isStoredCartItem(value: unknown): value is CartItem {
           !isRecord(option) ||
           typeof option.name !== "string" ||
           typeof option.label !== "string" ||
-          !isNonNegativeInteger(option.priceDeltaInCents),
+          !isSafeInteger(option.priceDeltaInCents),
       )
     ) {
       return false;

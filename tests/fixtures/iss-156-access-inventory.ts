@@ -214,7 +214,13 @@ export const iss156QueryInventory = [
     file: "src/modules/booking/jobs.ts",
     entrypoint: "processExpiredPendingBookings",
     access: ["S"],
-    tables: ["bookings", "bookings"],
+    tables: ["bookings", "orders"],
+  },
+  {
+    file: "src/modules/booking/jobs.ts",
+    entrypoint: "cancelled",
+    access: ["S"],
+    tables: ["bookings", "bookings", "cart_items", "cart_items", "carts", "orders"],
   },
   {
     file: "src/modules/booking/jobs.ts",
@@ -242,8 +248,8 @@ export const iss156QueryInventory = [
   },
   {
     file: "src/modules/booking/service.ts",
-    entrypoint: "releasePendingBookingReservation",
-    access: ["U"],
+    entrypoint: "compensateProvisionalBookingCartAddFailure",
+    access: ["S"],
     tables: ["bookings", "bookings"],
   },
   {
@@ -255,6 +261,12 @@ export const iss156QueryInventory = [
   {
     file: "src/modules/booking/service.ts",
     entrypoint: "confirmBookingForOrder",
+    access: ["S"],
+    tables: ["bookings", "bookings"],
+  },
+  {
+    file: "src/modules/booking/service.ts",
+    entrypoint: "confirmPendingBookingsForOrder",
     access: ["S"],
     tables: ["bookings", "bookings"],
   },
@@ -286,7 +298,7 @@ export const iss156QueryInventory = [
     file: "src/modules/cart/service.ts",
     entrypoint: "loadCart",
     access: ["U", "G", "S"],
-    tables: ["carts"],
+    tables: ["bookings", "carts"],
   },
   {
     file: "src/modules/cart/service.ts",
@@ -302,9 +314,15 @@ export const iss156QueryInventory = [
   },
   {
     file: "src/modules/cart/service.ts",
+    entrypoint: "CartService.lockProvisionalBookingForCartAdd",
+    access: ["U"],
+    tables: ["bookings"],
+  },
+  {
+    file: "src/modules/cart/service.ts",
     entrypoint: "CartService.addItemInTransaction",
     access: ["U", "G"],
-    tables: ["cart_items", "cart_items", "carts"],
+    tables: ["bookings", "cart_items", "cart_items", "carts"],
   },
   {
     file: "src/modules/cart/service.ts",
@@ -329,15 +347,18 @@ export const iss156QueryInventory = [
     entrypoint: "CartService.mergeGuestCart",
     access: ["U", "G"],
     tables: [
-      "carts",
-      "carts",
-      "carts",
-      "carts",
-      "carts",
-      "carts",
-      "carts",
+      "bookings",
       "cart_items",
       "cart_items",
+      "cart_items",
+      "carts",
+      "carts",
+      "carts",
+      "carts",
+      "carts",
+      "carts",
+      "carts",
+      "orders",
     ],
   },
   {
@@ -434,7 +455,7 @@ export const iss156QueryInventory = [
     file: "src/modules/orders/service.ts",
     entrypoint: "OrderService.checkout",
     access: ["U", "G"],
-    tables: ["orders", "orders", "order_items"],
+    tables: ["bookings", "bookings", "orders", "orders", "orders", "order_items"],
   },
   {
     file: "src/modules/orders/service.ts",

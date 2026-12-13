@@ -1,13 +1,8 @@
 import { createHash } from "node:crypto";
-import {
-  PaymentProviderError,
-  type PaymentProviderName,
-} from "./types";
+import { PaymentProviderError, providerSupportsCurrency, type PaymentProviderName } from "./types";
 
 export type CheckoutPaymentErrorCode =
-  | "payment_not_configured"
-  | "payment_failed"
-  | "payment_pending";
+  "payment_not_configured" | "payment_failed" | "payment_pending";
 
 const CHECKOUT_MESSAGE_KEYS: Record<CheckoutPaymentErrorCode, string> = {
   payment_not_configured: "Checkout.paymentNotConfigured",
@@ -25,11 +20,7 @@ export class CheckoutPaymentError extends Error {
   readonly provider: PaymentProviderName | undefined;
   readonly retryable: boolean;
 
-  constructor(
-    code: CheckoutPaymentErrorCode,
-    provider?: PaymentProviderName,
-    cause?: unknown
-  ) {
+  constructor(code: CheckoutPaymentErrorCode, provider?: PaymentProviderName, cause?: unknown) {
     const messageKey = CHECKOUT_MESSAGE_KEYS[code];
     super(messageKey, cause !== undefined ? { cause } : undefined);
     this.name = "CheckoutPaymentError";
@@ -38,6 +29,25 @@ export class CheckoutPaymentError extends Error {
     this.provider = provider;
     this.retryable = code === "payment_pending";
   }
+}
+
+const PROVIDER_PRIORITY: readonly PaymentProviderName[] = ["stripe", "conekta"];
+
+/** Choose a configured provider that can process the order denomination. */
+export function selectConfiguredProvider(
+  preferred: PaymentProviderName | undefined,
+  currency: string,
+  configuredProviders: readonly PaymentProviderName[],
+): PaymentProviderName | null {
+  const configured = new Set(configuredProviders);
+  const candidates = preferred
+    ? [preferred, ...PROVIDER_PRIORITY.filter((provider) => provider !== preferred)]
+    : PROVIDER_PRIORITY;
+  return (
+    candidates.find(
+      (provider) => configured.has(provider) && providerSupportsCurrency(provider, currency),
+    ) ?? null
+  );
 }
 
 /**
@@ -50,7 +60,7 @@ export class CheckoutPaymentError extends Error {
  */
 export function stableCheckoutIdempotencyKey(
   cartId: string,
-  items: Array<{ id: string; quantity: number }>
+  items: Array<{ id: string; quantity: number }>,
 ): string {
   const state = items
     .map((item) => `${item.id}:${item.quantity}`)
@@ -77,10 +87,7 @@ export function nextOrderAttemptKey(baseKey: string, cancelledOrderId: string): 
   return `${baseKey}_r_${cancelledOrderId}`;
 }
 
-export type CheckoutReplayAction =
-  | "settled"
-  | "create_session"
-  | "retry_new_order";
+export type CheckoutReplayAction = "settled" | "create_session" | "retry_new_order";
 
 /**
  * A cancelled order is a failed checkout attempt, not a settled one. It must not
@@ -99,19 +106,15 @@ export type PaymentFailureDisposition = "cancel_and_release" | "keep_pending";
  * a webhook or idempotent retry can settle them. Only definitive client errors
  * cancel the order and release stock.
  */
-export function paymentFailureDisposition(
-  error: PaymentProviderError
-): PaymentFailureDisposition {
+export function paymentFailureDisposition(error: PaymentProviderError): PaymentFailureDisposition {
   return error.retryable ? "keep_pending" : "cancel_and_release";
 }
 
-export function checkoutErrorForPaymentFailure(
-  error: PaymentProviderError
-): CheckoutPaymentError {
+export function checkoutErrorForPaymentFailure(error: PaymentProviderError): CheckoutPaymentError {
   return new CheckoutPaymentError(
     error.retryable ? "payment_pending" : "payment_failed",
     error.provider,
-    error
+    error,
   );
 }
 
@@ -131,7 +134,7 @@ export const CHECKOUT_FAILURE_TRANSLATION_KEYS: Record<CheckoutPaymentErrorCode,
 export interface CheckoutNavigationResult {
   orderNumber: string;
   redirectUrl: string | null;
-  paymentStatus: string;
+  paymentStatus: "session_created" | "already_settled";
 }
 
 export type CheckoutNavigationPlan =
@@ -158,13 +161,13 @@ export type CheckoutNavigationPlan =
  *   the order exists but the buyer could not be sent for payment, so it routes
  *   to order confirmation *without* `placed=1` — never a claimed payment
  *   hand-off.
- * - `not_configured` → the deterministic flow: order confirmation with
- *   `placed=1` plus the `payment_not_configured` notice for the order page.
- * - Anything else (`already_settled`) → plain placed confirmation.
+ * - `already_settled` → plain placed confirmation.
+ * - `payment_not_configured` is a thrown CheckoutPaymentError and therefore
+ *   returns the buyer to checkout without creating an order or clearing the cart.
  * - Non-payment errors are rethrown unchanged for the framework error boundary.
  */
 export function planCheckoutNavigation(
-  outcome: { result: CheckoutNavigationResult } | { error: unknown }
+  outcome: { result: CheckoutNavigationResult } | { error: unknown },
 ): CheckoutNavigationPlan {
   if ("error" in outcome) {
     if (outcome.error instanceof CheckoutPaymentError) {
@@ -183,14 +186,6 @@ export function planCheckoutNavigation(
       orderNumber: result.orderNumber,
       placed: false,
       notice: null,
-    };
-  }
-  if (result.paymentStatus === "not_configured") {
-    return {
-      kind: "order_confirmation",
-      orderNumber: result.orderNumber,
-      placed: true,
-      notice: "payment_not_configured",
     };
   }
   return {

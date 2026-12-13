@@ -2,8 +2,8 @@ import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { LegalConsent } from "@/components/consent/legal-consent";
-import { formatMoney } from "@/modules/pricing/calculator";
-import type { CurrencyCode } from "@/modules/pricing/types";
+import { formatMoney } from "@/lib/money";
+import type { StoreCurrency } from "@/modules/store-currency/types";
 
 type CheckoutAction = (formData: FormData) => void | Promise<void>;
 
@@ -31,7 +31,7 @@ export interface CheckoutFormProps {
   labels: CheckoutFormLabels;
   demoNotice?: string;
   subtotalInCents: number;
-  currency: CurrencyCode;
+  currency: StoreCurrency;
   checkoutBlocked: boolean;
 }
 
@@ -134,7 +134,7 @@ export function CheckoutForm({
         <div>
           <div className="text-sm text-fg-muted">{labels.orderSubtotal}</div>
           <div className="text-2xl font-extrabold text-fg-default">
-            {formatMoney(subtotalInCents, currency)}
+            {formatMoney(subtotalInCents, currency, locale)}
           </div>
         </div>
         <Button type="submit" variant="primary" size="lg" disabled={checkoutBlocked}>

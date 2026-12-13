@@ -5,6 +5,8 @@ export type CartErrorMessageKey =
   | "currencyMismatch"
   | "insufficientStock"
   | "itemUnavailable"
+  | "bookingUnavailable"
+  | "cartMutationFailed"
   | "addToCartFailed";
 
 /** Eligibility belongs to the existing cart, not to the most recent add attempt. */
@@ -37,6 +39,10 @@ export function cartErrorMessageKey(
       return "insufficientStock";
     case "not_found":
       return "itemUnavailable";
+    case "booking_conflict":
+      return "bookingUnavailable";
+    case "cart_mutation_failed":
+      return "cartMutationFailed";
     default:
       return "addToCartFailed";
   }

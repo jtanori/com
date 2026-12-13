@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import {
   ParsedWebhookEvent,
   PaymentOrderInput,
+  PaymentOrderItem,
   PaymentProviderAdapter,
   PaymentProviderError,
   WebhookValidationError,
@@ -21,6 +22,52 @@ function isSecureProviderUrl(value: string): boolean {
   } catch {
     return false;
   }
+}
+
+const STRIPE_MAX_LINE_ITEMS = 100;
+
+/** Keep shipping and tax explicit while compacting oversized product carts. */
+function stripeLineItems(order: PaymentOrderInput): PaymentOrderItem[] {
+  const items =
+    order.items && order.items.length > 0
+      ? order.items
+      : [
+          {
+            title: `Order ${order.orderNumber}`,
+            unitPriceInCents: order.totalInCents,
+            quantity: 1,
+          },
+        ];
+  if (items.length <= STRIPE_MAX_LINE_ITEMS) return items;
+
+  const nonProductItems = items.filter((item) => item.kind === "shipping" || item.kind === "tax");
+  const productItems = items.filter((item) => item.kind !== "shipping" && item.kind !== "tax");
+  const productTotalInCents = productItems.reduce(
+    (total, item) => total + item.unitPriceInCents * item.quantity,
+    0,
+  );
+  const compacted: PaymentOrderItem[] = [
+    ...(productItems.length > 0
+      ? [
+          {
+            title: `Products (${productItems.length} lines)`,
+            unitPriceInCents: productTotalInCents,
+            quantity: 1,
+            kind: "product" as const,
+          },
+        ]
+      : []),
+    ...nonProductItems,
+  ];
+
+  if (compacted.length > STRIPE_MAX_LINE_ITEMS) {
+    throw new PaymentProviderError({
+      provider: "stripe",
+      code: "invalid_order_amount",
+      message: "Stripe Checkout cannot represent this order within its line-item limit",
+    });
+  }
+  return compacted;
 }
 
 interface StripeCheckoutSessionResponse {
@@ -138,6 +185,8 @@ export class StripeAdapter implements PaymentProviderAdapter {
           amount?: number;
           amount_received?: number;
           amount_total?: number;
+          amount_refunded?: number;
+          refunded?: boolean;
           currency?: string;
           payment_status?: string;
           metadata?: Record<string, string>;
@@ -190,7 +239,15 @@ export class StripeAdapter implements PaymentProviderAdapter {
     ) {
       status = "failed";
     } else if (event.type === "charge.refunded") {
-      status = "refunded";
+      // Stripe emits charge.refunded for partial as well as full refunds.
+      // Preserve the settled status after a partial refund; only an explicit
+      // full-refund signal may make this payment terminally refunded.
+      const fullRefund =
+        obj.refunded === true ||
+        (Number.isSafeInteger(obj.amount) &&
+          Number.isSafeInteger(obj.amount_refunded) &&
+          (obj.amount_refunded as number) >= (obj.amount as number));
+      status = fullRefund ? "refunded" : "succeeded";
     }
 
     return {
@@ -251,16 +308,7 @@ export class StripeAdapter implements PaymentProviderAdapter {
     form.set("payment_intent_data[metadata][orderNumber]", order.orderNumber);
     if (order.customerEmail) form.set("customer_email", order.customerEmail);
 
-    const items =
-      order.items && order.items.length > 0
-        ? order.items
-        : [
-            {
-              title: `Order ${order.orderNumber}`,
-              unitPriceInCents: order.totalInCents,
-              quantity: 1,
-            },
-          ];
+    const items = stripeLineItems(order);
 
     items.forEach((item, index) => {
       form.set(`line_items[${index}][price_data][currency]`, order.currency.trim().toLowerCase());

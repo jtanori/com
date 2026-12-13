@@ -97,12 +97,19 @@ bodies, and confirmed alias identifiers.
 
 ### Unconfigured environments (AC-3)
 
-When the selected provider has no API key, checkout creates a `pending_payment` order bound to that
-provider, reserves stock, makes **no provider request**, and leaves the cart intact. It returns
-`{ redirectUrl: null, paymentStatus: "not_configured", provider }`; after configuration the same cart
-reuses the order and provider idempotency key. No test-provider fallback exists. A production
-deployment is expected to configure `STRIPE_SECRET_KEY` or `CONEKTA_PRIVATE_KEY`; the deterministic
-response exists for local development and CI E2E, without discarding the buyer's cart.
+When neither provider has credentials configured, checkout throws
+`CheckoutPaymentError("payment_not_configured", provider)` before creating a new order or reserving
+stock. The headless API maps this to HTTP `402 payment_not_configured`; the storefront keeps the cart
+and renders the translated checkout error. No provider request is made and no test-provider fallback
+exists. Once an eligible provider is configured, the buyer can retry the same cart as a new attempt.
+If credentials exist but no configured provider supports the store currency, checkout returns
+`provider_currency_unsupported` (HTTP `422`) instead. A requested provider is only a preference for
+new attempts; a compatible configured provider may be selected instead.
+
+A replayable pending order is different: it remains bound to its original provider. If that provider
+is no longer configured, checkout returns the same `payment_not_configured` error without switching
+providers or releasing the existing order's reservation. Restoring its configuration allows an
+idempotent retry with the original provider key.
 
 ### Configured provider failures
 
@@ -151,23 +158,23 @@ Known limitation: amounts are passed through as minor units and assume 2-decimal
 ## Headless checkout (ADR-031)
 
 `POST /api/v1/checkout` delegates to `src/modules/checkout/service.ts`, which carries the same
-ISS-105 orchestration as the storefront action (order attempt/retry keys, deterministic
-`not_configured` flow, definitive-failure compensation, ambiguous-pending retention, cart cleared
-only after a provider session is persisted). The API returns only `orderNumber`, `redirectUrl`, `paymentStatus`,
-`provider`, and a money-safe order summary; `payments.payload` (client secrets/redirect internals)
-is never serialized. The storefront `checkoutAction` delegates to the same service, so the
-orchestration exists in one place (ADR-031).
+ISS-105 orchestration as the storefront action (order attempt/retry keys, provider-configuration
+preflight, definitive-failure compensation, ambiguous-pending retention, cart cleared only after a
+provider session is persisted). If no eligible provider is configured, it returns `402
+payment_not_configured` without creating an order or reserving inventory. Successful API responses
+use `paymentStatus=session_created` or `already_settled`, and include only `orderNumber`,
+`redirectUrl`, `paymentStatus`, `provider`, and a money-safe order summary; `payments.payload`
+(client secrets/redirect internals) is never serialized. The storefront `checkoutAction` delegates
+to the same service, so the orchestration exists in one place (ADR-031).
 
 ## ISS-105 status
 
 Server half (PR #23): order → provider session → `payments.payload` → redirect/cancel URL.
-Client half: every `checkoutAction` outcome and thrown `CheckoutPaymentError` resolves through
-`planCheckoutNavigation` (`src/modules/payments/checkout.ts`) — a created provider session
-redirects the buyer to the provider `redirectUrl`; `payment_failed` / `payment_pending` re-render
-`/checkout` with the translated `Checkout.payment*` banner; the unconfigured deterministic flow
-lands on the order confirmation with `?placed=1&payment=payment_not_configured` and renders the
-`Checkout.paymentNotConfigured` notice. A `session_created` result without a `redirectUrl` is never
-presented as a placed order.
+Client half: a created provider session redirects the buyer to the provider `redirectUrl`;
+`payment_not_configured`, `payment_failed`, and `payment_pending` re-render `/checkout` with the
+translated `Checkout.payment*` banner and leave the cart available. An already-settled order routes
+to its confirmation. A `session_created` result without a `redirectUrl` is never presented as a
+placed order.
 
 ## Tests
 

@@ -471,6 +471,74 @@ describe("Integration: checkout session persistence then webhook update", () => 
     expect(rejectedEvents).toHaveLength(0);
   });
 
+  it("keeps a partial refund settled so a later success event can settle the order", async () => {
+    const order = await createStripePendingOrder("partial-refund");
+    const sessionId = `cs_partial_${Date.now()}`;
+    const paymentIntentId = `pi_partial_${Date.now()}`;
+    const chargeId = `ch_partial_${Date.now()}`;
+    await paymentService.persistPaymentSession({
+      orderId: order.id,
+      provider: "stripe",
+      session: {
+        status: "created",
+        provider: "stripe",
+        externalId: sessionId,
+        clientSecret: null,
+        redirectUrl: `https://checkout.stripe.test/${sessionId}`,
+        amountInCents: order.totalInCents,
+        currency: order.currency,
+        providerStatus: "open",
+        raw: { id: sessionId, payment_intent: paymentIntentId, status: "open" },
+      },
+    });
+
+    const partialRefund = signedStripeEvent({
+      id: `evt_partial_refund_${Date.now()}`,
+      type: "charge.refunded",
+      data: {
+        object: {
+          id: chargeId,
+          payment_intent: paymentIntentId,
+          amount: order.totalInCents,
+          amount_refunded: Math.max(1, Math.floor(order.totalInCents / 2)),
+          refunded: false,
+          currency: order.currency.toLowerCase(),
+          metadata: { orderId: order.id },
+        },
+      },
+    });
+    await paymentService.processWebhook({
+      provider: "stripe",
+      ...partialRefund,
+      secret: webhookSecret,
+    });
+
+    const success = signedStripeEvent({
+      id: `evt_success_after_partial_refund_${Date.now()}`,
+      type: "payment_intent.succeeded",
+      data: {
+        object: {
+          id: paymentIntentId,
+          amount: order.totalInCents,
+          amount_received: order.totalInCents,
+          currency: order.currency.toLowerCase(),
+          metadata: { orderId: order.id },
+        },
+      },
+    });
+    await paymentService.processWebhook({
+      provider: "stripe",
+      ...success,
+      secret: webhookSecret,
+    });
+
+    const rows = await db.select().from(payments).where(eq(payments.orderId, order.id));
+    const [updatedOrder] = await db.select().from(orders).where(eq(orders.id, order.id));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.status).toBe("succeeded");
+    expect(updatedOrder?.status).toBe("paid");
+  });
+
   it("does not let delayed failure or pending events downgrade success or refund", async () => {
     const order = await createStripePendingOrder("delayed-events");
     const sessionId = `cs_delayed_${Date.now()}`;
@@ -543,6 +611,8 @@ describe("Integration: checkout session persistence then webhook update", () => 
         object: eventObject({
           id: chargeId,
           payment_intent: paymentIntentId,
+          amount_refunded: order.totalInCents,
+          refunded: true,
         }),
       },
     });

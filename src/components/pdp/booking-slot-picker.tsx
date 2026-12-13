@@ -1,11 +1,8 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import {
-  getAvailableBookingSlotsAction,
-  releasePendingBookingReservationAction,
-  reserveBookingSlotAction,
-} from "@/app/actions/booking";
+import { useLocale, useTranslations } from "next-intl";
+import { getAvailableBookingSlotsAction, reserveBookingSlotAction } from "@/app/actions/booking";
 import { useCart } from "@/providers/cart-provider";
 
 interface BookingSlotPickerProps {
@@ -31,6 +28,8 @@ export function BookingSlotPicker({
   const [loading, setLoading] = useState(false);
   const [reserving, setReserving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const t = useTranslations("BookingPicker");
+  const locale = useLocale();
 
   const { addItem, openCartDrawer, currency: storeCurrency } = useCart();
 
@@ -50,7 +49,7 @@ export function BookingSlotPicker({
         if (res.success) {
           setSlots(res.slots);
         } else {
-          setError(res.error || "Failed to load slots");
+          setError(t("loadFailed"));
         }
         setLoading(false);
       }
@@ -59,7 +58,7 @@ export function BookingSlotPicker({
     return () => {
       mounted = false;
     };
-  }, [variantId]);
+  }, [variantId, t]);
 
   const handleSelectSlot = (slot: { start: string; end: string }) => {
     setSelectedSlot(slot);
@@ -72,12 +71,12 @@ export function BookingSlotPicker({
     setError(null);
 
     if (!storeCurrency || currency !== storeCurrency) {
-      setError("This booking currency no longer matches the store. Refresh and try again.");
+      setError(t("currencyMismatch"));
       setReserving(false);
       return;
     }
 
-    let reservedBookingNumber: string | null = null;
+    let bookingNumber: string | null = null;
     try {
       const fd = new FormData();
       fd.append("variantId", variantId);
@@ -86,11 +85,10 @@ export function BookingSlotPicker({
 
       const reservation = await reserveBookingSlotAction(fd);
       if (!reservation.success || !reservation.bookingNumber) {
-        setError(reservation.error || "Could not reserve slot.");
+        setError(t("reservationFailed"));
         return;
       }
-      const bookingNumber = reservation.bookingNumber;
-      reservedBookingNumber = bookingNumber;
+      bookingNumber = reservation.bookingNumber;
 
       const added = await addItem({
         variantId,
@@ -100,33 +98,18 @@ export function BookingSlotPicker({
         unitPriceInCents: priceInCents,
         quantity: 1,
         currency,
+        bookingNumber,
       });
       if (!added) {
-        const released = await releasePendingBookingReservationAction(bookingNumber);
-        reservedBookingNumber = null;
-        setError(
-          released.success
-            ? "The booking could not be added to your cart; its reservation was released."
-            : "The booking could not be added to your cart, and its temporary reservation could not be released.",
-        );
+        setError(t("cartAddFailed"));
         return;
       }
 
-      reservedBookingNumber = null;
       openCartDrawer();
     } catch {
-      if (reservedBookingNumber) {
-        const released = await releasePendingBookingReservationAction(reservedBookingNumber).catch(
-          () => ({ success: false as const }),
-        );
-        setError(
-          released.success
-            ? "The booking could not be added to your cart; its reservation was released."
-            : "The booking could not be added to your cart, and its temporary reservation could not be released.",
-        );
-      } else {
-        setError("Could not reserve or add the booking. Please try again.");
-      }
+      // The cart action may have committed before its response was lost. Keep
+      // the slot hold for reconciliation; never release it on an ambiguous result.
+      setError(bookingNumber ? t("cartAddOutcomeUnknown") : t("reservationFailed"));
     } finally {
       setReserving(false);
     }
@@ -134,26 +117,26 @@ export function BookingSlotPicker({
 
   return (
     <div className="rounded-card border border-border-default/60 bg-surface-card p-5 mt-6">
-      <h3 className="text-base font-semibold text-fg-default">Select Session Time</h3>
-      <p className="text-xs text-fg-muted mt-1">Times displayed in UTC</p>
+      <h3 className="text-base font-semibold text-fg-default">{t("selectSessionTime")}</h3>
+      <p className="text-xs text-fg-muted mt-1">{t("timesDisplayedUtc")}</p>
 
-      {loading && <p className="text-sm text-fg-muted py-6">Loading available slots...</p>}
+      {loading && <p className="text-sm text-fg-muted py-6">{t("loading")}</p>}
       {error && <p className="text-sm text-status-error py-2">{error}</p>}
 
       {!loading && slots.length === 0 && (
-        <p className="text-sm text-fg-muted py-4">No available sessions in the next 14 days.</p>
+        <p className="text-sm text-fg-muted py-4">{t("noAvailableSessions")}</p>
       )}
 
       {!loading && slots.length > 0 && (
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-4 max-h-56 overflow-y-auto p-1">
           {slots.map((s) => {
             const date = new Date(s.start);
-            const timeStr = date.toLocaleTimeString([], {
+            const timeStr = date.toLocaleTimeString(locale, {
               hour: "2-digit",
               minute: "2-digit",
               timeZone: "UTC",
             });
-            const dateStr = date.toLocaleDateString([], {
+            const dateStr = date.toLocaleDateString(locale, {
               month: "short",
               day: "numeric",
               timeZone: "UTC",
@@ -185,7 +168,7 @@ export function BookingSlotPicker({
         onClick={handleBookNow}
         className="mt-5 w-full rounded-pill bg-brand-primary text-fg-on-brand py-3 text-sm font-medium hover:bg-brand-primary-hover disabled:opacity-50 transition-colors"
       >
-        {reserving ? "Holding Slot..." : "Reserve & Add to Cart"}
+        {reserving ? t("holdingSlot") : t("reserveAndAddToCart")}
       </button>
     </div>
   );

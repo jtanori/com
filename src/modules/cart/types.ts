@@ -18,6 +18,10 @@ export type ParsedAddToCartInput = z.output<typeof AddToCartSchema>;
 export interface CartItemDetail {
   id: string;
   variantId: string;
+  /** The matching reservation, when this is a payable booking line. */
+  bookingId?: string;
+  bookingNumber?: string;
+  productType: string;
   quantity: number;
   productTitle: string;
   variantName: string;

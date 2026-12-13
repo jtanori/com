@@ -42,6 +42,26 @@ describe("Integration: Cart Management and Merging", () => {
     expect(updated?.subtotalInCents).toBe(11800);
   });
 
+  it("resolves persisted cart lines when a legacy drawer ID is stale", async () => {
+    const guestSessionId = `guest_drawer_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const added = await cartService.addItemForGuestSession(guestSessionId, {
+      variantId,
+      quantity: 1,
+    });
+    const persistedLineId = added.cart.items[0]?.id;
+    expect(persistedLineId).toBe(added.cartItemId);
+
+    const staleDrawerId = `${variantId}::[]`;
+    const fallback = { variantId, selectedOptions: {} };
+    const updated = await cartService.updateItemQuantity(added.cartId, staleDrawerId, 2, fallback);
+    expect(updated?.items[0]?.id).toBe(persistedLineId);
+    expect(updated?.items[0]?.quantity).toBe(2);
+
+    const removed = await cartService.removeItem(added.cartId, staleDrawerId, fallback);
+    expect(removed?.items).toHaveLength(0);
+    await expect(cartService.removeItem(added.cartId, staleDrawerId, fallback)).resolves.toBeNull();
+  });
+
   it("merges guest cart into authenticated user cart upon login", async () => {
     const guestSessionId = `guest_merge_${Date.now()}`;
     const guestCartId = await cartService.getOrCreateGuestCart(guestSessionId);

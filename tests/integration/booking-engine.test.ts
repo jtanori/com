@@ -14,14 +14,22 @@ import {
   productVariants,
   bookingConfigs,
   bookings,
+  carts,
+  inventoryLevels,
+  orders,
 } from "../../src/infrastructure/db/schema";
 import {
+  compensateProvisionalBookingCartAddFailure,
   generateBookingNumber,
   getAvailableSlotsForVariant,
-  releasePendingBookingReservation,
   reserveSlotForCheckout,
 } from "../../src/modules/booking/service";
 import { requireStoreCurrency } from "../../src/modules/store-currency/service";
+import { cartService } from "../../src/modules/cart/service";
+import { orderService } from "../../src/modules/orders/service";
+import { processExpiredPendingBookings } from "../../src/modules/booking/jobs";
+import { paymentService } from "../../src/modules/payments/service";
+import { StripeAdapter } from "../../src/modules/payments/stripe";
 import type { StoreCurrency } from "../../src/modules/store-currency/types";
 
 describe("Booking Engine Integration", () => {
@@ -31,6 +39,8 @@ describe("Booking Engine Integration", () => {
   let customerId: string;
   let collaboratorId: string;
   let inactiveCollaboratorId: string | undefined;
+  const cartIds = new Set<string>();
+  const orderIds = new Set<string>();
 
   beforeAll(async () => {
     storeCurrency = await requireStoreCurrency();
@@ -93,14 +103,25 @@ describe("Booking Engine Integration", () => {
       bufferMinutes: 0,
       assigneeMode: "any",
     });
+    await db.insert(inventoryLevels).values({
+      variantId,
+      totalStock: 10,
+      reservedStock: 0,
+      availableStock: 10,
+    });
   });
 
   afterAll(async () => {
+    for (const orderId of orderIds) {
+      await orderService.cancelPendingOrderAndReleaseStock(orderId);
+    }
+    if (cartIds.size > 0) await db.delete(carts).where(inArray(carts.id, [...cartIds]));
     if (variantId) {
       await db.delete(bookings).where(eq(bookings.variantId, variantId));
       await db.delete(bookingConfigs).where(eq(bookingConfigs.variantId, variantId));
       await db.delete(productVariants).where(eq(productVariants.id, variantId));
     }
+    if (orderIds.size > 0) await db.delete(orders).where(inArray(orders.id, [...orderIds]));
     if (productId) await db.delete(products).where(eq(products.id, productId));
     const collaboratorIds = [collaboratorId, inactiveCollaboratorId].filter((id): id is string =>
       Boolean(id),
@@ -186,6 +207,34 @@ describe("Booking Engine Integration", () => {
     expect(explicitReservation.collaboratorId).toBe(selectedCollaboratorId);
   });
 
+  it("revalidates slot availability on the reservation's single database connection", async () => {
+    const singleConnection = postgres(runtimeDatabaseUrl(), { max: 1, prepare: false });
+    const singleConnectionDb = drizzle(singleConnection, { schema });
+    try {
+      const start = new Date();
+      const slots = await getAvailableSlotsForVariant({
+        variantId,
+        startDate: start,
+        endDate: new Date(start.getTime() + 7 * 24 * 60 * 60 * 1000),
+        collaboratorId,
+        connection: singleConnectionDb,
+      });
+      const slot = slots[0];
+      expect(slot).toBeDefined();
+      const reserved = await reserveSlotForCheckout({
+        variantId,
+        customerId,
+        scheduledStartAt: slot!.start,
+        scheduledEndAt: slot!.end,
+        collaboratorId,
+        connection: singleConnectionDb,
+      });
+      expect(reserved.status).toBe("pending");
+    } finally {
+      await singleConnection.end();
+    }
+  });
+
   it("rejects an incompatible booking currency before creating a reservation", async () => {
     const legacyCurrency: StoreCurrency = storeCurrency === "USD" ? "MXN" : "USD";
     const before = await db
@@ -222,7 +271,7 @@ describe("Booking Engine Integration", () => {
     }
   });
 
-  it("releases a provisional hold when its cart line cannot be saved", async () => {
+  it("compensates only an owned, unlinked provisional booking hold", async () => {
     const start = new Date();
     const slots = await getAvailableSlotsForVariant({
       variantId,
@@ -239,15 +288,18 @@ describe("Booking Engine Integration", () => {
       scheduledEndAt: slot!.end,
     });
 
-    const released = await releasePendingBookingReservation({
+    const released = await compensateProvisionalBookingCartAddFailure({
       bookingNumber: reservation.bookingNumber,
       userId: customerId,
+      variantId,
     });
     expect(released.status).toBe("cancelled");
+    expect(released.cancelReason).toBe("cart_add_failed");
     await expect(
-      releasePendingBookingReservation({
+      compensateProvisionalBookingCartAddFailure({
         bookingNumber: reservation.bookingNumber,
         userId: `${customerId}-other`,
+        variantId,
       }),
     ).rejects.toMatchObject({ code: "not_found" });
   });
@@ -374,6 +426,210 @@ describe("Booking Engine Integration", () => {
       .returning();
 
     expect([pending, confirmed, cancelled].every(Boolean)).toBe(true);
+  });
+
+  it("keeps booking cart lines linked to live holds and removes them after the order expires", async () => {
+    const start = new Date();
+    const slots = await getAvailableSlotsForVariant({
+      variantId,
+      startDate: start,
+      endDate: new Date(start.getTime() + 7 * 24 * 60 * 60 * 1000),
+      collaboratorId,
+    });
+    const slot = slots[0];
+    expect(slot).toBeDefined();
+    const hold = await reserveSlotForCheckout({
+      variantId,
+      customerId,
+      scheduledStartAt: slot!.start,
+      scheduledEndAt: slot!.end,
+      collaboratorId,
+    });
+
+    const guestSession = `booking-cart-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const guestCartId = await cartService.getOrCreateGuestCart(guestSession);
+    cartIds.add(guestCartId);
+    const added = await cartService.addItem(
+      guestCartId,
+      { variantId, quantity: 1 },
+      { bookingNumber: hold.bookingNumber, userId: customerId },
+    );
+    expect(added.items).toHaveLength(1);
+    expect(added.items[0]).toMatchObject({ bookingId: hold.id, bookingNumber: hold.bookingNumber });
+    await expect(
+      compensateProvisionalBookingCartAddFailure({
+        bookingNumber: hold.bookingNumber,
+        userId: customerId,
+        variantId,
+      }),
+    ).rejects.toMatchObject({ code: "booking_conflict" });
+
+    const userCartId = await cartService.getOrCreateUserCart(customerId);
+    cartIds.add(userCartId);
+    const mergedCartId = await cartService.mergeGuestCart(guestSession, customerId);
+    expect(mergedCartId).toBe(userCartId);
+    const mergedCart = await cartService.getCart(userCartId);
+    expect(mergedCart?.items).toHaveLength(1);
+    expect(mergedCart?.items[0]).toMatchObject({
+      bookingId: hold.id,
+      bookingNumber: hold.bookingNumber,
+    });
+
+    const address = {
+      fullName: "Booking Checkout Test",
+      line1: "123 Coastal Road",
+      city: "Puerto Peñasco",
+      state: "Sonora",
+      postalCode: "83550",
+      country: "MX",
+    };
+    const order = await orderService.checkout({
+      cartId: userCartId,
+      userId: customerId,
+      idempotencyKey: `booking-checkout-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      shippingAddress: address,
+      billingAddress: address,
+      clearCart: false,
+    });
+    orderIds.add(order.id);
+
+    const [linked] = await db.select().from(bookings).where(eq(bookings.id, hold.id));
+    expect(linked).toMatchObject({ orderId: order.id, status: "pending" });
+    expect(linked?.orderItemId).toBeTruthy();
+    expect(linked?.cartItemId).toBe(mergedCart?.items[0]?.id);
+
+    await db
+      .update(bookings)
+      .set({ createdAt: new Date(Date.now() - 16 * 60 * 1000) })
+      .where(eq(bookings.id, hold.id));
+    await processExpiredPendingBookings();
+    const [stillHeld] = await db.select().from(bookings).where(eq(bookings.id, hold.id));
+    expect(stillHeld?.status).toBe("pending");
+    expect((await cartService.getCart(userCartId))?.items).toHaveLength(1);
+
+    await expect(orderService.cancelPendingOrderAndReleaseStock(order.id)).resolves.toBe(true);
+    await processExpiredPendingBookings();
+    const [expired] = await db.select().from(bookings).where(eq(bookings.id, hold.id));
+    expect(expired?.status).toBe("cancelled");
+    expect((await cartService.getCart(userCartId))?.items).toHaveLength(0);
+  });
+
+  it("rolls back a guest-cart merge when a linked booking hold has expired", async () => {
+    const start = new Date();
+    const slots = await getAvailableSlotsForVariant({
+      variantId,
+      startDate: start,
+      endDate: new Date(start.getTime() + 7 * 24 * 60 * 60 * 1000),
+      collaboratorId,
+    });
+    const slot = slots[0];
+    expect(slot).toBeDefined();
+    const hold = await reserveSlotForCheckout({
+      variantId,
+      customerId,
+      scheduledStartAt: slot!.start,
+      scheduledEndAt: slot!.end,
+      collaboratorId,
+    });
+    const guestSession = `booking-expired-merge-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const guestCartId = await cartService.getOrCreateGuestCart(guestSession);
+    cartIds.add(guestCartId);
+    await cartService.addItem(
+      guestCartId,
+      { variantId, quantity: 1 },
+      { bookingNumber: hold.bookingNumber, userId: customerId },
+    );
+    await db
+      .update(bookings)
+      .set({ createdAt: new Date(Date.now() - 16 * 60 * 1000) })
+      .where(eq(bookings.id, hold.id));
+    const userCartId = await cartService.getOrCreateUserCart(customerId);
+    const userCartBefore = await cartService.getCart(userCartId);
+
+    await expect(cartService.mergeGuestCart(guestSession, customerId)).rejects.toMatchObject({
+      code: "booking_conflict",
+    });
+    expect((await cartService.getCart(guestCartId))?.items).toHaveLength(1);
+    const userCartAfter = await cartService.getCart(userCartId);
+    expect(userCartAfter?.items.map((item) => item.id)).toEqual(
+      userCartBefore?.items.map((item) => item.id),
+    );
+  });
+
+  it("confirms the linked booking atomically when the payment webhook settles its order", async () => {
+    const start = new Date();
+    const slots = await getAvailableSlotsForVariant({
+      variantId,
+      startDate: start,
+      endDate: new Date(start.getTime() + 7 * 24 * 60 * 60 * 1000),
+      collaboratorId,
+    });
+    const slot = slots[0];
+    expect(slot).toBeDefined();
+    const hold = await reserveSlotForCheckout({
+      variantId,
+      customerId,
+      scheduledStartAt: slot!.start,
+      scheduledEndAt: slot!.end,
+      collaboratorId,
+    });
+    const guestSession = `booking-paid-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const cartId = await cartService.getOrCreateGuestCart(guestSession);
+    cartIds.add(cartId);
+    await cartService.addItem(
+      cartId,
+      { variantId, quantity: 1 },
+      { bookingNumber: hold.bookingNumber, userId: customerId },
+    );
+
+    const address = {
+      fullName: "Booking Payment Test",
+      line1: "123 Coastal Road",
+      city: "Puerto Peñasco",
+      state: "Sonora",
+      postalCode: "83550",
+      country: "MX",
+    };
+    const order = await orderService.checkout({
+      cartId,
+      userId: customerId,
+      paymentProvider: "stripe",
+      idempotencyKey: `booking-paid-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      shippingAddress: address,
+      billingAddress: address,
+    });
+    orderIds.add(order.id);
+
+    const webhookSecret = "booking_payment_webhook_secret_123";
+    const rawBody = JSON.stringify({
+      id: `evt_booking_paid_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      type: "payment_intent.succeeded",
+      data: {
+        object: {
+          id: `pi_booking_paid_${Date.now()}`,
+          amount: order.totalInCents,
+          amount_received: order.totalInCents,
+          currency: order.currency.toLowerCase(),
+          metadata: { orderId: order.id },
+        },
+      },
+    });
+    await paymentService.processWebhook({
+      provider: "stripe",
+      rawBody,
+      signatureHeader: StripeAdapter.generateSignatureHeader(rawBody, webhookSecret),
+      secret: webhookSecret,
+    });
+
+    const [settledOrder] = await db.select().from(orders).where(eq(orders.id, order.id));
+    const [confirmedBooking] = await db.select().from(bookings).where(eq(bookings.id, hold.id));
+    expect(settledOrder?.status).toBe("paid");
+    expect(confirmedBooking).toMatchObject({
+      orderId: order.id,
+      status: "confirmed",
+    });
+    expect(confirmedBooking?.meetingUrl).toMatch(/^https:\/\//);
+    expect(confirmedBooking?.voiceOnlyUrl).toMatch(/^https:\/\//);
   });
 
   it("rejects one of two concurrent reservations for the same slot", async () => {

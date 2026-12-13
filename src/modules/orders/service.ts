@@ -4,6 +4,7 @@ import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
 import { db, DrizzleTx } from "../../infrastructure/db/client";
 import {
   orders,
+  bookings,
   orderItems,
   orderAddresses,
   payments,
@@ -18,6 +19,7 @@ import {
   lockStoreCurrencyForCheckout,
 } from "@/modules/store-currency/service";
 import type { CurrencyCode } from "../pricing/types";
+import { BOOKING_PROVISIONAL_HOLD_TTL_MS } from "@/modules/booking/constants";
 import { providerSupportsCurrency, type PaymentProviderName } from "@/modules/payments/types";
 import { CheckoutInput, CheckoutInputSchema, OrderStatus } from "./types";
 
@@ -109,6 +111,58 @@ export class OrderService {
         );
       }
 
+      const bookingHolds = new Map<string, string>();
+      for (const item of cart.items) {
+        if (item.productType !== "booking") {
+          if (item.bookingId) {
+            throw new DomainError(
+              "booking_conflict",
+              "A booking hold is linked to a non-booking cart line.",
+            );
+          }
+          continue;
+        }
+        if (!item.bookingId || item.quantity !== 1 || !input.userId) {
+          throw new DomainError(
+            "booking_conflict",
+            "A payable booking line requires one valid, customer-owned slot hold.",
+          );
+        }
+        const [booking] = await tx
+          .select()
+          .from(bookings)
+          .where(eq(bookings.id, item.bookingId))
+          .for("update")
+          .limit(1);
+        if (
+          !booking ||
+          booking.cartItemId !== item.id ||
+          booking.variantId !== item.variantId ||
+          booking.userId !== input.userId ||
+          booking.status !== "pending" ||
+          booking.createdAt.getTime() < Date.now() - BOOKING_PROVISIONAL_HOLD_TTL_MS
+        ) {
+          throw new DomainError(
+            "booking_conflict",
+            "The booking slot hold expired or is no longer available.",
+          );
+        }
+        if (booking.orderId) {
+          const [priorOrder] = await tx
+            .select({ status: orders.status })
+            .from(orders)
+            .where(eq(orders.id, booking.orderId))
+            .limit(1);
+          if (priorOrder?.status !== "cancelled") {
+            throw new DomainError(
+              "booking_conflict",
+              "The booking is already attached to an active order.",
+            );
+          }
+        }
+        bookingHolds.set(item.id, booking.id);
+      }
+
       // ISS-163: an account that is being anonymized must not create new
       // commerce. The share lock coordinates with the deletion executor's user
       // update, so a checkout that starts after deactivation fails instead of
@@ -180,17 +234,39 @@ export class OrderService {
       // 3d. Snapshot order line items immutably (including resolved
       // customization selections — ISS-115 options_snapshot)
       for (const item of cart.items) {
-        await tx.insert(orderItems).values({
-          orderId: order.id,
-          variantId: item.variantId,
-          productTitle: item.productTitle,
-          variantName: item.variantName,
-          sku: item.sku,
-          unitPriceInCents: item.unitPriceInCents + item.optionsDeltaInCents,
-          quantity: item.quantity,
-          totalPriceInCents: item.totalPriceInCents,
-          optionsSnapshot: item.selectedOptions,
-        });
+        const [orderItem] = await tx
+          .insert(orderItems)
+          .values({
+            orderId: order.id,
+            variantId: item.variantId,
+            productTitle: item.productTitle,
+            variantName: item.variantName,
+            sku: item.sku,
+            unitPriceInCents: item.unitPriceInCents + item.optionsDeltaInCents,
+            quantity: item.quantity,
+            totalPriceInCents: item.totalPriceInCents,
+            optionsSnapshot: item.selectedOptions,
+          })
+          .returning({ id: orderItems.id });
+        if (!orderItem) throw new Error("Failed to create order item");
+
+        const bookingId = bookingHolds.get(item.id);
+        if (bookingId) {
+          const [linkedBooking] = await tx
+            .update(bookings)
+            .set({ orderId: order.id, orderItemId: orderItem.id, updatedAt: new Date() })
+            .where(
+              and(
+                eq(bookings.id, bookingId),
+                eq(bookings.cartItemId, item.id),
+                eq(bookings.status, "pending"),
+              ),
+            )
+            .returning({ id: bookings.id });
+          if (!linkedBooking) {
+            throw new DomainError("booking_conflict", "The booking hold changed during checkout.");
+          }
+        }
       }
 
       // 3e. Snapshot shipping and billing addresses

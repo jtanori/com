@@ -5,7 +5,6 @@ import { getCurrentUser } from "@/modules/auth/service";
 import {
   getAvailableSlotsForVariant,
   reserveSlotForCheckout,
-  releasePendingBookingReservation,
   cancelBooking,
   rescheduleBooking,
 } from "@/modules/booking/service";
@@ -66,21 +65,6 @@ export async function reserveBookingSlotAction(formData: FormData) {
     return {
       success: false,
       error: error instanceof DomainError ? error.publicMessage : "Slot reservation failed.",
-    };
-  }
-}
-
-export async function releasePendingBookingReservationAction(bookingNumber: string) {
-  const user = await getCurrentUser();
-  if (!user) return { success: false, error: "Unauthorized" };
-
-  try {
-    await releasePendingBookingReservation({ bookingNumber, userId: user.id });
-    return { success: true };
-  } catch (error: unknown) {
-    return {
-      success: false,
-      error: error instanceof DomainError ? error.publicMessage : "Reservation release failed.",
     };
   }
 }

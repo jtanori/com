@@ -86,6 +86,35 @@ describe("Unit: OpenAPI 3.1 contract coverage", () => {
     expect(checkoutRequest.properties.locale?.enum).toEqual(["en", "es-MX"]);
   });
 
+  it("documents booking cart links and provider-not-configured checkout errors", () => {
+    const addCartItem = document.components.schemas.AddCartItem as {
+      properties: Record<string, { description?: string }>;
+    };
+    expect(addCartItem.properties.bookingNumber?.description).toMatch(/authenticated customer/);
+
+    const checkoutResult = document.components.schemas.CheckoutResult as {
+      properties: {
+        data: { properties: { paymentStatus: { enum: string[] } } };
+      };
+    };
+    expect(checkoutResult.properties.data.properties.paymentStatus.enum).toEqual([
+      "session_created",
+      "already_settled",
+    ]);
+
+    const checkoutOperation = document.paths["/api/v1/checkout"]!.post as {
+      description: string;
+      responses: Record<string, { description?: string }>;
+    };
+    expect(checkoutOperation.description).toContain("402 payment_not_configured");
+    expect(checkoutOperation.responses["402"]?.description).toContain("No configured provider");
+
+    const agentSpec = buildAgentSpec("https://api.example.com");
+    expect(agentSpec).toContain("bookingNumber");
+    expect(agentSpec).toContain("payment_not_configured");
+    expect(agentSpec).toContain("before creating an order or reserving stock");
+  });
+
   it("requires explicit consent and documents 422/503 without client version inputs (ISS-126)", () => {
     const request = document.components.schemas.CheckoutRequest as {
       required: string[];
@@ -123,7 +152,7 @@ describe("Unit: OpenAPI 3.1 contract coverage", () => {
     expect(markdown).toContain("Option 2 — Public storefront + customer portal");
     expect(markdown).toContain("Option 3 — Full public + customer + admin UI");
     expect(markdown).toContain("mfa_required");
-    expect(markdown).toContain("not_configured");
+    expect(markdown).toContain("payment_not_configured");
     expect(markdown).toContain("Deferred endpoints");
   });
 });

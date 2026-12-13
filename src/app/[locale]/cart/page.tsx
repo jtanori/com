@@ -4,9 +4,10 @@ import { Link } from "@/i18n/navigation";
 import { cartService } from "@/modules/cart/service";
 import { formatMoney } from "@/modules/pricing/calculator";
 import { StoreCurrencySchema } from "@/modules/store-currency/types";
-import { removeCartItemAction, updateCartItemAction } from "@/app/actions/commerce";
+import { removeCartItemFormAction, updateCartItemFormAction } from "@/app/actions/commerce";
 import { CartEmptyState } from "@/components/cart/cart-empty-state";
 import { CartRecoveryButton } from "@/components/cart/cart-recovery-button";
+import { clearCartAction } from "@/app/actions/commerce";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -55,9 +56,11 @@ export default async function CartPage({
         ? "shippingPolicyUnavailable"
         : noticeCode === "provider_currency_unsupported"
           ? "providerCurrencyUnsupported"
-          : noticeCode === "currency_mismatch"
-            ? "currencyMismatch"
-            : null;
+          : noticeCode === "booking_conflict"
+            ? "bookingUnavailable"
+            : noticeCode === "currency_mismatch"
+              ? "currencyMismatch"
+              : null;
 
   if (cartLoadErrorCode === "currency_unconfigured" || cartLoadErrorCode === "currency_mismatch") {
     return (
@@ -71,6 +74,7 @@ export default async function CartPage({
             locale={locale}
             label={t("clearIncompatibleCart")}
             failedLabel={t("clearCartFailed")}
+            clearCartAction={clearCartAction}
           />
         )}
       </div>
@@ -156,23 +160,32 @@ export default async function CartPage({
               </div>
 
               <div className="flex items-center space-x-4">
-                <form action={updateCartItemAction} className="flex items-center space-x-2">
-                  <input type="hidden" name="itemId" value={item.id} />
-                  <Input
-                    type="number"
-                    size="sm"
-                    name="quantity"
-                    min="1"
-                    max={item.availableStock}
-                    defaultValue={item.quantity}
-                    className="w-16 text-center"
-                  />
-                  <Button type="submit" variant="link" size="sm" className="text-xs">
-                    {t("update")}
-                  </Button>
-                </form>
+                {item.productType === "booking" ? (
+                  <span
+                    className="text-xs font-medium text-fg-muted"
+                    aria-label={t("bookingQuantityFixed")}
+                  >
+                    {t("bookingQuantityFixed")}
+                  </span>
+                ) : (
+                  <form action={updateCartItemFormAction} className="flex items-center space-x-2">
+                    <input type="hidden" name="itemId" value={item.id} />
+                    <Input
+                      type="number"
+                      size="sm"
+                      name="quantity"
+                      min="1"
+                      max={item.availableStock}
+                      defaultValue={item.quantity}
+                      className="w-16 text-center"
+                    />
+                    <Button type="submit" variant="link" size="sm" className="text-xs">
+                      {t("update")}
+                    </Button>
+                  </form>
+                )}
 
-                <form action={removeCartItemAction}>
+                <form action={removeCartItemFormAction}>
                   <input type="hidden" name="itemId" value={item.id} />
                   <Button
                     type="submit"

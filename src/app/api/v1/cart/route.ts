@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { cartService } from "@/modules/cart/service";
+import { cartService, ProvisionalBookingCartAddFailure } from "@/modules/cart/service";
 import { AddToCartSchema } from "@/modules/cart/types";
+import { compensateProvisionalBookingCartAddFailure } from "@/modules/booking/service";
 import { toCartResponse } from "@/modules/api/projections";
 import { ApiError, handleApi, json, parseJsonBody } from "../_lib/http";
 import { CART_COOKIE_NAME, CART_ID_HEADER, resolveCartId, cartResponseHeaders } from "../_lib/cart";
@@ -15,6 +16,11 @@ const UpdateItemSchema = z.object({
 const RemoveItemSchema = z.object({
   itemId: z.string().uuid().optional(),
   clear: z.boolean().optional(),
+});
+
+const ApiAddToCartSchema = AddToCartSchema.extend({
+  /** Required to add a booking variant; bound to the authenticated owner. */
+  bookingNumber: z.string().trim().min(1).max(100).optional(),
 });
 
 async function loadCart(cartId: string) {
@@ -34,34 +40,58 @@ export const GET = handleApi(async (request) => {
 
 export const POST = handleApi(async (request) => {
   const user = await resolveApiUser(request);
-  const input = await parseJsonBody(request, AddToCartSchema);
+  const parsed = await parseJsonBody(request, ApiAddToCartSchema);
+  const { bookingNumber, ...input } = parsed;
+  if (bookingNumber && !user) {
+    throw new ApiError(
+      401,
+      "authentication_required",
+      "Adding a booking reservation requires its authenticated customer.",
+    );
+  }
+  const bookingReservation = bookingNumber && user ? { bookingNumber, userId: user.id } : undefined;
   const cartId = await resolveCartId(request, user, { create: false });
 
-  if (cartId) {
-    const cart = await cartService.addItem(cartId, input);
-    if (!cart) {
-      throw new ApiError(500, "cart_update_failed", "Cart could not be updated");
+  try {
+    if (cartId) {
+      const cart = await cartService.addItem(cartId, input, bookingReservation);
+      if (!cart) {
+        throw new ApiError(500, "cart_update_failed", "Cart could not be updated");
+      }
+      return json({ data: toCartResponse(cart) }, { headers: cartResponseHeaders(cartId) });
     }
-    return json({ data: toCartResponse(cart) }, { headers: cartResponseHeaders(cartId) });
-  }
 
-  // A caller-supplied id must identify an existing cart. Do not silently create
-  // a different cart if it is stale or mistyped.
-  if (!user && request.headers.has(CART_ID_HEADER)) {
-    throw new ApiError(404, "cart_not_found", "No cart exists for the supplied X-Cart-Id");
-  }
+    // A caller-supplied id must identify an existing cart. Do not silently create
+    // a different cart if it is stale or mistyped.
+    if (!user && request.headers.has(CART_ID_HEADER)) {
+      throw new ApiError(404, "cart_not_found", "No cart exists for the supplied X-Cart-Id");
+    }
 
-  // For an identity with no cart yet, let the service validate currency and
-  // price compatibility before inserting anything. The new cart and its first
-  // line are created atomically, so an incompatible item has no side effects.
-  const guestSessionId = request.cookies.get(CART_COOKIE_NAME)?.value || `api_${randomUUID()}`;
-  const created = user
-    ? await cartService.addItemForUser(user.id, input)
-    : await cartService.addItemForGuestSession(guestSessionId, input);
-  return json(
-    { data: toCartResponse(created.cart) },
-    { headers: cartResponseHeaders(created.cartId) },
-  );
+    // For an identity with no cart yet, let the service validate currency and
+    // price compatibility before inserting anything. The new cart and its first
+    // line are created atomically, including a linked booking hold when supplied.
+    const guestSessionId = request.cookies.get(CART_COOKIE_NAME)?.value || `api_${randomUUID()}`;
+    const created = user
+      ? await cartService.addItemForUser(user.id, input, bookingReservation)
+      : await cartService.addItemForGuestSession(guestSessionId, input);
+    return json(
+      { data: toCartResponse(created.cart) },
+      { headers: cartResponseHeaders(created.cartId) },
+    );
+  } catch (error) {
+    if (error instanceof ProvisionalBookingCartAddFailure && bookingReservation) {
+      await compensateProvisionalBookingCartAddFailure({
+        ...bookingReservation,
+        variantId: input.variantId,
+      });
+      throw new ApiError(
+        409,
+        "booking_cart_add_failed",
+        "The reserved booking could not be added to the cart.",
+      );
+    }
+    throw error;
+  }
 });
 
 export const PATCH = handleApi(async (request) => {
@@ -84,7 +114,10 @@ export const DELETE = handleApi(async (request) => {
   if (input.clear || !input.itemId) {
     await cartService.clearCart(cartId);
   } else {
-    await cartService.removeItem(cartId, input.itemId);
+    const removed = await cartService.removeItem(cartId, input.itemId);
+    if (!removed) {
+      throw new ApiError(404, "cart_item_not_found", "Cart item not found");
+    }
   }
 
   const cart = await loadCart(cartId);

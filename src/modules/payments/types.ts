@@ -61,6 +61,8 @@ export interface PaymentOrderItem {
   title: string;
   unitPriceInCents: number;
   quantity: number;
+  /** Keeps shipping/tax visible when Stripe product lines need compaction. */
+  kind?: "product" | "shipping" | "tax";
 }
 
 export interface PaymentSessionCreated {

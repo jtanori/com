@@ -36,6 +36,8 @@ describe("cart drawer error messages", () => {
     expect(cartErrorMessageKey("currency_mismatch", false)).toBe("currencyMismatch");
     expect(cartErrorMessageKey("insufficient_stock", false)).toBe("insufficientStock");
     expect(cartErrorMessageKey("not_found", false)).toBe("itemUnavailable");
+    expect(cartErrorMessageKey("booking_conflict", false)).toBe("bookingUnavailable");
+    expect(cartErrorMessageKey("cart_mutation_failed", false)).toBe("cartMutationFailed");
     expect(cartErrorMessageKey("unknown", false)).toBe("addToCartFailed");
   });
 

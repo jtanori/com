@@ -16,8 +16,10 @@ import {
 import { seedLegalDefaults } from "@/modules/compliance/seed";
 import { legalIdentityFixture } from "../helpers/legal-fixtures";
 import { stableCheckoutIdempotencyKey } from "@/modules/payments/checkout";
+import type { PaymentSessionCreated } from "@/modules/payments/types";
 
 const cookies = new Map<string, { value: string }>();
+let stripeConfigured = true;
 const invalidateTag = vi.fn();
 let web: typeof import("@/app/actions/commerce").checkoutAction;
 let api: typeof import("@/app/api/v1/checkout/route").POST;
@@ -75,6 +77,25 @@ beforeAll(async () => {
   }));
   vi.stubEnv("STRIPE_SECRET_KEY", "");
   vi.stubEnv("CONEKTA_PRIVATE_KEY", "");
+  const { paymentService } = await import("@/modules/payments/service");
+  vi.spyOn(paymentService, "isConfigured").mockImplementation(
+    (provider) => provider === "stripe" && stripeConfigured,
+  );
+  vi.spyOn(paymentService, "createPaymentSession").mockImplementation(async (provider, order) => {
+    const externalId = `cs_consent_${randomUUID()}`;
+    const session: PaymentSessionCreated = {
+      status: "created",
+      provider,
+      externalId,
+      clientSecret: null,
+      redirectUrl: `https://checkout.stripe.test/${externalId}`,
+      amountInCents: order.totalInCents,
+      currency: order.currency,
+      providerStatus: "open",
+      raw: { id: externalId, status: "open" },
+    };
+    return session;
+  });
   web = (await import("@/app/actions/commerce")).checkoutAction;
   api = (await import("@/app/api/v1/checkout/route")).POST;
   actions = await import("@/app/actions/legal");
@@ -129,7 +150,10 @@ afterAll(async () => {
   if (productIds.length) await db.delete(products).where(inArray(products.id, productIds));
   if (userIds.length) await db.delete(users).where(inArray(users.id, userIds));
   vi.unstubAllEnvs();
-  for (const moduleName of ["next/headers", "next/cache", "next-intl/server"]) vi.doUnmock(moduleName);
+  vi.restoreAllMocks();
+  stripeConfigured = true;
+  for (const moduleName of ["next/headers", "next/cache", "next-intl/server"])
+    vi.doUnmock(moduleName);
   vi.resetModules();
 });
 async function cart(variant = variantIds[0]!) {
@@ -191,40 +215,48 @@ describe("ISS-126 web/API consent persistence on real PostgreSQL", () => {
     expect(row!.consentAcceptedAt!.getTime()).toBeGreaterThanOrEqual(start);
     expect(row!.consentAcceptedAt!.getTime()).toBeLessThanOrEqual(Date.now());
   });
-  it.each([0, 1])(
-    "API persists the same consent for product/booking variant %s",
-    async (variant) => {
-      const cartId = await cart(variantIds[variant]!);
-      const response = await api(
-        request(
-          {
-            guestEmail: "buyer@merchant.test",
-            shippingAddress: address,
-            locale: "es-MX",
-            acceptTerms: true,
-            acceptPrivacy: true,
-            privacyVersion: "forged",
-            termsVersion: "forged",
-            consentAcceptedAt: "1990-01-01",
-          },
-          cartId,
-        ),
-        context,
-      );
-      expect(response.status, await response.clone().text()).toBe(200);
-      const body = await response.json();
-      const row = await orderService.getOrderByNumber(body.data.orderNumber);
-      orderIds.push(row!.id);
-      expect(row).toMatchObject({ privacyVersion, termsVersion });
-      expect(row!.consentAcceptedAt).toBeInstanceOf(Date);
-      expect(row!.items[0]!.variantId).toBe(variantIds[variant]);
-    },
-  );
+  it("API persists the same consent for a product cart", async () => {
+    const cartId = await cart(variantIds[0]!);
+    const response = await api(
+      request(
+        {
+          guestEmail: "buyer@merchant.test",
+          shippingAddress: address,
+          locale: "es-MX",
+          acceptTerms: true,
+          acceptPrivacy: true,
+          privacyVersion: "forged",
+          termsVersion: "forged",
+          consentAcceptedAt: "1990-01-01",
+        },
+        cartId,
+      ),
+      context,
+    );
+    expect(response.status, await response.clone().text()).toBe(200);
+    const body = await response.json();
+    const row = await orderService.getOrderByNumber(body.data.orderNumber);
+    orderIds.push(row!.id);
+    expect(row).toMatchObject({ privacyVersion, termsVersion });
+    expect(row!.consentAcceptedAt).toBeInstanceOf(Date);
+    expect(row!.items[0]!.variantId).toBe(variantIds[0]);
+  });
+  it("rejects a guest cart addition for a booking variant without an owned slot hold", async () => {
+    const session = `consent-booking-${randomUUID()}`;
+    const cartId = await cartService.getOrCreateGuestCart(session);
+    cartIds.push(cartId);
+    await expect(
+      cartService.addItem(cartId, { variantId: variantIds[1]!, quantity: 1 }),
+    ).rejects.toMatchObject({ code: "booking_conflict" });
+    expect((await cartService.getCart(cartId))!.items).toHaveLength(0);
+  });
   it("live drafts fail closed in both transports without creating an order", async () => {
     const cartId = await cart();
     const before = await db.select({ count: count() }).from(orders);
     await db.update(legalSettings).set({ complianceMode: "live" });
+    stripeConfigured = false;
     try {
+      await expect(web(form(false))).rejects.toMatchObject({ code: "consent_required" });
       await expect(web(form(true))).rejects.toMatchObject({ code: "legal_unavailable" });
       const response = await api(
         request(
@@ -242,6 +274,7 @@ describe("ISS-126 web/API consent persistence on real PostgreSQL", () => {
       expect(await db.select({ count: count() }).from(orders)).toEqual(before);
       expect((await cartService.getCart(cartId))!.items).toHaveLength(1);
     } finally {
+      stripeConfigured = true;
       await db.update(legalSettings).set({ complianceMode: "demo" });
     }
   });
@@ -268,6 +301,7 @@ describe("ISS-126 web/API consent persistence on real PostgreSQL", () => {
       else await orderService.cancelPendingOrderAndReleaseStock(original.id);
       const before = await db.select({ count: count() }).from(orders);
       await db.update(legalSettings).set({ complianceMode: "live" });
+      stripeConfigured = false;
       try {
         await expect(web(form(false))).rejects.toMatchObject({ code: "consent_required" });
         const payload = {
@@ -304,6 +338,7 @@ describe("ISS-126 web/API consent persistence on real PostgreSQL", () => {
           consentAcceptedAt: acceptedAt,
         });
       } finally {
+        stripeConfigured = true;
         await db.update(legalSettings).set({ complianceMode: "demo" });
       }
     },

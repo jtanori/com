@@ -1,6 +1,6 @@
 import { DomainError } from "@/infrastructure/errors/domain-error";
 import crypto from "node:crypto";
-import { db } from "@/infrastructure/db/client";
+import { db, type Database, type DrizzleTx } from "@/infrastructure/db/client";
 import {
   collaboratorProfiles,
   collaboratorAvailability,
@@ -25,8 +25,10 @@ import { validateBookingStatusTransition } from "./state-machine";
 import { rethrowBookingOverlap } from "./errors";
 import { sendBookingEmail } from "./email";
 import { createLogger } from "@/infrastructure/logging/logger";
+import { BOOKING_PROVISIONAL_HOLD_TTL_MS } from "./constants";
 
 const logger = createLogger("booking");
+type BookingDatabase = Database | DrizzleTx;
 
 export function generateBookingNumber(): string {
   const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, "");
@@ -55,8 +57,11 @@ function assertValidBookingWindow(startAt: Date, endAt: Date): void {
   }
 }
 
-export async function getBookingConfigForVariant(variantId: string) {
-  const [config] = await db
+export async function getBookingConfigForVariant(
+  variantId: string,
+  connection: BookingDatabase = db,
+) {
+  const [config] = await connection
     .select()
     .from(bookingConfigs)
     .where(eq(bookingConfigs.variantId, variantId))
@@ -70,8 +75,11 @@ export async function getAvailableSlotsForVariant(params: {
   startDate: Date;
   endDate: Date;
   collaboratorId?: string;
+  /** Reuse a reservation transaction's pinned connection when revalidating. */
+  connection?: BookingDatabase;
 }) {
-  const config = await getBookingConfigForVariant(params.variantId);
+  const connection = params.connection ?? db;
+  const config = await getBookingConfigForVariant(params.variantId, connection);
   if (!config) {
     throw new DomainError(
       "not_found",
@@ -81,7 +89,7 @@ export async function getAvailableSlotsForVariant(params: {
   if (params.startDate > params.endDate) return [];
 
   // 1. Fetch active collaborators accepting bookings
-  const profiles = await db
+  const profiles = await connection
     .select({ userId: collaboratorProfiles.userId })
     .from(collaboratorProfiles)
     .innerJoin(users, eq(users.id, collaboratorProfiles.userId))
@@ -98,7 +106,7 @@ export async function getAvailableSlotsForVariant(params: {
   if (targetCollaboratorIds.length === 0) return [];
 
   // 2. Fetch weekly recurring availability
-  const rulesData = await db.select().from(collaboratorAvailability);
+  const rulesData = await connection.select().from(collaboratorAvailability);
 
   const rules: WeeklyAvailabilityRule[] = rulesData
     .filter((r) => targetCollaboratorIds.includes(r.collaboratorId))
@@ -110,7 +118,7 @@ export async function getAvailableSlotsForVariant(params: {
     }));
 
   // 3. Fetch exceptions within the range
-  const exceptionsData = await db
+  const exceptionsData = await connection
     .select()
     .from(availabilityExceptions)
     .where(
@@ -130,7 +138,7 @@ export async function getAvailableSlotsForVariant(params: {
     }));
 
   // 4. Fetch existing active bookings within the range
-  const existingData = await db
+  const existingData = await connection
     .select({
       collaboratorId: bookings.collaboratorId,
       scheduledStartAt: bookings.scheduledStartAt,
@@ -186,9 +194,12 @@ export async function reserveSlotForCheckout(params: {
   scheduledStartAt: Date;
   scheduledEndAt: Date;
   collaboratorId?: string;
+  /** Allows tests and isolated workers to reserve with a dedicated pool. */
+  connection?: Database;
 }) {
+  const connection = params.connection ?? db;
   assertValidBookingWindow(params.scheduledStartAt, params.scheduledEndAt);
-  const config = await getBookingConfigForVariant(params.variantId);
+  const config = await getBookingConfigForVariant(params.variantId, connection);
   if (!config) throw new DomainError("not_found", "Booking config not found");
   if (
     params.scheduledEndAt.getTime() - params.scheduledStartAt.getTime() !==
@@ -202,7 +213,7 @@ export async function reserveSlotForCheckout(params: {
   // An explicit collaboratorId bypasses the availability list, so it must not
   // bypass the per-user preference.
   if (assignedCollaboratorId) {
-    const [explicit] = await db
+    const [explicit] = await connection
       .select({
         id: users.id,
         isAcceptingBookings: collaboratorProfiles.isAcceptingBookings,
@@ -222,7 +233,7 @@ export async function reserveSlotForCheckout(params: {
 
   let newBooking: typeof bookings.$inferSelect | undefined;
   try {
-    newBooking = await db.transaction(async (tx) => {
+    newBooking = await connection.transaction(async (tx) => {
       // Keep the currency profile lock through the reservation insert. A stale
       // booking page cannot create a hold for a variant the current store may
       // not sell in its configured denomination.
@@ -249,6 +260,7 @@ export async function reserveSlotForCheckout(params: {
         startDate: new Date(params.scheduledStartAt.getTime() - 60000),
         endDate: new Date(params.scheduledEndAt.getTime() + 60000),
         ...(assignedCollaboratorId ? { collaboratorId: assignedCollaboratorId } : {}),
+        connection: tx,
       });
       const matching = availableSlots.find(
         (slot) =>
@@ -287,6 +299,7 @@ export async function reserveSlotForCheckout(params: {
           startDate: new Date(params.scheduledStartAt.getTime() - 60_000),
           endDate: new Date(params.scheduledEndAt.getTime() + 60_000),
           collaboratorId: assignedCollaboratorId,
+          connection,
         });
         stillAvailable = latestSlots.some(
           (slot) =>
@@ -309,10 +322,15 @@ export async function reserveSlotForCheckout(params: {
   return newBooking;
 }
 
-/** Cancel a provisional hold when its matching cart line could not be saved. */
-export async function releasePendingBookingReservation(params: {
+/**
+ * Internal compensation for a cart transaction that definitely rolled back.
+ * This is deliberately not a customer-facing cancellation action: only the
+ * verified add-to-cart path can call it, and linked/ordered holds are ineligible.
+ */
+export async function compensateProvisionalBookingCartAddFailure(params: {
   bookingNumber: string;
   userId: string;
+  variantId: string;
 }) {
   return db.transaction(async (tx) => {
     const [booking] = await tx
@@ -324,18 +342,35 @@ export async function releasePendingBookingReservation(params: {
     if (!booking || booking.userId !== params.userId) {
       throw new DomainError("not_found", "Booking reservation not found.");
     }
-    if (booking.status === "cancelled") return booking;
-    if (booking.status !== "pending") {
-      throw new DomainError("booking_conflict", "Only a pending reservation can be released.");
+    if (
+      booking.status !== "pending" ||
+      booking.variantId !== params.variantId ||
+      booking.cartItemId !== null ||
+      booking.orderId !== null ||
+      booking.orderItemId !== null ||
+      booking.createdAt.getTime() < Date.now() - BOOKING_PROVISIONAL_HOLD_TTL_MS
+    ) {
+      throw new DomainError(
+        "booking_conflict",
+        "Only an unlinked provisional hold can be compensated.",
+      );
     }
 
     const [released] = await tx
       .update(bookings)
-      .set({ status: "cancelled", updatedAt: new Date() })
+      .set({
+        status: "cancelled",
+        cancelledBy: "system",
+        cancelReason: "cart_add_failed",
+        updatedAt: new Date(),
+      })
       .where(and(eq(bookings.id, booking.id), eq(bookings.status, "pending")))
       .returning();
     if (!released) {
-      throw new DomainError("booking_conflict", "The pending reservation could not be released.");
+      throw new DomainError(
+        "booking_conflict",
+        "The provisional reservation could not be compensated.",
+      );
     }
     return released;
   });
@@ -411,6 +446,54 @@ async function dispatchBookingLifecycleEmail(
       type,
       error,
     });
+  }
+}
+
+/** Confirm every pending hold linked to an order in the settlement transaction. */
+export async function confirmPendingBookingsForOrder(orderId: string, tx: DrizzleTx) {
+  const pendingBookings = await tx
+    .select()
+    .from(bookings)
+    .where(and(eq(bookings.orderId, orderId), eq(bookings.status, "pending")))
+    .for("update");
+  const confirmed: (typeof bookings.$inferSelect)[] = [];
+
+  for (const booking of pendingBookings) {
+    const meeting = generateJitsiMeetingDetails(booking.bookingNumber);
+    const [updated] = await tx
+      .update(bookings)
+      .set({
+        status: "confirmed",
+        meetingUrl: meeting.meetingUrl,
+        voiceOnlyUrl: meeting.voiceOnlyUrl,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(bookings.id, booking.id),
+          eq(bookings.orderId, orderId),
+          eq(bookings.status, "pending"),
+        ),
+      )
+      .returning();
+    if (updated) confirmed.push(updated);
+  }
+  return confirmed;
+}
+
+/** Send post-settlement notices without allowing email/recipient lookup to undo payment. */
+export async function dispatchConfirmedBookingNotifications(
+  confirmedBookings: readonly (typeof bookings.$inferSelect)[],
+): Promise<void> {
+  for (const booking of confirmedBookings) {
+    try {
+      await dispatchBookingLifecycleEmail("booking_confirmed", booking);
+    } catch (error) {
+      logger.warn("Failed to dispatch booking confirmation notification", {
+        bookingNumber: booking.bookingNumber,
+        error,
+      });
+    }
   }
 }
 

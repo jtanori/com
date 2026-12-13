@@ -23,6 +23,9 @@ import { POST as reassignPOST } from "@/app/api/v1/admin/sessions/[bookingNumber
 import { PATCH as sessionPATCH } from "@/app/api/v1/admin/sessions/[bookingNumber]/route";
 import { seedLegalDefaults } from "@/modules/compliance/seed";
 import { ApiCheckoutSchema } from "@/modules/checkout/service";
+import { stableCheckoutIdempotencyKey } from "@/modules/payments/checkout";
+import { paymentService } from "@/modules/payments/service";
+import type { PaymentSessionCreated } from "@/modules/payments/types";
 import { POST as newsletterPOST } from "@/app/api/v1/newsletter/route";
 import { GET as accountOrdersGET } from "@/app/api/v1/account/orders/route";
 import { GET as accountOrderGET } from "@/app/api/v1/account/orders/[orderNumber]/route";
@@ -53,7 +56,13 @@ interface CartData {
   cartId: string;
   itemCount: number;
   subtotalInCents: number;
-  items: Array<{ id: string; productTitle: string; selectedOptions: unknown[] }>;
+  items: Array<{
+    id: string;
+    quantity: number;
+    bookingNumber?: string;
+    productTitle: string;
+    selectedOptions: unknown[];
+  }>;
 }
 
 interface CheckoutData {
@@ -367,6 +376,40 @@ describe("Integration: Headless API journey (zero-cookie client)", () => {
     expect(booking.data.status).toBe("pending");
     sessionBookingNumber = booking.data.bookingNumber;
 
+    const unauthenticatedBookingAdd = await cartPOST(
+      request("/api/v1/cart", {
+        method: "POST",
+        cartId,
+        body: {
+          variantId: bookingVariantId,
+          quantity: 1,
+          bookingNumber: booking.data.bookingNumber,
+        },
+      }),
+      emptyContext,
+    );
+    expect(unauthenticatedBookingAdd.status).toBe(401);
+
+    const addBookingResponse = await cartPOST(
+      request("/api/v1/cart", {
+        method: "POST",
+        token: customerToken,
+        cartId,
+        body: {
+          variantId: bookingVariantId,
+          quantity: 1,
+          bookingNumber: booking.data.bookingNumber,
+        },
+      }),
+      emptyContext,
+    );
+    expect(addBookingResponse.status, await addBookingResponse.clone().text()).toBe(200);
+    const cartWithBooking = (await addBookingResponse.json()) as Envelope<CartData>;
+    expect(cartWithBooking.data.itemCount).toBe(3);
+    expect(
+      cartWithBooking.data.items.some((item) => item.bookingNumber === booking.data.bookingNumber),
+    ).toBe(true);
+
     const bookingsResponse = await accountBookingsGET(
       request("/api/v1/account/bookings", { token: customerToken }),
       emptyContext,
@@ -377,53 +420,111 @@ describe("Integration: Headless API journey (zero-cookie client)", () => {
       true,
     );
 
-    const checkoutResponse = await checkoutPOST(
+    const checkoutBody = {
+      acceptTerms: true,
+      acceptPrivacy: true,
+      shippingAddress: {
+        fullName: "API Buyer",
+        line1: "1 Test Way",
+        city: "Austin",
+        state: "TX",
+        postalCode: "78701",
+        country: "US",
+      },
+      paymentProvider: "stripe",
+      // Hostile client-supplied pricing fields must be ignored; server policy wins.
+      shippingInCents: 0,
+      taxRateBps: 0,
+    };
+    const orderAttemptKey = stableCheckoutIdempotencyKey(
+      cartId,
+      cartWithBooking.data.items.map(({ id, quantity }) => ({ id, quantity })),
+    );
+
+    const unavailableResponse = await checkoutPOST(
       request("/api/v1/checkout", {
         method: "POST",
         token: customerToken,
         cartId,
-        body: {
-          acceptTerms: true,
-          acceptPrivacy: true,
-          shippingAddress: {
-            fullName: "API Buyer",
-            line1: "1 Test Way",
-            city: "Austin",
-            state: "TX",
-            postalCode: "78701",
-            country: "US",
-          },
-          paymentProvider: "stripe",
-          // F1 pin: hostile client-supplied pricing fields must be ignored —
-          // the schema does not accept them and server policy applies instead.
-          shippingInCents: 0,
-          taxRateBps: 0,
-        },
+        body: checkoutBody,
       }),
       emptyContext,
     );
-    expect(checkoutResponse.status, await checkoutResponse.clone().text()).toBe(200);
-    const checkout = (await checkoutResponse.json()) as Envelope<CheckoutData>;
-    orderNumber = checkout.data.orderNumber;
-    expect(orderNumber).toMatch(/^ORD-/);
-    expect(checkout.data.paymentStatus).toBe("not_configured");
-    expect(checkout.data.redirectUrl).toBeNull();
-    expect(checkout.data.order?.totalInCents).toBeGreaterThan(0);
-    // Server-side policy: 2 × 2500 subtotal + 500 flat shipping + 16% tax.
-    // A client sending shippingInCents: 0 / taxRateBps: 0 must NOT get those.
-    expect(checkout.data.order?.subtotalInCents).toBe(5000);
-    expect(checkout.data.order?.shippingInCents).toBe(500);
-    expect(checkout.data.order?.taxInCents).toBe(800);
-    expect(checkout.data.order?.totalInCents).toBe(6300);
-
-    // With no configured provider, the pending order keeps its reservation and
-    // the cart remains available for a same-provider retry after configuration.
-    const retryCartResponse = await cartGET(
+    expect(unavailableResponse.status, await unavailableResponse.clone().text()).toBe(402);
+    expect(await unavailableResponse.json()).toMatchObject({
+      error: { code: "payment_not_configured" },
+    });
+    const [unboundOrder] = await db
+      .select()
+      .from(orders)
+      .where(eq(orders.idempotencyKey, orderAttemptKey));
+    expect(unboundOrder).toBeUndefined();
+    const retainedCartResponse = await cartGET(
       request("/api/v1/cart", { token: customerToken, cartId }),
       emptyContext,
     );
-    const retryCart = (await retryCartResponse.json()) as Envelope<CartData>;
-    expect(retryCart.data.itemCount).toBe(2);
+    const retainedCart = (await retainedCartResponse.json()) as Envelope<CartData>;
+    expect(retainedCart.data.itemCount).toBe(3);
+    expect(
+      retainedCart.data.items.some((item) => item.bookingNumber === booking.data.bookingNumber),
+    ).toBe(true);
+
+    let checkout: Envelope<CheckoutData> | null = null;
+    const configuredSpy = vi
+      .spyOn(paymentService, "isConfigured")
+      .mockImplementation((provider) => provider === "stripe");
+    const sessionSpy = vi
+      .spyOn(paymentService, "createPaymentSession")
+      .mockImplementation(async (provider, order) => {
+        const externalId = `cs_headless_${unique}`;
+        const session: PaymentSessionCreated = {
+          status: "created",
+          provider,
+          externalId,
+          clientSecret: null,
+          redirectUrl: `https://checkout.stripe.test/${externalId}`,
+          amountInCents: order.totalInCents,
+          currency: order.currency,
+          providerStatus: "open",
+          raw: { id: externalId, status: "open" },
+        };
+        return session;
+      });
+    try {
+      const checkoutResponse = await checkoutPOST(
+        request("/api/v1/checkout", {
+          method: "POST",
+          token: customerToken,
+          cartId,
+          body: checkoutBody,
+        }),
+        emptyContext,
+      );
+      expect(checkoutResponse.status, await checkoutResponse.clone().text()).toBe(200);
+      checkout = (await checkoutResponse.json()) as Envelope<CheckoutData>;
+    } finally {
+      sessionSpy.mockRestore();
+      configuredSpy.mockRestore();
+    }
+    if (!checkout) throw new Error("Checkout did not return a provider session");
+
+    orderNumber = checkout.data.orderNumber;
+    expect(orderNumber).toMatch(/^ORD-/);
+    expect(checkout.data.paymentStatus).toBe("session_created");
+    expect(checkout.data.redirectUrl).toMatch(/^https:\/\/checkout\.stripe\.test\//);
+    expect(checkout.data.order?.totalInCents).toBeGreaterThan(0);
+    // Server-side policy: the $10,000 subtotal reaches free shipping; tax is 16%.
+    expect(checkout.data.order?.subtotalInCents).toBe(10000);
+    expect(checkout.data.order?.shippingInCents).toBe(0);
+    expect(checkout.data.order?.taxInCents).toBe(1600);
+    expect(checkout.data.order?.totalInCents).toBe(11600);
+
+    const clearedCartResponse = await cartGET(
+      request("/api/v1/cart", { token: customerToken, cartId }),
+      emptyContext,
+    );
+    const clearedCart = (await clearedCartResponse.json()) as Envelope<CartData>;
+    expect(clearedCart.data.itemCount).toBe(0);
 
     const orderResponse = await accountOrderGET(
       request(`/api/v1/account/orders/${orderNumber}`, { token: customerToken }),
@@ -433,8 +534,8 @@ describe("Integration: Headless API journey (zero-cookie client)", () => {
     const order = (await orderResponse.json()) as Envelope<OrderDetailData>;
     expect(order.data.status).toBe("pending_payment");
     expect(order.data.totalInCents).toBeGreaterThan(0);
-    expect(order.data.items[0]?.productTitle).toBe(productTitle);
-    expect(Array.isArray(order.data.items[0]?.optionsSnapshot)).toBe(true);
+    expect(order.data.items.some((item) => item.productTitle === productTitle)).toBe(true);
+    expect(order.data.items.every((item) => Array.isArray(item.optionsSnapshot))).toBe(true);
 
     const ordersResponse = await accountOrdersGET(
       request("/api/v1/account/orders", { token: customerToken }),

@@ -23,6 +23,39 @@ describe("cart drawer storage", () => {
     expect(parseStoredCartItems(JSON.stringify([legacy, current]))).toEqual([current]);
   });
 
+  it("restores signed customization deltas as server-resolved display state", () => {
+    const item = {
+      id: "customized-line",
+      variantId: "variant-2",
+      title: "Custom product",
+      variantName: "Standard",
+      sku: "CUSTOM-2",
+      unitPriceInCents: 1200,
+      quantity: 1,
+      currency: "USD",
+      optionsDeltaInCents: -250,
+      optionSummaries: [{ name: "Finish", label: "Discounted", priceDeltaInCents: -250 }],
+      bookingNumber: "BK-20261212-ABC123",
+    };
+
+    expect(parseStoredCartItems(JSON.stringify([item]))).toEqual([item]);
+  });
+
+  it("rejects a booking cart line whose stored quantity is not exactly one", () => {
+    const booking = {
+      id: "booking-line",
+      variantId: "variant-booking",
+      title: "Consultation",
+      variantName: "Standard",
+      sku: "BOOKING-1",
+      unitPriceInCents: 5000,
+      quantity: 2,
+      currency: "USD",
+      bookingNumber: "BK-20261212-ABC123",
+    };
+    expect(parseStoredCartItems(JSON.stringify([booking]))).toEqual([]);
+  });
+
   it("discards malformed storage and unknown currencies", () => {
     expect(parseStoredCartItems("not-json")).toEqual([]);
     expect(

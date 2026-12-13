@@ -2,19 +2,22 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { clearCartAction } from "@/app/actions/commerce";
 import { Button } from "@/components/ui/button";
 import { useCart } from "@/providers/cart-provider";
+
+type ClearCartAction = () => Promise<{ ok: boolean }>;
 
 /** Clears an incompatible server cart, then removes its display-only drawer copy. */
 export function CartRecoveryButton({
   locale,
   label,
   failedLabel,
+  clearCartAction,
 }: {
   locale: string;
   label: string;
   failedLabel: string;
+  clearCartAction: ClearCartAction;
 }) {
   const router = useRouter();
   const { clearCart } = useCart();

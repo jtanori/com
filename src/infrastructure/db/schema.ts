@@ -832,6 +832,9 @@ export const bookings = pgTable(
     bookingNumber: text("booking_number").notNull().unique(),
     orderId: uuid("order_id").references(() => orders.id, { onDelete: "set null" }),
     orderItemId: uuid("order_item_id").references(() => orderItems.id, { onDelete: "set null" }),
+    cartItemId: uuid("cart_item_id")
+      .unique()
+      .references(() => cartItems.id, { onDelete: "set null" }),
     variantId: uuid("variant_id").references(() => productVariants.id, { onDelete: "set null" }),
     userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
     customerEmail: text("customer_email"),

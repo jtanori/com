@@ -183,6 +183,13 @@
       "when": 1797113961333,
       "tag": "0025_bind_order_payment_provider",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797140271310,
+      "tag": "0026_booking_cart_item_link",
+      "breakpoints": true
     }
   ]
 }

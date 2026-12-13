@@ -35,6 +35,8 @@ export interface CartItem {
   optionSummaries?: CartItemOptionSummary[];
   /** Sum of per-unit deltas behind optionSummaries (display-only). */
   optionsDeltaInCents?: number;
+  /** Present for a booking line; these lines remain distinct and quantity one. */
+  bookingNumber?: string;
 }
 
 export interface AddCartItemInput {
@@ -48,6 +50,8 @@ export interface AddCartItemInput {
   selectedOptions?: SelectedOptionsInput;
   optionSummaries?: CartItemOptionSummary[];
   optionsDeltaInCents?: number;
+  /** Present only when the add is tied to a server-created booking hold. */
+  bookingNumber?: string;
 }
 
 interface CartContextType {
@@ -139,6 +143,7 @@ export function CartProvider({
       formData.append("variantId", input.variantId);
       formData.append("quantity", input.quantity.toString());
       formData.append("selectedOptions", JSON.stringify(input.selectedOptions ?? {}));
+      if (input.bookingNumber) formData.append("bookingNumber", input.bookingNumber);
       const actionResult = await addToCartAction(formData);
       if (!actionResult.ok) {
         setCartErrorCode(actionResult.code);
@@ -164,28 +169,41 @@ export function CartProvider({
       }
       setCartErrorCode(null);
 
-      // Drawer lines merge on variant + identical customization selections
-      // (ISS-115), mirroring the server-side cart line rules.
+      // Ordinary drawer lines merge on variant + identical customization
+      // selections. A booking line represents one specific held slot and must
+      // remain distinct from every other line, even for the same variant.
       const inputKey = stableSelectionsKey(input.selectedOptions ?? {});
-      const existingIndex = items.findIndex(
-        (i) =>
-          i.variantId === input.variantId &&
-          stableSelectionsKey(i.selectedOptions ?? {}) === inputKey,
-      );
+      const existingIndex = input.bookingNumber
+        ? -1
+        : items.findIndex(
+            (i) =>
+              !i.bookingNumber &&
+              i.variantId === input.variantId &&
+              stableSelectionsKey(i.selectedOptions ?? {}) === inputKey,
+          );
       if (existingIndex > -1) {
         const next = [...items];
         const current = next[existingIndex];
         if (current) {
-          next[existingIndex] = { ...current, quantity: current.quantity + input.quantity };
+          next[existingIndex] = {
+            ...current,
+            id: actionResult.cartItemId ?? current.id,
+            quantity: current.quantity + input.quantity,
+          };
           persistItems(next);
         }
       } else {
         persistItems([
           ...items,
           {
-            // Composite id keeps drawer lines unique when the same variant
-            // appears with different customization selections (ISS-115).
-            id: `${input.variantId}::${inputKey}`,
+            // Booking actions return the persisted UUID so drawer removal and
+            // recovery target the linked cart row. Ordinary display-only lines
+            // keep a deterministic composite id for customization merging.
+            id:
+              actionResult.cartItemId ??
+              (input.bookingNumber
+                ? `booking:${input.bookingNumber}`
+                : `${input.variantId}::${inputKey}`),
             variantId: input.variantId,
             title: input.title,
             variantName: input.variantName,
@@ -196,6 +214,7 @@ export function CartProvider({
             selectedOptions: input.selectedOptions ?? {},
             optionSummaries: input.optionSummaries ?? [],
             optionsDeltaInCents: input.optionsDeltaInCents ?? 0,
+            ...(input.bookingNumber ? { bookingNumber: input.bookingNumber } : {}),
           },
         ]);
       }
@@ -209,20 +228,38 @@ export function CartProvider({
   };
 
   const updateItem = async (cartItemId: string, quantity: number) => {
+    const line = items.find((item) => item.id === cartItemId);
+    if (line?.bookingNumber && quantity !== 1 && quantity > 0) return;
     if (quantity <= 0) {
       await removeItem(cartItemId);
       return;
     }
+    if (!line || isUpdating) return;
+
     setIsUpdating(true);
+    const previous = items;
     try {
       const next = items.map((item) => (item.id === cartItemId ? { ...item, quantity } : item));
       persistItems(next);
 
       const formData = new FormData();
       formData.append("itemId", cartItemId);
-      formData.append("cartItemId", cartItemId);
+      formData.append("variantId", line.variantId);
+      formData.append("selectedOptions", JSON.stringify(line.selectedOptions ?? {}));
+      if (line.bookingNumber) formData.append("bookingNumber", line.bookingNumber);
       formData.append("quantity", quantity.toString());
-      await updateCartItemAction(formData).catch(() => {});
+
+      const result = await updateCartItemAction(formData);
+      if (!result.ok) {
+        persistItems(previous);
+        setCartErrorCode(result.code);
+      } else {
+        setCartErrorCode(null);
+      }
+      router.refresh();
+    } catch {
+      persistItems(previous);
+      setCartErrorCode("cart_mutation_failed");
       router.refresh();
     } finally {
       setIsUpdating(false);
@@ -230,15 +267,32 @@ export function CartProvider({
   };
 
   const removeItem = async (cartItemId: string) => {
+    const line = items.find((item) => item.id === cartItemId);
+    if (!line || isUpdating) return;
+
     setIsUpdating(true);
+    const previous = items;
     try {
       const next = items.filter((item) => item.id !== cartItemId);
       persistItems(next);
 
       const formData = new FormData();
       formData.append("itemId", cartItemId);
-      formData.append("cartItemId", cartItemId);
-      await removeCartItemAction(formData).catch(() => {});
+      formData.append("variantId", line.variantId);
+      formData.append("selectedOptions", JSON.stringify(line.selectedOptions ?? {}));
+      if (line.bookingNumber) formData.append("bookingNumber", line.bookingNumber);
+
+      const result = await removeCartItemAction(formData);
+      if (!result.ok) {
+        persistItems(previous);
+        setCartErrorCode(result.code);
+      } else {
+        setCartErrorCode(null);
+      }
+      router.refresh();
+    } catch {
+      persistItems(previous);
+      setCartErrorCode("cart_mutation_failed");
       router.refresh();
     } finally {
       setIsUpdating(false);

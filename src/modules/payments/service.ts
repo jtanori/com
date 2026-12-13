@@ -24,6 +24,10 @@ import {
   validatePaymentOrder,
 } from "./types";
 import { createLogger } from "@/infrastructure/logging/logger";
+import {
+  confirmPendingBookingsForOrder,
+  dispatchConfirmedBookingNotifications,
+} from "@/modules/booking/service";
 
 const logger = createLogger("payments");
 
@@ -485,6 +489,7 @@ export class PaymentService {
 
     let transitionedToPaid = false;
     let alreadyProcessed = false;
+    let confirmedBookings: Awaited<ReturnType<typeof confirmPendingBookingsForOrder>> = [];
     await db.transaction(async (tx) => {
       const [order] = await tx
         .select({
@@ -620,6 +625,7 @@ export class PaymentService {
           .set({ status: "paid", updatedAt: new Date() })
           .where(and(eq(orders.id, order.id), eq(orders.status, "pending_payment")));
         await inventoryService.commitStock(stockItems, tx);
+        confirmedBookings = await confirmPendingBookingsForOrder(order.id, tx);
         transitionedToPaid = true;
       } else if (
         event.status === "failed" &&
@@ -646,6 +652,12 @@ export class PaymentService {
     if (transitionedToPaid) {
       emailService.sendOrderConfirmation(event.orderId).catch((err) => {
         logger.warn("Failed to send order confirmation email", {
+          orderId: event.orderId,
+          error: err,
+        });
+      });
+      void dispatchConfirmedBookingNotifications(confirmedBookings).catch((err) => {
+        logger.warn("Failed to dispatch booking confirmation notices", {
           orderId: event.orderId,
           error: err,
         });

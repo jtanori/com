@@ -136,6 +136,55 @@ describe("Outbound payment session creation", () => {
     });
   });
 
+  it("compacts oversized Stripe product carts and preserves shipping, tax, and the exact total", async () => {
+    vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_large_cart");
+    const productItems = Array.from({ length: 99 }, (_, index) => ({
+      title: `Product ${index + 1}`,
+      unitPriceInCents: 100,
+      quantity: 1,
+    }));
+    const shipping = {
+      title: "Shipping",
+      unitPriceInCents: 400,
+      quantity: 1,
+      kind: "shipping" as const,
+    };
+    const tax = { title: "Tax", unitPriceInCents: 200, quantity: 1, kind: "tax" as const };
+    const totalInCents =
+      productItems.length * 100 + shipping.unitPriceInCents + tax.unitPriceInCents;
+    const order: PaymentOrderInput = {
+      ...stripeOrder,
+      totalInCents,
+      items: [...productItems, shipping, tax],
+    };
+    fetchMock.mockResolvedValue(
+      jsonResponse({
+        id: "cs_large_cart",
+        url: "https://checkout.stripe.test/cs_large_cart",
+        status: "open",
+        amount_total: totalInCents,
+        currency: "usd",
+      }),
+    );
+
+    await stripe.createPaymentSession(order, "idem_stripe_large_cart");
+
+    const form = new URLSearchParams(String(firstFetchCall().init.body));
+    const lines: Array<{ name: string; unitAmount: number; quantity: number }> = [];
+    for (let index = 0; form.has(`line_items[${index}][price_data][currency]`); index += 1) {
+      lines.push({
+        name: form.get(`line_items[${index}][price_data][product_data][name]`) ?? "",
+        unitAmount: Number(form.get(`line_items[${index}][price_data][unit_amount]`)),
+        quantity: Number(form.get(`line_items[${index}][quantity]`)),
+      });
+    }
+    expect(lines).toHaveLength(3);
+    expect(lines.map((line) => line.name)).toEqual(["Products (99 lines)", "Shipping", "Tax"]);
+    expect(lines.reduce((sum, line) => sum + line.unitAmount * line.quantity, 0)).toBe(
+      totalInCents,
+    );
+  });
+
   it("surfaces Stripe 4xx responses as non-retryable structured errors", async () => {
     vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_123");
     fetchMock.mockResolvedValue(
@@ -354,8 +403,22 @@ describe("Outbound payment session creation", () => {
   });
 
   it.each([
-    { missing: "amount", body: { id: "cs_missing_amount", currency: "usd" } },
-    { missing: "currency", body: { id: "cs_missing_currency", amount_total: 5900 } },
+    {
+      missing: "amount",
+      body: {
+        id: "cs_missing_amount",
+        url: "https://checkout.stripe.test/cs_missing_amount",
+        currency: "usd",
+      },
+    },
+    {
+      missing: "currency",
+      body: {
+        id: "cs_missing_currency",
+        url: "https://checkout.stripe.test/cs_missing_currency",
+        amount_total: 5900,
+      },
+    },
   ])(
     "does not infer a missing Stripe response $missing from the requested order",
     async ({ body }) => {
@@ -371,7 +434,12 @@ describe("Outbound payment session creation", () => {
   it("rejects a provider response that changes the order currency", async () => {
     vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_response_mismatch");
     fetchMock.mockResolvedValue(
-      jsonResponse({ id: "cs_wrong_currency", amount_total: 5900, currency: "mxn" }),
+      jsonResponse({
+        id: "cs_wrong_currency",
+        url: "https://checkout.stripe.test/cs_wrong_currency",
+        amount_total: 5900,
+        currency: "mxn",
+      }),
     );
 
     await expect(

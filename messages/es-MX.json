@@ -159,7 +159,10 @@
     "insufficientStock": "No hay existencias suficientes para esa cantidad. Tu carrito actual no cambió.",
     "itemUnavailable": "Este artículo ya no está disponible. Tu carrito actual no cambió.",
     "addToCartFailed": "No se pudo agregar el artículo. Tu carrito actual no cambió.",
-    "providerCurrencyUnsupported": "Este proveedor de pagos no admite la moneda de la tienda. Elige otra opción compatible o contacta al propietario."
+    "cartMutationFailed": "No se pudo cambiar el carrito. Se conservó el estado anterior; inténtalo de nuevo.",
+    "providerCurrencyUnsupported": "Este proveedor de pagos no admite la moneda de la tienda. Elige otra opción compatible o contacta al propietario.",
+    "bookingUnavailable": "Este horario ya no está reservado. Elimínalo del carrito y reserva de nuevo un horario disponible.",
+    "bookingQuantityFixed": "Una sesión reservada"
   },
   "Checkout": {
     "title": "Finalizar Compra",
@@ -173,7 +176,8 @@
     "postalCode": "Código Postal",
     "country": "País",
     "placeOrder": "Realizar Pedido",
-    "paymentNotConfigured": "El pago en línea no está configurado en esta tienda. Tu pedido quedó registrado.",
+    "paymentNotConfigured": "Esta tienda aún no tiene pagos en línea configurados. Contacta al propietario antes de realizar tu pedido.",
+    "paymentUnavailable": "Esta tienda no tiene un proveedor de pagos configurado. Tu carrito está intacto; pide al propietario que habilite Stripe o Conekta para esta moneda.",
     "paymentFailed": "No pudimos iniciar el pago. Tu pedido fue cancelado y no se realizó ningún cargo.",
     "paymentPending": "Aún no pudimos confirmar el pago. Tu pedido está pendiente; inténtalo de nuevo o espera la confirmación.",
     "acceptTerms": "Acepto los Términos y Condiciones",
@@ -1006,6 +1010,19 @@
     "joinVideoCall": "Unirse a Videollamada",
     "joinVoiceOnly": "Unirse Solo Audio"
   },
+  "BookingPicker": {
+    "selectSessionTime": "Selecciona el horario de la sesión",
+    "timesDisplayedUtc": "Los horarios se muestran en UTC.",
+    "loading": "Cargando horarios disponibles…",
+    "loadFailed": "No se pudieron cargar los horarios. Actualiza e inténtalo de nuevo.",
+    "noAvailableSessions": "No hay sesiones disponibles en los próximos 14 días.",
+    "currencyMismatch": "La moneda de esta reserva ya no coincide con la de la tienda. Actualiza e inténtalo de nuevo.",
+    "reservationFailed": "No se pudo apartar este horario. Actualiza la disponibilidad e inténtalo de nuevo.",
+    "cartAddFailed": "No se pudo agregar esta reserva al carrito. Selecciona el horario de nuevo e inténtalo otra vez.",
+    "cartAddOutcomeUnknown": "No pudimos confirmar si la reserva llegó a tu carrito. Actualízalo antes de volver a intentarlo; el horario se conservará únicamente durante los 15 minutos de vigencia de la reserva.",
+    "holdingSlot": "Apartando horario…",
+    "reserveAndAddToCart": "Apartar y agregar al carrito"
+  },
   "Legal": {
     "lastUpdated": "Última actualización",
     "onThisPage": "En esta página",
@@ -1038,6 +1055,8 @@
     "notFound": "Faltan datos legales. Inicializa los borradores primero.",
     "reviewRequired": "Guarda un borrador y revísalo explícitamente antes de publicar.",
     "unavailable": "No se pudo guardar. Recarga y verifica antes de reintentar.",
+    "currencyRequired": "Se requiere configurar la moneda de la tienda antes de habilitar el modo de cumplimiento en vivo.",
+    "openCurrencySettings": "Configurar moneda de la tienda",
     "saving": "Guardando…",
     "saveIdentity": "Guardar identidad",
     "saveJurisdiction": "Guardar jurisdicción",

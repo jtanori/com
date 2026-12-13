@@ -3,13 +3,8 @@ import { redirect } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 import { cartService } from "@/modules/cart/service";
 import { DomainError } from "@/infrastructure/errors/domain-error";
-import {
-  configuredShippingPolicy,
-  getStoreCurrencyProfile,
-} from "@/modules/store-currency/service";
 import { StoreCurrencySchema } from "@/modules/store-currency/types";
-import { paymentService } from "@/modules/payments/service";
-import { providerSupportsCurrency } from "@/modules/payments/types";
+import { getCheckoutPageReadiness } from "@/modules/checkout/page-state";
 import { checkoutAction } from "@/app/actions/commerce";
 import {
   CHECKOUT_FAILURE_TRANSLATION_KEYS,
@@ -25,7 +20,6 @@ import { toCheckoutScreenProps } from "@/themes/screen-props";
 
 export const dynamic = "force-dynamic";
 
-/** `?payment=` values the page renders a banner for (allowlist — anything else is ignored). */
 const PAYMENT_ERROR_CODES: readonly CheckoutPaymentErrorCode[] = [
   "payment_not_configured",
   "payment_failed",
@@ -37,6 +31,7 @@ const CHECKOUT_DOMAIN_ERROR_CODES = [
   "currency_mismatch",
   "shipping_unconfigured",
   "provider_currency_unsupported",
+  "booking_conflict",
 ] as const;
 
 type CheckoutDomainErrorCode = (typeof CHECKOUT_DOMAIN_ERROR_CODES)[number];
@@ -52,10 +47,12 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
   const sessionId = cookieStore.get("commerce_guest_session")?.value;
 
   let cart: Awaited<ReturnType<typeof cartService.getCart>> = null;
+  let cartId: string | null = null;
   try {
-    cart = sessionId
-      ? await cartService.getCart(await cartService.getOrCreateGuestCart(sessionId))
-      : null;
+    if (sessionId) {
+      cartId = await cartService.getOrCreateGuestCart(sessionId);
+      cart = await cartService.getCart(cartId);
+    }
   } catch (error) {
     if (
       error instanceof DomainError &&
@@ -79,17 +76,18 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
     ? (error as CheckoutDomainErrorCode)
     : null;
   const currency = checkoutCurrency.data;
-  const shippingPolicy = configuredShippingPolicy(
-    await getStoreCurrencyProfile(),
-    checkoutCurrency.data,
-  );
-  const checkoutProvider = paymentService.isConfigured("stripe")
-    ? "stripe"
-    : paymentService.isConfigured("conekta")
-      ? "conekta"
-      : "stripe";
-  const checkoutBlocked =
-    !shippingPolicy || !providerSupportsCurrency(checkoutProvider, checkoutCurrency.data);
+  const {
+    shippingPolicy,
+    canReuseExistingOrder,
+    providerCurrencyUnavailable,
+    noConfiguredProviders,
+    retryProviderUnavailable,
+    checkoutBlocked,
+  } = await getCheckoutPageReadiness({
+    cartId,
+    items: cart.items.map(({ id, quantity }) => ({ id, quantity })),
+    currency,
+  });
   const legal = await getLegalBundle(locale);
   const paymentError = PAYMENT_ERROR_CODES.includes(payment as CheckoutPaymentErrorCode)
     ? (payment as CheckoutPaymentErrorCode)
@@ -114,7 +112,8 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
     ) {
       if (
         outcome.error.code === "currency_unconfigured" ||
-        outcome.error.code === "currency_mismatch"
+        outcome.error.code === "currency_mismatch" ||
+        outcome.error.code === "booking_conflict"
       ) {
         redirect(`/${locale}/cart?error=${outcome.error.code}`);
       }
@@ -163,16 +162,23 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
           )}
         </Alert>
       )}
-      {!checkoutError && !shippingPolicy && (
+      {!checkoutError && !canReuseExistingOrder && !shippingPolicy && (
         <Alert tone="warning" live="assertive" data-testid="checkout-shipping-unavailable">
           {t("shippingUnavailable")}
         </Alert>
       )}
       {!checkoutError &&
+        !canReuseExistingOrder &&
         shippingPolicy &&
-        !providerSupportsCurrency(checkoutProvider, checkoutCurrency.data) && (
+        providerCurrencyUnavailable && (
           <Alert tone="warning" live="assertive" data-testid="checkout-provider-unsupported">
             {t("providerCurrencyUnsupported")}
+          </Alert>
+        )}
+      {!checkoutError &&
+        (retryProviderUnavailable || (!canReuseExistingOrder && noConfiguredProviders)) && (
+          <Alert tone="warning" live="assertive" data-testid="checkout-payment-unavailable">
+            {t("paymentUnavailable")}
           </Alert>
         )}
       {paymentError && (
@@ -230,8 +236,7 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
             ? `${item.productTitle} — ${item.variantName}`
             : item.productTitle,
           quantity: item.quantity,
-          // Effective unit price: base + server-computed customization deltas
-          // (ISS-115), so line totals agree with the delta-inclusive subtotal.
+          // Effective price includes server-computed customization deltas (ISS-115).
           priceInCents: item.unitPriceInCents + item.optionsDeltaInCents,
         })),
         subtotalInCents: cart.subtotalInCents,
