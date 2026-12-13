@@ -1,15 +1,16 @@
 import React from "react";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/modules/auth/service";
 import { can } from "@/modules/auth/permissions";
-import { db } from "@/infrastructure/db/client";
-import { categories } from "@/infrastructure/db/schema";
+import { categoryName, listCategoryChoices } from "@/modules/catalog/categories";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Alert } from "@/components/ui/alert";
+import { CategoryPrerequisite } from "../_category-prerequisite";
 import { AdminTemplate } from "@/components/surfaces/admin/admin-template";
 import { getTranslations } from "next-intl/server";
 import { createProductAction } from "@/app/actions/admin";
@@ -24,10 +25,21 @@ export default async function NewProductPage({ params, searchParams }: NewProduc
   const { error, success } = await searchParams;
   const user = await getCurrentUser();
   if (!user || !can(user.role, "catalog:manage")) redirect(`/${locale}/login`);
-  const categoryRows = await db
-    .select({ id: categories.id, name: categories.name })
-    .from(categories);
+  const { assignable: categoryRows, hasAny } = await listCategoryChoices();
   const t = await getTranslations({ locale, namespace: "Admin" });
+
+  if (categoryRows.length === 0) {
+    return (
+      <AdminTemplate title={t("newProduct")} className="max-w-2xl">
+        <CategoryPrerequisite
+          locale={locale}
+          hasAny={hasAny}
+          testId="category-prerequisite-cta"
+          t={t}
+        />
+      </AdminTemplate>
+    );
+  }
 
   return (
     <AdminTemplate title={t("newProduct")} className="max-w-2xl">
@@ -46,6 +58,12 @@ export default async function NewProductPage({ params, searchParams }: NewProduc
       {error === "duplicate_slug" && (
         <Alert tone="danger" live="assertive" className="mt-4">
           {t("createDuplicate")}
+        </Alert>
+      )}
+
+      {error === "invalid_category" && (
+        <Alert tone="danger" live="assertive" className="mt-4">
+          {t("invalidCategory")}
         </Alert>
       )}
 
@@ -74,12 +92,14 @@ export default async function NewProductPage({ params, searchParams }: NewProduc
               ))}
             </Select>
           </Field>
-          <Field htmlFor="categoryId" label={t("category")}>
-            <Select id="categoryId" name="categoryId" defaultValue="">
-              <option value="">{t("noCategory")}</option>
+          <Field htmlFor="categoryId" label={t("category")} required>
+            <Select id="categoryId" name="categoryId" defaultValue="" required>
+              <option value="" disabled>
+                {t("selectCategory")}
+              </option>
               {categoryRows.map((category) => (
                 <option key={category.id} value={category.id}>
-                  {category.name}
+                  {categoryName(category, locale)}
                 </option>
               ))}
             </Select>

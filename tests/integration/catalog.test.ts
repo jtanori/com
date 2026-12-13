@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll } from "vitest";
+import { testCategoryId } from "./helpers/catalog-fixtures";
 import { eq } from "drizzle-orm";
 import { runMigrations } from "../../src/infrastructure/db/migrate";
 import { runSeeds } from "../../src/infrastructure/db/seed";
@@ -34,6 +35,7 @@ describe("Integration: Catalog Module", () => {
 
   it("allows admin to create a new product with variants and initial stock", async () => {
     const created = await catalogService.createProduct({
+      categoryId: await testCategoryId(),
       title: "Test Running Shoes",
       slug: `test-running-shoes-${Date.now()}`,
       description: "High performance road running shoes",
@@ -73,6 +75,7 @@ describe("Integration: Catalog Module", () => {
         title: `ISS-113 Facet Probe ${suffix}`,
         slug: `iss113-facet-probe-${suffix}`,
         productType: "physical",
+        categoryId: await testCategoryId(),
         attributes: { material: "Merino Wool", fit: "Regular" },
       })
       .returning();
@@ -82,6 +85,7 @@ describe("Integration: Catalog Module", () => {
         title: `ISS-113 Facet Probe Bare ${suffix}`,
         slug: `iss113-facet-probe-bare-${suffix}`,
         productType: "physical",
+        categoryId: await testCategoryId(),
       })
       .returning();
     const withAttrs = withAttrsRow!;
@@ -106,6 +110,7 @@ describe("Integration: Catalog Module", () => {
         title: `ISS-113 Variant Probe ${suffix}`,
         slug: `iss113-variant-probe-${suffix}`,
         productType: "physical",
+        categoryId: await testCategoryId(),
       })
       .returning();
     const product = productRow!;
@@ -150,6 +155,7 @@ describe("Integration: Catalog Module", () => {
     const largeSku = `UP-L-${suffix}`;
 
     const created = await catalogService.createProduct({
+      categoryId: await testCategoryId(),
       title: `Update probe ${suffix}`,
       slug,
       description: "before",
@@ -201,6 +207,7 @@ describe("Integration: Catalog Module", () => {
       slug,
       description: "after",
       productType: "physical",
+      categoryId: await testCategoryId(),
       // isArchived is omitted: the stored archive state must be preserved.
       attributes: { material: "linen" },
       metadata: { source: "update", extra: true },

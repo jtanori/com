@@ -40,8 +40,8 @@ test.describe("admin product import storage fallback (GH-213b)", () => {
     await gotoImportPage(page);
 
     const csv = [
-      "slug,title,sku,variantName,price,currency,stock",
-      `${slug},Fallback Small Product,${sku},One,29.00,USD,3`,
+      "slug,title,category,sku,variantName,price,currency,stock",
+      `${slug},Fallback Small Product,apparel,${sku},One,29.00,USD,3`,
     ].join("\n");
     await page.setInputFiles('[data-testid="catalog-import-file"]', {
       name: "small.csv",
@@ -148,8 +148,8 @@ test.describe("admin product import storage fallback (GH-213b)", () => {
     await gotoImportPage(page);
 
     const csv = [
-      "slug,title,sku,variantName,price,currency,stock",
-      `${slug},Preview 503 Fallback,${sku},One,19.00,USD,2`,
+      "slug,title,category,sku,variantName,price,currency,stock",
+      `${slug},Preview 503 Fallback,apparel,${sku},One,19.00,USD,2`,
     ].join("\n");
     await page.setInputFiles('[data-testid="catalog-import-file"]', {
       name: "small-preview-503.csv",

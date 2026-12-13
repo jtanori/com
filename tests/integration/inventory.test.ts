@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll } from "vitest";
+import { testCategoryId } from "./helpers/catalog-fixtures";
 import { catalogService } from "../../src/modules/catalog/service";
 import { inventoryService } from "../../src/modules/inventory/service";
 import { InsufficientStockError } from "../../src/modules/inventory/types";
@@ -8,6 +9,7 @@ describe("Integration: Concurrency-Safe Inventory Engine", () => {
 
   beforeAll(async () => {
     const prod = await catalogService.createProduct({
+      categoryId: await testCategoryId(),
       title: `Inventory Test Product ${Date.now()}`,
       slug: `inv-test-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
       variants: [

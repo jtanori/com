@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import { testCategoryId } from "./helpers/catalog-fixtures";
 import { eq } from "drizzle-orm";
 import { runMigrations } from "../../src/infrastructure/db/migrate";
 import { runSeeds } from "../../src/infrastructure/db/seed";
@@ -17,6 +18,7 @@ describe("Integration: inventory stock safety (ISS-213a)", () => {
   it("locks set/adjust writes and refuses to drop below reserved stock", async () => {
     const suffix = Date.now();
     const product = await catalogService.createProduct({
+      categoryId: await testCategoryId(),
       title: `Stock safety ${suffix}`,
       slug: `stock-safety-${suffix}`,
       variants: [

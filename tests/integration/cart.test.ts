@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll } from "vitest";
+import { testCategoryId } from "./helpers/catalog-fixtures";
 import { identityService } from "../../src/modules/identity/service";
 import { catalogService } from "../../src/modules/catalog/service";
 import { cartService } from "../../src/modules/cart/service";
@@ -8,6 +9,7 @@ describe("Integration: Cart Management and Merging", () => {
 
   beforeAll(async () => {
     const prod = await catalogService.createProduct({
+      categoryId: await testCategoryId(),
       title: `Cart Test Product ${Date.now()}`,
       slug: `cart-test-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
       variants: [

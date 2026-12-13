@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll } from "vitest";
+import { testCategoryId } from "./helpers/catalog-fixtures";
 import { eq } from "drizzle-orm";
 import { db } from "../../src/infrastructure/db/client";
 import { orders, payments, inventoryLevels } from "../../src/infrastructure/db/schema";
@@ -19,6 +20,7 @@ describe("Integration: checkout session persistence then webhook update", () => 
 
   beforeAll(async () => {
     const prod = await catalogService.createProduct({
+      categoryId: await testCategoryId(),
       title: `Checkout Payment Test ${Date.now()}`,
       slug: `checkout-pay-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
       variants: [

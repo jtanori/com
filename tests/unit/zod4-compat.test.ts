@@ -27,6 +27,7 @@ describe("Unit: zod 4 upgrade compatibility (ISS-160)", () => {
     const parsed = CreateProductSchema.parse({
       title: "T",
       slug: "t",
+      categoryId: "11111111-1111-4111-8111-111111111111",
       bogus: 1,
       variants: [{ name: "V", sku: "S", priceInCents: 100, extra: true }],
     });

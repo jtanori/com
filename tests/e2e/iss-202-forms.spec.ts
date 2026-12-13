@@ -47,6 +47,7 @@ test("admin creates a product with extended fields", async ({ page }) => {
     await page.locator('[name="productSlug"]').fill(slug);
     await page.locator('[name="productSku"]').fill(`E2E-${suffix}`);
     await page.locator('[name="productType"]').selectOption("digital");
+    await page.locator('[name="categoryId"]').selectOption({ index: 1 });
     await page.locator('[name="productAttributes"]').fill('{"format":"pdf"}');
     await page.locator('[name="metadata"]').fill('{"featured":true}');
     await page.locator('[name="images"]').fill('[{"url":"https://example.com/e2e.jpg"}]');

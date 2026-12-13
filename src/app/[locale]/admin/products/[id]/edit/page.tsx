@@ -1,11 +1,9 @@
 import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { db } from "@/infrastructure/db/client";
-import { categories } from "@/infrastructure/db/schema";
 import { getCurrentUser } from "@/modules/auth/service";
 import { can } from "@/modules/auth/permissions";
 import { catalogService } from "@/modules/catalog/service";
-import { buildMarketingPrompts, type PromptLocale } from "@/modules/catalog/marketing-prompts";
+import type { PromptLocale } from "@/modules/catalog/marketing-prompts";
 import { productImageUrl } from "@/modules/catalog/image-upload";
 import { AdminTemplate } from "@/components/surfaces/admin/admin-template";
 import { Alert } from "@/components/ui/alert";
@@ -13,6 +11,9 @@ import { ProductEditTabs } from "./product-edit-tabs";
 import { ProductDetailsForm } from "./product-details-form";
 import { PromptsPanel } from "./prompts-panel";
 import { ProductImagesPanel } from "./product-images-panel";
+import { CategoryPrerequisite } from "../../_category-prerequisite";
+import { loadProductCategoryOptions } from "../../_category-options";
+import { buildEditMarketingPrompts } from "../../_product-prompts";
 
 export const dynamic = "force-dynamic";
 
@@ -39,33 +40,29 @@ export default async function EditProductPage({ params, searchParams }: EditProd
   const product = await catalogService.getProductById(id);
   if (!product) notFound();
 
-  const categoryRows = await db
-    .select({ id: categories.id, name: categories.name })
-    .from(categories);
-
   const t = await getTranslations({ locale, namespace: "Admin" });
+  const {
+    rows: categoryRows,
+    hasAny,
+    noneAssignable,
+  } = await loadProductCategoryOptions({
+    locale,
+    currentCategory: product.category,
+    currentCategoryId: product.categoryId,
+    inactiveLabel: t("inactive"),
+  });
+
   const promptLocale: PromptLocale = locale === "es-MX" ? "es-MX" : "en";
 
-  const drafts = buildMarketingPrompts(
-    {
-      title: product.title,
-      description: product.description,
-      attributes: product.attributes,
-      productType: product.productType,
-      variants: (product.variants ?? []).map((v) => ({
-        name: v.name,
-        priceInCents: v.priceInCents,
-        compareAtPriceInCents: v.compareAtPriceInCents,
-        currency: v.currency,
-      })),
-      customOptions: (product.options ?? []).map((o) => ({
-        name: o.name,
-        type: o.type as "select" | "text" | "checkbox",
-        values: o.values.map((val) => val.value),
-      })),
-    },
-    promptLocale,
-  );
+  if (noneAssignable) {
+    return (
+      <AdminTemplate title={`${t("editProduct")}: ${product.title}`} className="max-w-2xl">
+        <CategoryPrerequisite locale={locale} hasAny={hasAny} t={t} />
+      </AdminTemplate>
+    );
+  }
+
+  const drafts = buildEditMarketingPrompts(product, promptLocale);
 
   const initial = {
     title: product.title,
@@ -109,6 +106,7 @@ export default async function EditProductPage({ params, searchParams }: EditProd
     description: t("productDescription"),
     productType: t("productType"),
     category: t("category"),
+    selectCategory: t("selectCategory"),
     noCategory: t("noCategory"),
     attributesSection: t("attributesSection"),
     attributesHint: t("attributesHint"),
@@ -195,7 +193,11 @@ export default async function EditProductPage({ params, searchParams }: EditProd
       )}
       {error && (
         <Alert tone="danger" live="assertive" data-testid="product-save-error">
-          {error === "slug_taken" ? t("slugTakenError") : t("saveFailedError")}
+          {error === "slug_taken"
+            ? t("slugTakenError")
+            : error === "invalid_category"
+              ? t("invalidCategory")
+              : t("saveFailedError")}
         </Alert>
       )}
 

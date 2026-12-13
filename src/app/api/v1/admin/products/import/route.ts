@@ -32,6 +32,56 @@ function mediaType(request: Request): string {
   return (request.headers.get("content-type") ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
 }
 
+interface CategorySelection {
+  categoryMap?: Record<string, string>;
+  defaultCategoryId?: string;
+}
+
+function readCategorySelection(source: Record<string, unknown>): CategorySelection {
+  const rawMap = source.categoryMap;
+  let categoryMap: Record<string, string> | undefined;
+  if (rawMap !== undefined && rawMap !== null && rawMap !== "") {
+    if (typeof rawMap !== "object" || Array.isArray(rawMap)) {
+      throw new ApiError(400, "invalid_category_map", "categoryMap must be an object");
+    }
+    const entries = Object.entries(rawMap as Record<string, unknown>);
+    if (entries.length > 500) {
+      throw new ApiError(400, "invalid_category_map", "categoryMap has too many entries");
+    }
+    categoryMap = {};
+    for (const [value, categoryId] of entries) {
+      if (typeof categoryId !== "string" || categoryId.trim() === "") {
+        throw new ApiError(400, "invalid_category_map", "categoryMap values must be category ids");
+      }
+      categoryMap[value] = categoryId.trim();
+    }
+  }
+  const rawDefault = source.defaultCategoryId;
+  if (rawDefault !== undefined && rawDefault !== null && typeof rawDefault !== "string") {
+    throw new ApiError(400, "invalid_category", "defaultCategoryId must be a category id");
+  }
+  const defaultCategoryId =
+    typeof rawDefault === "string" && rawDefault.trim() !== "" ? rawDefault.trim() : undefined;
+  return { categoryMap, defaultCategoryId };
+}
+
+function multipartCategorySelection(form: FormData): CategorySelection {
+  const rawMap = form.get("categoryMap");
+  let categoryMap: unknown = undefined;
+  if (typeof rawMap === "string" && rawMap.trim() !== "") {
+    try {
+      categoryMap = JSON.parse(rawMap);
+    } catch {
+      throw new ApiError(400, "invalid_category_map", "categoryMap must be valid JSON");
+    }
+  }
+  const rawDefault = form.get("defaultCategoryId");
+  return readCategorySelection({
+    categoryMap,
+    defaultCategoryId: typeof rawDefault === "string" ? rawDefault : undefined,
+  });
+}
+
 async function handleMultipart(request: Request, user: ApiUser, mode: string) {
   let bytes: Uint8Array;
   try {
@@ -58,12 +108,14 @@ async function handleMultipart(request: Request, user: ApiUser, mode: string) {
   }
 
   const text = await file.text();
+  const selection = multipartCategorySelection(form);
 
   if (mode === "preview") {
     const preview = await previewCatalogImport({
       text,
       filename: file.name,
       contentType: file.type,
+      ...selection,
     });
     if (preview.requiresInventoryCapability) {
       requireCapability(user, "inventory:manage");
@@ -126,6 +178,7 @@ async function handleMultipart(request: Request, user: ApiUser, mode: string) {
       expectedPlanHash: token.planHash,
       confirmDeactivations: form.get("confirmDeactivations") === "1",
       transport: "multipart",
+      ...selection,
     });
     return json({ data: result });
   }
@@ -147,6 +200,7 @@ async function handleJsonObject(
     throw new ApiError(400, "invalid_request", "Expected a JSON object");
   }
   const body = raw as Record<string, unknown>;
+  const selection = readCategorySelection(body);
 
   if (typeof body.objectKey !== "string" || body.objectKey.trim().length === 0) {
     throw new ApiError(400, "object_key_required", "objectKey is required");
@@ -269,6 +323,7 @@ async function handleJsonObject(
       text,
       filename: parsedKey.filename,
       contentType,
+      ...selection,
     });
     if (preview.requiresInventoryCapability) {
       requireCapability(user, "inventory:manage");
@@ -319,6 +374,7 @@ async function handleJsonObject(
     confirmDeactivations: body.confirmDeactivations === true,
     transport: "presigned",
     objectKeyHash: keyHash,
+    ...selection,
   });
 
   if (result.ok && !result.replayed) {

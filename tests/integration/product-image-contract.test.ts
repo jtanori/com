@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { testCategoryId } from "./helpers/catalog-fixtures";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { eq } from "drizzle-orm";
@@ -48,8 +49,18 @@ beforeAll(async () => {
   const [product, other] = await db
     .insert(products)
     .values([
-      { title: "Image contract", slug: `image-contract-${suffix}`, productType: "physical" },
-      { title: "Image detach", slug: `image-detach-${suffix}`, productType: "physical" },
+      {
+        title: "Image contract",
+        slug: `image-contract-${suffix}`,
+        productType: "physical",
+        categoryId: await testCategoryId(),
+      },
+      {
+        title: "Image detach",
+        slug: `image-detach-${suffix}`,
+        productType: "physical",
+        categoryId: await testCategoryId(),
+      },
     ])
     .returning({ id: products.id });
   productId = product!.id;

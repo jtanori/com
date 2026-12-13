@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { testCategoryId } from "./helpers/catalog-fixtures";
 import { NextRequest } from "next/server";
 import { eq, inArray } from "drizzle-orm";
 import { db } from "@/infrastructure/db/client";
@@ -198,6 +199,7 @@ describe("Integration: Headless API journey (zero-cookie client)", () => {
     productTitle = `Headless API Product ${unique}`;
     productSlug = `headless-api-${unique}`;
     const product = await catalogService.createProduct({
+      categoryId: await testCategoryId(),
       title: productTitle,
       slug: productSlug,
       productType: "physical",
@@ -218,6 +220,7 @@ describe("Integration: Headless API journey (zero-cookie client)", () => {
     productId = product.id;
 
     const bookingProduct = await catalogService.createProduct({
+      categoryId: await testCategoryId(),
       title: `API Booking Session ${unique}`,
       slug: `api-booking-${unique}`,
       productType: "booking",

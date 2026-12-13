@@ -39,6 +39,16 @@ export interface ImportPreview {
   }>;
   deactivations: Array<{ row: number; slug: string; sku: string; variantId: string }>;
   issues: ImportIssue[];
+  categorySelection: {
+    requiresDefaultCategory: boolean;
+    unresolved: Array<{
+      value: string;
+      status: "unknown" | "ambiguous" | "inactive";
+      candidates: Array<{ id: string; slug: string; name: string }>;
+      /** Active category slugs the operator can map this value to. */
+      available?: string[];
+    }>;
+  };
 }
 
 export interface ImportCommitResult {

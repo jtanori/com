@@ -1,8 +1,10 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import { testCategoryId } from "./helpers/catalog-fixtures";
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "../../src/infrastructure/db/client";
 import {
   adminAuditLog,
+  categories,
   inventoryLevels,
   productVariants,
   products,
@@ -20,6 +22,7 @@ let adminId: string;
 beforeAll(async () => {
   const [admin] = await db.select().from(users).where(eq(users.email, "admin@commerce.local"));
   adminId = admin!.id;
+  await testCategoryId("test-category");
 });
 
 function jsonCatalog(slug: string, sku: string) {
@@ -28,6 +31,7 @@ function jsonCatalog(slug: string, sku: string) {
       slug,
       title: "Imported product",
       description: "Imported from a JSON file",
+      category: "test-category",
       variants: [
         {
           sku,
@@ -196,7 +200,9 @@ describe("catalog import service (ISS-213)", () => {
       name: "Variant",
       priceInCents: 100,
     }));
-    const text = JSON.stringify([{ slug: `cap-${stamp}`, title: "Cap", variants }]);
+    const text = JSON.stringify([
+      { slug: `cap-${stamp}`, title: "Cap", category: "test-category", variants },
+    ]);
     const preview = await previewCatalogImport({ text, filename: "catalog.json" });
     expect(preview.ok).toBe(false);
     expect(preview.issues.some((issue) => /variants/.test(issue.message))).toBe(true);
@@ -237,6 +243,7 @@ describe("catalog import service (ISS-213)", () => {
     const skuC = `UPS-C-${stamp}`;
 
     const seed = await catalogService.createProduct({
+      categoryId: await testCategoryId(),
       title: `Upsert seed ${stamp}`,
       slug,
       description: "seed",
@@ -376,6 +383,7 @@ describe("catalog import service (ISS-213)", () => {
     const slug = `import-delta-${stamp}`;
     const sku = `DELTA-${stamp}`;
     await catalogService.createProduct({
+      categoryId: await testCategoryId(),
       title: `Delta ${stamp}`,
       slug,
       images: [{ url: "https://example.com/delta.png", altText: "Delta", sortOrder: 0 }],
@@ -446,6 +454,7 @@ describe("catalog import service (ISS-213)", () => {
     const newSlug = `import-new-${stamp}`;
     const sku = `OWNED-${stamp}`;
     await catalogService.createProduct({
+      categoryId: await testCategoryId(),
       title: `Owner ${stamp}`,
       slug: ownerSlug,
       variants: [
@@ -457,6 +466,7 @@ describe("catalog import service (ISS-213)", () => {
       {
         slug: newSlug,
         title: `New ${stamp}`,
+        category: "test-category",
         variants: [{ sku, name: "One", priceInCents: 1000, currency: "USD" }],
       },
     ]);
@@ -480,6 +490,7 @@ describe("catalog import service (ISS-213)", () => {
     const slug = `import-case-${stamp}`;
     const sku = `Case-SKU-${stamp}`;
     const seed = await catalogService.createProduct({
+      categoryId: await testCategoryId(),
       title: `Case seed ${stamp}`,
       slug,
       variants: [
@@ -523,6 +534,7 @@ describe("catalog import service (ISS-213)", () => {
     const slug = `import-reserved-${stamp}`;
     const sku = `RESERVED-${stamp}`;
     const seed = await catalogService.createProduct({
+      categoryId: await testCategoryId(),
       title: `Reserved ${stamp}`,
       slug,
       variants: [
@@ -561,6 +573,7 @@ describe("catalog import service (ISS-213)", () => {
     const stamp = Date.now();
     const results = await Promise.allSettled([
       catalogService.createProduct({
+        categoryId: await testCategoryId(),
         title: `Case A ${stamp}`,
         slug: `case-a-${stamp}`,
         variants: [
@@ -575,6 +588,7 @@ describe("catalog import service (ISS-213)", () => {
         ],
       }),
       catalogService.createProduct({
+        categoryId: await testCategoryId(),
         title: `Case B ${stamp}`,
         slug: `case-b-${stamp}`,
         variants: [
@@ -599,6 +613,7 @@ describe("catalog import service (ISS-213)", () => {
     const slug = `import-range-${stamp}`;
     const sku = `RANGE-${stamp}`;
     await catalogService.createProduct({
+      categoryId: await testCategoryId(),
       title: `Range ${stamp}`,
       slug,
       variants: [
@@ -630,6 +645,7 @@ describe("catalog import service (ISS-213)", () => {
       {
         slug: `import-options-${stamp}`,
         title: `Options ${stamp}`,
+        category: "test-category",
         variants: [{ sku: `OPT-${stamp}`, name: "One", priceInCents: 1000, currency: "USD" }],
         options: [
           {
@@ -660,6 +676,7 @@ describe("catalog import service (ISS-213)", () => {
     const slug = `import-stale-${stamp}`;
     const sku = `STALE-${stamp}`;
     await catalogService.createProduct({
+      categoryId: await testCategoryId(),
       title: `Stale seed ${stamp}`,
       slug,
       variants: [
@@ -708,7 +725,179 @@ describe("catalog import service (ISS-213)", () => {
     ]);
     const preview = await previewCatalogImport({ text, filename: "catalog.json" });
     expect(preview.ok).toBe(false);
-    expect(preview.issues.some((issue) => issue.field === "categorySlug")).toBe(true);
+    expect(
+      preview.issues.some(
+        (issue) => issue.field === "category" && issue.message.includes(`missing-${stamp}`),
+      ),
+    ).toBe(true);
+  });
+
+  it("resolves import categories by slug, canonical/localized name, slugified name, and default", async () => {
+    const stamp = Date.now();
+    const [category] = await db
+      .insert(categories)
+      .values({
+        name: `Import Match ${stamp}`,
+        slug: `import-match-${stamp}`,
+        translations: { "es-MX": { name: `Categoría ${stamp}` } },
+      })
+      .returning({ id: categories.id, name: categories.name, slug: categories.slug });
+
+    const productsToImport = [
+      { value: category!.slug },
+      { value: category!.name },
+      { value: `Categoría ${stamp}` },
+      { value: `Import-Match-${stamp}` },
+    ];
+    const text = JSON.stringify(
+      productsToImport.map(({ value }, index) => ({
+        slug: `import-resolve-${stamp}-${index}`,
+        title: `Resolve ${index}`,
+        category: value,
+        variants: [
+          { sku: `IMP-RES-${stamp}-${index}`, name: "One", priceInCents: 100, currency: "USD" },
+        ],
+      })),
+    );
+
+    const preview = await previewCatalogImport({ text, filename: "catalog.json" });
+    expect(preview.ok).toBe(true);
+    expect(preview.summary.create).toBe(4);
+
+    const defaultText = JSON.stringify([
+      {
+        slug: `import-default-${stamp}`,
+        title: "Default category",
+        variants: [{ sku: `IMP-DEF-${stamp}`, name: "One", priceInCents: 100, currency: "USD" }],
+      },
+    ]);
+    const defaultPreview = await previewCatalogImport({
+      text: defaultText,
+      filename: "catalog.json",
+      defaultCategoryId: category!.id,
+    });
+    expect(defaultPreview.ok).toBe(true);
+  });
+
+  it("reports unknown, ambiguous, and inactive categories with actionable context", async () => {
+    const stamp = Date.now();
+    await db.insert(categories).values([
+      { name: `Available ${stamp}`, slug: `available-${stamp}` },
+      { name: `Inactive ${stamp}`, slug: `inactive-${stamp}`, isActive: false },
+      { name: `Ambiguous ${stamp}`, slug: `ambiguous-a-${stamp}` },
+      { name: `Ambiguous ${stamp}`, slug: `ambiguous-b-${stamp}` },
+    ]);
+
+    const text = JSON.stringify([
+      {
+        slug: `import-unknown-${stamp}`,
+        title: "Unknown",
+        category: `Missing ${stamp}`,
+        variants: [{ sku: `IMP-UNK-${stamp}`, name: "One", priceInCents: 100, currency: "USD" }],
+      },
+      {
+        slug: `import-inactive-${stamp}`,
+        title: "Inactive",
+        category: `Inactive ${stamp}`,
+        variants: [{ sku: `IMP-INA-${stamp}`, name: "One", priceInCents: 100, currency: "USD" }],
+      },
+      {
+        slug: `import-ambiguous-${stamp}`,
+        title: "Ambiguous",
+        category: `Ambiguous ${stamp}`,
+        variants: [{ sku: `IMP-AMB-${stamp}`, name: "One", priceInCents: 100, currency: "USD" }],
+      },
+    ]);
+
+    const preview = await previewCatalogImport({ text, filename: "catalog.json" });
+    expect(preview.ok).toBe(false);
+    expect(preview.issues.some((issue) => issue.code === "unknown_category")).toBe(true);
+    expect(preview.issues.some((issue) => issue.code === "ambiguous_category")).toBe(true);
+    expect(preview.issues.some((issue) => issue.code === "inactive_category")).toBe(true);
+    const unknown = preview.issues.find((issue) => issue.code === "unknown_category");
+    expect(unknown?.message).toContain(`available-${stamp}`);
+    expect(preview.categorySelection.unresolved).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ status: "inactive" }),
+        expect.objectContaining({ status: "ambiguous" }),
+        expect.objectContaining({ status: "unknown" }),
+      ]),
+    );
+  });
+
+  it("maps an unknown import value to a chosen category and commits it", async () => {
+    const stamp = Date.now();
+    const [category] = await db
+      .insert(categories)
+      .values({ name: `Mapped ${stamp}`, slug: `mapped-${stamp}` })
+      .returning({ id: categories.id });
+    const rawValue = `legacy-category-${stamp}`;
+    const slug = `import-mapped-${stamp}`;
+    const text = JSON.stringify([
+      {
+        slug,
+        title: "Mapped product",
+        category: rawValue,
+        variants: [{ sku: `IMP-MAP-${stamp}`, name: "One", priceInCents: 100, currency: "USD" }],
+      },
+    ]);
+
+    const unmapped = await previewCatalogImport({ text, filename: "catalog.json" });
+    expect(unmapped.ok).toBe(false);
+    expect(unmapped.issues.some((issue) => issue.code === "unknown_category")).toBe(true);
+
+    const categoryMap = { [rawValue]: category!.id };
+    const mapped = await previewCatalogImport({ text, filename: "catalog.json", categoryMap });
+    expect(mapped.ok).toBe(true);
+
+    const committed = await commitCatalogImport({
+      text,
+      filename: "catalog.json",
+      actorId: adminId,
+      previewId: `mapped-${stamp}`,
+      expectedPlanHash: mapped.planHash,
+      categoryMap,
+    });
+    expect(committed.ok).toBe(true);
+    const [product] = await db.select().from(products).where(eq(products.slug, slug));
+    expect(product?.categoryId).toBe(category!.id);
+    await db.delete(products).where(eq(products.id, product!.id));
+  });
+
+  it("rejects an explicit category clear instead of silently preserving it", async () => {
+    const stamp = Date.now();
+    const slug = `import-clear-${stamp}`;
+    const sku = `IMP-CLEAR-${stamp}`;
+    const [category] = await db
+      .insert(categories)
+      .values({ name: `Clear ${stamp}`, slug: `clear-${stamp}` })
+      .returning({ id: categories.id });
+    const product = await catalogService.createProduct({
+      categoryId: category!.id,
+      title: `Clear seed ${stamp}`,
+      slug,
+      variants: [{ name: "One", sku, priceInCents: 1000, currency: "USD", initialStock: 1 }],
+    });
+
+    const text = JSON.stringify([
+      {
+        slug,
+        title: `Clear updated ${stamp}`,
+        category: null,
+        variants: [{ sku, name: "One", priceInCents: 1200, currency: "USD" }],
+      },
+    ]);
+    const preview = await previewCatalogImport({ text, filename: "catalog.json" });
+    expect(preview.ok).toBe(false);
+    expect(
+      preview.issues.some(
+        (issue) =>
+          issue.code === "category_required" && issue.message.includes("cannot be cleared"),
+      ),
+    ).toBe(true);
+
+    await db.delete(products).where(eq(products.id, product.id));
+    await db.delete(categories).where(eq(categories.id, category!.id));
   });
 
   it("records transport and objectKeyHash on commitCatalogImport without leaking the raw key", async () => {

@@ -26,10 +26,15 @@ export async function previewCatalogImport(input: {
   text: string;
   filename: string;
   contentType?: string;
+  categoryMap?: Record<string, string>;
+  defaultCategoryId?: string;
 }): Promise<ImportPreview> {
   const fileHash = hashImportFile(input.text);
   const parsed = parseImportFile(input);
-  const classified = await classifyCatalog(parsed);
+  const classified = await classifyCatalog(parsed, {
+    categoryMap: input.categoryMap,
+    defaultCategoryId: input.defaultCategoryId,
+  });
   let hash = "";
   try {
     hash = planHash(classified.plan);
@@ -68,6 +73,7 @@ export async function previewCatalogImport(input: {
       })),
     ),
     issues: classified.issues,
+    categorySelection: classified.categorySelection,
   };
 }
 
@@ -140,6 +146,9 @@ export async function commitCatalogImport(input: {
   transport?: "presigned" | "multipart";
   /** SHA-256 hash of the presigned object key (never the raw key). */
   objectKeyHash?: string;
+  /** Same mapping/default used by the preview; the plan hash binds the result. */
+  categoryMap?: Record<string, string>;
+  defaultCategoryId?: string;
 }): Promise<ImportCommitResult> {
   const fileHash = hashImportFile(input.text);
   const parsed = parseImportFile(input);
@@ -171,7 +180,12 @@ export async function commitCatalogImport(input: {
         return;
       }
 
-      const classified = await classifyCatalog(parsed, { lock: true, database: tx });
+      const classified = await classifyCatalog(parsed, {
+        lock: true,
+        database: tx,
+        categoryMap: input.categoryMap,
+        defaultCategoryId: input.defaultCategoryId,
+      });
       let currentPlanHash: string;
       try {
         currentPlanHash = planHash(classified.plan);
