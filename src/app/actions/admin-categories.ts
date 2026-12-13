@@ -6,6 +6,7 @@ import { getCurrentUser } from "@/modules/auth/service";
 import { can } from "@/modules/auth/permissions";
 import {
   CategoryInputSchema,
+  CategoryInUseError,
   CategoryNotFoundError,
   CategoryParentCycleError,
   CategorySlugTakenError,
@@ -48,9 +49,8 @@ function categoryInputFromForm(formData: FormData) {
   });
 }
 
-export async function createCategoryAction(formData: FormData): Promise<void> {
+export async function createCategoryAction(locale: string, formData: FormData): Promise<void> {
   const user = await requireCatalogManager();
-  const locale = String(formData.get("locale") || "en");
   const back = `/${locale}/admin/categories/new`;
   const parsed = categoryInputFromForm(formData);
   if (!parsed.success) redirect(`${back}?error=invalid_input`);
@@ -72,10 +72,12 @@ export async function createCategoryAction(formData: FormData): Promise<void> {
   redirect(`/${locale}/admin/categories/${id}/edit?success=created`);
 }
 
-export async function updateCategoryAction(formData: FormData): Promise<void> {
+export async function updateCategoryAction(
+  categoryId: string,
+  locale: string,
+  formData: FormData,
+): Promise<void> {
   const user = await requireCatalogManager();
-  const locale = String(formData.get("locale") || "en");
-  const categoryId = String(formData.get("categoryId") || "");
   const back = `/${locale}/admin/categories/${categoryId}/edit`;
   if (!categoryId) redirect(`/${locale}/admin/categories?error=invalid_input`);
 
@@ -88,6 +90,7 @@ export async function updateCategoryAction(formData: FormData): Promise<void> {
     if (error instanceof CategorySlugTakenError) redirect(`${back}?error=slug_taken`);
     if (error instanceof CategoryParentCycleError) redirect(`${back}?error=parent_cycle`);
     if (error instanceof CategoryNotFoundError) redirect(`${back}?error=not_found`);
+    if (error instanceof CategoryInUseError) redirect(`${back}?error=category_in_use`);
     redirect(`${back}?error=save_failed`);
   }
 
@@ -98,11 +101,13 @@ export async function updateCategoryAction(formData: FormData): Promise<void> {
   redirect(`${back}?success=saved`);
 }
 
-export async function setCategoryActiveAction(formData: FormData): Promise<void> {
+export async function setCategoryActiveAction(
+  categoryId: string,
+  locale: string,
+  isActive: boolean,
+  _formData: FormData,
+): Promise<void> {
   const user = await requireCatalogManager();
-  const locale = String(formData.get("locale") || "en");
-  const categoryId = String(formData.get("categoryId") || "");
-  const isActive = formData.get("isActive") === "true";
   if (!categoryId) redirect(`/${locale}/admin/categories?error=invalid_input`);
 
   try {
@@ -110,6 +115,9 @@ export async function setCategoryActiveAction(formData: FormData): Promise<void>
   } catch (error) {
     if (error instanceof CategoryNotFoundError) {
       redirect(`/${locale}/admin/categories?error=not_found`);
+    }
+    if (error instanceof CategoryInUseError) {
+      redirect(`/${locale}/admin/categories?error=category_in_use`);
     }
     redirect(`/${locale}/admin/categories?error=save_failed`);
   }

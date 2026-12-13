@@ -102,7 +102,7 @@ async function AdminCategoriesPage({ params, searchParams }: AdminCategoriesPage
       )}
       {error && (
         <Alert tone="danger" live="assertive" className="mb-4">
-          {t("categorySaveFailed")}
+          {error === "category_in_use" ? t("categoryInUse") : t("categorySaveFailed")}
         </Alert>
       )}
 

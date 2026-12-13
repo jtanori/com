@@ -63,6 +63,7 @@ beforeAll(async () => {
   const customer = await registerCustomerAccount(customerEmail, TEST_PASS);
   customerId = customer.id;
   customerToken = await issueBearer(customerEmail, TEST_PASS);
+  await testCategoryId("test-category");
 });
 
 afterAll(async () => {
@@ -159,8 +160,8 @@ describe("Integration: presigned catalog import upload transport (GH-213b)", () 
     createdSlugs.push(slug);
 
     const csv = [
-      "slug,title,sku,variantName,price,currency,stock",
-      `${slug},Presigned Product,${sku},Default,25.00,USD,4`,
+      "slug,title,category,sku,variantName,price,currency,stock",
+      `${slug},Presigned Product,test-category,${sku},Default,25.00,USD,4`,
     ].join("\n");
     const csvBuffer = Buffer.from(csv, "utf8");
 
@@ -416,7 +417,7 @@ describe("Integration: presigned catalog import upload transport (GH-213b)", () 
       images: [{ url: "https://example.com/retry.png", altText: "Retry", sortOrder: 0 }],
       variants: [{ name: "One", sku: existingSku, priceInCents: 1000, currency: "USD" }],
     });
-    const csv = `slug,title,sku,variantName,price\nretry-conflict-${stamp},Retry Conflict,${existingSku},One,10.00\n`;
+    const csv = `slug,title,category,sku,variantName,price\nretry-conflict-${stamp},Retry Conflict,test-category,${existingSku},One,10.00\n`;
     const uploadForm = new FormData();
     for (const [k, v] of Object.entries(intent.upload.fields)) uploadForm.append(k, v);
     uploadForm.append("file", new Blob([Buffer.from(csv)], { type: "text/csv" }), "retry.csv");
@@ -587,7 +588,7 @@ describe("Integration: presigned catalog import upload transport (GH-213b)", () 
     const sku = `MP-COMPAT-${stamp}`;
     createdSlugs.push(slug);
 
-    const csv = `slug,title,sku,variantName,price\n${slug},Multipart Product,${sku},One,15.00\n`;
+    const csv = `slug,title,category,sku,variantName,price\n${slug},Multipart Product,test-category,${sku},One,15.00\n`;
     const previewForm = new FormData();
     previewForm.set("file", new File([csv], "compat.csv", { type: "text/csv" }));
 

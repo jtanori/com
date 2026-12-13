@@ -383,10 +383,13 @@ export async function classifyCatalog(
   const productBySlug = new Map(existingProducts.map((product) => [product.slug, product]));
   const activeCategories: CategoryLike[] = categoryRows.filter((row) => row.isActive);
   const activeCategoryById = new Map(activeCategories.map((row) => [row.id, row]));
+  const categoryById = new Map(categoryRows.map((row) => [row.id, row]));
+  const availableCategorySlugs = activeCategories.map((row) => row.slug).slice(0, 20);
   const unresolvedCategories: Array<{
     value: string;
-    status: "unknown" | "ambiguous";
+    status: "unknown" | "ambiguous" | "inactive";
     candidates: Array<{ id: string; slug: string; name: string }>;
+    available?: string[];
   }> = [];
   let requiresDefaultCategory = false;
 
@@ -555,8 +558,32 @@ export async function classifyCatalog(
         }
         categoryId = mapped;
       } else {
-        const resolution = resolveCategoryValue(rawCategory, activeCategories);
+        const resolution = resolveCategoryValue(rawCategory, categoryRows);
         if (resolution.status === "resolved") {
+          if (!resolution.category.isActive) {
+            pushIssue(
+              issues,
+              product.row,
+              "category",
+              `Category "${rawCategory}" is inactive; reactivate it or choose another`,
+              "inactive_category",
+            );
+            if (!unresolvedCategories.some((entry) => entry.value === rawCategory)) {
+              unresolvedCategories.push({
+                value: rawCategory,
+                status: "inactive",
+                candidates: [
+                  {
+                    id: resolution.category.id,
+                    slug: resolution.category.slug,
+                    name: resolution.category.name,
+                  },
+                ],
+                available: availableCategorySlugs,
+              });
+            }
+            continue;
+          }
           categoryId = resolution.category.id;
         } else {
           const candidates = resolution.candidates.map((candidate) => ({
@@ -564,13 +591,16 @@ export async function classifyCatalog(
             slug: candidate.slug,
             name: candidate.name,
           }));
+          const available = availableCategorySlugs;
           pushIssue(
             issues,
             product.row,
             "category",
             resolution.status === "ambiguous"
               ? `Category "${rawCategory}" matches multiple categories; choose one explicitly`
-              : `Unknown category "${rawCategory}"; create it or correct the file`,
+              : `Unknown category "${rawCategory}"; available categories: ${
+                  available.length > 0 ? available.join(", ") : "none (create one first)"
+                }`,
             resolution.status === "ambiguous" ? "ambiguous_category" : "unknown_category",
           );
           if (!unresolvedCategories.some((entry) => entry.value === rawCategory)) {
@@ -578,6 +608,7 @@ export async function classifyCatalog(
               value: rawCategory,
               status: resolution.status,
               candidates,
+              ...(resolution.status === "unknown" ? { available } : {}),
             });
           }
           continue;
@@ -587,6 +618,17 @@ export async function classifyCatalog(
 
     if (!categoryId) {
       if (existing?.categoryId) {
+        const preserved = categoryById.get(existing.categoryId);
+        if (!preserved?.isActive) {
+          pushIssue(
+            issues,
+            product.row,
+            "category",
+            "The stored category is missing or inactive; choose an active category",
+            "inactive_category",
+          );
+          continue;
+        }
         // Updates preserve the stored category when the file says nothing.
         categoryId = existing.categoryId;
       } else if (options.defaultCategoryId && activeCategoryById.has(options.defaultCategoryId)) {

@@ -101,7 +101,9 @@ Seeded baseline accounts:
 - **Customer**: `customer@example.com` / `CustomerPassword123!`
 
 The integration seeder (`npm run db:seed`) creates `owner@commerce.local` /
-`OwnerPassword123!` alongside the admin and customer fixtures.
+`OwnerPassword123!` alongside the admin and customer fixtures. Both seeders resolve
+their demo categories by slug, so running them in either order cannot leave a product
+pointing at a missing category.
 
 Seeded baseline catalog:
 

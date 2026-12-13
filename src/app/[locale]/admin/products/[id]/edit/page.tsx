@@ -3,7 +3,7 @@ import { getTranslations } from "next-intl/server";
 import { getCurrentUser } from "@/modules/auth/service";
 import { can } from "@/modules/auth/permissions";
 import { catalogService } from "@/modules/catalog/service";
-import { categoryName, listAssignableCategories } from "@/modules/catalog/categories";
+import { categoryName, listCategoryChoices } from "@/modules/catalog/categories";
 import { buildMarketingPrompts, type PromptLocale } from "@/modules/catalog/marketing-prompts";
 import { productImageUrl } from "@/modules/catalog/image-upload";
 import { AdminTemplate } from "@/components/surfaces/admin/admin-template";
@@ -40,23 +40,43 @@ export default async function EditProductPage({ params, searchParams }: EditProd
   const product = await catalogService.getProductById(id);
   if (!product) notFound();
 
-  const categoryRows = (await listAssignableCategories()).map((category) => ({
+  const t = await getTranslations({ locale, namespace: "Admin" });
+  const { assignable, hasAny } = await listCategoryChoices();
+  const categoryRows = assignable.map((category) => ({
     id: category.id,
     name: categoryName(category, locale),
   }));
 
-  const t = await getTranslations({ locale, namespace: "Admin" });
+  // A category deactivated outside this release (or legacy data) must still be
+  // visible so the product can be reassigned. Saving it unchanged is rejected.
+  if (product.category && !categoryRows.some((row) => row.id === product.categoryId)) {
+    categoryRows.push({
+      id: product.category.id,
+      name: `${categoryName(product.category, locale)} (${t("inactive")})`,
+    });
+  }
+
   const promptLocale: PromptLocale = locale === "es-MX" ? "es-MX" : "en";
 
-  if (categoryRows.length === 0) {
+  if (assignable.length === 0) {
     return (
       <AdminTemplate title={`${t("editProduct")}: ${product.title}`} className="max-w-2xl">
         <Alert tone="warning" className="mt-4">
-          <p className="font-medium">{t("categoryPrerequisiteTitle")}</p>
-          <p className="mt-1">{t("categoryPrerequisiteBody")}</p>
+          <p className="font-medium">
+            {hasAny ? t("categoryActivatePrerequisiteTitle") : t("categoryPrerequisiteTitle")}
+          </p>
+          <p className="mt-1">
+            {hasAny ? t("categoryActivatePrerequisiteBody") : t("categoryPrerequisiteBody")}
+          </p>
         </Alert>
         <Button asChild variant="primary" className="mt-4">
-          <Link href={`/${locale}/admin/categories/new`}>{t("addCategory")}</Link>
+          <Link
+            href={
+              hasAny ? `/${locale}/admin/categories?active=0` : `/${locale}/admin/categories/new`
+            }
+          >
+            {hasAny ? t("activateCategory") : t("addCategory")}
+          </Link>
         </Button>
       </AdminTemplate>
     );

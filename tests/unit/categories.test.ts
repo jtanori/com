@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildCategoryMatchTokens,
   buildCategorySearchTokens,
   CategoryInputSchema,
   categoryName,
@@ -34,7 +35,17 @@ describe("Unit: category tokenization", () => {
     expect(tokenizeCategoryText("Merino Wool", "merino, wool", null)).toEqual(["merino", "wool"]);
   });
 
-  it("includes slug, description, and every translation", () => {
+  it("builds match tokens without descriptions", () => {
+    const tokens = buildCategoryMatchTokens({
+      name: "Apparel",
+      slug: "apparel",
+      translations: { "es-MX": { name: "Ropa", description: "Moda" } },
+    });
+    expect(tokens).toEqual(expect.arrayContaining(["apparel", "ropa"]));
+    expect(tokens).not.toContain("moda");
+  });
+
+  it("includes slug, description, and every translation for admin search", () => {
     const tokens = buildCategorySearchTokens({
       name: "Apparel",
       slug: "apparel",
@@ -77,6 +88,21 @@ describe("Unit: import category resolution", () => {
     expect(resolveCategoryValue("informes", categories)).toMatchObject({
       status: "resolved",
       category: { id: "digital" },
+    });
+  });
+
+  it("does not resolve a word that only appears in a description", () => {
+    const list = [
+      {
+        id: "hardware",
+        name: "Hardware",
+        slug: "hardware",
+        description: "Includes digital reports",
+      },
+    ];
+    expect(resolveCategoryValue("reports", list)).toMatchObject({
+      status: "unknown",
+      candidates: [],
     });
   });
 

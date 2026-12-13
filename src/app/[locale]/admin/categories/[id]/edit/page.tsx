@@ -63,10 +63,7 @@ export default async function EditCategoryPage({ params, searchParams }: EditCat
       title={t("editCategory")}
       className="max-w-2xl"
       actions={
-        <form action={setCategoryActiveAction}>
-          <input type="hidden" name="locale" value={locale} />
-          <input type="hidden" name="categoryId" value={category.id} />
-          <input type="hidden" name="isActive" value={category.isActive ? "false" : "true"} />
+        <form action={setCategoryActiveAction.bind(null, category.id, locale, !category.isActive)}>
           <Button type="submit" variant={category.isActive ? "outline" : "primary"} size="sm">
             {category.isActive ? t("deactivateCategory") : t("reactivateCategory")}
           </Button>
@@ -75,7 +72,7 @@ export default async function EditCategoryPage({ params, searchParams }: EditCat
     >
       <CategoryForm
         locale={locale}
-        action={updateCategoryAction}
+        action={updateCategoryAction.bind(null, category.id, locale)}
         initial={category}
         parentOptions={parentOptions}
         error={error}

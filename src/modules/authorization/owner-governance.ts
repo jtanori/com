@@ -82,7 +82,7 @@ export async function hasActiveOwner(database: Queryable = db): Promise<boolean>
 
 export async function recordAuditEvent(
   input: AuditEventInput,
-  database: Database = db,
+  database: Pick<Database, "insert"> = db,
 ): Promise<void> {
   await database.insert(adminAuditLog).values({
     actorUserId: input.actorUserId,

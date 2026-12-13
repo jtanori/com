@@ -44,6 +44,8 @@ export function CatalogImportWizard({
   const [previewTransport, setPreviewTransport] = useState<Transport | null>(null);
   const [previewObjectKey, setPreviewObjectKey] = useState<string | null>(null);
   const [defaultCategoryId, setDefaultCategoryId] = useState("");
+  const [categoryMap, setCategoryMap] = useState<Record<string, string>>({});
+  const [selectionDirty, setSelectionDirty] = useState(false);
   const [result, setResult] = useState<ImportCommitResult | null>(null);
   const [confirmDeactivations, setConfirmDeactivations] = useState(false);
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
@@ -52,7 +54,16 @@ export function CatalogImportWizard({
   const [busy, setBusy] = useState(false);
   const requestIdRef = useRef(0);
   const selectedFileRef = useRef<File | null>(null);
-  const categorySelection = defaultCategoryId ? { defaultCategoryId } : {};
+  const categorySelection = {
+    ...(defaultCategoryId ? { defaultCategoryId } : {}),
+    ...(Object.keys(categoryMap).length > 0 ? { categoryMap } : {}),
+  };
+
+  function resetCategorySelection(): void {
+    setDefaultCategoryId("");
+    setCategoryMap({});
+    setSelectionDirty(false);
+  }
 
   function isStaleRequest(requestId: number, selected: File): boolean {
     return requestId !== requestIdRef.current || selectedFileRef.current !== selected;
@@ -119,6 +130,7 @@ export function CatalogImportWizard({
           setPreviewObjectKey(null);
           setConfirmDeactivations(false);
           setResult(null);
+          setSelectionDirty(false);
           return;
         }
         throw caught;
@@ -135,6 +147,7 @@ export function CatalogImportWizard({
       setPreviewObjectKey(objectKey);
       setConfirmDeactivations(false);
       setResult(null);
+      setSelectionDirty(false);
     } catch (caught) {
       if (isStaleRequest(requestId, selected)) return;
       if (caught instanceof CatalogImportRequestError && caught.code === "object_not_found") {
@@ -156,6 +169,7 @@ export function CatalogImportWizard({
         setPreviewObjectKey(null);
         setConfirmDeactivations(false);
         setResult(null);
+        setSelectionDirty(false);
         return;
       }
       throw caught;
@@ -180,6 +194,7 @@ export function CatalogImportWizard({
     setPreviewObjectKey(objectKey);
     setConfirmDeactivations(false);
     setResult(null);
+    setSelectionDirty(false);
     setError(t("importPreviewStaleRefreshed"));
   }
 
@@ -276,6 +291,7 @@ export function CatalogImportWizard({
         setPreviewTransport(null);
         setPreviewObjectKey(null);
         setUploadedObjectKey(null);
+        resetCategorySelection();
         router.refresh();
       }
     } catch (caught) {
@@ -338,6 +354,7 @@ export function CatalogImportWizard({
             setStatusMessage(null);
             setResult(null);
             setError(null);
+            resetCategorySelection();
           }}
         />
         <p className="text-xs text-fg-muted">{t("importFileHint")}</p>
@@ -361,6 +378,7 @@ export function CatalogImportWizard({
           disabled={
             !preview?.ok ||
             previewFile !== file ||
+            selectionDirty ||
             (preview.deactivations.length > 0 && !confirmDeactivations)
           }
           loading={busy}
@@ -374,6 +392,12 @@ export function CatalogImportWizard({
           </span>
         ) : null}
       </div>
+
+      {selectionDirty ? (
+        <Alert tone="info" live="polite" data-testid="catalog-import-selection-dirty">
+          {t("importCategorySelectionDirty")}
+        </Alert>
+      ) : null}
 
       {storageWarning ? (
         <Alert tone="warning" live="polite" data-testid="catalog-import-fallback-warning">
@@ -425,7 +449,10 @@ export function CatalogImportWizard({
                 className="mt-2"
                 value={defaultCategoryId}
                 disabled={busy}
-                onChange={(event) => setDefaultCategoryId(event.target.value)}
+                onChange={(event) => {
+                  setDefaultCategoryId(event.target.value);
+                  setSelectionDirty(true);
+                }}
               >
                 <option value="">{t("selectCategory")}</option>
                 {categories.map((category) => (
@@ -448,15 +475,46 @@ export function CatalogImportWizard({
               </h3>
               <ul className="mt-2 flex flex-col gap-1 text-sm text-fg-muted">
                 {preview.categorySelection.unresolved.map((entry) => (
-                  <li key={entry.value}>
-                    <span className="font-medium text-fg-default">{entry.value}</span>
-                    {" — "}
-                    {entry.status === "ambiguous"
-                      ? t("importCategoryAmbiguous")
-                      : t("importCategoryUnknown")}
-                    {entry.candidates.length > 0
-                      ? ` (${entry.candidates.map((candidate) => candidate.slug).join(", ")})`
-                      : ""}
+                  <li key={entry.value} className="flex flex-col gap-1">
+                    <span>
+                      <span className="font-medium text-fg-default">{entry.value}</span>
+                      {" — "}
+                      {entry.status === "ambiguous"
+                        ? t("importCategoryAmbiguous")
+                        : entry.status === "inactive"
+                          ? t("importCategoryInactive")
+                          : t("importCategoryUnknown")}
+                      {entry.candidates.length > 0
+                        ? ` (${entry.candidates.map((candidate) => candidate.slug).join(", ")})`
+                        : ""}
+                    </span>
+                    <Select
+                      aria-label={t("importCategoryMapLabel", { value: entry.value })}
+                      value={categoryMap[entry.value] ?? ""}
+                      disabled={busy}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setCategoryMap((current) => {
+                          const next = { ...current };
+                          if (value) next[entry.value] = value;
+                          else delete next[entry.value];
+                          return next;
+                        });
+                        setSelectionDirty(true);
+                      }}
+                    >
+                      <option value="">{t("selectCategory")}</option>
+                      {categories.map((category) => (
+                        <option key={category.id} value={category.id}>
+                          {category.name}
+                        </option>
+                      ))}
+                    </Select>
+                    {entry.available && entry.available.length > 0 ? (
+                      <span className="text-xs">
+                        {t("importCategoryAvailable", { values: entry.available.join(", ") })}
+                      </span>
+                    ) : null}
                   </li>
                 ))}
               </ul>

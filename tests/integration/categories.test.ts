@@ -1,8 +1,9 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { db } from "../../src/infrastructure/db/client";
-import { adminAuditLog, categories, users } from "../../src/infrastructure/db/schema";
+import { adminAuditLog, categories, products, users } from "../../src/infrastructure/db/schema";
 import {
+  CategoryInUseError,
   categoryName,
   createCategory,
   listCategories,
@@ -141,5 +142,50 @@ describe("Integration: category CRUD and required product category", () => {
     ).rejects.toMatchObject({ code: "invalid_category" });
 
     await db.delete(categories).where(eq(categories.id, inactive!.id));
+  });
+
+  it("refuses to deactivate a category that still has products", async () => {
+    const slug = `in-use-${suffix}`;
+    const created = await createCategory(
+      { name: "In use", slug, translations: {}, isActive: true, sortOrder: 0 },
+      actorId,
+    );
+    const product = await catalogService.createProduct({
+      title: "Uses category",
+      slug: `uses-category-${suffix}`,
+      categoryId: created.id,
+      variants: [
+        {
+          name: "Default",
+          sku: `USES-CAT-${suffix}`,
+          priceInCents: 1000,
+          currency: "USD",
+          initialStock: 0,
+        },
+      ],
+    });
+
+    await expect(setCategoryActive(created.id, false, actorId)).rejects.toBeInstanceOf(
+      CategoryInUseError,
+    );
+    await expect(
+      updateCategory(
+        created.id,
+        {
+          name: "In use",
+          slug,
+          translations: {},
+          isActive: false,
+          sortOrder: 0,
+        },
+        actorId,
+      ),
+    ).rejects.toBeInstanceOf(CategoryInUseError);
+
+    await db.delete(products).where(eq(products.id, product.id));
+    await expect(setCategoryActive(created.id, false, actorId)).resolves.toMatchObject({
+      isActive: false,
+    });
+    await db.delete(categories).where(eq(categories.id, created.id));
   });
 });

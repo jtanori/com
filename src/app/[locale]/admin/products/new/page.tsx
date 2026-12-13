@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/modules/auth/service";
 import { can } from "@/modules/auth/permissions";
-import { categoryName, listAssignableCategories } from "@/modules/catalog/categories";
+import { categoryName, listCategoryChoices } from "@/modules/catalog/categories";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -24,19 +24,28 @@ export default async function NewProductPage({ params, searchParams }: NewProduc
   const { error, success } = await searchParams;
   const user = await getCurrentUser();
   if (!user || !can(user.role, "catalog:manage")) redirect(`/${locale}/login`);
-  const categoryRows = await listAssignableCategories();
+  const { assignable: categoryRows, hasAny } = await listCategoryChoices();
   const t = await getTranslations({ locale, namespace: "Admin" });
 
   if (categoryRows.length === 0) {
     return (
       <AdminTemplate title={t("newProduct")} className="max-w-2xl">
         <Alert tone="warning" className="mt-4">
-          <p className="font-medium">{t("categoryPrerequisiteTitle")}</p>
-          <p className="mt-1">{t("categoryPrerequisiteBody")}</p>
+          <p className="font-medium">
+            {hasAny ? t("categoryActivatePrerequisiteTitle") : t("categoryPrerequisiteTitle")}
+          </p>
+          <p className="mt-1">
+            {hasAny ? t("categoryActivatePrerequisiteBody") : t("categoryPrerequisiteBody")}
+          </p>
         </Alert>
         <Button asChild variant="primary" className="mt-4">
-          <Link href={`/${locale}/admin/categories/new`} data-testid="category-prerequisite-cta">
-            {t("addCategory")}
+          <Link
+            href={
+              hasAny ? `/${locale}/admin/categories?active=0` : `/${locale}/admin/categories/new`
+            }
+            data-testid="category-prerequisite-cta"
+          >
+            {hasAny ? t("activateCategory") : t("addCategory")}
           </Link>
         </Button>
       </AdminTemplate>

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { getCurrentUser } from "@/modules/auth/service";
 import { can } from "@/modules/auth/permissions";
-import { categoryName, listAssignableCategories } from "@/modules/catalog/categories";
+import { categoryName, listCategoryChoices } from "@/modules/catalog/categories";
 import { AdminTemplate } from "@/components/surfaces/admin/admin-template";
 import { CatalogImportWizard } from "@/components/catalog/catalog-import-wizard";
 import { Alert } from "@/components/ui/alert";
@@ -20,7 +20,8 @@ export default async function ImportProductsPage({
     redirect(`/${locale}/login`);
   }
   const t = await getTranslations({ locale, namespace: "Admin" });
-  const categories = (await listAssignableCategories()).map((category) => ({
+  const { assignable, hasAny } = await listCategoryChoices();
+  const categories = assignable.map((category) => ({
     id: category.id,
     name: categoryName(category, locale),
   }));
@@ -29,12 +30,21 @@ export default async function ImportProductsPage({
     return (
       <AdminTemplate title={t("importProducts")} description={t("importSubtitle")}>
         <Alert tone="warning">
-          <p className="font-medium">{t("categoryPrerequisiteTitle")}</p>
-          <p className="mt-1">{t("categoryPrerequisiteBody")}</p>
+          <p className="font-medium">
+            {hasAny ? t("categoryActivatePrerequisiteTitle") : t("categoryPrerequisiteTitle")}
+          </p>
+          <p className="mt-1">
+            {hasAny ? t("categoryActivatePrerequisiteBody") : t("categoryPrerequisiteBody")}
+          </p>
         </Alert>
         <Button asChild variant="primary" className="mt-4">
-          <Link href={`/${locale}/admin/categories/new`} data-testid="import-category-prerequisite-cta">
-            {t("addCategory")}
+          <Link
+            href={
+              hasAny ? `/${locale}/admin/categories?active=0` : `/${locale}/admin/categories/new`
+            }
+            data-testid="import-category-prerequisite-cta"
+          >
+            {hasAny ? t("activateCategory") : t("addCategory")}
           </Link>
         </Button>
       </AdminTemplate>

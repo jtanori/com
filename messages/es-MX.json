@@ -733,6 +733,9 @@
     "categoryParentMissing": "La categoría padre seleccionada ya no existe.",
     "categoryInvalidInput": "Revisa los campos de la categoría e inténtalo de nuevo.",
     "categorySaveFailed": "No se pudo guardar la categoría.",
+    "categoryActivatePrerequisiteBody": "Existen categorías, pero ninguna está activa. Activa una antes de agregar productos.",
+    "categoryActivatePrerequisiteTitle": "Primero activa una categoría",
+    "categoryInUse": "Esta categoría todavía tiene productos. Reasígnalos antes de desactivarla.",
     "deactivateCategory": "Desactivar",
     "reactivateCategory": "Reactivar",
     "selectCategory": "Selecciona una categoría",
@@ -742,7 +745,12 @@
     "importUnresolvedCategories": "Categorías sin resolver",
     "importCategoryUnknown": "no coincide con ninguna categoría",
     "importCategoryAmbiguous": "coincide con más de una categoría",
-    "importUnresolvedCategoryHint": "Crea la categoría faltante o corrige estos valores en el archivo y vuelve a previsualizar."
+    "importUnresolvedCategoryHint": "Crea la categoría faltante o corrige estos valores en el archivo y vuelve a previsualizar.",
+    "importCategorySelectionDirty": "La selección de categoría cambió. Vuelve a previsualizar el archivo antes de importar.",
+    "importCategoryAvailable": "Disponibles: {values}",
+    "importCategoryMapLabel": "Asignar “{value}” a una categoría",
+    "importCategoryInactive": "coincide con una categoría inactiva",
+    "activateCategory": "Activar categoría"
   },
   "Auth": {
     "signInTitle": "Inicia sesión en tu cuenta",

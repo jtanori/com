@@ -29,24 +29,43 @@ join; a join table can be added later without changing the product surface.
 
 - **Admin CRUD** lives at `/admin/categories` (list/search, create, edit, deactivate) and
   `/api/v1/admin/categories`; all reads and writes require `catalog:manage`. Deactivation is the
-  delete: products keep their reference, and new products cannot select an inactive category.
+  delete, but a category referenced by any product cannot be deactivated: the service and API
+  return `category_in_use` (HTTP 409) until those products are reassigned. Every referenced
+  category is therefore active, and new products cannot select an inactive one. The list’s
+  product count includes archived products so it explains the guard.
+- **Product edit recovery:** if legacy or out-of-band data leaves a product pointing at an
+  inactive category, the edit form still shows that category (marked inactive) so it can be
+  reassigned. Saving the inactive value unchanged is rejected with `invalid_category`; choosing
+  an active category succeeds. When categories exist but none are active, the create/edit/import
+  routes say “activate a category” and link to the inactive filter instead of claiming none exist.
 - **Localization:** `categories.name` is the canonical (en) name and
   `categories.translations` is a JSONB map of overrides, currently `{ "es-MX": { name?, description? } }`.
   Storefront/catalog labels use the active locale with a canonical fallback; the admin form edits
   both. `en` is not duplicated in `translations`.
 - **Token search:** `categories.search_tokens text[]` (GIN indexed) holds normalized,
   accent-folded tokens from the canonical name, slug, description, and every translation. The
-  service recomputes it on every write; migration `0023` backfills legacy rows. Admin category
-  search requires every query token to prefix-match a stored token.
+  service recomputes it on every write; migration `0023` backfills legacy rows, accent-folded and
+  including translations. Admin category search requires every query token to prefix-match a
+  stored token. The GIN index supports exact array containment; the prefix query itself scans,
+  which is acceptable at category scale.
 - **Import resolution:** product import accepts `category`, `categorySlug`, `categoryName`, and
   `category_name`. Values resolve in this order: exact slug/name (any locale, case/accent/space
-  insensitive) → slugified name → unique token containment. Ambiguous or unknown values block the
-  preview and name the value plus candidate slugs; nothing is auto-created. Rows with no category
-  value use the wizard’s explicit default category; updates otherwise preserve the stored category.
-  A product create/import with zero categories is blocked with a link to create one.
+  insensitive) → slugified name → unique token containment against name/slug/localized names only.
+  Descriptions feed admin search, never matching, so prose cannot silently pull products into a
+  category. Ambiguous values name the candidates; unknown values name the available category slugs;
+  a value that matches an inactive category reports `inactive_category` (not “unknown”). Nothing
+  is auto-created. Rows with no category value use the wizard’s explicit default category; updates
+  otherwise preserve the stored category only when it is active. The wizard offers a per-value
+  mapping select for unresolved values, and any category-selection change requires a fresh preview
+  before the import button re-enables. The default and mappings reset on a new file and after a
+  successful commit.
+- **Empty state:** zero categories shows “create a category”; categories that all exist but are
+  inactive show “activate a category”. Product create, edit, and import share the distinction.
 - **Legacy data:** migration `0024` creates/uses an `uncategorized` category only when null
-  products exist, assigns them, then sets `NOT NULL`. New products must choose a category
-  explicitly; the empty-state gate never silently defaults them.
+  products exist, keeps it active, assigns legacy rows, reactivates any category still referenced
+  by a product, then sets `NOT NULL`. New products must choose a category explicitly; the
+  empty-state gate never silently defaults them. Both seeders resolve the demo category by slug so
+  either run order is safe.
 - **Create/update contract:** `CreateProductSchema`/`UpdateProductSchema` require a category UUID;
   the catalog service rejects missing/inactive ids with `invalid_category` (HTTP 422), and the
   admin form has no “No category” option.

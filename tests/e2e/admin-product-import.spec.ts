@@ -26,8 +26,8 @@ test.describe("admin product import (ISS-213)", () => {
     await gotoImportPage(page);
 
     const csv = [
-      "slug,title,sku,variantName,price,currency,stock",
-      `${slug},E2E Product,${sku},Small,49.00,USD,5`,
+      "slug,title,category,sku,variantName,price,currency,stock",
+      `${slug},E2E Product,apparel,${sku},Small,49.00,USD,5`,
     ].join("\n");
     await page.setInputFiles('[data-testid="catalog-import-file"]', {
       name: "catalog.csv",
@@ -99,8 +99,12 @@ test.describe("admin product import (ISS-213)", () => {
     const setup = postgres(DB_URL, { max: 1, prepare: false, connect_timeout: 10 });
     try {
       const [product] = await setup`
-        insert into products (title, slug)
-        values (${`E2E Upsert ${stamp}`}, ${slug})
+        insert into products (title, slug, category_id)
+        values (
+          ${`E2E Upsert ${stamp}`},
+          ${slug},
+          (select id from categories where slug = 'apparel')
+        )
         returning id
       `;
       const [keep] = await setup`
@@ -157,6 +161,52 @@ test.describe("admin product import (ISS-213)", () => {
       await verify`delete from products where slug = ${slug}`;
     } finally {
       await verify.end({ timeout: 2 });
+    }
+  });
+
+  test("requires an explicit default category before importing a file without one", async ({
+    page,
+  }) => {
+    const stamp = Date.now();
+    const slug = `import-e2e-default-${stamp}`;
+    const sku = `E2E-DEF-${stamp}`;
+    await login(page);
+    await gotoImportPage(page);
+
+    const csv = [
+      "slug,title,sku,variantName,price,currency,stock",
+      `${slug},Default Category Product,${sku},One,12.00,USD,1`,
+    ].join("\n");
+    await page.setInputFiles('[data-testid="catalog-import-file"]', {
+      name: "no-category.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from(csv),
+    });
+
+    await page.getByRole("button", { name: "Preview" }).click();
+    await expect(page.getByTestId("catalog-import-category-required")).toBeVisible();
+    const importButton = page.getByRole("button", { name: "Import products" });
+    await expect(importButton).toBeDisabled();
+
+    await page.getByLabel("Default category for rows without one").selectOption({ index: 1 });
+    await expect(page.getByTestId("catalog-import-selection-dirty")).toBeVisible();
+    await expect(importButton).toBeDisabled();
+
+    await page.getByRole("button", { name: "Preview" }).click();
+    await expect(page.getByTestId("catalog-import-category-required")).toHaveCount(0);
+    await expect(importButton).toBeEnabled();
+    await importButton.click();
+    await expect(
+      page.getByText("Created 1 · Updated 0 · Deactivated 0 · Stock changes 0"),
+    ).toBeVisible();
+
+    const sql = postgres(DB_URL, { max: 1, prepare: false, connect_timeout: 10 });
+    try {
+      const [product] = await sql`select slug from products where slug = ${slug}`;
+      expect(product).toMatchObject({ slug });
+      await sql`delete from products where slug = ${slug}`;
+    } finally {
+      await sql.end({ timeout: 2 });
     }
   });
 });

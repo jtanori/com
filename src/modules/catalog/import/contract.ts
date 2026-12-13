@@ -43,8 +43,10 @@ export interface ImportPreview {
     requiresDefaultCategory: boolean;
     unresolved: Array<{
       value: string;
-      status: "unknown" | "ambiguous";
+      status: "unknown" | "ambiguous" | "inactive";
       candidates: Array<{ id: string; slug: string; name: string }>;
+      /** Active category slugs the operator can map this value to. */
+      available?: string[];
     }>;
   };
 }

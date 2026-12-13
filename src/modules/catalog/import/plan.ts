@@ -50,8 +50,9 @@ export interface ClassifiedCatalog {
     requiresDefaultCategory: boolean;
     unresolved: Array<{
       value: string;
-      status: "unknown" | "ambiguous";
+      status: "unknown" | "ambiguous" | "inactive";
       candidates: Array<{ id: string; slug: string; name: string }>;
+      available?: string[];
     }>;
   };
 }

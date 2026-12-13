@@ -733,6 +733,9 @@
     "categoryParentMissing": "The selected parent category no longer exists.",
     "categoryInvalidInput": "Check the category fields and try again.",
     "categorySaveFailed": "The category could not be saved.",
+    "categoryActivatePrerequisiteBody": "Categories exist, but none are active. Activate one before adding products.",
+    "categoryActivatePrerequisiteTitle": "Activate a category first",
+    "categoryInUse": "This category still has products. Reassign them before deactivating it.",
     "deactivateCategory": "Deactivate",
     "reactivateCategory": "Reactivate",
     "selectCategory": "Select a category",
@@ -742,7 +745,12 @@
     "importUnresolvedCategories": "Unresolved categories",
     "importCategoryUnknown": "no matching category",
     "importCategoryAmbiguous": "matches more than one category",
-    "importUnresolvedCategoryHint": "Create the missing category or correct these values in the file, then preview again."
+    "importUnresolvedCategoryHint": "Create the missing category or correct these values in the file, then preview again.",
+    "importCategorySelectionDirty": "Category selection changed. Preview the file again before importing.",
+    "importCategoryAvailable": "Available: {values}",
+    "importCategoryMapLabel": "Map “{value}” to a category",
+    "importCategoryInactive": "matches an inactive category",
+    "activateCategory": "Activate category"
   },
   "Auth": {
     "signInTitle": "Sign in to your account",

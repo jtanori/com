@@ -2,6 +2,7 @@ import { ApiError, handleApi, json, readJson } from "../../../_lib/http";
 import { requireApiUser, requireCapability } from "../../../_lib/auth";
 import {
   CategoryInputSchema,
+  CategoryInUseError,
   CategoryNotFoundError,
   CategoryParentCycleError,
   CategorySlugTakenError,
@@ -39,6 +40,9 @@ export const PATCH = handleApi<{ id: string }>(async (request, context) => {
     if (error instanceof CategoryParentCycleError) {
       throw new ApiError(422, "category_parent_cycle", error.message);
     }
+    if (error instanceof CategoryInUseError) {
+      throw new ApiError(409, "category_in_use", error.message);
+    }
     throw error;
   }
 });
@@ -55,6 +59,9 @@ export const DELETE = handleApi<{ id: string }>(async (request, context) => {
   } catch (error) {
     if (error instanceof CategoryNotFoundError) {
       throw new ApiError(404, "category_not_found", error.message);
+    }
+    if (error instanceof CategoryInUseError) {
+      throw new ApiError(409, "category_in_use", error.message);
     }
     throw error;
   }

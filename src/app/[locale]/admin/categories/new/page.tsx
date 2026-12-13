@@ -30,7 +30,7 @@ export default async function NewCategoryPage({ params, searchParams }: NewCateg
     <AdminTemplate title={t("newCategory")} className="max-w-2xl">
       <CategoryForm
         locale={locale}
-        action={createCategoryAction}
+        action={createCategoryAction.bind(null, locale)}
         parentOptions={parentOptions}
         error={error}
       />

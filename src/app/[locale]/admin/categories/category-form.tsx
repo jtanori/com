@@ -41,9 +41,11 @@ export async function CategoryForm({
           ? t("categoryParentMissing")
           : error === "invalid_input"
             ? t("categoryInvalidInput")
-            : error
-              ? t("categorySaveFailed")
-              : null;
+            : error === "category_in_use"
+              ? t("categoryInUse")
+              : error
+                ? t("categorySaveFailed")
+                : null;
 
   return (
     <div className="space-y-4">
@@ -56,9 +58,6 @@ export async function CategoryForm({
       )}
 
       <form action={action} className="space-y-5">
-        <input type="hidden" name="locale" value={locale} />
-        {initial && <input type="hidden" name="categoryId" value={initial.id} />}
-
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Field htmlFor="name" label={t("categoryName")} required>
             <Input id="name" name="name" type="text" defaultValue={initial?.name ?? ""} required />

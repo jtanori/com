@@ -115,6 +115,20 @@ export function buildCategorySearchTokens(input: {
   );
 }
 
+/**
+ * Tokens used to *match* an import value to a category. Descriptions are
+ * deliberately excluded: a word that merely appears in prose must never
+ * silently pull products into the wrong category.
+ */
+export function buildCategoryMatchTokens(input: {
+  name: string;
+  slug: string;
+  translations?: CategoryTranslations | null;
+}): string[] {
+  const localized = Object.values(input.translations ?? {}).map((translation) => translation.name);
+  return tokenizeCategoryText(input.name, input.slug.replace(/-/g, " "), ...localized);
+}
+
 function localeCandidates(locale: string): string[] {
   const base = locale.split("-")[0] ?? locale;
   return [...new Set([locale, base])];
@@ -126,17 +140,6 @@ export function categoryName(category: CategoryLike, locale: string): string {
     if (translated) return translated;
   }
   return category.name;
-}
-
-export function categoryDescription(
-  category: CategoryLike & { description?: string | null },
-  locale: string,
-): string | null {
-  for (const candidate of localeCandidates(locale)) {
-    const translated = category.translations?.[candidate]?.description?.trim();
-    if (translated) return translated;
-  }
-  return category.description?.trim() || null;
 }
 
 export type CategoryResolution =
@@ -187,7 +190,7 @@ export function resolveCategoryValue(
 
   const scored = list
     .map((category) => {
-      const tokens = new Set(buildCategorySearchTokens(category));
+      const tokens = new Set(buildCategoryMatchTokens(category));
       const matches = queryTokens.filter((token) => tokens.has(token)).length;
       return { category, matches };
     })
@@ -218,6 +221,16 @@ export class CategoryInactiveError extends Error {
   constructor(id: string) {
     super(`Category is inactive: ${id}`);
     this.name = "CategoryInactiveError";
+  }
+}
+
+export class CategoryInUseError extends Error {
+  constructor(
+    id: string,
+    public readonly productCount: number,
+  ) {
+    super(`Category ${id} is used by ${productCount} product(s); reassign them first`);
+    this.name = "CategoryInUseError";
   }
 }
 
@@ -285,7 +298,7 @@ export async function listCategories(
       parentName: parentCategory.name,
       productCount: sql<number>`(
         select count(*)::int from ${products}
-        where ${products.categoryId} = ${categories.id} and ${products.isArchived} = false
+        where ${products.categoryId} = ${categories.id}
       )`,
     })
     .from(categories)
@@ -303,20 +316,36 @@ export async function getCategory(id: string): Promise<CategoryRow | null> {
   return row ?? null;
 }
 
-export async function listAssignableCategories(): Promise<
-  Array<Pick<CategoryRow, "id" | "name" | "slug" | "translations" | "sortOrder">>
-> {
-  return db
+export type CategoryChoice = Pick<
+  CategoryRow,
+  "id" | "name" | "slug" | "translations" | "sortOrder"
+>;
+
+/**
+ * One query for the product forms: the active categories a product may be
+ * assigned to, plus whether *any* category exists. The distinction lets the
+ * empty state say "create a category" versus "activate one".
+ */
+export async function listCategoryChoices(): Promise<{
+  assignable: CategoryChoice[];
+  hasAny: boolean;
+}> {
+  const rows = await db
     .select({
       id: categories.id,
       name: categories.name,
       slug: categories.slug,
       translations: categories.translations,
       sortOrder: categories.sortOrder,
+      isActive: categories.isActive,
     })
     .from(categories)
-    .where(eq(categories.isActive, true))
     .orderBy(asc(categories.sortOrder), asc(categories.name));
+
+  return {
+    assignable: rows.filter((row) => row.isActive).map(({ isActive: _isActive, ...row }) => row),
+    hasAny: rows.length > 0,
+  };
 }
 
 export async function listCategoryMatchCandidates(): Promise<CategoryLike[]> {
@@ -333,9 +362,35 @@ export async function listCategoryMatchCandidates(): Promise<CategoryLike[]> {
     .orderBy(asc(categories.sortOrder), asc(categories.name));
 }
 
+type CategoryDatabase = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+async function lockCategory(id: string, database: CategoryDatabase): Promise<CategoryRow> {
+  const [row] = await database
+    .select(categoryColumns)
+    .from(categories)
+    .where(eq(categories.id, id))
+    .for("update");
+  if (!row) throw new CategoryNotFoundError(id);
+  return row;
+}
+
+async function assertCategoryCanDeactivate(
+  category: Pick<CategoryRow, "id" | "isActive">,
+  database: CategoryDatabase,
+): Promise<void> {
+  if (!category.isActive) return;
+  const [row] = await database
+    .select({ count: sql<number>`count(*)::int` })
+    .from(products)
+    .where(eq(products.categoryId, category.id));
+  const count = row?.count ?? 0;
+  if (count > 0) throw new CategoryInUseError(category.id, count);
+}
+
 async function assertParentIsValid(
   parentId: string | null | undefined,
-  categoryId?: string,
+  categoryId: string | undefined,
+  database: CategoryDatabase,
 ): Promise<void> {
   if (!parentId) return;
   if (categoryId && parentId === categoryId) throw new CategoryParentCycleError();
@@ -345,7 +400,7 @@ async function assertParentIsValid(
   while (current) {
     if (seen.has(current)) throw new CategoryParentCycleError();
     seen.add(current);
-    const [row] = await db
+    const [row] = await database
       .select({ id: categories.id, parentId: categories.parentId })
       .from(categories)
       .where(eq(categories.id, current));
@@ -360,33 +415,38 @@ export async function createCategory(
   actorUserId: string,
 ): Promise<CategoryRow> {
   const parsed = CategoryInputSchema.parse(input);
-  await assertParentIsValid(parsed.parentId);
   const searchTokens = buildCategorySearchTokens(parsed);
 
   try {
-    const [row] = await db
-      .insert(categories)
-      .values({
-        name: parsed.name,
-        slug: parsed.slug,
-        description: parsed.description ?? null,
-        translations: parsed.translations,
-        searchTokens,
-        parentId: parsed.parentId ?? null,
-        isActive: parsed.isActive,
-        sortOrder: parsed.sortOrder,
-      })
-      .returning(categoryColumns);
-    if (!row) throw new Error("Category insert returned no row");
+    return await db.transaction(async (tx) => {
+      await assertParentIsValid(parsed.parentId, undefined, tx);
+      const [row] = await tx
+        .insert(categories)
+        .values({
+          name: parsed.name,
+          slug: parsed.slug,
+          description: parsed.description ?? null,
+          translations: parsed.translations,
+          searchTokens,
+          parentId: parsed.parentId ?? null,
+          isActive: parsed.isActive,
+          sortOrder: parsed.sortOrder,
+        })
+        .returning(categoryColumns);
+      if (!row) throw new Error("Category insert returned no row");
 
-    await recordAuditEvent({
-      actorUserId,
-      action: "category.create",
-      entityType: "category",
-      entityId: row.id,
-      after: { name: row.name, slug: row.slug, isActive: row.isActive },
+      await recordAuditEvent(
+        {
+          actorUserId,
+          action: "category.create",
+          entityType: "category",
+          entityId: row.id,
+          after: { name: row.name, slug: row.slug, isActive: row.isActive },
+        },
+        tx,
+      );
+      return row;
     });
-    return row;
   } catch (error) {
     if (isUniqueViolation(error)) throw new CategorySlugTakenError(parsed.slug);
     throw error;
@@ -399,50 +459,58 @@ export async function updateCategory(
   actorUserId: string,
 ): Promise<CategoryRow> {
   const parsed = CategoryInputSchema.parse(input);
-  const existing = await getCategory(id);
-  if (!existing) throw new CategoryNotFoundError(id);
-  await assertParentIsValid(parsed.parentId, id);
   const searchTokens = buildCategorySearchTokens(parsed);
 
   try {
-    const [row] = await db
-      .update(categories)
-      .set({
-        name: parsed.name,
-        slug: parsed.slug,
-        description: parsed.description ?? null,
-        translations: parsed.translations,
-        searchTokens,
-        parentId: parsed.parentId ?? null,
-        isActive: parsed.isActive,
-        sortOrder: parsed.sortOrder,
-        updatedAt: new Date(),
-      })
-      .where(eq(categories.id, id))
-      .returning(categoryColumns);
-    if (!row) throw new CategoryNotFoundError(id);
+    return await db.transaction(async (tx) => {
+      const existing = await lockCategory(id, tx);
+      await assertParentIsValid(parsed.parentId, id, tx);
+      if (existing.isActive && !parsed.isActive) {
+        await assertCategoryCanDeactivate(existing, tx);
+      }
 
-    await recordAuditEvent({
-      actorUserId,
-      action: "category.update",
-      entityType: "category",
-      entityId: id,
-      before: {
-        name: existing.name,
-        slug: existing.slug,
-        isActive: existing.isActive,
-        parentId: existing.parentId,
-        sortOrder: existing.sortOrder,
-      },
-      after: {
-        name: row.name,
-        slug: row.slug,
-        isActive: row.isActive,
-        parentId: row.parentId,
-        sortOrder: row.sortOrder,
-      },
+      const [row] = await tx
+        .update(categories)
+        .set({
+          name: parsed.name,
+          slug: parsed.slug,
+          description: parsed.description ?? null,
+          translations: parsed.translations,
+          searchTokens,
+          parentId: parsed.parentId ?? null,
+          isActive: parsed.isActive,
+          sortOrder: parsed.sortOrder,
+          updatedAt: new Date(),
+        })
+        .where(eq(categories.id, id))
+        .returning(categoryColumns);
+      if (!row) throw new CategoryNotFoundError(id);
+
+      await recordAuditEvent(
+        {
+          actorUserId,
+          action: "category.update",
+          entityType: "category",
+          entityId: id,
+          before: {
+            name: existing.name,
+            slug: existing.slug,
+            isActive: existing.isActive,
+            parentId: existing.parentId,
+            sortOrder: existing.sortOrder,
+          },
+          after: {
+            name: row.name,
+            slug: row.slug,
+            isActive: row.isActive,
+            parentId: row.parentId,
+            sortOrder: row.sortOrder,
+          },
+        },
+        tx,
+      );
+      return row;
     });
-    return row;
   } catch (error) {
     if (isUniqueViolation(error)) throw new CategorySlugTakenError(parsed.slug);
     throw error;
@@ -454,24 +522,30 @@ export async function setCategoryActive(
   isActive: boolean,
   actorUserId: string,
 ): Promise<CategoryRow> {
-  const existing = await getCategory(id);
-  if (!existing) throw new CategoryNotFoundError(id);
-  const [row] = await db
-    .update(categories)
-    .set({ isActive, updatedAt: new Date() })
-    .where(eq(categories.id, id))
-    .returning(categoryColumns);
-  if (!row) throw new CategoryNotFoundError(id);
+  return db.transaction(async (tx) => {
+    const existing = await lockCategory(id, tx);
+    if (!isActive) await assertCategoryCanDeactivate(existing, tx);
 
-  await recordAuditEvent({
-    actorUserId,
-    action: isActive ? "category.activate" : "category.deactivate",
-    entityType: "category",
-    entityId: id,
-    before: { isActive: existing.isActive },
-    after: { isActive: row.isActive },
+    const [row] = await tx
+      .update(categories)
+      .set({ isActive, updatedAt: new Date() })
+      .where(eq(categories.id, id))
+      .returning(categoryColumns);
+    if (!row) throw new CategoryNotFoundError(id);
+
+    await recordAuditEvent(
+      {
+        actorUserId,
+        action: isActive ? "category.activate" : "category.deactivate",
+        entityType: "category",
+        entityId: id,
+        before: { isActive: existing.isActive },
+        after: { isActive: row.isActive },
+      },
+      tx,
+    );
+    return row;
   });
-  return row;
 }
 
 /**
@@ -480,15 +554,18 @@ export async function setCategoryActive(
  */
 export async function assertAssignableCategory(
   categoryId: string | null | undefined,
-  database: typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0] = db,
+  database: CategoryDatabase = db,
 ): Promise<string> {
   if (!categoryId) {
     throw new CategoryNotFoundError("(missing)");
   }
+  // Lock the category row so a concurrent deactivation either waits for this
+  // product write or is seen as inactive by it; the two operations serialize.
   const [row] = await database
     .select({ id: categories.id, isActive: categories.isActive })
     .from(categories)
-    .where(eq(categories.id, categoryId));
+    .where(eq(categories.id, categoryId))
+    .for("update");
   if (!row) throw new CategoryNotFoundError(categoryId);
   if (!row.isActive) throw new CategoryInactiveError(categoryId);
   return row.id;
