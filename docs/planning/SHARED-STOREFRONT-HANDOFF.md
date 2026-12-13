@@ -5,11 +5,12 @@ including the seven F02 checks. This is an order of work, not another issue
 checklist. Re-read the issue and compare the working revision with the evidence
 before each batch. Keep partial PRs as **Refs #275**, not **Closes #275**.
 
-**Steps 1–6 and 11–12 are verified locally.** See the [country checks](#country-verification)
-and [shared UI checks](#shared-ui-verification). Recheck #280 before step 7.
-While its lock, cart and currency contracts remain in review, continue the
-independent URL work at step 13. No release decision, live provider evidence
-or issue closure is implied.
+**Steps 1–6, 11–12 and I18N-01 are verified locally.** Step 13's end-to-end
+URL work also passed locally. **I18N-02 release smoke is blocked on explicit
+approval.** See [locale verification](#locale-verification), [country checks](#country-verification)
+and [shared UI checks](#shared-ui-verification). Before steps 7–10 recheck #280
+and coordinate on the final currency revision. No hosted CI, live provider,
+release or issue closure is implied.
 
 ## Start here
 
@@ -291,6 +292,68 @@ cases passed, 3 pack-specific cases skipped (exit 0).
   No flaky passes. Every skip ran under its matching pack. Same two design
   warnings, intentional negative UUID logs and local service limits as above.
   #280 remained at `fd168b1`, changes requested; no new W3–W6 evidence.
+
+### Locale verification
+
+**I18N-01 verified locally; I18N-02 application paths verified locally,
+release decision blocked.** Implementation `7776694a46c82848ecada32c117fd0112d900b61`.
+See the [before cases and test corrections](BASELINE.md#275-locale-baseline-2026-12-13-utc),
+[profile table](../../README.md#storefront-language-and-page-urls) and
+[full run, gate report and focused captures](../../reports/GH-275-VERIFICATION.md).
+Only the old issue draft was untracked in the committed runs.
+
+- Before commit, both TS checks, lint, catalog build/check, design audit
+  (two existing warnings, no new errors) and settings audit passed. The
+  registry has 15 secrets, 28 config variables and 14 admin settings; the
+  unclassified-read warning remains. `npm run doctor` passed the profile
+  check but exited 1 for the same four Docker/container/`.env.local` failures.
+  `NEXT_PUBLIC_STOREFRONT_LOCALES=en,es-MX NEXT_PUBLIC_LOCALE_PREFIX=never npm run build`
+  exited 1 at configuration as required. The focused checks passed 280 unit /
+  128 integration. Earlier focused integration failed 6/128 on an incorrect
+  six-document expectation, then passed with explicit checks for all seven.
+- Full `npm run verify` started 2026-12-13 02:36:04 UTC, exit 0. All nine gates
+  once: 1,930 unit (154 files), 552 integration (75 files), production build,
+  Chromium 140 passed / 3 pack skips, `atelier-sample` 6/2 skipped and
+  `editorial-reference` 7/1 skipped. Each pack ran once and covered its
+  corresponding skips. No flaky passes. Same design warnings, negative UUID
+  traces and sandbox limits as above. Capture and wrapper exited 0; reports
+  matched and the original tracked release report was restored.
+- `npm run test:e2e:locales` passed before commit and again on the commit.
+  Five fresh production builds, 24/24 Chromium, no retries: each English- or
+  Spanish-only build (`always` and `never`) 4/4; bilingual `always` 8/8.
+  Includes conflicting cookie/header, SSR and reload, desktop and mobile
+  links, search, pagination, price formatting, JSON-LD, discovery files,
+  six public legal pages per enabled language, duplicate query ordering,
+  legacy GET/HEAD, disabled routes, CSS, API/spec, auth guards, account and
+  admin navigation. Populated checkout reached a saved order with the routed
+  privacy version; empty checkout redirected to the correct cart. Local Mailpit
+  captured verification and newsletter links. GET did not mutate; explicit
+  confirmation did. No external deliveries.
+- Focused Vitest rerun 31/31: `locale-profiles` covers profile validation,
+  metadata and middleware, including maintenance and headless behavior.
+  `locale-payment-urls` used migrated disposable PostgreSQL, both legal bundles,
+  real API orders and both adapter serializers with **intercepted outbound
+  fetch**. Verified order-specific success and checkout cancel/failure URLs,
+  not charges or totals (R-01). The USD fixture is not an FX or MXN test.
+
+**Two separate checkpoints remain:**
+
+1. [Smoke proposal](../operations/DEPLOYMENT.md#storefront-language-rollout-275):
+   preflight can validate the pair, but `scripts/deploy/smoke.ts` and the
+   12-URL assertion in `legal-review.test.tsx` have not been adapted. Do not
+   roll out a single-language build, infer an approval or bypass the smoke.
+   #248, #254 and #263 remained open on recheck. For slug history expand
+   locale-less paths through `localePath`, not an assumed prefix. Retain the
+   eight sensitive roots and bare fallback, and derive OG alternates only
+   from enabled locales. This work does not implement redirect management,
+   new SEO authoring, or a Host/spec crawler decision.
+2. #276 was still open, #280 at `fd168b12ea71e96d6e1a80016a366f81b523de72`
+   with changes requested and no new W3–W6 evidence. Steps 7–10 (HIGH-06,
+   MED-05, HIGH-02/F02, R-02/R-01/R-03, HIGH-04) remain open. In the eventual
+   reconciliation preserve the currency guards and `Money` props **and**
+   pass the active language. Check new admin links, checkout recovery paths,
+   provider returns and both packs against the URL matrix. Re-run the races
+   and amount checks on the integrated revision, not just either branch.
 
 ## Evidence and next work outside #275
 
