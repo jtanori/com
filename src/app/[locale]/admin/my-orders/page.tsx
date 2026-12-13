@@ -2,7 +2,7 @@ import { withListBoundary } from "../_list-boundary";
 import { AdminEmptyState } from "@/components/surfaces/admin/admin-empty-state";
 import { PAGE_SIZE, pageNumber, paginationFooter, type ListQuery } from "../_pagination";
 import { getTranslations } from "next-intl/server";
-import { getCurrentUser } from "@/modules/auth/service";
+import { requirePortalPage } from "@/modules/auth/page-guard";
 import { collaboratorService } from "@/modules/collaborators/service";
 import { updateOrderStatusAction } from "@/app/actions/portal";
 import { AdminTemplate } from "@/components/surfaces/admin/admin-template";
@@ -19,10 +19,8 @@ async function CollaboratorMyOrdersPage({
   searchParams: Promise<ListQuery>;
 }) {
   const { locale } = await params;
-  const user = await getCurrentUser();
+  const user = await requirePortalPage(locale, "orders:view_assigned");
   const t = await getTranslations({ locale, namespace: "Collaborator" });
-
-  if (!user) return null;
 
   const query = await searchParams;
   const page = pageNumber(query.page);

@@ -35,6 +35,11 @@ require admin-only capabilities and return `403` for collaborators.
 `collaborator_profiles(display_name, bio, timezone, is_accepting_bookings)`;
 weekly windows in `collaborator_availability`; exceptions in `availability_exceptions`.
 
+`ensureCollaboratorProfile()` is a write path: it inserts the profile and seeds
+five Mon–Fri availability windows when none exist. Portal pages call it only
+after `requirePortalPage()` has checked `bookings:manage_own_schedule`, so a
+denied request creates no rows (ISS-315).
+
 ## Tests
 
 `tests/unit/permissions.test.ts` (3), `tests/integration/collaborators.test.ts` (2).

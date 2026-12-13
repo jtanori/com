@@ -76,6 +76,10 @@ Registration, credential login, session cookie issuance/validation, MFA settings
   best-effort telemetry: it does not count attempts or identify affected users.
 - The cookie contains no identity fields and no role. `getCurrentUser()` is the only authority;
   the admin layout calls it and rejects inactive/expired sessions. There is no trusted cookie JSON.
+- Portal pages call `requirePortalUser()` / `requirePortalPage()` (`modules/auth/page-guard.ts`)
+  rather than trusting the layout: the guard resolves the live session and the page's capability on
+  every request, before any read or write. `notFound()` is the denial response for an authenticated
+  actor; a missing/inactive session redirects to login.
 - The actor's role is never read from a request body, form field, header, JWT claim, or client
   state. The only form-supplied role is the target role in user management, validated against
   `ASSIGNABLE_ROLES` and the actor's capabilities.

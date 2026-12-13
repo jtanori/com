@@ -47,7 +47,10 @@ Evidence lives in the referenced modules and their tests; this document records 
 - Collaborators receive **operational-only** data scoped to assigned orders/bookings; no
   financial totals. Owner is staff for financial data; collaborator opacity is unchanged.
 - Admin routes are guarded by `src/app/[locale]/admin/layout.tsx`, and every page/action re-checks
-  its own capability.
+  its own capability. The five personal pages (`/admin`, `/admin/my-profile`, `/admin/my-orders`,
+  `/admin/my-calendar`, `/admin/my-sessions`) call `requirePortalUser()` / `requirePortalPage()`
+  before any read; the collaborator profile bootstrap (a write) runs only after that guard. A
+  missing session redirects to login; an authenticated actor without the capability gets `404`.
 
 ## Input validation
 
@@ -347,6 +350,12 @@ the layout guard (ADR-005):
   `orders:view_all` (its retry control additionally requires `jobs:manage`).
   Unauthenticated visitors are redirected to `/login`, authenticated users
   without the capability are redirected to `/admin`.
+- Personal portal pages: the dashboard requires `orders:view_assigned` for the
+  collaborator view or `orders:view_all` for the staff view; `my-profile` and
+  `my-calendar` require `bookings:manage_own_schedule`; `my-orders` requires
+  `orders:view_assigned`; `my-sessions` requires `bookings:conduct_session`.
+  A denied actor gets `404` before any protected read or profile/availability
+  write.
 - Actions: `updateProductAction` / `archiveProductAction` throw
   `Forbidden: catalog:manage required` before any database access;
   `assignBookingAction` (target must be an active collaborator),

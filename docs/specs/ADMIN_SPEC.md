@@ -11,9 +11,23 @@ Sessions are opaque tokens stored in `sessions.token`; the `commerce_session_use
 cookie holds only that token. Forged or expired tokens and users with
 `is_active = false` resolve to no user (`getCurrentUser()` returns `null`).
 
+The five personal pages above call `requirePortalUser()` / `requirePortalPage()`
+(`src/modules/auth/page-guard.ts`) in the page itself, before data access. The
+check runs on every request, so a role change, a revoked session or a disabled
+booking preference is reflected on the next visit. A request without a live
+session redirects to `/[locale]/login`; an authenticated actor without
+`portal:access` or the page's capability gets `notFound()` (404). The guard runs
+**before** `ensureCollaboratorProfile()`, which inserts a profile and seeds five
+availability windows, so a denied request performs no write.
+
 | Surface                                                                    | Capability                                                                                                                  |
 | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | Admin layout / portal                                                      | `portal:access`                                                                                                             |
+| Collaborator dashboard (`/admin`)                                          | collaborator view: `orders:view_assigned`; staff view: `orders:view_all` (the two views are an allow-list, not "not-collaborator ⇒ staff") |
+| My profile (`/admin/my-profile`) + `saveCollaboratorProfileAction`         | `bookings:manage_own_schedule`                                                                                              |
+| My orders (`/admin/my-orders`)                                             | `orders:view_assigned`                                                                                                      |
+| My calendar (`/admin/my-calendar`)                                         | `bookings:manage_own_schedule`                                                                                              |
+| My sessions (`/admin/my-sessions`)                                         | `bookings:conduct_session`                                                                                                  |
 | Legal settings, compliance and every `actions/legal.ts` mutation (ISS-126) | `legal:manage` — owner only; nonowners rejected before legal access, navigation hidden                                      |
 | Inventory page + `adjustInventoryAction`                                   | `inventory:manage`                                                                                                          |
 | Products list + product create, edit, and import pages                     | `catalog:manage`                                                                                                            |

@@ -2,7 +2,7 @@ import { withListBoundary } from "../_list-boundary";
 import { PAGE_SIZE, pageNumber, paginationFooter, type ListQuery } from "../_pagination";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { getCurrentUser } from "@/modules/auth/service";
+import { requirePortalPage } from "@/modules/auth/page-guard";
 import { isBookingEnabledForUser } from "@/modules/booking/preference";
 import { collaboratorService } from "@/modules/collaborators/service";
 import {
@@ -61,10 +61,10 @@ async function CollaboratorCalendarPage({
   searchParams: Promise<ListQuery>;
 }) {
   const { locale } = await params;
-  const user = await getCurrentUser();
+  // The guard runs before the profile bootstrap and the schedule reads.
+  const user = await requirePortalPage(locale, "bookings:manage_own_schedule");
   const t = await getTranslations({ locale, namespace: "Collaborator" });
 
-  if (!user) return null;
   if (!(await isBookingEnabledForUser(user.id))) {
     redirect(`/${locale}/admin`);
   }

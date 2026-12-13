@@ -2,7 +2,7 @@ import { withListBoundary } from "../_list-boundary";
 import { PAGE_SIZE, pageNumber, paginationFooter, type ListQuery } from "../_pagination";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { getCurrentUser } from "@/modules/auth/service";
+import { requirePortalPage } from "@/modules/auth/page-guard";
 import { isBookingEnabledForUser } from "@/modules/booking/preference";
 import { isStaff } from "@/modules/auth/permissions";
 import { collaboratorService } from "@/modules/collaborators/service";
@@ -23,11 +23,10 @@ async function CollaboratorSessionsPage({
   searchParams: Promise<ListQuery>;
 }) {
   const { locale } = await params;
-  const user = await getCurrentUser();
+  const user = await requirePortalPage(locale, "bookings:conduct_session");
   const t = await getTranslations({ locale, namespace: "Collaborator" });
   const tBooking = await getTranslations({ locale, namespace: "Booking" });
 
-  if (!user) return null;
   if (!(await isBookingEnabledForUser(user.id))) {
     redirect(`/${locale}/admin`);
   }

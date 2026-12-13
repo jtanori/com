@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import AdminLoading from "./_list-loading";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { db } from "@/infrastructure/db/client";
 import {
@@ -11,8 +12,10 @@ import {
   jobs,
   bookings,
 } from "@/infrastructure/db/schema";
-import { eq, desc, and, gte, lt } from "drizzle-orm";
-import { getCurrentUser } from "@/modules/auth/service";
+import { eq, desc } from "drizzle-orm";
+import { can, isStaff } from "@/modules/auth/permissions";
+import { requireDashboardPage } from "@/modules/auth/page-guard";
+import type { CurrentUser } from "@/modules/auth/service";
 import { collaboratorService } from "@/modules/collaborators/service";
 import { isBookingEnabledForUser } from "@/modules/booking/preference";
 import { adjustInventoryAction } from "@/app/actions/commerce";
@@ -25,19 +28,19 @@ import { AdminFormSection } from "@/components/surfaces/admin/admin-form-section
 import { AdminStatusBadge } from "@/components/surfaces/admin/admin-status-badge";
 import { Button } from "@/components/ui/button";
 import { DashboardInventoryTable, DashboardRecentOrdersTable } from "./dashboard-tables";
+import { countTodaySessions } from "./_dashboard-sessions";
 
-async function DashboardContent({ params }: { params: Promise<{ locale: string }> }) {
-  const { locale } = await params;
-  const user = await getCurrentUser();
+async function DashboardContent({ locale, user }: { locale: string; user: CurrentUser }) {
   const tAdmin = await getTranslations({ locale, namespace: "Admin" });
   const tCollab = await getTranslations({ locale, namespace: "Collaborator" });
-
-  if (!user) return null;
 
   // COLLABORATOR OPERATIONAL VIEW (Zero revenue figures — proven at the query
   // level by OperationalAssignedOrder, which excludes all money columns;
   // ISS-117 DASH-P1-AC-05).
-  if (user.role === "collaborator") {
+  //
+  // The two dashboards are an allow-list keyed by capability, not "collaborator
+  // else staff": the route guard above already rejected every other role.
+  if (!isStaff(user.role) && can(user.role, "orders:view_assigned")) {
     const profile = await collaboratorService.ensureCollaboratorProfile(user.id);
     const bookingEnabled = await isBookingEnabledForUser(user.id);
     // Count-only: no page rows, so a very large assignment set cannot hit the
@@ -90,6 +93,10 @@ async function DashboardContent({ params }: { params: Promise<{ locale: string }
         </div>
       </AdminTemplate>
     );
+  }
+
+  if (!isStaff(user.role) || !can(user.role, "orders:view_all")) {
+    notFound();
   }
 
   // ADMIN FULL BACKOFFICE VIEW
@@ -218,29 +225,21 @@ async function DashboardContent({ params }: { params: Promise<{ locale: string }
   );
 }
 
-/**
- * Count bookings scheduled for today (local day window from midnight to
- * midnight tomorrow). ISS-117 DASH-P1-AC-05.
- */
-async function countTodaySessions(): Promise<number> {
-  const start = new Date();
-  start.setHours(0, 0, 0, 0);
-  const end = new Date(start);
-  end.setDate(end.getDate() + 1);
-
-  const rows = await db
-    .select({ id: bookings.id })
-    .from(bookings)
-    .where(and(gte(bookings.scheduledStartAt, start), lt(bookings.scheduledStartAt, end)));
-  return rows.length;
-}
-
 // Page-local boundary: a root loading.tsx would also stream owner-only routes
 // before their notFound authorization decision, changing their HTTP status.
-export default function AdminDashboardPage(props: { params: Promise<{ locale: string }> }) {
+// The guard therefore runs in this async route wrapper, before the Suspense
+// boundary can render a fallback for an actor who will be denied.
+export default async function AdminDashboardPage({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}) {
+  const { locale } = await params;
+  const user = await requireDashboardPage(locale);
+
   return (
     <Suspense fallback={<AdminLoading />}>
-      <DashboardContent {...props} />
+      <DashboardContent locale={locale} user={user} />
     </Suspense>
   );
 }

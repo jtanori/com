@@ -22,7 +22,7 @@ catalog freshness is wired as Gate 2b/2c. Details:
 - **Concurrency-Safe Inventory & Booking Slots**: Pessimistic row locking (`SELECT FOR UPDATE`) for stock reservations; bookings require positive time windows and PostgreSQL prevents overlapping `pending` / `confirmed` sessions for the same collaborator (half-open intervals allow back-to-back sessions).
 - **Role-Based Access Control (RBAC)**:
   - `customer`: 5-tab self-service account portal (`overview`, `sessions`, `orders`, `deliverables`, `security`).
-  - `collaborator`: Operational-only specialist portal scoped strictly to assigned orders and consultation sessions with **zero revenue exposure**. Assigned-order and session lists are filtered, searched, paged, and counted in SQL (backed by `idx_orders_assigned_created_id`), so a portal page never loads the full table.
+  - `collaborator`: Operational-only specialist portal scoped strictly to assigned orders and consultation sessions with **zero revenue exposure**. Assigned-order and session lists are filtered, searched, paged, and counted in SQL (backed by `idx_orders_assigned_created_id`), so a portal page never loads the full table. Each personal page (`dashboard`, `my-profile`, `my-orders`, `my-calendar`, `my-sessions`) authorizes in the page before reading or bootstrapping a profile; the layout is presentation only.
   - `admin`: Store backoffice, catalog, inventory, order, booking, and specialist management.
   - `owner`: All admin capabilities plus owner governance and legal/compliance management.
 - **Calendar & Consultation Booking Engine**:
