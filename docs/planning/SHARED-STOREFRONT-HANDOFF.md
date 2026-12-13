@@ -5,6 +5,10 @@ including the seven F02 checks. This is an order of work, not another issue
 checklist. Re-read the issue and compare the working revision with the evidence
 before each batch. Keep partial PRs as **Refs #275**, not **Closes #275**.
 
+**Resume at step 4 (HIGH-07).** The first two local batches cover steps 1–3.
+No currency changes, provider calls, release decision or issue closure are
+implied. See the [settings verification](#settings-verification) below.
+
 ## Start here
 
 1. **HIGH-05 — make the verifier trustworthy.** Record the old invocation trace
@@ -76,6 +80,31 @@ mail or payment-provider claim.
    normalized inputs via API and localized web forms, unchanged cart/stock,
    zero order/payment work, safe field recovery, consent and one corrected order.
    Coordinate edits to `actions/commerce.ts` with the currency author.
+
+### Settings verification
+
+**Verified locally — HIGH-03 (`25e0359`).** Compare the [original failures](BASELINE.md#275-settings-baseline-2026-12-12)
+with the [full run, nine-stage report and focused results](../../reports/GH-275-VERIFICATION.md).
+Only the pre-existing untracked issue draft accounts for `+1 dirty`.
+
+- The `settings-configuration` suite passed all 31 cases. On a disposable DB
+  the barrier waited for two distinct blocked PostgreSQL backends. Missing and
+  existing rows both yielded one save and one `conflict` for same-key edits,
+  two saves for disjoint edits. Checked absence versus stored defaults and
+  invalid data, stale resets, no-ops, audit counts and unrelated values.
+- `npx playwright test tests/e2e/admin-configuration.spec.ts tests/e2e/admin-settings-concurrency.spec.ts --repeat-each=2 --retries=0`
+  passed 22/22, exit 0. The isolated app exercised two tabs, session loss,
+  field-level conflict and reset, unavailable settings and audit rollback.
+  For cache faults, unit tests forced `revalidateTag` and `revalidatePath` to
+  throw. The browser received a simulated refresh-pending result after a real
+  commit and invoked real refresh-only recovery. Not an infrastructure outage.
+- `npm run verify 2>&1`, capture and outer process exited 0. All nine stages
+  ran once: 1,859 unit and 521 integration tests passed. Chromium: 109 passed,
+  3 pack-specific skips; 1 passed/2 skipped for the slot pack and 2 passed/1
+  skipped for screens. No flaky tests reported. Same sandbox limits as above;
+  `npm run audit:settings` separately passed with the pre-existing unclassified
+  variable warning. No claim about the unmerged #280 currency action, which
+  at `fd168b1` is appended to the same settings actions file.
 
 ## Commerce checkpoint and order of work
 
