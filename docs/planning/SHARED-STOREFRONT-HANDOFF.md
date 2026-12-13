@@ -7,6 +7,30 @@ before each batch. Keep partial PRs as **Refs #275**, not **Closes #275**.
 
 ## Current handoff
 
+**Verified locally — [combined acceptance on `8a76b41`](GH-275-COMBINED-ACCEPTANCE.md).**
+All 20 application criteria passed together, including the six follow-ups,
+the 14 earlier checks, five independent builds and local rollback smoke.
+[The email teardown change](GH-275-COMBINED-ACCEPTANCE.md#email-test-isolation) fixed a
+reproduced cross-file test failure. No change to runtime mail behavior.
+
+**Next: keep external checks separate.** This is not a release or closing
+instruction. Before any new integration, compare the base with the tested
+revision and recheck affected paths. Use **Refs #275**. Get authorized
+provider sandbox evidence for W5 before claiming account support. A change
+of deployment or rollback target requires its own verified build and smoke.
+
+**Coordination at 2026-12-13 23:34:01 UTC (runner clock).** `main` was `fd4cc07`;
+[#336](https://github.com/jtanori/com/pull/336) was merged. #275 and
+#285–#290 were open and unassigned. #276 was closed. No open PR was integrated.
+[Portal/account #338](https://github.com/jtanori/com/pull/338) at `58b48a6`
+shared 17 changed paths; its `0030` migration is not in this baseline.
+[Import diagnostics #340](https://github.com/jtanori/com/pull/340) at `c28594a`
+shared 7. These are overlaps, not conflicts. If either lands, recheck
+profile/auth and migration coverage or catalog imports and API contracts
+respectively. No push, issue edit or release during acceptance.
+
+### Batch history
+
 **Verified locally — [Batch A evidence](GH-275-BATCH-A.md), `afe4511`.** The
 drawer now uses server lines and totals. Retirement stops new holds and
 quantity increases without invalidating saved orders. See the [cart matrix](GH-275-BATCH-A.md#cart-checks)
@@ -27,19 +51,12 @@ quotes on replay and provider names on demo or incompatible stores. The
 code, both packs, five locale profiles and the independent controls. No live
 provider test, push or issue edits in C.
 
-**Next: combined acceptance, not release approval.** Keep [#275 open](GH-275-ACCEPTANCE-REVIEW.md#current-acceptance).
-The earlier 14/20 does not combine with six local fixes into a current 20/20.
-Recheck the parent and any upstream changes on the proposed merge. Run the
-remaining acceptance and rollback checks there. Keep [authorized provider
-testing](GH-275-BATCH-B.md#r-014--settlement-is-a-separate-test) separate.
-
-**Coordination check, 22:13 UTC (runner clock).** `main` was still `bf97400`;
+**Before the #336 merge, 22:13 UTC (runner clock).** `main` was still `bf97400`;
 #275 and all six children were open and unassigned. No new issue comments.
 The open email [PR #336](https://github.com/jtanori/com/pull/336) advanced
 from `04cfc6b` to `e8169a5`. Only `.env.example` overlaps this batch, in
 separate sections (upstream hunk at 106, C at 156). Eight paths overlap the
-whole branch; that is not a conflict count. Recheck before integration. No
-open PR was merged for C.
+whole branch, not eight conflicts. No open PR was merged for C.
 
 **Batch B preflight.** The six children are open and unassigned at intake;
 no overlapping open PR. [#280](https://github.com/jtanori/com/pull/280)

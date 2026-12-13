@@ -4,6 +4,18 @@ Purpose: distinguish pre-existing failures from failures introduced by later
 changes. Any new failure must be attributable; any failure recorded here must
 not be silently absorbed by later work.
 
+## #275 combined acceptance and sender test isolation
+
+The [integration through #336](../../reports/gh-275-recheck/2122aa3/context/GH-275-LOCAL-EVIDENCE.md)
+passed the nine gates. Its [supplemental email run](../../reports/gh-275-recheck/2122aa3/GH-275-LOCAL-EVIDENCE.md#command-11)
+failed 3 of 138 tests. The sender unit test left a cached service pointing
+at its mocked transport when later files reused the worker. It was not a
+Mailpit outage: [separate runs and all six file orders](GH-275-COMBINED-ACCEPTANCE.md#email-test-isolation)
+isolated the failure. On `8a76b41` the same 12 files pass, as do all six
+orders without changing the integration assertions. See [the full combined
+result](GH-275-COMBINED-ACCEPTANCE.md#verification-record) for the gate, independent checks,
+skips and limits. This supersedes the batch-only conclusions below.
+
 ## #275 Batch C and combined checks
 
 On `97993f8` (Batch B plus evidence), [new regression checks](GH-275-BATCH-C.md#before-the-change)

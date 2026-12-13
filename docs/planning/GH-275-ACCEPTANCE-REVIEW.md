@@ -2,7 +2,23 @@
 
 ## Current acceptance
 
-**REQUEST CHANGES for [#275](https://github.com/jtanori/com/issues/275).**
+**APPROVE locally — 20/20 application criteria verified on `8a76b41`.**
+See the [combined matrix](GH-275-COMBINED-ACCEPTANCE.md#acceptance-matrix),
+[all eight cart checks](GH-275-COMBINED-ACCEPTANCE.md#cart-synchronization) and
+[verification record](GH-275-COMBINED-ACCEPTANCE.md#verification-record).
+This replaces the local request for changes, not a GitHub review decision.
+The [#275](https://github.com/jtanori/com/issues/275) checks ran together
+on the integration through `fd4cc07`, including #280, #335 and #336.
+The only follow-up was a [reproduced email test isolation failure](GH-275-COMBINED-ACCEPTANCE.md#email-test-isolation).
+
+**Not release approval.** Local provider request captures and signed fixtures
+are not merchant-account tests. The [external W5 check](GH-275-COMBINED-ACCEPTANCE.md)
+remains blocked pending authorized sandbox evidence. The rollback rehearsal
+used real local applications and a simulated deployment service. No issue
+closure or deployment.
+
+### Before combined acceptance
+
 [Batch A](GH-275-BATCH-A.md) verified the local #285 and #286 fixes on
 `afe4511`. The drawer rechecks the server after an uncertain write. Retired
 variants cannot receive a new hold, a new cart attachment or a new order.
@@ -18,11 +34,10 @@ Provider claims require a reviewed, compatible store. See the [combined
 verification](GH-275-BATCH-C.md#combined-verification) and
 [before/after evidence](GH-275-BATCH-C.md#before-the-change).
 
-**Why this is not approval:** the [independent checks on `c408cfc`](../../reports/gh-275-recheck/c408cfc/GH-275-REVIEW.md)
-now pass, but they target these six follow-ups. The six findings below are the
-**pre-fix baseline**. The other 14 criteria have not been independently
-reaccepted together on this tree. Local HTTP captures and signed fixtures
-are not authorized provider tests. No closure or deployment.
+**Earlier decision: REQUEST CHANGES.** The [independent checks on `c408cfc`](../../reports/gh-275-recheck/c408cfc/GH-275-REVIEW.md)
+passed, but they targeted the six follow-ups, not a new acceptance of the
+other 14 criteria. The findings below are the pre-fix baseline, not the
+[current result](#current-acceptance).
 
 ## Integration baseline (`32e0a91`)
 
@@ -87,8 +102,8 @@ policy, provider binding and `Money` components.
 2. **B · Payment and retry — #288, #289 (W4/W5).** [Verified locally](GH-275-BATCH-B.md) on `f85847a`. Keep snapshot and buyer validation, bound provider keys and recoverable in-flight conflicts. Do not hold a database transaction over payment HTTP. [Signed events and provider-test limits](GH-275-BATCH-B.md#r-014--settlement-is-a-separate-test) are separate from serialization.
 3. **C · Cleanup and storefront claims — #290, #287 (W4/W6).** [Verified locally](GH-275-BATCH-C.md) on `c408cfc`. Use the original cart and purchased UUIDs, not the next basket. Keep order proof separate from navigation. Compare accepted quantities, configured shipping and public claims with actual checkout capability. R-03 is not HIGH-09 / R03 country validation.
 
-Before acceptance, recheck the complete parent scope on the exact proposed
-merge, including release and rollback compatibility. Preserve the failure
+For any new integration, recheck the complete parent scope on that exact
+revision, including release and rollback compatibility. Preserve the failure
 histories and run the independent checks as well as the standard gate. Use
 **Refs #275**, not a closing reference.
 
