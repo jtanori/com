@@ -12,10 +12,19 @@ drawer now uses server lines and totals. Retirement stops new holds and
 quantity increases without invalidating saved orders. See the [cart matrix](GH-275-BATCH-A.md#cart-checks)
 and [database outcomes](GH-275-BATCH-A.md#retirement-races). No push or issue edits in A.
 
-**Next: Batch B, not release approval.** Reproduce #288 (ambiguous provider
-responses) and #289 (concurrent submissions) using [the remaining failures](GH-275-BATCH-A.md#outside-batch-a).
-On an ambiguous result preserve the basket, order, reservation, provider and retry key. Then
-handle #290 (server-side consumption) and complete #287 (public claims) in C.
+**Verified locally — [Batch B evidence](GH-275-BATCH-B.md), `f85847a`.** The
+integrated #288/#289 regressions now pass. Recover an uncertain response with
+the same provider, key and order. A pending dispatch claim expires; a late
+caller cannot overwrite a successor or a signed settlement. No live provider
+test, push or issue edits in B.
+
+**Next: Batch C, not release approval.** [Three independent failures](GH-275-BATCH-B.md#remaining-work)
+remain for #290. Deduct purchased units once without targeting replacements,
+other buyers or later booking links. Recheck confirmation and revisit in both
+languages. For #287, compare actual shipping, legal and payment readiness with
+shopper copy in both currencies and packs, including free policies and retry
+baskets. Reuse the same isolated stack, profile lock, saved attempt checks and
+existing components; no second policy or clearing mechanism.
 
 **Batch B preflight.** The six children are open and unassigned at intake;
 no overlapping open PR. [#280](https://github.com/jtanori/com/pull/280)

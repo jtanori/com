@@ -7,11 +7,13 @@
 `afe4511`. The drawer rechecks the server after an uncertain write. Retired
 variants cannot receive a new hold, a new cart attachment or a new order.
 
-[Independent checks](GH-275-BATCH-A.md#outside-batch-a) still found payment
-and concurrent checkout errors (#288, #289) and incorrect consumption of
-purchased units (#290). The two previous drawer failures no longer reproduce;
-#287 still needs broader acceptance. The six findings below are the **pre-fix
-baseline**, not a new tally or a claim that the other 14 criteria were reaccepted.
+[Batch B](GH-275-BATCH-B.md) verified #288 and #289 locally on `f85847a`.
+Two concurrent submissions now yield one session plus a recoverable pending
+response. Both adapters retain the order and reservation on an uncertain 2xx.
+The [independent checks](../../reports/gh-275-recheck/f85847a/GH-275-REVIEW.md)
+still fail #290: checkout for one followed by an increase to two leaves **two**.
+#287 needs broader acceptance. No live provider test. The six findings below
+are the **pre-fix baseline**, not a new tally or reacceptance of the other 14.
 
 ## Integration baseline (`32e0a91`)
 

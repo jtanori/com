@@ -4,6 +4,16 @@ Purpose: distinguish pre-existing failures from failures introduced by later
 changes. Any new failure must be attributable; any failure recorded here must
 not be silently absorbed by later work.
 
+## #275 Batch B and cleanup baseline
+
+[Integration `4fcffe0`](GH-275-BATCH-B.md#verification) passed all nine stages
+but the independent review still returned seven failures. [New regressions](../../reports/gh-275-recheck/4fcffe0/regressions/GH-275-REVIEW.md)
+failed 22/108 and both browser tests. The [run on `f85847a`](../../reports/gh-275-recheck/f85847a/GH-275-VERIFICATION.md#command-2)
+passed all stages, including the new regressions. Only the [three #290 controls](../../reports/gh-275-recheck/f85847a/GH-275-REVIEW.md)
+failed in the independent review. These are not part of the standard verifier:
+purchasing 1 then increasing to 2 leaves 2 on both the first and second cleanup.
+Do not infer full #287 or #275 acceptance from a passing verification report.
+
 ## #275 checkout preflight (`c2650c2` + `bf97400`)
 
 The local integration of [#335](https://github.com/jtanori/com/pull/335)
