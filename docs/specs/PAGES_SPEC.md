@@ -19,7 +19,7 @@ Every public and customer-facing route is wrapped in the localized root shell:
 | Slot / Provider                       | Component                                             | Responsibility                                                                                                                                                                                                 |
 | :------------------------------------ | :---------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `NextIntlClientProvider`              | `next-intl`                                           | Supplies bilingual translations (`en`, `es-MX`)                                                                                                                                                                |
-| Generated theme CSS + `ThemeProvider` | `src/app/layout.tsx`, `src/themes/theme-provider.tsx` | Root layout loads the checked-in preset CSS; the locale layout server-renders allowlisted `data-theme`, `data-mode`, and `data-density`. The client provider is switcher context only and does not inject CSS. |
+| Generated theme CSS + `ThemeProvider` | `src/app/layout.tsx`, `src/themes/theme-provider.tsx` | Root layout loads the checked-in preset CSS; the locale layout server-renders allowlisted `data-theme`, `data-mode`, and `data-density`. Activated pack presets override cookie and client selection; screens alone do not. |
 | `CookieConsentProvider`               | `src/components/consent/*`                            | Manages GDPR/Privacy consent state (`commerce_cookie_consent`)                                                                                                                                                 |
 | `CartProvider`                        | `src/providers/cart-provider.tsx`                     | Manages client cart items, quantities, and slide-over drawer state                                                                                                                                             |
 | `PromoBar` (Slot)                     | `Header` top bar                                      | Announces store-wide promotions (e.g. free shipping threshold)                                                                                                                                                 |
@@ -144,7 +144,10 @@ Every public and customer-facing route is wrapped in the localized root shell:
   - `digital`: Renders variant pills, instant AI/PDF delivery notice, and Add to Cart button.
   - `booking`: Renders session duration variant pills (e.g. 30-min vs 60-min) and mounts `<BookingSlotPicker />` (`src/components/pdp/booking-slot-picker.tsx`) to fetch live specialist availability via `getAvailableBookingSlotsAction`.
 - **Slots:** The media gallery resolves through `<StoreSlot name="PdpMediaGallery">` on the server and is passed into
-  the client PDP component as a node; the stock badge stays client-side. Booking products render
+  the client PDP component as a node; the stock badge stays client-side. The default gallery,
+  featured grid and catalog fallback reserve a 4:3 `aspect-product` frame. They still use initials
+  by default (image sourcing is ISS-191); a direct image child fills the frame without pushing
+  out the stock badge. Overrides own their layout. Booking products render
   `<StoreSlot name="BookingSlotPicker">` with `{ variantId, durationMinutes }`, falling back to the existing picker.
 - **Component inventory:** The generated `docs/specs/COMPONENT-CATALOG.md` records shared component
   layer, ownership, and token consumption. For example, `ProductDetailClient`'s root `gap-12` maps to
@@ -241,7 +244,10 @@ hidden from both sighted users and assistive technology.
 
 **Contact consent (ISS-127).** The form requires an explicit privacy-notice
 checkbox before the submit control (`data-testid="contact-consent"`, policy link
-outside the label). The server — not the browser's `required` attribute — refuses
+outside the label). Both contact and newsletter use `ConsentCheckbox`: the localized label
+or Space toggles, while activating the separate link opens the notice without changing consent.
+An unchecked submit identifies the field and announces an error. Checking clears that error.
+The server — not the browser's `required` attribute — refuses
 a submission without acceptance (`consent_required`, nothing stored, no
 rate-limit budget consumed), and stores the legal version the visitor was shown
 plus the acceptance timestamp. The acknowledgement email is a separate
@@ -484,19 +490,18 @@ imports). All emit an explicit `@context: "https://schema.org"`.
 
 ### 6.4 Newsletter lead capture
 
-The footer `<NewsletterSection>` (`src/components/sections/newsletter-section.tsx`)
-submits to `subscribeNewsletterAction` (`src/app/actions/newsletter.ts`), which:
+The default landing `NewsletterSection` (`featureFlags.enableNewsletter`) posts the email,
+`source=footer` (legacy analytics value), locale and explicit privacy acceptance to
+`subscribeNewsletterAction`. A filled honeypot silently drops the request. For normal
+submissions the action rejects missing acceptance with `consent_required`, keeping the
+email editable. A valid correction records the server-resolved version of the localized
+notice. The control starts unchecked; visiting the link is not an opt-in.
 
-- validates + normalizes the email (`modules/marketing/newsletter.ts`: trim →
-  lowercase → Zod `email`), persists to `newsletter_subscribers` via
-  `ON CONFLICT DO NOTHING` on the `lower(email)` unique index (migration 0005)
-  so a repeat signup is idempotent and duplicate-safe (no 500s);
-- returns `{ status: "subscribed" | "duplicate" | "invalid" | "error" }`;
-- silently drops honeypot (`website` field) bot submissions;
-- **never logs the email address** (PII log-hygiene rule).
-  The section respects `storeConfig.features.enableNewsletter` (SEO-AC-05) and all
-  copy (`Home.newsletter*`) exists in en + es-MX. One-click unsubscribe is out of
-  scope for v1; removal is manual SQL until the ISS-117 Phase 3 admin viewer ships.
+The [communications contract](../domains/communications.md#newsletter-lifecycle)
+covers normalization, rate limits, duplicate and repeat signup, unsubscribe and mail.
+`subscribed` and `resubscribed` show the welcome status; `duplicate` has its own copy.
+`invalid`, `rate_limited` and `error` do not show success. Keep labels, link and
+refusal text in `Home.newsletter*` in both languages. Never log the address.
 
 ## 7. Admin Commerce Screens (`ISS-117` Phase 1 + `ISS-116` Prompts tab)
 

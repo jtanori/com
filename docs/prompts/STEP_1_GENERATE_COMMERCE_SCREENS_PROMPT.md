@@ -147,6 +147,12 @@ Then hand off to STEP_2 for wiring. Do not claim success without them.
 A replacement `LandingScreen` keeps the supplied `catalogLink` or `featuredEmpty` and uses
 only the supplied categories. Do not treat the featured list as the entire store.
 
+## Storefront component checks
+
+Screens alone must not lock a preset. Preserve the default 4:3 product frame
+and stock labels when reusing the media regions. Keep contact and newsletter
+notice links separate from the complete `ConsentCheckbox` labels.
+
 ## Checkout recovery
 
 Keep an explicit country input in `CheckoutForm`. Treat `{ fieldError: "country" }`

@@ -24,7 +24,7 @@ export function ProductCardSlotFallback(props: ProductCardSlotProps) {
       className="group flex flex-col justify-between rounded-xl border border-zinc-200 bg-white p-6 shadow-xs transition hover:border-zinc-900"
     >
       <div>
-        <div className="flex aspect-4/3 w-full items-center justify-center rounded-lg bg-zinc-100 text-3xl font-bold text-zinc-400">
+        <div className="flex aspect-product min-h-0 w-full items-center justify-center overflow-hidden rounded-lg bg-zinc-100 text-3xl font-bold text-zinc-400">
           {props.title.charAt(0)}
         </div>
         <div className="mt-4 flex items-start justify-between gap-2">

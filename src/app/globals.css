@@ -31,6 +31,14 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Media supplied by a slot fills the reserved frame, regardless of its
+   intrinsic aspect ratio. Do not resize nested gallery controls or badges. */
+@layer components {
+  .aspect-product > img {
+    @apply h-full w-full object-cover;
+  }
+}
+
 /* Accessible focus visible utility; color is supplied by the active theme. */
 *:focus-visible {
   outline: var(--ring-width) solid var(--focus-ring);

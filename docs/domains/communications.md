@@ -35,9 +35,13 @@ is the control:
    budget (the contact form checks consent before the limiter for the same
    reason: a visitor who forgot the checkbox can fix it and retry).
 
-The checkbox itself is `components/ui/consent-checkbox.tsx`: a `Checkbox` with
-the policy link **outside** the toggle target, so clicking "privacy notice" opens
-the notice instead of ticking the box.
+`ConsentCheckbox` starts unchecked. `label` is the entire localized acceptance
+sentence, **not** JSX containing a link. `linkLabel` names a separate notice link
+that opens in another tab. `aria-describedby` points to that link and, on native
+validation or server refusal, the assertive alert. The forms keep typed values;
+checking clears the refusal. `tests/e2e/privacy-consent.spec.ts` exercises pointer
+and keyboard access in both states and compares the displayed ID with the stored
+version in a seeded demo app. This is not a claim of legal approval.
 
 ## Newsletter lifecycle
 

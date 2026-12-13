@@ -1035,3 +1035,16 @@ uses `Alert` for global failures and `Button` for submission. Removed both obsol
 checkout route exceptions (32 palette, 8 raw controls). No new token, slot or
 exception. Error-mode audit: 207 palette utilities in 19 files, no new errors,
 two surface-size warnings. `LegalConsent` still has its own palette debt.
+
+## 26. Storefront themes and consent — 2026-12-13 UTC (#275 HIGH-01, MED-02, MED-06, MED-03)
+
+The global preset now follows the installed pack on server and client, not a
+conflicting preference. Default product media reserves a shared 4:3 frame.
+`Card` preserves inverse surfaces and visible link focus across states. Contact
+and newsletter use `ConsentCheckbox` with a separate notice action, associated
+error and required native input. `NewsletterSection` now uses token utilities
+and shared controls; removed its 12-occurrence palette exception. The static
+audit in error mode found 195 palette utilities in 18 files, zero new errors
+and two size warnings. No new catalog entry, exception or theme token. See the
+[before measurements](BASELINE.md#275-shared-ui-baseline-2026-12-13-utc).
+These checks do not establish full site accessibility or image delivery.

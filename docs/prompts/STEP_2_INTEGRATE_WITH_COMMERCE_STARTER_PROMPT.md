@@ -52,7 +52,7 @@ STEPS
    Registration inside a Playwright spec or a one-off script does NOT mutate the server registry:
      // src/themes/activate.ts
      const BUNDLED_SCREEN_PACKS = { "editorial-reference": …, "<your-id>": yourPack };
-   then select it with `activeThemeConfig.themePacks` (src/config/store.config.ts) or THEME_PACKS.
+   then select it with `activeThemeConfig.themePacks` (src/config/theme.ts) or THEME_PACKS.
    A pack name that is not in that map is silently ignored. All ten storefront routes render through
    <CommerceScreen>, so a bundled pack is visible immediately; do not add a per-page import.
 3. Reconcile components before wiring screens. For every local `./commerce-screens/ui/*` atom, search
@@ -77,7 +77,7 @@ STEPS
    yet; adding one is a reviewed contract change (DESIGN-SYSTEM_SPEC §5.5).
 
 RUNTIME
-- Themes: <html data-theme data-mode data-density> from cookies; build-time CSS; no inline <style>,
+- Themes: <html data-theme data-mode data-density> from activation and cookies; build-time CSS; no inline <style>,
   no theme script.
 - Components consume semantic tokens only. No palette classes, hex, dark:, or themeable inline styles.
 
@@ -128,6 +128,12 @@ other capability denials: admin), data queries, scoped pagination and frozen pro
 
 Forward the route-owned `catalogLink` and `featuredEmpty` to `LandingScreen`. Keep category
 selection in the server loader and verify localized links through to actual results.
+
+## Storefront component checks
+
+Check that only a deployed preset pack locks theme selection. Verify both
+modes, 4:3 fallback media and badge bounds, inverse Card focus, and refusal and
+correction with `ConsentCheckbox` in both languages.
 
 ## Checkout recovery
 

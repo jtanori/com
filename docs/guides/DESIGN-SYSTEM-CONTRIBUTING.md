@@ -102,6 +102,16 @@ Answer these before writing code. Paste the answers into the issue/PR.
    instead of creating a second import component.
 6. **Do not build a `Later` capability** without an issue that promotes it in the capability map.
 
+For contact and newsletter, pass complete localized `label` and `linkLabel` strings
+to `ConsentCheckbox`. Test link activation with both checkbox states, then exercise
+server refusal and correction. Checkout uses its own two-part `LegalConsent`.
+
+For an interactive `Card`, keep the real link or button focusable and measure its
+outline against the rendered surface. Inverse cards must stay inverse on hover and
+selection. Use `aspect-product` rather than `aspect-4/3` for default product media;
+check badge bounds at narrow and wide widths. Run `npm run test:e2e:theme:screens`
+to check locked and switchable deployments, not just the preset token tests.
+
 For checkout, reuse `CheckoutForm` rather than building a second address editor.
 Use `Field` for the associated hint and correction, not just a banner. Test both
 native required and server validation with `tests/e2e/checkout-country.spec.ts`.

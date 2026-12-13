@@ -49,7 +49,7 @@ export const test = base.extend<
   {
     legalApp: LegalApp;
     legalSettingsUnavailable: boolean;
-    appScenario: "shared" | "catalog" | "checkout";
+    appScenario: "shared" | "catalog" | "checkout" | "media" | "consent";
   }
 >({
   // Playwright groups files with identical worker options. A suite that
@@ -125,6 +125,15 @@ export const test = base.extend<
               // Local checkout journeys must never inherit an external payment account.
               STRIPE_SECRET_KEY: "",
               CONEKTA_PRIVATE_KEY: "",
+              // A consent journey may send notifications, but never to a live provider.
+              ...(appScenario === "consent"
+                ? {
+                    RESEND_API_KEY: "",
+                    EMAIL_PROVIDER: "mailpit",
+                    MAILPIT_URL: "http://127.0.0.1:8026",
+                    CONTACT_EMAIL: "support@commerce.test",
+                  }
+                : {}),
               DATABASE_URL: fixture.url,
               DATABASE_URL_UNPOOLED: fixture.url,
               APP_URL: url,

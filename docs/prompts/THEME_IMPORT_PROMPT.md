@@ -46,7 +46,7 @@ READ FIRST
 - docs/specs/COMPONENT-CATALOG.md (a slot override must not re-implement an existing component)
 - docs/specs/THEMING_SPEC.md (activation and precedence)
 - src/themes/pack-loader.ts, src/themes/activate.ts, src/themes/preset-catalog.ts,
-  src/themes/types.ts (BUNDLED_THEME_OPTIONS is the closed allowlist), src/config/store.config.ts
+  src/themes/types.ts (BUNDLED_THEME_OPTIONS is the closed allowlist), src/config/theme.ts
 - src/themes/packs/atelier-sample/index.ts (the only bundled pack; it ships `preset` + 2 slots)
 - docs/guides/THEME-REFERENCE-WORKFLOW.md and the approved
   `docs/planning/<theme-id>-VISUAL-SPEC.md` created from
@@ -76,11 +76,10 @@ STEPS
      npm run theme:check        # deterministic freshness + gzip budget (15 KB + 5 KB per extra pack)
 5. Activate with configuration, not component edits:
    - **required for a pack preset:** add the pack name to `activeThemeConfig.themePacks` in
-     src/config/store.config.ts (or the THEME_PACKS env var). This is what registers the pack's
+     src/config/theme.ts (or the THEME_PACKS env var). This is what registers the pack's
      preset; without it `getThemePreset()` never sees it.
-   - then set `activeThemeConfig.activeTheme` to the pack's preset id, **or** rely on the selected
-     pack's preset as the default (`getActiveThemePreset()` returns the first selected pack that
-     declares one).
+   - restart the app. The first selected pack with a preset locks that ID to the deployment.
+     Keep `activeThemeConfig.activeTheme` as the fallback for an unlocked deployment.
    Setting `activeTheme` alone does not activate a pack: `BUNDLED_THEME_PRESETS` only supplies CSS
    generation, and an unregistered preset resolves silently to `minimal-mono`.
    The server renders `data-theme="<id>"` on <html>. Do not add an inline <style>, a client script, or
@@ -94,16 +93,15 @@ STEPS
    at the approved persistent path.
 
 RUNTIME CONTRACT
-- <html data-theme data-mode data-density> is the single source of truth, rendered from cookies
+- <html data-theme data-mode data-density> is the single source of truth, rendered from deployment and cookies
   (commerce_theme, commerce_theme_mode, commerce_theme_density) against closed allowlists.
 - ThemeProvider is a switcher context only; it must not generate CSS or read localStorage in render.
 - Unknown/invalid cookie value -> validated default + a server warning; never a blank page. Unknown
   `activeTheme` is resolved by `getThemePreset()` to `minimal-mono` with no warning, so a preset that is
   not registered fails silently — verify the switch, do not trust the config.
-- The default preset is resolved by `getActiveThemePreset()`: it walks `THEME_PACKS`/`themePacks` and
-  returns the first bundled pack that declares a `preset`, otherwise the core preset named by
-  `activeTheme`. A pack preset therefore has to be *activated by name* to become the default — listing
-  its id in `activeTheme` alone silently yields `minimal-mono`.
+- `getDeploymentTheme()` uses the installed packs, not a second environment read.
+  A locked preset beats the theme cookie and `setThemeId` is a no-op. Mode and density
+  still work. With only screens (or no pack), a valid cookie beats the core default.
 
 MUST PRESERVE
 - Legal: unchecked required terms/privacy controls, links outside labels + aria-describedby,
@@ -134,6 +132,12 @@ the strength of skipped stages alone.
 
 Bind category tiles and footer promotions to the active categories passed by the route. Check the
 empty, all-ineligible and populated catalog journeys in `tests/e2e/catalog-promotions.spec.ts`.
+
+## Storefront component checks
+
+Exercise `npm run test:e2e:theme:screens` with the conflicting cookie and
+client setter. Test link outlines on default and inverse `Card`, 4:3 fallback media
+and the contact/newsletter notice links separately from their checkboxes.
 
 ## Checkout recovery
 

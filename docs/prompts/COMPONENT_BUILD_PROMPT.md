@@ -134,6 +134,12 @@ replay a failed payload. Preserve complete weekly editors and bounded previews.
 Reuse `FeaturedCategories` and `Footer` with their supplied categories and `catalogCategoryHref`.
 Keep a full catalog action in `EmptyState`; no eligible titles does not mean no published products.
 
+## Storefront component checks
+
+Use `ConsentCheckbox` with separate label and link strings. Use `aspect-product`
+for default 4:3 media. Keep `Card` titles legible and its links visibly focusable
+on both default and inverse surfaces, including hover and selection.
+
 ## Checkout recovery
 
 Reuse `CheckoutForm`, `Field` and `Input` for country correction. Preserve the label,

@@ -129,7 +129,7 @@ export default async function HomePage({ params }: HomePageProps) {
               className="group flex flex-col justify-between rounded-xl border border-border-subtle bg-surface-card p-5 shadow-xs transition hover:border-border-strong hover:shadow-md"
             >
               <div>
-                <div className="flex aspect-4/3 w-full items-center justify-center rounded-lg bg-surface-muted text-2xl font-bold text-fg-subtle group-hover:bg-surface-hover transition">
+                <div className="flex aspect-product min-h-0 w-full items-center justify-center overflow-hidden rounded-lg bg-surface-muted text-2xl font-bold text-fg-subtle group-hover:bg-surface-hover transition">
                   {product.title.charAt(0)}
                 </div>
                 <div className="mt-4 flex items-start justify-between gap-2">

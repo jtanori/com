@@ -56,7 +56,7 @@ MEASURE (paste command + summary + file:line)
    legacy aliases), presets.ts, and used in TSX. Name any that are undefined or invalid.
 2. Adoption: palette-class occurrences and files (a comment-stripped census, not a raw grep —
    prose names forbidden classes legitimately); var(--…) in TSX; hardcoded shell; theme-aware
-   components still hardcoding. Current baseline to beat: 350 palette classes in 27 files, 0
+   components still hardcoding. Current baseline to beat: 195 palette classes in 18 files, 0
    var(--…) in TSX, 0 dark:.
 3. Modes: data-theme/data-mode/data-density applied? dark: count? inline <style>? setThemeId consumers?
    Note that ThemeSwitcher does not exist yet, so setThemeId has no consumer.
@@ -111,6 +111,13 @@ Do not mark remediation Done; this is an audit.
 
 Run `catalog-promotions.spec.ts` in both locales and pack modes. Follow the links, check the
 actual matching products, and verify no promotion remains after its category is deactivated.
+
+## Storefront component checks
+
+Run `theme-override`, `product-media`, `card-contrast` and `privacy-consent`
+browser specs. Check a conflicting cookie and setter, portrait and initial badge
+bounds, link focus on inverse hover/selected surfaces, and both checkbox states
+on contact and newsletter. A successful policy popup alone cannot detect nesting.
 
 ## Checkout recovery
 

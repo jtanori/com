@@ -160,6 +160,13 @@ DO NOT
 Treat example categories as visual references, not merchant data. Map them to `FeaturedCategories`
 and the typed footer categories; omit unavailable targets rather than inventing products.
 
+## Storefront component checks
+
+Record media crops separately from image sourcing. Compare the default 4:3
+frame with each reference. Capture actual inverse Card hover and focused-link
+colors; a token-pair table cannot prove rendered contrast. Distinguish a policy
+link from its neighboring checkbox label.
+
 ## Checkout recovery
 
 Map address examples to hints, never submitted defaults. Preserve `CheckoutForm`'s

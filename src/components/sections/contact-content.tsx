@@ -4,7 +4,7 @@ import React, { useState, useTransition } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { submitContactFormAction, type ContactFormResult } from "@/app/actions/contact";
 import { brandConfig } from "@/config/brand";
-import { ConsentCheckbox, ConsentPrivacySentence } from "@/components/ui/consent-checkbox";
+import { ConsentCheckbox } from "@/components/ui/consent-checkbox";
 
 /**
  * Storefront contact form (ISS-167).
@@ -169,7 +169,10 @@ export function ContactContent() {
                   />
                 </div>
                 <div>
-                  <label htmlFor="contact-order" className="block text-xs font-bold text-fg-default">
+                  <label
+                    htmlFor="contact-order"
+                    className="block text-xs font-bold text-fg-default"
+                  >
                     {t("contactOrderNumber")}
                   </label>
                   <input
@@ -180,7 +183,10 @@ export function ContactContent() {
                 </div>
               </div>
               <div>
-                <label htmlFor="contact-message" className="block text-xs font-bold text-fg-default">
+                <label
+                  htmlFor="contact-message"
+                  className="block text-xs font-bold text-fg-default"
+                >
                   {t("contactMessage")}
                 </label>
                 <textarea
@@ -193,17 +199,15 @@ export function ContactContent() {
               </div>
               <ConsentCheckbox
                 id="contact-consent"
-                error={result?.status === "consent_required" ? t("contactConsentRequired") : null}
                 testId="contact-consent"
+                locale={locale}
                 disabled={isPending}
-              >
-                <ConsentPrivacySentence
-                  locale={locale}
-                  before={t("contactConsentBefore")}
-                  linkLabel={t("contactConsentLink")}
-                  after={t("contactConsentAfter")}
-                />
-              </ConsentCheckbox>
+                label={t("contactConsentLabel")}
+                linkLabel={t("contactConsentLink")}
+                error={result?.status === "consent_required" ? t("contactConsentRequired") : null}
+                onInvalid={() => setResult({ status: "consent_required" })}
+                onClearError={() => setResult(null)}
+              />
               <button
                 type="submit"
                 disabled={isPending}

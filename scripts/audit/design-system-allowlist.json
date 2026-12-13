@@ -80,14 +80,6 @@
     "expires": "2027-03-31"
   },
   {
-    "file": "src/components/sections/newsletter-section.tsx",
-    "rule": "palette",
-    "max": 12,
-    "reason": "Legacy surface palette migration; owned by ISS-204/205.",
-    "reviewedAt": "2026-12-09",
-    "expires": "2027-03-31"
-  },
-  {
     "file": "src/app/[locale]/about/page.tsx",
     "rule": "palette",
     "max": 10,

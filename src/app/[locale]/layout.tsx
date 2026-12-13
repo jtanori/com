@@ -1,6 +1,6 @@
 import { cookies, headers } from "next/headers";
 import { ThemeProvider } from "@/themes/theme-provider";
-import { activateThemePacks, getActiveThemePreset } from "@/themes/activate";
+import { getDeploymentTheme } from "@/themes/activate";
 import { resolveThemeSettings, THEME_COOKIE_NAMES } from "@/lib/theme-cookie";
 import { StoreSlot } from "@/themes/slot-registry";
 import { getLegalBundle, getLegalIdentity } from "@/config/legal";
@@ -48,8 +48,7 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
     notFound();
   }
 
-  activateThemePacks();
-  const activeTheme = getActiveThemePreset();
+  const { preset, locked } = getDeploymentTheme();
   const cookieStore = await cookies();
   const themeSettings = resolveThemeSettings(
     {
@@ -57,7 +56,8 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
       mode: cookieStore.get(THEME_COOKIE_NAMES.mode)?.value,
       density: cookieStore.get(THEME_COOKIE_NAMES.density)?.value,
     },
-    activeTheme?.id ?? "minimal-mono",
+    preset.id,
+    { locked },
   );
   const invalidThemeSettings = Object.entries(themeSettings.invalid)
     .filter(([, invalid]) => invalid)
@@ -116,6 +116,7 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
         <NextIntlClientProvider messages={messages}>
           <ThemeProvider
             defaultThemeId={themeSettings.themeId}
+            themeLocked={locked}
             defaultMode={themeSettings.mode}
             defaultDensity={themeSettings.density}
           >

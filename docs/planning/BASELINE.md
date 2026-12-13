@@ -146,6 +146,44 @@ no outbound payment keys or customer data.
   the old form used `maxLength=2`; the action defaulted blank to `US` and took
   only the first two characters, so `MEX` could silently become `ME`.
 
+## #275 shared UI baseline (2026-12-13 UTC)
+
+Before changing the theme, media or Card at `3139c33`, used the previous
+production build and the new regression cases on the local services above.
+Each Playwright command used `--retries=0`. Exit codes below are those of
+the individual commands, not the scratch script that continued after failures.
+
+- **HIGH-01:** `npx vitest run tests/unit/theme-activation.test.ts --reporter verbose`
+  exited 1 (1 failed / 3 passed). Changing `THEME_PACKS` after registration
+  left the installed slots but changed the reported preset. With
+  `THEME_PACKS=atelier-sample`, `npx playwright test tests/e2e/theme-override.spec.ts -g HIGH-01`
+  exited 1: the conflicting `minimal-mono` cookie won on the server (dark,
+  compact). Starting instead with a matching cookie exposed a second failure:
+  `setThemeId("warm-editorial")` changed both the mounted provider and the root
+  attribute. Those two presets share colors, so a color-only check misses it.
+  Screens-only `editorial-reference` switching passed (exit 0).
+- **MED-02:** `npx playwright test tests/e2e/product-media.spec.ts` exited 1
+  (both viewports). No utility for `aspect-4/3`: computed ratio `auto`.
+  Mobile featured media measured 301×32 and catalog 293×36, growing to
+  301×602 and 293×586 with a decoded portrait. PDP measured 343×62 on mobile,
+  689×62 on desktop with the badge bottom at 75px; desktop height became
+  1,202px with the portrait. Dimensions rounded. Only the initial was replaced.
+- **MED-06:** `npx playwright test tests/e2e/card-contrast.spec.ts -g minimal-mono`
+  exited 1 (light and dark). Inverse titles were 1:1; descriptions 2.29/2.31:1;
+  hovering gave 1.09/1.31:1 content and link text. The focused link's dark-mode
+  inverse outline was 2.33:1. Default interactive borders at rest were 1.26/1.18:1.
+  On review a stricter surface check initially failed twice on minified `#fff`
+  vs `#ffffff`. Compare computed sRGB to the source preset, not CSS spelling.
+- **MED-03:** after rebuilding with the above three fixes but before changing
+  consent, `npx playwright test tests/e2e/privacy-consent.spec.ts` exited 1
+  (4/4 failed). With the old translations, Chromium opened the privacy popup
+  by click and Enter without toggling either state on either form. But every
+  link had a `label` ancestor and the description repeated the entire name.
+  The old newsletter submit assertion matched text present before submission.
+  During review the new comparison against the accepted version initially
+  failed four times: `innerText` includes CSS uppercasing. Compare the visible
+  version node's case-sensitive `textContent` to storage, not the styled text.
+
 ## ISS-190 current-branch baseline (`aed0b68`, 2026-12-09)
 
 - Active branch: `arena/aa07484b-com`, clean at issue start, based on

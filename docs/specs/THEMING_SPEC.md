@@ -32,12 +32,12 @@ routes, data ownership, and business behavior intact.
 Layer 3: Commerce screen packs       Full-screen surface overrides
 Layer 2: Storefront slot packs       Typed region overrides
 Layer 1: Theme presets               Complete tokens -> generated themes.css
-Runtime: server-rendered cookies     data-theme / data-mode / data-density
+Runtime: deployment + cookies        data-theme / data-mode / data-density
 ```
 
 `ThemeProvider` is a small client context for the theme switcher. It does not generate CSS or inject a
 `<style>` element. The root layout imports the checked-in `src/themes/generated/themes.css`; the locale
-layout resolves the allowlisted theme, mode, and density cookies before rendering the first HTML.
+layout resolves the deployment preset and allowlisted preferences before rendering the first HTML.
 There is no `.dark` class contract, inline theme style, or theme bootstrap script.
 
 A preset is visual configuration only. It may not hide/reorder page regions or change routes, policy,
@@ -57,7 +57,7 @@ registries for region/surface replacements.
 | Bundled **screen pack** overrides | **2 of 10** (`LandingScreen`, `CatalogScreen` in `editorial-reference`); additional pack coverage is optional and separate from default-screen completeness |
 | Surface states                    | `ready`/`loading`/`empty`/`error`/`unauthorized` supported by the shared boundary; catalog loading and empty routes are wired                               |
 | Admin/account/auth surfaces       | `AdminShell` + `AdminTemplate` (22 admin TSX files), `AccountSurface`, `AuthTemplate`, `ErrorTemplate`                                                      |
-| Palette-class debt                | 207 palette utilities in 19 files (#275 checkout audit)                                                                                                    |
+| Palette-class debt                | 195 palette utilities in 18 files (#275 consent audit)                                                                                                    |
 
 Two things are deliberately not claimed: the UI is not "fully themed" (ISS-205 owns adoption and
 density migration), and two bundled screen-pack overrides are not ten bundled pack implementations.
@@ -276,9 +276,18 @@ allowlists (`src/lib/theme-cookie.ts`) and renders `data-theme`, `data-mode`, an
 cookie value that follows `prefers-color-scheme`. Invalid **cookie** values fall back safely and produce a
 server warning; an invalid configured `activeTheme` does not, because `getThemePreset()` maps it to
 `minimal-mono` before the layout can see it.
-The client `ThemeProvider`
-updates the same attributes and persists only validated values. No token values are fetched or injected
-at runtime.
+
+`getDeploymentTheme()` reads the pack names **already activated for this process**
+(activating once if necessary). The first bundled theme pack with a preset locks
+`data-theme` to that ID. `ThemeProvider` exposes just that option; `setThemeId`
+cannot change the attribute, context or cookie. A conflicting valid cookie is not
+invalid and stays intact for a later unlocked deployment. Restart the server to
+change the pack selection. The starter exposes a context, not a public selector.
+
+Without a pack preset, a valid theme cookie wins over `activeThemeConfig.activeTheme`.
+A screens-only pack such as `editorial-reference` does not lock switching. In both
+cases mode and density are independent and editable; invalid values fall back to
+light and comfortable. No tokens are fetched or injected at runtime.
 
 `activateThemePacks()` registers only statically bundled packs, selected by `activeThemeConfig.themePacks`
 or the `THEME_PACKS` env var. There are **two registries** in `src/themes/activate.ts`, and a name is
@@ -291,8 +300,7 @@ looked up in both:
 
 Putting a screens pack in `BUNDLED_THEME_PACKS` (or vice versa) compiles but registers nothing, because
 the loop reads each name out of the registry for its own type. The selected token preset must already
-have generated CSS and an allowlisted ID, and a pack preset only becomes the default when its pack is
-selected here. Screen packs do not implicitly add a token preset.
+have generated CSS and an allowlisted ID, and the pack must be selected here to lock the preset. Screen packs do not implicitly add a token preset.
 
 `globals.css` still carries a temporary block of legacy aliases (`--background`, `--primary`,
 `--text-muted`, …) pointing at the semantic tokens so downstream copies do not break mid-migration. New

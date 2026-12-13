@@ -541,7 +541,7 @@ export default {
 
 ### 3.5 Mode and runtime contract
 
-`<html>` carries three attributes, rendered by the server from cookies:
+`<html>` carries three attributes, rendered from deployment activation and validated cookies:
 
 ```html
 <html lang="en" data-theme="minimal-mono" data-mode="light" data-density="comfortable"></html>
@@ -549,9 +549,9 @@ export default {
 
 | Attribute      | Values                    | Resolution                                                                                                                  |
 | -------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `data-theme`   | a known preset/pack id    | Server reads `theme` cookie; falls back to `activeThemeConfig.activeTheme`; unknown → default + warning.                    |
-| `data-mode`    | `light`, `dark`, `system` | Server reads `mode` cookie; **default `light`**. `system` is an explicit value; CSS resolves it via `prefers-color-scheme`. |
-| `data-density` | `comfortable`, `compact`  | Server reads `density` cookie; default `comfortable`; admin surfaces may set compact.                                       |
+| `data-theme`   | a known preset/pack id    | First activated pack preset, else valid `commerce_theme` cookie, else configured core preset.                    |
+| `data-mode`    | `light`, `dark`, `system` | Server reads `commerce_theme_mode`; **default `light`**. `system` is an explicit value; CSS resolves it via `prefers-color-scheme`. |
+| `data-density` | `comfortable`, `compact`  | Server reads `commerce_theme_density`; default `comfortable`; admin surfaces may set compact.                                       |
 
 **No inline `<style>` and no inline theme script.** The generated CSS contains all presets, and `color-scheme` is declared per block. This is CSP-safe (ISS-161) and flash-free (no FOUC), because the server renders the correct attributes in the first HTML byte.
 
@@ -592,14 +592,14 @@ interface ThemeContextValue {
   themeId: string;
   mode: "light" | "dark" | "system";
   density: "comfortable" | "compact";
-  availableThemes: Array<{ id: string; name: string }>;
-  setTheme(id: string): void; // writes data-theme + cookie
+  availableThemes: readonly { id: string; name: string }[];
+  setThemeId(id: string): void; // writes data-theme + cookie only when unlocked
   setMode(mode: "light" | "dark" | "system"): void;
   setDensity(density: "comfortable" | "compact"): void;
 }
 ```
 
-It **must not** generate CSS, read `localStorage` during render, or hold the only copy of the active theme. The server cookie is the source of truth; `localStorage` may be a dev fallback only.
+It **must not** generate CSS, read `localStorage` during render, or hold the only copy of the active theme. With a deployed pack preset, expose only that preset and ignore `setThemeId` without writing the cookie. A standalone default or a screens-only deployment stays switchable. The lock never changes mode or density.
 
 ### 3.6 Build pipeline
 
@@ -780,8 +780,20 @@ implementation makes a decision this section left open, it is recorded here:
 | `AdminDataTable`                              | toolbar + table + empty + pagination            |
 | `LegalEditor` / `ReadinessPanel`              | owner-only compliance UI                        |
 | `CookieBanner` / `PreferencesModal`           | consent                                         |
-| `ContactForm` / `NewsletterForm`              | marketing surfaces                              |
+| `ContactContent` / `NewsletterSection`              | marketing surfaces                              |
 | `CommandMenu` / `NotificationCenter`          | future-ready                                    |
+
+`ContactContent` and `NewsletterSection` share `ConsentCheckbox`. Use a complete
+localized string as the `Label`, a separate notice link and `aria-describedby`
+for the link and any assertive error. Require a positive choice on the server.
+Do not nest links in labels or preselect the control.
+
+Use `aspect-product` on the default 4:3 featured, catalog and PDP frames. Images
+placed directly inside fill the frame with `object-cover`; keep badges in bounds.
+Interactive `Card` is a container, not a synthetic button. Its title inherits the
+surface foreground. For `tone="inverse"` retain the inverse foreground and
+background even on hover or selection; use the border and inset ring for state.
+Validate text **and** a real link's keyboard outline on the rendered background.
 
 `CheckoutForm` composes `Card`, `Field` and `Input`. The route passes the action,
 `LegalConsent`, subtotal and submit `Button`. Use `Field` for a localized country
@@ -1200,7 +1212,7 @@ portal slot keys are future work; adding them is a spec change plus a validator 
 3. `npm run theme:css` regenerates the CSS; `theme:check` fails if stale or over the gzip budget.
 4. Server activation reads `activeThemeConfig.themePacks` / `THEME_PACKS` — a **bundled name**, not a
    disk path. An unknown name is ignored without a warning today; do not depend on it failing loudly.
-5. Precedence: pack tokens > preset tokens > default preset. Slot/screen overrides are last-registered-wins, validated.
+5. The first activated pack with a preset locks that ID for the same activation as the slots (§3.5). Slot/screen overrides are last-registered-wins, validated.
 6. Unknown/invalid **cookie** value → validated default + a server warning; never a blank page.
    Unknown **configured** `activeTheme` is different: `getActiveThemePreset()` resolves through
    `getThemePreset()`, which silently returns `minimal-mono`, so the layout sees a valid id and logs
@@ -1311,6 +1323,10 @@ Exists today (names are runnable as written):
   admin+account+auth files that stream owns, plus the admin page size budget.
 - `tests/e2e/theme-token-contract.spec.ts` — cookie-driven attributes, computed token values, no
   injected `<style>` (needs a browser).
+- `tests/e2e/theme-override.spec.ts` — conflicting preset and setter during deployment
+  activation; `card-contrast.spec.ts` checks light/dark default and inverse cards at rest,
+  hover and focus, including selection. `product-media.spec.ts` checks frame and badge
+  bounds; `privacy-consent.spec.ts` covers navigation and refusal in both languages.
 - `npm run catalog:check` — Gate 2b in `scripts/verify.sh` and a CI step.
 - `npm run audit:design-system -- --error` — Gate 2c static audit; existing debt is count-bounded in
   `scripts/audit/design-system-allowlist.json`.

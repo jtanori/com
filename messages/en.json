@@ -83,9 +83,8 @@
     "featuredEmptyTitle": "No featured products right now",
     "featuredEmptyHint": "Browse the full catalog or check back later.",
     "featuredEmptyCta": "Open the catalog",
-    "newsletterConsentBefore": "I agree to receive newsletter emails and accept the",
-    "newsletterConsentLink": "privacy notice",
-    "newsletterConsentAfter": ".",
+    "newsletterConsentLabel": "I agree to receive newsletter emails and accept the privacy notice.",
+    "newsletterConsentLink": "Read the privacy notice",
     "newsletterConsentRequired": "Please accept the privacy notice to subscribe."
   },
   "Catalog": {
@@ -904,9 +903,8 @@
     "contactInvalidBody": "Please check the highlighted fields and try again.",
     "contactPrivacyNote": "We use your details only to answer this enquiry. See the privacy notice.",
     "contactHoneypotLabel": "Leave this field empty",
-    "contactConsentBefore": "I have read and accept the",
-    "contactConsentLink": "privacy notice",
-    "contactConsentAfter": "and agree that my details are used to answer this enquiry.",
+    "contactConsentLabel": "I have read and accept the privacy notice and agree that my details are used to answer this enquiry.",
+    "contactConsentLink": "Read the privacy notice",
     "contactConsentRequired": "Please accept the privacy notice before sending."
   },
   "Collaborator": {

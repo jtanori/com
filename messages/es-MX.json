@@ -83,9 +83,8 @@
     "featuredEmptyTitle": "No hay productos destacados por ahora",
     "featuredEmptyHint": "Explora el catálogo completo o vuelve más tarde.",
     "featuredEmptyCta": "Abrir el catálogo",
-    "newsletterConsentBefore": "Acepto recibir correos del boletín y el",
-    "newsletterConsentLink": "aviso de privacidad",
-    "newsletterConsentAfter": ".",
+    "newsletterConsentLabel": "Acepto recibir correos del boletín y el aviso de privacidad.",
+    "newsletterConsentLink": "Leer el aviso de privacidad",
     "newsletterConsentRequired": "Acepta el aviso de privacidad para suscribirte."
   },
   "Catalog": {
@@ -904,9 +903,8 @@
     "contactInvalidBody": "Revisa los campos marcados e inténtalo de nuevo.",
     "contactPrivacyNote": "Usamos tus datos solo para responder a esta consulta. Consulta el aviso de privacidad.",
     "contactHoneypotLabel": "Deja este campo vacío",
-    "contactConsentBefore": "He leído y acepto el",
-    "contactConsentLink": "aviso de privacidad",
-    "contactConsentAfter": "y acepto que mis datos se usen para responder a esta consulta.",
+    "contactConsentLabel": "He leído y acepto el aviso de privacidad y acepto que mis datos se usen para responder a esta consulta.",
+    "contactConsentLink": "Leer el aviso de privacidad",
     "contactConsentRequired": "Acepta el aviso de privacidad antes de enviar."
   },
   "Collaborator": {
