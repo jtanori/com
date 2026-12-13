@@ -40,23 +40,15 @@ async function DashboardContent({ params }: { params: Promise<{ locale: string }
   if (user.role === "collaborator") {
     const profile = await collaboratorService.ensureCollaboratorProfile(user.id);
     const bookingEnabled = await isBookingEnabledForUser(user.id);
-    // The dashboard shows counts only. `limit: 0` skips the page rows and the
-    // child reads, so a very large assignment set cannot hit the driver's bound
-    // parameter limit just to render a stat card.
+    // Count-only: no page rows, so a very large assignment set cannot hit the
+    // driver's bound-parameter limit just to render a stat card.
+    const countOptions = { limit: 0, includeTotal: true } as const;
     const assignedOrderCount =
       (
-        await collaboratorService.getAssignedOrdersForCollaborator(user.id, {
-          limit: 0,
-          includeTotal: true,
-        })
+        await collaboratorService.getAssignedOrdersForCollaborator(user.id, countOptions)
       ).total ?? 0;
     const mySessionCount = bookingEnabled
-      ? ((
-          await collaboratorService.getCollaboratorSessions(user.id, {
-            limit: 0,
-            includeTotal: true,
-          })
-        ).total ?? 0)
+      ? ((await collaboratorService.getCollaboratorSessions(user.id, countOptions)).total ?? 0)
       : 0;
 
     return (
