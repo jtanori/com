@@ -43,6 +43,10 @@ Keep the unfiltered catalog link in `footerShopLinks`. Category promotions are d
 active categories with named, non-archived products, not `navigation.ts`. Supply the typed
 category data to overrides; no demo slugs, availability promise or extra env setting is needed.
 
+When mounting checkout, keep `CheckoutForm` and handle `{ fieldError: "country" }`
+before payment navigation. The [headless contract](HEADLESS-API.md#checkout)
+requires the same assigned two-letter country on shipping and supplied billing.
+
 Set the active theme preset in `src/config/theme.ts`:
 ~~~ts
 export const activeThemeConfig = {

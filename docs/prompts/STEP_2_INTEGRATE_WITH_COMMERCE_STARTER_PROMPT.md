@@ -129,6 +129,11 @@ other capability denials: admin), data queries, scoped pagination and frozen pro
 Forward the route-owned `catalogLink` and `featuredEmpty` to `LandingScreen`. Keep category
 selection in the server loader and verify localized links through to actual results.
 
+## Checkout recovery
+
+Wire `CheckoutForm` to the route action. On a country error, preserve editable values
+in memory; never put addresses into a URL or log. Verify `checkout-country.spec.ts`.
+
 ## Admin feature components
 
 Reuse `SettingsForm` for admin configuration. Preserve changed-field submission,

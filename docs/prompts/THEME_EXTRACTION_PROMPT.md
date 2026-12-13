@@ -160,6 +160,11 @@ DO NOT
 Treat example categories as visual references, not merchant data. Map them to `FeaturedCategories`
 and the typed footer categories; omit unavailable targets rather than inventing products.
 
+## Checkout recovery
+
+Map address examples to hints, never submitted defaults. Preserve `CheckoutForm`'s
+localized field errors, visible labels and focus rather than baking in a country.
+
 ## Admin feature components
 
 Reuse `SettingsForm` for admin configuration. Preserve changed-field submission,

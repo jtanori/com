@@ -134,6 +134,11 @@ replay a failed payload. Preserve complete weekly editors and bounded previews.
 Reuse `FeaturedCategories` and `Footer` with their supplied categories and `catalogCategoryHref`.
 Keep a full catalog action in `EmptyState`; no eligible titles does not mean no published products.
 
+## Checkout recovery
+
+Reuse `CheckoutForm`, `Field` and `Input` for country correction. Preserve the label,
+hint, focused inline error and editable fields. Keep `LegalConsent` separate from field state.
+
 ## Admin feature components
 
 Reuse `SettingsForm` for admin configuration. Preserve changed-field submission,

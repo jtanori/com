@@ -283,6 +283,9 @@ replays cannot overwrite them. Settled/pending replays use their original
 acceptance even if legal readiness later fails; only a new order (including a
 cancelled retry) resolves current readiness. Mandatory acceptance/input validation
 still runs first. Policy links are separate from checkbox labels.
+Shipping and any supplied billing address need an assigned ISO 3166-1 alpha-2
+country. An invalid code can be corrected inline without placing an order;
+[headless checkout](docs/guides/HEADLESS-API.md#checkout) returns `400 validation_error`.
 Demo IDs carry `demo:` and are not live consent.
 Newsletter and contact consent are implemented (ISS-127, PR #166); the persist-first
 contact inbox core ships with PR #177, and the remaining contact helpdesk work is

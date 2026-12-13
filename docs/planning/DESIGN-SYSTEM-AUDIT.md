@@ -1025,3 +1025,13 @@ starter-specific links. The landing screen override reuses the tiles and route-a
 catalog link or `EmptyState`. No new component, slot, token or exception. The manifest
 and generated catalog describe both organisms. The design audit in error mode reported
 `newErrors=0` with the same two surface-size warnings.
+
+## 25. Checkout country recovery — 2026-12-13 UTC (#275 HIGH-09)
+
+The new `CheckoutForm` organism extracts the route's editable fields; the existing
+`CheckoutTemplate` owns layout, not field state. The form uses `Card`, `Input`
+and `Field` for labelling, hints and inline alerts. The route keeps `LegalConsent`,
+uses `Alert` for global failures and `Button` for submission. Removed both obsolete
+checkout route exceptions (32 palette, 8 raw controls). No new token, slot or
+exception. Error-mode audit: 207 palette utilities in 19 files, no new errors,
+two surface-size warnings. `LegalConsent` still has its own palette debt.

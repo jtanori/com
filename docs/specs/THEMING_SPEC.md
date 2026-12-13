@@ -57,7 +57,7 @@ registries for region/surface replacements.
 | Bundled **screen pack** overrides | **2 of 10** (`LandingScreen`, `CatalogScreen` in `editorial-reference`); additional pack coverage is optional and separate from default-screen completeness |
 | Surface states                    | `ready`/`loading`/`empty`/`error`/`unauthorized` supported by the shared boundary; catalog loading and empty routes are wired                               |
 | Admin/account/auth surfaces       | `AdminShell` + `AdminTemplate` (22 admin TSX files), `AccountSurface`, `AuthTemplate`, `ErrorTemplate`                                                      |
-| Palette-class debt                | 350 palette utilities in 27 files (comment-stripped census)                                                                                                 |
+| Palette-class debt                | 207 palette utilities in 19 files (#275 checkout audit)                                                                                                    |
 
 Two things are deliberately not claimed: the UI is not "fully themed" (ISS-205 owns adoption and
 density migration), and two bundled screen-pack overrides are not ten bundled pack implementations.
@@ -377,6 +377,12 @@ unavailable-identity region with pending fields, including cold starts; a theme 
 configured identity. Review/integrity warnings remain outside Privacy/Terms screen replacement. A
 mismatched published row uses safe immutable history/draft, not unchecked copy; archive restoration does
 not silently republish.
+
+The default checkout uses `CheckoutForm` for in-place country correction. Keep
+`country` explicit and editable, with no preselection, truncation or inference
+from the theme, locale or currency. On `{ fieldError: "country" }` focus the
+field and associate the translated error. Retain editable fields only in memory.
+Never encode addresses in a link, log, error payload or persistent draft.
 
 A custom CheckoutScreen must use the reusable `LegalConsent` (or equivalent
 unchecked required terms/privacy controls with localized links outside their

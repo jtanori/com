@@ -17,9 +17,9 @@ transparent wrapper whose child/template owns the visual tokens.
 
 ## Summary
 
-- **Built entries:** 91 (23 atom, 25 molecule, 33 organism, 10 surface).
+- **Built entries:** 92 (23 atom, 25 molecule, 34 organism, 10 surface).
 - **Planned catalog entries:** 5 (4 standalone build candidates; 1 inline-only note).
-- **Token status:** 75 tokenized; 11 migration pending; 1 utility-only; 4 composition-only wrappers whose children/templates own styling.
+- **Token status:** 76 tokenized; 11 migration pending; 1 utility-only; 4 composition-only wrappers whose children/templates own styling.
 
 ## Atoms
 
@@ -91,6 +91,7 @@ transparent wrapper whose child/template owns the visual tokens.
 | **BrandStory** | stable | Brand story section. | Landing BrandStory slot. | Institutional legal pages. | landing | surface-inverse, fg-inverse, surface-card, fg-default, surface-hover | heading order | `src/components/sections/brand-story.tsx` |
 | **CartDrawer** | stable | Sliding cart with lines, totals, free-shipping progress, and checkout CTA. | Storefront shell cart overlay, rendered by the locale layout through the typed CartDrawer slot. | Checkout summary; checkout owns its own totals/consent regions. Do not mount directly in page content; use the CartDrawer slot. | cart | overlay-backdrop, surface-card, surface-muted, surface-hover, surface-sunken, fg-default, fg-muted, border-subtle, status-success, status-error, radius-control, radius-pill, shadow-overlay, max-w-dialog-md | dialog review pending; focus trap pending | `src/components/cart/CartDrawer.tsx` |
 | **CatalogImportWizard** | stable | Admin catalog import: presigned direct-to-storage upload (with <=4 MB multipart fallback), read-only create/update preview with row-level issues, a deactivation confirmation, and a transactional commit with stock/media changes. | The /admin/products/import route. | Storefront catalog browsing or single-product forms. | admin, catalog | surface-card, surface-muted, fg-default, fg-muted, border-default, border-subtle, status-success-bg, status-success-fg, status-warning-bg, status-warning-fg, status-error-bg, status-error-fg | the file input has a visible label; preview and commit results use status/alert live regions; row-level issues name the row and field | `src/components/catalog/catalog-import-wizard.tsx` |
+| **CheckoutForm** | stable | Checkout contact and shipping fields with localized country correction in place. | CheckoutScreen with the route's action, LegalConsent, subtotal and submit control. | Order creation, pricing, payment or consent decisions; those stay server-side. | checkout | border-subtle | associated labels; country hint and alert; focus on the rejected field | `src/components/checkout/checkout-form.tsx` |
 | **ContactContent** | stable | Contact page content and form. | Contact route. | Newsletter signup. | contact | surface-page, surface-card, surface-muted, fg-default, fg-muted, border-subtle, border-default, brand-primary, brand-primary-fg, status-success-bg, status-success-fg, status-warning-bg, status-warning-fg, status-error-bg, status-error-fg | form controls are labeled; status banners use role=status/alert | `src/components/sections/contact-content.tsx` |
 | **CookieBanner** | stable | Cookie consent banner with accept/reject/preferences. | Global storefront shell. | Inside a modal or a theme override. | global | migration pending | dialog/region review pending; keyboard review pending | `src/components/consent/cookie-banner.tsx` |
 | **DocumentEditor** | stable | Owner-only editor for a legal document draft. | Admin legal document editing. | Public legal rendering; use LegalDocumentView. | admin-legal | fg-muted, fg-default, border-subtle, status-error, status-warning-border, status-warning-bg, status-warning-fg, radius-control, space-card | labelled fields pending; owner-only boundary | `src/components/compliance/document-editor.tsx` |

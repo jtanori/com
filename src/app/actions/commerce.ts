@@ -14,6 +14,7 @@ import { StockBelowReservedError, StockOutOfRangeError } from "@/modules/invento
 import { paymentService } from "@/modules/payments/service";
 import type { PaymentProviderName } from "@/modules/payments/types";
 import { siteUrl } from "@/modules/seo/site-url";
+import { CheckoutCountrySchema } from "@/modules/orders/types";
 import { createCheckoutSession } from "@/modules/checkout/service";
 import { requireCheckoutConsent } from "@/modules/compliance/consent";
 import {
@@ -108,11 +109,19 @@ export interface CheckoutActionResult {
   provider: PaymentProviderName;
 }
 
-export async function checkoutAction(formData: FormData): Promise<CheckoutActionResult> {
+export type CheckoutFieldError = { fieldError: "country" };
+
+export async function checkoutAction(
+  formData: FormData,
+): Promise<CheckoutActionResult | CheckoutFieldError> {
   const consent = requireCheckoutConsent({
     acceptTerms: formData.get("acceptTerms") === "on",
     acceptPrivacy: formData.get("acceptPrivacy") === "on",
   });
+  const countries = formData.getAll("country");
+  const parsedCountry = CheckoutCountrySchema.safeParse(countries[0]);
+  if (countries.length !== 1 || !parsedCountry.success) return { fieldError: "country" };
+  const country = parsedCountry.data;
   const sessionId = await getOrCreateSessionId();
 
   // ISS-180 / ACCOUNT-AUDIT U-C01: this action never passed `userId`, so a
@@ -138,9 +147,6 @@ export async function checkoutAction(formData: FormData): Promise<CheckoutAction
   const city = String(formData.get("city") || "");
   const state = String(formData.get("state") || "");
   const postalCode = String(formData.get("postalCode") || "");
-  const country = String(formData.get("country") || "US")
-    .toUpperCase()
-    .substring(0, 2);
 
   // Shared with POST /api/v1/checkout: the service owns the ISS-105 retry,
   // compensation, and deterministic unconfigured-flow rules. The action keeps

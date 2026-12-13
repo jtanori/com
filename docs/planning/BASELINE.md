@@ -126,6 +126,26 @@ before strict ops assertions, `npx playwright test tests/e2e/admin-ops.spec.ts t
 passed 15/15, exit 0, including the persistent duplicate negative control. No timeout,
 retry policy, or production page change. Include these checks in the next full run.
 
+## #275 checkout country baseline (2026-12-13 UTC)
+
+At `1ab7fca`, with the new HIGH-09 tests on the existing checkout code and
+production build, the following commands each exited 1. Local services as above;
+no outbound payment keys or customer data.
+
+- `npx vitest run tests/unit/checkout-country.test.ts --reporter verbose`:
+  19 failed, 11 passed. The length check accepted all 676 A–Z pairs (including
+  `ZZ`), digits and unassigned codes. It did not normalize `mx` or trim padding.
+- `npx vitest run tests/integration/checkout-consent.test.ts -t HIGH-09 --reporter verbose`:
+  3 failed, 17 unrelated skipped. The web action returned an order with
+  `not_configured` for missing country. Both shipping and billing rejection
+  loops received 200 instead of 400. The initial assertions stopped at the
+  first failure without reporting the input. By inspection the first value to
+  pass the old two-character rule in that sequence was a tab followed by NBSP.
+- `npx playwright test tests/e2e/checkout-country.spec.ts --retries=0`: both
+  locales prefilled `MX`. These two tests stopped before submission. Separately,
+  the old form used `maxLength=2`; the action defaulted blank to `US` and took
+  only the first two characters, so `MEX` could silently become `ME`.
+
 ## ISS-190 current-branch baseline (`aed0b68`, 2026-12-09)
 
 - Active branch: `arena/aa07484b-com`, clean at issue start, based on

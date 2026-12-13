@@ -201,7 +201,7 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             422: { description: "Terms/privacy acceptance missing or false" },
             503: { description: "Legal state unknown or live policies not reviewed" },
             ...errorResponses(
-              ["400", "Missing cart/email"],
+              ["400", "Missing cart/email or validation_error (including invalid address country)"],
               ["402", "Definitive payment failure"],
               ["409", "Payment pending or stock conflict"],
             ),
@@ -1425,7 +1425,13 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             city: { type: "string" },
             state: { type: "string" },
             postalCode: { type: "string" },
-            country: { type: "string", minLength: 2, maxLength: 2 },
+            country: {
+              type: "string",
+              pattern: "^\\s*[A-Za-z]{2}\\s*$",
+              description:
+                "Assigned ISO 3166-1 alpha-2 code. Trimmed and uppercased; not inferred from locale or currency. Unknown codes fail validation.",
+              examples: ["MX", "us"],
+            },
           },
         },
         CheckoutRequest: {
@@ -1450,7 +1456,10 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
               description: "Required when unauthenticated",
             },
             shippingAddress: { $ref: "#/components/schemas/Address" },
-            billingAddress: { $ref: "#/components/schemas/Address" },
+            billingAddress: {
+              $ref: "#/components/schemas/Address",
+              description: "Only an omitted billing address inherits the validated shipping address.",
+            },
             paymentProvider: { type: "string", enum: ["stripe", "conekta"] },
             locale: {
               type: "string",

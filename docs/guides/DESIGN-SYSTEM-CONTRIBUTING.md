@@ -102,6 +102,10 @@ Answer these before writing code. Paste the answers into the issue/PR.
    instead of creating a second import component.
 6. **Do not build a `Later` capability** without an issue that promotes it in the capability map.
 
+For checkout, reuse `CheckoutForm` rather than building a second address editor.
+Use `Field` for the associated hint and correction, not just a banner. Test both
+native required and server validation with `tests/e2e/checkout-country.spec.ts`.
+
 For runtime configuration, extend `SettingsForm` rather than creating another
 editor. Preserve its per-field labels, explicit resets, and comparison tokens.
 Check two tabs: disjoint edits must survive, conflicts must identify the field,

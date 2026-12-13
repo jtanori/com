@@ -18,7 +18,7 @@ import {
   type PaymentProviderName,
   type PaymentSessionResult,
 } from "@/modules/payments/types";
-import { AddressSchema, CheckoutInputSchema, type AddressInput } from "@/modules/orders/types";
+import { AddressSchema, CheckoutInputSchema } from "@/modules/orders/types";
 import { routing } from "@/i18n/routing";
 import {
   CheckoutConsentSchema,
@@ -89,6 +89,9 @@ export async function createCheckoutSession(
   input: CheckoutSessionInput,
 ): Promise<CheckoutSessionResult> {
   requireCheckoutConsent(input);
+  // Direct callers have the same address boundary as the API, before any
+  // cart or provider work. Only omitted billing can inherit shipping.
+  const { shippingAddress, billingAddress = shippingAddress } = ApiCheckoutSchema.parse(input);
   // Audit G-C05: read the bundle exactly once, up front, so cancelled retries
   // cannot re-read it per attempt. readLegalBundle never throws (an outage
   // returns databaseAvailable:false), so hoisting the read is safe; the
@@ -107,9 +110,6 @@ export async function createCheckoutSession(
     input.cartId,
     cart.items.map((item) => ({ id: item.id, quantity: item.quantity })),
   );
-
-  const shippingAddress: AddressInput = input.shippingAddress;
-  const billingAddress: AddressInput = input.billingAddress ?? shippingAddress;
 
   // Preserve all order-input validation even when a replay avoids order creation.
   const checkoutInput = CheckoutInputSchema.parse({

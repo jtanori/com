@@ -109,6 +109,22 @@ describe("Unit: OpenAPI 3.1 contract coverage", () => {
     expect(document.components.schemas.OrderItem).toBeDefined();
   });
 
+  it("documents country validation on shipping and optional billing", () => {
+    expect(document.components.schemas.Address).toMatchObject({
+      required: expect.arrayContaining(["country"]),
+      properties: { country: { description: expect.stringContaining("ISO 3166-1 alpha-2") } },
+    });
+    const addressRef = { $ref: "#/components/schemas/Address" };
+    expect(document.components.schemas.CheckoutRequest).toMatchObject({
+      required: expect.arrayContaining(["shippingAddress"]),
+      properties: { shippingAddress: addressRef, billingAddress: addressRef },
+    });
+    expect(document.paths["/api/v1/checkout"]!.post).toMatchObject({
+      responses: { 400: { description: expect.stringContaining("validation_error") } },
+    });
+    expect(buildAgentSpec("https://api.example.com")).toContain("ISO 3166-1 alpha-2");
+  });
+
   it("keeps shipping and tax out of the checkout request contract (F1)", () => {
     const checkoutRequest = document.components.schemas["CheckoutRequest"] as {
       properties: Record<string, { enum?: string[] }>;

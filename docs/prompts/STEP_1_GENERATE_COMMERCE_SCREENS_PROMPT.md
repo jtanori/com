@@ -147,6 +147,11 @@ Then hand off to STEP_2 for wiring. Do not claim success without them.
 A replacement `LandingScreen` keeps the supplied `catalogLink` or `featuredEmpty` and uses
 only the supplied categories. Do not treat the featured list as the entire store.
 
+## Checkout recovery
+
+Keep an explicit country input in `CheckoutForm`. Treat `{ fieldError: "country" }`
+as a focused local error, not a payment failure. Never default, infer or truncate the code.
+
 ## Admin feature components
 
 Reuse `SettingsForm` for admin configuration. Preserve changed-field submission,

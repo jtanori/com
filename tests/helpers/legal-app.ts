@@ -15,6 +15,8 @@ type DatabaseFixture = Awaited<ReturnType<typeof createDisposableDatabase>>;
 interface LegalApp {
   url: string;
   database: DatabaseFixture["connection"];
+  /** Inspect the bounded log tail without exposing it in test reports. */
+  serverLogged: (fragment: string) => boolean;
 }
 
 async function freePort() {
@@ -44,7 +46,11 @@ async function stop(server: ChildProcess) {
  * guarded test-owned database; immutable-history triggers are never disabled. */
 export const test = base.extend<
   Record<never, never>,
-  { legalApp: LegalApp; legalSettingsUnavailable: boolean; appScenario: "shared" | "catalog" }
+  {
+    legalApp: LegalApp;
+    legalSettingsUnavailable: boolean;
+    appScenario: "shared" | "catalog" | "checkout";
+  }
 >({
   // Playwright groups files with identical worker options. A suite that
   // needs a pristine database must not inherit other files' seeded rows.
@@ -116,6 +122,9 @@ export const test = base.extend<
             cwd: directory,
             env: {
               ...process.env,
+              // Local checkout journeys must never inherit an external payment account.
+              STRIPE_SECRET_KEY: "",
+              CONEKTA_PRIVATE_KEY: "",
               DATABASE_URL: fixture.url,
               DATABASE_URL_UNPOOLED: fixture.url,
               APP_URL: url,
@@ -146,7 +155,11 @@ export const test = base.extend<
           await delay(100);
         }
         if (!ready) throw new Error(`Isolated legal app failed to start: ${log}`);
-        await use({ url, database: fixture.connection });
+        await use({
+          url,
+          database: fixture.connection,
+          serverLogged: (text) => log.includes(text),
+        });
       } finally {
         if (server) await stop(server);
         await fixture.close();

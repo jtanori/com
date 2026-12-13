@@ -112,6 +112,11 @@ Do not mark remediation Done; this is an audit.
 Run `catalog-promotions.spec.ts` in both locales and pack modes. Follow the links, check the
 actual matching products, and verify no promotion remains after its category is deactivated.
 
+## Checkout recovery
+
+Run `checkout-country.spec.ts` in both locales. Check native required and server
+errors, keyboard focus, accessible descriptions, retained entries and no address leaks.
+
 ## Admin feature components
 
 Reuse `SettingsForm` for admin configuration. Preserve changed-field submission,

@@ -20,6 +20,23 @@ Payment-triggered emails use the shared email service: production selects Resend
   frozen per-item breakdown lives in `order_items.options_snapshot`. Providers never see raw
   client customization input.
 
+## Address validation before payment (#275 HIGH-09)
+
+After explicit consent, both checkout transports require an assigned ISO 3166-1
+alpha-2 country for shipping and each supplied billing address. `CheckoutCountrySchema`
+trims, checks for two ASCII letters **before** uppercasing, then requires an
+assignment. It neither truncates `MEX` to `ME` nor treats a locale, currency or
+example as a destination. Omitted billing uses validated shipping. The 249-code
+snapshot in `modules/orders/types.ts` is not a merchant shipping policy. To update
+it, review the assignment changes and recompute the independent acceptance-set
+hash in `tests/unit/checkout-country.test.ts` from the cited source.
+
+Invalid countries stop before cart resolution, order lookup, stock reservation,
+provider selection or session creation, including on replay. On correction,
+normal checkout rules apply. The web form retains editable fields in memory;
+its error result contains only the field name. See the
+[API error contract](../guides/HEADLESS-API.md#checkout).
+
 ## Outbound payment sessions
 
 Adapters expose `createPaymentSession(order, idempotencyKey)` using native `fetch` (no provider SDKs).

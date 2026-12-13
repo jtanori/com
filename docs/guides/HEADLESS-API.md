@@ -102,6 +102,15 @@ its original consent/session. Both literal acceptances and order-input validatio
 remain mandatory. Cancelled retries/changed carts creating new orders are gated.
 Keep policy links outside checkbox labels so reading does not imply acceptance.
 
+Send `shippingAddress.country` and, when providing a separate address,
+`billingAddress.country`. Omit `billingAddress` to use shipping; `null` or an
+incomplete object is invalid. The server trims and uppercases two ASCII letters
+and checks for an assigned ISO 3166-1 alpha-2 code (` mx ` → `MX`, `US` → `US`).
+Missing, blank, `M`, `MEX`, `12` and `ZZ` fail with `400 validation_error` after
+consent, before cart, order or payment work. Inspect
+`error.details.fieldErrors.shippingAddress` or `.billingAddress`, keep the cart
+and correct the form in place. Do not infer a country, log values or put them in URLs.
+
 `503 legal_unavailable` means legal data is unreadable/unknown or live readiness
 is blocked for a new order. It creates no order or inventory reservation. For local setup, run
 `npm run db:seed:legal` after migrations: explicitly known demo remains usable,

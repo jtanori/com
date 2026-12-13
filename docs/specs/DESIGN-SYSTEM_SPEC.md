@@ -648,7 +648,7 @@ Every preset/pack must satisfy:
 src/components/
   ui/          shared atoms (button.tsx, input.tsx, field.tsx, card.tsx, badge.tsx, alert.tsx, …)
   surfaces/    surface contracts and default screen/template implementations
-  cart/ catalog/ pdp/ layout/ sections/ compliance/ consent/ account/ booking/
+  cart/ catalog/ checkout/ pdp/ layout/ sections/ compliance/ consent/ account/ booking/
                domain-scoped molecules and organisms in the established owning area
 ```
 
@@ -782,6 +782,11 @@ implementation makes a decision this section left open, it is recorded here:
 | `CookieBanner` / `PreferencesModal`           | consent                                         |
 | `ContactForm` / `NewsletterForm`              | marketing surfaces                              |
 | `CommandMenu` / `NotificationCenter`          | future-ready                                    |
+
+`CheckoutForm` composes `Card`, `Field` and `Input`. The route passes the action,
+`LegalConsent`, subtotal and submit `Button`. Use `Field` for a localized country
+error, `Alert` for checkout-wide consent or payment failures. Keep validation and
+navigation decisions on the server, not in the organism.
 
 ### 4.5 API conventions (all components)
 

@@ -68,6 +68,11 @@ schema columns are added.
 **Implemented:** order → provider session → `payments.payload` → redirect/cancel URL, with
 non-retryable failures cancelling/releasing stock and ambiguous failures keeping the reservation.
 The checkout page consumes `redirectUrl` (ISS-105 client half; PR #34).
+After consent but before cart or provider work, the shared address schema
+validates shipping and supplied billing countries against assigned ISO 3166-1
+alpha-2 codes (see [payments](../domains/payments.md#address-validation-before-payment-275-high-09)).
+An invalid code returns a field name on web or `400 validation_error` via API,
+not a payment failure. Do not send addresses through redirect parameters or logs.
 
 ## Headless API Transport (ADR-031)
 

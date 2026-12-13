@@ -144,6 +144,12 @@ Unavailable/unknown/live-unready legal data returns \`503 legal_unavailable\` fo
 Demo orders use \`demo:\`-prefixed versions and are not live consent.
 This consent does not opt the buyer into marketing.
 
+Supply an assigned ISO 3166-1 alpha-2 country code on \`shippingAddress\` and
+any supplied \`billingAddress\`. Omit billing to use shipping. The server trims
+and uppercases (\`mx\` → \`MX\`), never truncates or guesses. Missing, blank or
+invalid codes return 400 \`validation_error\` with no order or payment attempt.
+Correct the field in place; never put address data in URLs or logs.
+
 Checkout semantics (ISS-105 contract):
 
 | \`paymentStatus\` | Meaning | Client action |

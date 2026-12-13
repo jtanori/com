@@ -135,6 +135,11 @@ the strength of skipped stages alone.
 Bind category tiles and footer promotions to the active categories passed by the route. Check the
 empty, all-ineligible and populated catalog journeys in `tests/e2e/catalog-promotions.spec.ts`.
 
+## Checkout recovery
+
+Retain `CheckoutForm` and its associated country hint, error and focus handling. Test
+correction without resetting editable fields or putting the address in the URL.
+
 ## Admin feature components
 
 Reuse `SettingsForm` for admin configuration. Preserve changed-field submission,

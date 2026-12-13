@@ -177,13 +177,19 @@ Every public and customer-facing route is wrapped in the localized root shell:
 - **Files:** `src/app/[locale]/checkout/page.tsx`, `src/app/[locale]/orders/[orderNumber]/page.tsx`
 - **i18n Namespaces:** `Checkout`, `orders`
 - **Transactional Contract:**
-  - Submits cart items to `checkoutAction(formData)`.
+  - `CheckoutForm` submits contact, shipping and consent to `checkoutAction(formData)`;
+    the server resolves the cart. The country field starts empty, with localized examples
+    rather than a default or length cap. Native required validation and server rejection
+    both focus the invalid field and announce its associated error. The action returns
+    `{ fieldError: "country" }` before payment navigation. Keep editable values only in
+    the mounted form, never in the error, URL or logs. Consent is still mandatory.
+    See [checkout countries](../guides/HEADLESS-API.md#checkout).
   - Customization selections (ISS-115) are snapshotted into `order_items.options_snapshot`
     (option name, purchased label/text, frozen price delta) during the checkout transaction;
     order totals include the server-computed deltas via the effective unit price. The order
     confirmation page and the confirmation email render the snapshot lines per item.
   - If cart contains a `booking` item (`bookingSlotStart`, `bookingSlotEnd`), `reserveSlotForCheckout` acquires a `SELECT ... FOR UPDATE` row lock on the specialist profile, verifies zero overlap, creates the `confirmed` booking with Jitsi video/voice URLs, and sends a confirmation email via Mailpit SMTP.
-- **Payment Navigation Contract (ISS-105):** `checkoutAction` results and thrown
+- **Payment Navigation Contract (ISS-105):** Successful `checkoutAction` results and thrown
   `CheckoutPaymentError`s resolve through `planCheckoutNavigation`
   (`src/modules/payments/checkout.ts`). A created provider session redirects the buyer to the
   provider `redirectUrl` (Stripe/Conekta hosted page). `payment_failed` / `payment_pending`
