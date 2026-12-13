@@ -355,6 +355,52 @@ for each isolated same-denomination case. No store policy decision. Repeat
 against the integrated #276 revision using its actual configuration and
 serializer checks, **not** a second set of tax and shipping lines.
 
+## #275 review follow-up
+
+The [recheck](GH-275-ACCEPTANCE-REVIEW.md#current-acceptance) uses the
+sandbox UTC clock, 2026-12-13. The comparison at `54a2bd4` is historical.
+`941dc39` includes main `f600c19` (#278 and #281), **not** #280. Three
+promotion tests initially used incomplete project/previous-target fixtures
+(79 passed); corrected fixtures passed in the wider 158-test run. The
+pre-change build and 54 targeted DB checks passed before the new controls.
+Docker setup was not repeated; [doctor](../../reports/gh-275-recheck/fb3e086/GH-275-REVIEW.md#command-2)
+still exits 1. The owned host services and browser were checked separately.
+
+- [Pre-fix commands and exits](../../reports/gh-275-recheck/before/GH-275-REVIEW.md):
+  3 unit and 2 browser failures on settings refresh, 8 on gallery rank,
+  4 on inventory locking, 4 on private detach, 2 unit and 3 browser failures
+  on slash handling. Smoke negatives then failed 18 and 15 cases. One
+  intermediate maintenance fixture returned 503 for `/es-MX/admin/`
+  (107/1); the corrected fixture recognizes the enabled admin alias with
+  or without the final slash. Production maintenance smoke also ran.
+- `npm run test:integration -- <file>` also selected the full integration
+  directory (590/2). The [two failures](../../reports/gh-275-recheck/before/GH-275-REVIEW.md#appended-2026-12-13t102731703z)
+  exposed contention with the cleanup worker and a stale rank expectation.
+  Later controls found a gallery ownership race on slug change, additional
+  unsafe smoke approvals (11 failures total), and one browser false success
+  on a DELETE answered with an HTML page. Preserve real object/DB checks.
+- `4701399` passed 34 profile tests, then [failed rollback](../../reports/gh-275-recheck/before/GH-275-LOCAL-EVIDENCE.md#appended-2026-12-13t104553255z)
+  when startup regrouped query keys. `421b692` passed 39, the two-build
+  rehearsal and all 12 GET/HEAD checks. A separate [category probe](../../reports/gh-275-recheck/before/GH-275-REVIEW.md#appended-2026-12-13t105636890z)
+  and 1 DB / 2 browser regressions showed a page of 24 blank products
+  hiding the only named result; all passed at `fb3e086`.
+- The [first private browser probe](../../reports/gh-275-recheck/4701399/GH-275-REVIEW.md#appended-2026-12-13t104718986z)
+  was interrupted by a Playwright routing error, **not** a completed result.
+  Verified its process, isolated fixture slugs and DB before removing only
+  those resources. Corrected route teardown in the harness; the rerun and the
+  [final browser probe](../../reports/gh-275-recheck/fb3e086/GH-275-REVIEW.md#command-7)
+  completed with normal cleanup and exit 1 for the actual cart failures.
+- [Full verifier](../../reports/gh-275-recheck/fb3e086/GH-275-VERIFICATION.md#command-3)
+  stopped at unit 2,038/1: the admin action suite expected a rank-2 singleton
+  at position 2. Corrected to 0 and added tied/sparse, alias, invalid-rank
+  and cap assertions. At `0d125f5` the mixed three-file run first passed 49/49,
+  then failed 17 with cached dashboard session bindings (`isolate: false`).
+  Shuffle seeds 2 and 3 reproduced the different results. At `6c1b19b` both
+  orders and normal order passed 49/49. [Full rerun](../../reports/gh-275-recheck/6c1b19b/GH-275-VERIFICATION.md#command-3)
+  exited 0. Both verifier reports matched their respective latest copies.
+  See [the six negative controls](GH-275-ACCEPTANCE-REVIEW.md#six-open-criteria)
+  for the remaining acceptance failures, distinct from the verifier.
+
 ## ISS-190 current-branch baseline (`aed0b68`, 2026-12-09)
 
 - Active branch: `arena/aa07484b-com`, clean at issue start, based on

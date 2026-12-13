@@ -108,8 +108,9 @@ returns `422 consent_required`. The shared server checkout resolves the current
 policy versions/time only for a new order; never supply or hardcode them in the
 client. Accepted product/booking orders store the snapshot. Settled replay still
 returns `already_settled` even if legal later becomes unready; pending replay keeps
-its original consent/session. Both literal acceptances and order-input validation
-remain mandatory. Cancelled retries/changed carts creating new orders are gated.
+its original consent, not necessarily the same provider session. Both literal
+acceptances and order-input validation remain mandatory. New orders after
+cancellations or cart changes require current readiness.
 Keep policy links outside checkbox labels so reading does not imply acceptance.
 
 Send `shippingAddress.country` and, when providing a separate address,
@@ -135,15 +136,19 @@ is blocked for a new order. It creates no order or inventory reservation. For lo
 but versions are marked `demo:` and are not reviewed live consent. See
 [Legal compliance](LEGAL-COMPLIANCE.md) for owner review and production readiness.
 
-| `paymentStatus`   | Meaning                                                                    |
-| ----------------- | -------------------------------------------------------------------------- |
-| `session_created` | Provider session exists; redirect to `redirectUrl`.                        |
-| `not_configured`  | No provider keys configured; order is `pending_payment`, no payment taken. |
-| `already_settled` | Order was already paid/settled.                                            |
+| `paymentStatus`   | Meaning |
+| ----------------- | ------- |
+| `session_created` | A session was recorded. `redirectUrl` can be null. This is not proof of payment. |
+| `not_configured`  | The selected provider was unconfigured. No provider request was made on this attempt. |
+| `already_settled` | A matching order was already settled. |
 
-Definitive provider failures return `402` and cancel/release stock. Ambiguous failures return
-`409` and keep the order `pending_payment`. The cart is cleared only after an outcome. Provider
-payloads/client secrets are never returned.
+`409 payment_pending` keeps the order and reservation. `402 payment_failed`
+can mean cancellation and stock release, including for malformed 2xx replies.
+A 500 can also follow a provider response. **Do not automatically repeat an
+uncertain submit:** reconcile the order and provider outcome first. The current
+checkout can create a new attempt after a cart edit and can clear later additions.
+See [payment limitations](../domains/payments.md#configured-provider-failures).
+Provider payloads and client secrets are not returned.
 
 ## Account and admin
 
@@ -247,8 +252,8 @@ prompt drafts.
 | Browser preflight fails   | Origin is in `CORS_ALLOWED_ORIGINS` exactly (scheme + host, no trailing slash). |
 | `401 unauthorized`        | Bearer token expired/logged out; call `/auth/login` again.                      |
 | `404` on storefront pages | `HEADLESS_STOREFRONT_ONLY=true`; use the admin/API/spec paths.                  |
-| `402 payment_failed`      | Definitive provider rejection; the order was cancelled and stock released.      |
-| `409 payment_pending`     | Ambiguous provider outcome; retry or wait for the webhook.                      |
+| `402 payment_failed`      | Check order status and reconcile any uncertain provider response before retry.   |
+| `409 payment_pending`     | Pending outcome; keep the cart ID and check settlement before another submit.    |
 | `409 variant_inactive`    | Match the variant and offer line removal, not a payment retry.                  |
 | `422 consent_required`    | Present both legal controls and send literal true booleans after acceptance.    |
 | `503 legal_unavailable`   | Owner legal readiness/DB availability; do not bypass consent or invent demo.    |

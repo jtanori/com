@@ -5,29 +5,36 @@ including the seven F02 checks. This is an order of work, not another issue
 checklist. Re-read the issue and compare the working revision with the evidence
 before each batch. Keep partial PRs as **Refs #275**, not **Closes #275**.
 
-> **Later review:** [#275 acceptance review and PR #280 comparison](GH-275-ACCEPTANCE-REVIEW.md)
-> supersedes the tally and PR checkpoints below for planning. At `54a2bd4`,
-> 11 criteria have sufficient local evidence and nine remain open: follow-up
-> checks also failed HIGH-03, HIGH-07 and I18N-02. PR `f836d2e` passed the
-> R-01 amount matrix in isolation, not on this branch. Check the
-> [remaining work](GH-275-ACCEPTANCE-REVIEW.md#what-this-branch-still-owns)
-> and wait for the final W3–W6 handoff before overlapping edits.
->
-> **R-02 and R-03: TBD by request**, pending a fresh #280 ownership check.
-> Do not infer a fix or closure. Preserve the retry and cleanup reproductions.
+## Current handoff
 
-### Review follow-up plan
+**Request changes.** The [independent recheck](GH-275-ACCEPTANCE-REVIEW.md#current-acceptance)
+now supports **14/20 locally**. This supersedes the historical checkpoints
+below. The earlier tally dropped to 11 under review. New regressions now
+cover the three failed controls: acknowledgment before deferred settings
+refresh, stable gallery positions and exact locale routing with real legal
+markup. Additional fixes cover inventory lock order, rollback-safe detach,
+verifier output streams, build/start language drift and category pagination.
 
-First address the independently reproduced settings refresh failure, gallery
-replacement positions, URL canonicalization and release smoke gaps. Reconcile
-main's promotion precautions, then check inventory lock order, detach rollback
-and separate verifier streams. Keep currency/booking work distinct from the
-checkout races. Use the [isolated stack](#evidence-and-next-work-outside-275)
-owned by this checkout: PostgreSQL 16.16 :5433 (23 migrations), capture-only
-Mailpit :8026/:1026, MinIO :9002, Chromium 158, production Next :3000 and
-packs :3100. Docker/doctor limitations still apply. Run focused regressions,
-all five builds for URL changes and the nine-stage verifier; repeat the
-acceptance review before any push. No deployment or live provider calls.
+- [Verification at `6c1b19b`](../../reports/gh-275-recheck/6c1b19b/GH-275-VERIFICATION.md#command-3):
+  all nine stages passed, including both theme packs. The [five production
+  profiles](../../reports/gh-275-recheck/fb3e086/GH-275-LOCAL-EVIDENCE.md#appended-2026-12-13t110517316z)
+  passed 39/39 on the same runtime code. The rehearsal used local builds
+  and a simulated control plane, not a release. [Evidence and limitations](GH-275-ACCEPTANCE-REVIEW.md#recheck-evidence).
+- **Six still failing**: HIGH-02 (including [F02](GH-275-ACCEPTANCE-REVIEW.md#current-cart-checks)),
+  HIGH-06 and HIGH-04 partially, R-01, R-02 and R-03. A 409 followed by retry
+  after an intervening cart edit produced two orders and two holds. The
+  payment requests and later-cart preservation checks remain red. The
+  standard suite does not cover those adverse cases.
+- **R-02 and R-03: TBD.** Wait for the final #276 / #280 ownership and W3–W6
+  evidence before overlapping changes. At the 11:28 UTC recheck, `f836d2e`
+  was still open with changes requested and failing verification. Re-read
+  both issues, the [handoff request](https://github.com/jtanori/com/pull/280#issuecomment-7661806467)
+  and [integration work](GH-275-ACCEPTANCE-REVIEW.md#what-this-branch-still-owns).
+  Use the PR's verified-in-isolation serializer math once, not a second set
+  of fees. Retest every boundary on the actual integrated revision before
+  accepting it. No hosted verification for this branch or live provider proof.
+
+## Historical checkpoints
 
 **Original batch tally: 14 of 20 criteria verified locally.** Steps 1–6, the [display rule](#variant-display-verification)
 in step 7 and steps 11–13. This includes
@@ -258,7 +265,9 @@ seven criteria below. They are **not** results for the proposed currency code.
    a committed request losing its response; reconcile before retrying. Compare
    drawer, cart and checkout in both directions at 9,999 / 10,000 / 10,001
    minor units for USD and MXN fixtures. The threshold is not a new default.
-9. **R-02 → R-01 → R-03 — order and payment boundary.** Use a single locked
+9. **Order and payment boundary: R-02 TBD, R-01 integration, R-03 TBD.**
+   The following are acceptance conditions for the eventual owners, not
+   instructions to start parallel work on this branch. Use a single locked
    snapshot for the retry key, pricing, shipping, reservations and order or
    reject a stale attempt. Race edits and repeated web/API submits. Compare the
    serialized Stripe and Conekta requests to persisted amounts and currencies

@@ -263,12 +263,19 @@ Every public and customer-facing route is wrapped in the localized root shell:
   (`src/modules/payments/checkout.ts`). A created provider session redirects the buyer to the
   provider `redirectUrl` (Stripe/Conekta hosted page). `payment_failed` / `payment_pending`
   re-render `/checkout?payment=<code>` with the translated `Checkout.paymentFailed` /
-  `Checkout.paymentPending` banner (allowlisted codes only; the cart survives a failed attempt so
-  the buyer can retry). The unconfigured deterministic flow lands on
+  `Checkout.paymentPending` banner (allowlisted codes only). The buyer can
+  review the retained cart. Reconcile pending or unknown outcomes before
+  resubmitting. See [payment limitations](../domains/payments.md#configured-provider-failures).
+  The unconfigured deterministic flow lands on
   `/orders/<n>?placed=1&payment=payment_not_configured`, where the order page renders the
   `Checkout.paymentNotConfigured` notice. A `session_created` result without a `redirectUrl`
   routes to the order page _without_ `placed=1` — an order that could not be sent for payment is
   never presented as placed.
+- **Open cleanup risk (#275 R-03, TBD):** `?placed=1` mounts `ClearCartOnMount`
+  on an authorized confirmation page, including revisits. This clears the local
+  drawer, not the database. It is not proof that the current cart was purchased.
+  The server's separate whole-cart clear can also erase edits made while waiting
+  for a payment session. Keep the existing ownership and order-proof checks.
 
 ### 3.5 Institutional & Legal Pages
 

@@ -115,21 +115,29 @@ Provider-specific semantics:
 | Stripe   | Checkout Sessions (`/v1/checkout/sessions`) | Session id (`cs_...`) | `null`         | Hosted Checkout URL                  |
 | Conekta  | Orders (`/orders`) with hosted checkout     | Order id (`ord_...`)  | `null`         | Hosted checkout URL (`checkout.url`) |
 
-Both adapters require a non-empty idempotency key. A blank key throws a `PaymentProviderError` with
-code `invalid_idempotency_key` before any network call. Both enforce a 30-second request timeout.
+Both adapters check configuration first. When configured, they require a
+non-empty idempotency key (`invalid_idempotency_key` before sending for a blank
+key) and enforce a 30-second request timeout.
 
 Checkout uses two different keys:
 
 - **Order attempt key**: `checkout_<sha256(cartId + sorted cart item ids + quantities)>`. It identifies
   one checkout attempt. A cancelled attempt is not replayed forever: the next retry creates a fresh
-  order keyed `checkout_<hash>_r_<cancelledOrderId>` (id-based, so concurrent retries converge on the
-  same key and the UNIQUE constraint picks a winner).
-- **Provider idempotency key**: `checkout_<orderId>`, scoped per order. Retrying a `pending_payment`
-  order reuses its original Stripe session / Conekta order; a fresh order gets a fresh provider key,
-  so an expired session from a cancelled order can never be replayed.
+  order keyed `checkout_<hash>_r_<cancelledOrderId>`. Attempts with the same
+  base key and cancelled order ID derive the same key. The UNIQUE constraint
+  prevents duplicate rows for that key, not for two different cart snapshots.
+- **Provider idempotency key**: `checkout_<orderId>`, scoped per order.
+  A retry of the same pending order sends the same key. A fresh order gets a
+  fresh key. This branch does not bind the provider choice to the attempt;
+  a key sent to another provider does not deduplicate the first request.
 
-The cart is cleared only after a session exists (or after the deterministic unconfigured flow
-completes). A definitive provider failure therefore leaves the cart retryable with the same contents.
+`createCheckoutSession` passes `clearCart: false` to `orderService.checkout`, then
+calls `cartService.clearCart` after persisting a session or completing the
+unconfigured flow. A rejected session request does not take that path. The
+deferred clear affects **every current line**, not just the lines in the order.
+A later addition or increase can be lost. The separate internal `clearCart: true`
+path calls the cart service outside the order transaction; a commit failure can
+roll the order back without restoring its cart. See the [A8 rollback control](../../reports/gh-275-recheck/fb3e086/GH-275-REVIEW.md#command-6).
 
 ## Persistence contract
 
@@ -145,30 +153,48 @@ added. The payload also keeps the provider status and raw session/webhook body.
 
 ### Unconfigured environments (AC-3)
 
-When the selected provider has no API key, checkout keeps the deterministic legacy flow: the order is
-created as `pending_payment`, **no provider request is made**, the cart is cleared, and the action
-returns `{ redirectUrl: null, paymentStatus: "not_configured", provider }`. No test-provider fallback
-exists; the order simply waits for an operator to configure payments or settle it out of band. A
-production deployment is expected to configure `STRIPE_SECRET_KEY` or `CONEKTA_PRIVATE_KEY`; the
-deterministic path exists for local development, `scripts/verify.sh`, and CI E2E.
+For a new order, if the selected provider has no usable API key, checkout
+reserves stock and creates a `pending_payment` order. It makes **no provider
+request**, clears the cart and returns `paymentStatus: "not_configured"` with
+`redirectUrl: null`. This applies even when the other provider is configured.
+The same unconfigured path can clear the cart on replay of a pending order.
+It says nothing about an earlier request's outcome. Never treat it as payment
+confirmation. This deterministic path exists for local development,
+`scripts/verify.sh` and CI E2E. Production requires the selected provider's
+`STRIPE_SECRET_KEY` or `CONEKTA_PRIVATE_KEY` for an actual session request.
 
 ### Configured provider failures
 
 After an order is reserved:
 
-- Non-retryable provider errors (definitive 4xx other than `429`) cancel the order and release the
-  inventory reservation in one transaction. The conditional update only cancels a `pending_payment`
-  order, so a webhook that settled the order first wins. The cart stays intact for a retry.
-- Ambiguous outcomes (`timeout`, `network_error`, `5xx`, `429`) keep the order `pending_payment` and
-  keep the reservation. The webhook or an idempotent retry settles the order; stock is never released
-  on an ambiguous outcome.
+- Errors classified as non-retryable (including 4xx other than `429`) trigger
+  cancellation and release in one transaction. The conditional update only
+  cancels a `pending_payment` order, so a webhook that settled the order first
+  wins. This failure path leaves the cart intact.
+- Errors classified as retryable (`timeout`, `network_error`, `5xx`, `429`)
+  keep the order `pending_payment` and retain the reservation.
+
+**Open #275 A7:** not every ambiguous response gets that classification.
+In `stripe.ts` and `conekta.ts`, a 2xx with invalid JSON or no ID throws
+`invalid_response`, currently non-retryable. Checkout can therefore cancel
+and release stock even though the remote outcome is unknown. JSON `null`
+instead causes an untyped exception (API 500). A wrong amount or currency can
+still be persisted as a created session. These are [local handler results](../../reports/gh-275-recheck/fb3e086/GH-275-REVIEW.md#command-6)
+with intercepted HTTP, not evidence of real provider responses. Reconcile the
+order and provider outcome before retrying; do not treat a status code alone
+as evidence that no session exists.
 
 ### Retry semantics
 
-A `cancelled` order is a failed attempt, not a settled checkout. Re-submitting the same cart creates a
-new order attempt and a new provider session. `paid` and later statuses are settled and never create
-another session. `pending_payment` replays reuse the per-order provider key, so the provider returns
-the original session instead of duplicating it.
+A `cancelled` order is a failed attempt, not a settled checkout. A retry of
+that cart must qualify for a new order before requesting another session.
+For a matching key, `paid` and later statuses are settled and do not create
+another session. A replay that finds the same `pending_payment` order reuses its
+provider key. This is **not** a guarantee of one order per submit. On this
+branch `createCheckoutSession` computes the attempt key and shipping before
+`orderService.checkout` rereads the cart. An intervening edit can produce an
+order for the new lines with the old fee and key. A retry can then create a
+second order with a different provider key (R-02, **TBD**).
 
 Checkout errors use stable message keys for the UI:
 
@@ -178,19 +204,19 @@ Checkout errors use stable message keys for the UI:
 
 ## Failure codes
 
-Failures are structured `PaymentProviderError` instances carrying `provider`, `code`,
+Classified adapter failures are `PaymentProviderError` instances carrying `provider`, `code`,
 `statusCode`, `retryable`, and `cause`:
 
 - HTTP failures use `http_<status>` (for example `http_402`, `http_503`).
 - Transport failures use `timeout` or `network_error`.
-- Unparseable/malformed provider payloads use `invalid_response`.
+- Invalid JSON and missing IDs use `invalid_response`. See the [2xx limitations](#configured-provider-failures).
 - Invalid idempotency keys use `invalid_idempotency_key`.
 - Invalid Stripe session input uses `invalid_request`.
 - 4xx responses are non-retryable except `429`; `5xx`, `429`, timeout, and network errors are retryable.
 
-Fail-closed rule: if `STRIPE_SECRET_KEY` or `CONEKTA_PRIVATE_KEY` is missing, the adapter returns
-`not_configured` and makes no network call. A configured provider **never** falls back to the test
-provider; transport, HTTP, and response-parsing failures throw instead.
+Neither adapter falls back to a test provider. See the [unconfigured path](#unconfigured-environments-ac-3)
+for missing keys and the [response classification](#configured-provider-failures)
+for the limits of the current checks.
 
 Known limitation: amounts are passed through as minor units and assume 2-decimal currencies
 (USD/MXN). Zero-decimal currencies such as JPY are not handled yet.
@@ -199,18 +225,19 @@ Known limitation: amounts are passed through as minor units and assume 2-decimal
 
 `POST /api/v1/checkout` delegates to `src/modules/checkout/service.ts`, which carries the same
 ISS-105 orchestration as the storefront action (order attempt/retry keys, deterministic
-`not_configured` flow, definitive-failure compensation, ambiguous-pending retention, cart cleared
-only after an outcome). The API returns only `orderNumber`, `redirectUrl`, `paymentStatus`,
-`provider`, and a money-safe order summary; `payments.payload` (client secrets/redirect internals)
-is never serialized. The storefront `checkoutAction` delegates to the same service, so the
-orchestration exists in one place (ADR-031).
+`not_configured` flow, compensation or pending retention according to the
+[error classification](#configured-provider-failures), deferred cart clearing).
+On success the API returns `orderNumber`, `redirectUrl`, `paymentStatus`,
+`provider` and the order summary, or `order: null` if the lookup returns no
+order. It does not serialize `payments.payload` or client secrets.
 
 ## ISS-105 status
 
 Server half (PR #23): order → provider session → `payments.payload` → redirect/cancel URL.
-Client half: every `checkoutAction` outcome and thrown `CheckoutPaymentError` resolves through
-`planCheckoutNavigation` (`src/modules/payments/checkout.ts`) — a created provider session
-redirects the buyer to the provider `redirectUrl`; `payment_failed` / `payment_pending` re-render
+The checkout page handles country, retirement and legal errors before
+`planCheckoutNavigation` (`src/modules/payments/checkout.ts`). For a created
+session with a `redirectUrl`, the page redirects to that URL.
+`payment_failed` / `payment_pending` re-render
 `/checkout` with the translated `Checkout.payment*` banner; the unconfigured deterministic flow
 lands on the order confirmation with `?placed=1&payment=payment_not_configured` and renders the
 `Checkout.paymentNotConfigured` notice. A `session_created` result without a `redirectUrl` is never
@@ -230,9 +257,11 @@ acceptance; API `acceptTerms` / `acceptPrivacy` are literal true and omission is
 then resolves idempotency before consulting current legal readiness. Only a new
 order resolves versions/time from the uncached DB, never client version fields.
 Unknown/legal-unready live state rejects new orders before provider/stock side
-effects (API 503). A settled replay still returns `already_settled`; an existing
-pending replay uses its original acceptance/session even after legal becomes
-unready. Cancelling/retrying or changing the cart creates a new gated order. Known demo remains deterministic with `demo:`-prefixed IDs.
+effects (API 503). Matching settled and pending orders retain the original
+acceptance even after legal becomes unready. Settled replay returns
+`already_settled`. A pending replay can send another session request; see
+[retry semantics](#retry-semantics). New orders after cancellations or cart
+changes still require current readiness. Known demo uses `demo:`-prefixed IDs.
 `orderService.checkout` writes privacy/terms version and accepted-at in the order
 transaction. Existing idempotent orders retain the first snapshot; cancelled
 attempts that create a new order receive the new submit's snapshot. Nullable

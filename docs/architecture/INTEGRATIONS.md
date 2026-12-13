@@ -56,28 +56,34 @@ the same configured default as checkout. Do not advertise the internal
 `not_configured` fallback. Rendering it never calls the provider; only an
 authorized sandbox can verify enabled methods and currencies.
 
-Both adapters use a 30-second timeout and require a non-empty idempotency key. A missing key in
-`.env.local` returns `{ status: "not_configured" }` without making a request. A configured provider
-fails closed with a structured `PaymentProviderError`; it never falls back to the test provider.
+A missing or blank API key for the **selected** provider returns `not_configured`
+before any network call. When configured, both adapters require a non-empty
+idempotency key and use a 30-second timeout. Transport and HTTP errors raise
+`PaymentProviderError`; neither adapter switches to a test provider.
 
 Stripe `success_url` / `cancel_url` and Conekta `success_url` / `failure_url`
-use `APP_URL` (fallback `NEXT_PUBLIC_APP_URL`) and the canonical public order
-and checkout paths. For example, Spanish-only `never` uses `/orders/<number>?placed=1`
-and `/checkout`. The provider's own hosted URL is not a storefront page;
-never prefix it. Checkout still creates and reserves the order when the selected provider is
-unconfigured, but skips the outbound call and returns `not_configured` so local development, CI, and
-Playwright keep the deterministic flow; no fake provider keys are exported in CI.
+use `APP_URL`, then `NEXT_PUBLIC_APP_URL`. Without either, the web action uses
+`siteUrl()`'s local development origin and the API uses the request origin
+(`getBaseUrl`). Both append the canonical public order and checkout paths.
+For example, Spanish-only `never` uses `/orders/<number>?placed=1` and `/checkout`.
+The provider's own hosted URL is not a storefront page; never prefix it.
+A new order still reserves stock if the selected provider is unconfigured.
+This deterministic path supports local development, CI and Playwright; it
+does not settle the order. CI does not configure outbound payment keys.
 
-Provider idempotency is scoped per order (`checkout_<orderId>`). A definitive failure cancels the
-order and releases stock, and the next submit creates a fresh order attempt and a fresh provider
-session; ambiguous failures reuse the same order and session.
+Provider idempotency is scoped per order (`checkout_<orderId>`). Replaying the
+same pending order reuses that key. A changed attempt key can create another
+order, including when a cart changes between reads. See [retry semantics](../domains/payments.md#retry-semantics)
+and the [remaining payment risks](../planning/GH-275-ACCEPTANCE-REVIEW.md#payment-totals).
 
 Checkout and webhooks share an **update-or-insert by `payments.external_id`** path. The created
 session is stored with `payments.payload` as the only home for `clientSecret` / `redirectUrl`; no
 schema columns are added.
 
-**Implemented:** order → provider session → `payments.payload` → redirect/cancel URL, with
-non-retryable failures cancelling/releasing stock and ambiguous failures keeping the reservation.
+**Implemented:** order → provider session → `payments.payload` → redirect/cancel URL.
+For a pending payment, retryable provider errors retain the hold; non-retryable
+errors trigger cancellation and release. [Some ambiguous 2xx replies](../domains/payments.md#configured-provider-failures)
+are misclassified. Neither a 2xx nor a redirect proves amount agreement.
 The checkout page consumes `redirectUrl` (ISS-105 client half; PR #34).
 After consent but before cart or provider work, the shared address schema
 validates shipping and supplied billing countries against assigned ISO 3166-1
