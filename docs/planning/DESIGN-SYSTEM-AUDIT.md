@@ -1083,3 +1083,14 @@ currency, authoritative drawer progress or provider account capabilities.
 An invalid country focuses its input. A retired SKU uses `Alert` and focuses
 the localized `Link` back to the cart. No extra component or palette exception. `checkout-retirement.spec.ts` covers the stale form,
 assertive message, Enter navigation and explicit removal in both languages.
+
+## 31. Committed changes and delayed work (#275 review, A1/A10)
+
+`SettingsForm` and the admin gallery reuse `Alert` rather than introducing a
+second editor, uploader, status palette or exception. A lost write response
+is not a definite rollback. An acknowledged save can retry refresh without
+another patch; an acknowledged detach can leave queued file cleanup without
+another DELETE. `admin-settings-concurrency.spec.ts` exercises an actual
+deferred Next failure. `product-image-identity.spec.ts` separates a failed
+SQL commit from failed post-commit cleanup acknowledgement in both languages.
+See the [handoff](SHARED-STOREFRONT-HANDOFF.md) for verification status.

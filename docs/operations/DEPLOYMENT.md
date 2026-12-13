@@ -202,15 +202,24 @@ privacy notice has no separate page. No setting can disable a public-page check.
 | One language with `never` | `/` and all six bare legal URLs. Old enabled-prefix counterparts must redirect once (308). |
 
 - With one language, verify the same rules on catalog with an interleaved,
-  encoded query and on the admin alias. The disabled prefix must return 404
+  encoded query and on the admin alias. In `never` mode, an enabled prefix
+  and a trailing slash on a page are removed in the **same** hop. Check GET
+  and HEAD and keep the raw query (including `+`, escapes and blank values).
+  The disabled prefix must return 404
   without a redirect on home, legal, catalog and admin paths. A locale redirect
   itself is **not** evidence that admin access is protected.
 - Request the canonical admin path signed out (`/en/admin` on the starter).
-  Require a 307 directly to the matching login path and check that page for a
-  password field. Check pages without following redirects: canonical 200, correct
-  HTML language and no loopback host text. Resolve each `Location` against the
-  request and require the exact path and query on the same verified HTTPS origin.
-  Other verified aliases are not interchangeable here.
+  Require a 307 directly to the matching login path and check the page for
+  enabled email and password fields in the same form. Check pages without
+  following redirects: canonical 200, HTML, correct language and no loopback
+  URLs. Resolve each `Location` against the request and require the exact
+  path and query on the same verified HTTPS origin. Other verified aliases
+  are not interchangeable here.
+- On each legal URL check the [HTML tree](../adr/ADR-046-non-executing-release-html-checks.md):
+  one `legal-document`, the matching key, a `legal-version` of the form
+  `pack/key/locale@number`, a heading and a section with text inside that
+  document. Login HTML, comments, templates and embedded data are not evidence
+  of a legal page. This identifies the document, **not** its approval status.
 
 **Bind checks to the build.** Use the [five supported profiles](../../README.md#storefront-language-and-page-urls).
 Omission defaults to `en,es-MX` / `always`. Blank promotion-template entries
@@ -219,35 +228,56 @@ Rebuild on changes. Keep `NEXT_PUBLIC_STOREFRONT_LOCALES` and
 `NEXT_PUBLIC_LOCALE_PREFIX` in sync with their protected `PROD_` copies;
 preflight validates the supplied pair, **not** the remote project settings.
 
-1. The release and contract workflows reject tags without the corresponding
-   profile-aware tools before backup/migration. These are checks on the tools,
-   not a ban on older rollback destinations. The exact-SHA deploy step writes
-   the public key (e.g. `es-MX:never`) to `meta.commerceStorefront`. It requires
-   that same value on the READY deployment before requesting promotion, then
-   records it with the verified deployment ID in `state.json`. The marker is
-   expected behavior, not proof of which settings the remote build received.
-2. Release and automatic/manual rollback smoke use the **tested** deployment's
-   metadata. Check ID, project, production target, SHA, READY state, active pointer,
-   aliases and marker before and after probing. Compare a recorded profile only
-   for that exact deployment ID: a rollback may restore another profile, even at
-   the same SHA. Never select a shorter checklist from HTTP results. An unmarked
-   older target gets the full bilingual checks. A missing expected, malformed,
-   mismatched or changing marker fails verification. Reconcile the target, not
-   the smoke thresholds. Review `storefront-profile` in `smoke.json`.
-3. No changes to CI, backup, migration-count modes, readiness, worker protection,
-   security headers, rollback eligibility or delivery claims. The protected
-   contract window uses the configured profile and expects storefront **503**
-   (including paused aliases and disabled routes) before locale handling. Enabled
-   admin/login still work. Verify normal public behavior after maintenance.
-   For standalone incident and booking recovery checks supply the same locale
-   pair as the build. The rollback drill probes the previous deployment's URL
-   profile on its verified preview, not the current project's settings.
+1. Release and contract workflows reject tags without the corresponding v2
+   verification tools **before backup/migration**. This is a guard on the
+   tools, not a ban on old rollback destinations. For the protected contract
+   window, compare `/api/health` to the configured profile before migration and
+   again at smoke. Storefront pages, paused aliases and disabled routes return
+   503 instead of the normal documents. Enabled admin/login still work.
+2. The exact-SHA request records `meta.commerceStorefront` (e.g. `es-MX:never`).
+   **Stage the individual candidate**, equivalent to the CLI's
+   [`--prod --skip-domain`](https://github.com/vercel/vercel/blob/155eacfa16840e68ae54bc50ee72fc8e16733857/packages/cli/src/commands/deploy/index.ts#L1797-L1826).
+   Its [request body](https://github.com/vercel/vercel/blob/155eacfa16840e68ae54bc50ee72fc8e16733857/packages/cli/src/util/index.ts#L148-L162)
+   uses `autoAssignCustomDomains: false` for creation only. **Do not disable
+   the project setting.** Project `autoAssignCustomDomains=true` and
+   `gitProviderOptions.createDeployments="disabled"` remain required. Require
+   the same ID, URL, project, SHA, production target, READY with `readySubstate`
+   **STAGED**, and the expected marker. Missing staging proof or a build that
+   already started serving requires manual reconciliation; do not promote or
+   compensate blindly.
+3. Before explicit promotion or rollback, probe the verified destination's
+   generated `https://<label>.vercel.app/api/health` directly, never a movable
+   alias. Require 200 `commerce-starter` liveness JSON and the matching
+   `x-commerce-storefront` **compiled** profile header. No redirects, cookies,
+   control-plane credentials or protection bypass. Allow 30 seconds total.
+   Re-read both project settings and the current target after the check,
+   before requesting a promotion or rollback.
+   A protected, unreachable or custom-suffix origin fails closed. Verify access
+   to these URLs and staging support in an authorized rehearsal before release;
+   do not weaken access controls. A marker alone is not proof of the build.
+4. Automatic/manual rollback uses the **destination's** profile, not the failed
+   candidate's, even at the same SHA. An unmarked deployment may lack the
+   header only if the full bilingual behavior passes: probe both homes, all
+   12 documents and admin/login **before** moving the pointer and again on the
+   serving site. Never infer a smaller checklist from HTTP. A marked destination
+   with no matching header fails, as does malformed metadata.
+5. On release and rollback smoke, verify ID, project, SHA, READY, active pointer,
+   assigned hosts and marker before and after probing. Compare the recorded
+   profile only for that exact deployment ID. Inspect `storefront-profile` and
+   `compiled-storefront` in `smoke.json`. An unexpected build on a 200 health
+   response requires target reconciliation, not automatic rollback. An interrupted
+   smoke without an explicit `target_verification_failed=false` result is also
+   ineligible for automatic rollback. The drill
+   rehearses the previous deployment's URL profile on its verified preview.
+   No changes to migration counts, readiness, worker protection, security
+   headers, legal reviews or delivery claims. Verify normal public behavior
+   after maintenance; use the deployed pair for incident and booking checks.
 
 Before switching, inventory outstanding confirmation, verification and opt-out
 links: a **disabled** language is not an alias. Plan renewal or continued
 bilingual service where needed. Account for cached permanent redirects before
-reversing a rollout. Rehearse the previous build: older pages containing literal
-loopback host text, even in serialized translations, will still fail smoke.
+reversing a rollout. Rehearse the previous build: a loopback URL, even in
+serialized translations, fails smoke. Plain prose mentioning localhost does not.
 
 ### Object storage CORS, lifecycle, and CSP (ADR-045)
 

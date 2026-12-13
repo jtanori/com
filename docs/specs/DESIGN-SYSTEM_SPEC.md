@@ -1143,9 +1143,12 @@ Admin gets the same rigor as the storefront:
 `SettingsForm` uses `Field` for per-control rejection and `Checkbox` with a
 separate `Label` to explicitly restore a default. The route replaces unreadable
 settings with `AdminStateRegion` and a retry link. Within the editor, `Alert`
-distinguishes a conflict (copy edits, discard and reload) from a committed
-change (retry refresh without resubmitting). Keep the controls and status text
-accessible without relying on badge color.
+distinguishes conflict (nothing saved), an unconfirmed write (copy and
+reload to check) and a committed change (retry refresh without resubmitting).
+The gallery panel around `ImageDropzone` likewise distinguishes failed removal
+from a committed detach with file cleanup pending. Use an assertive alert for
+failure and a polite status for the completed or queued outcome. Keep the
+controls and status text accessible without relying on badge color.
 
 The admin shell is density-aware through the root `<html data-density>` contract. `DensitySwitch`
 lives in the shell's utilities slot; it toggles the root attribute and persists the shared cookie,

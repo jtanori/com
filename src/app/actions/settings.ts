@@ -17,11 +17,9 @@ const patchSchema = z.strictObject({
 });
 
 export type SettingsPatch = z.infer<typeof patchSchema>;
-export type SettingsActionState =
-  | { status: "idle" }
+export type SettingsSaveResult =
   | { status: "error"; code: SettingsUpdateErrorCode; fields?: string[] }
-  | { status: "success"; code: "saved" | "refreshed"; changed: string[] }
-  | { status: "refresh_pending"; changed: string[]; code?: "forbidden" | "unavailable" };
+  | { status: "committed"; changed: string[] };
 
 function invalidateSettings() {
   revalidateTag(SETTINGS_CACHE_TAG, { expire: 0 });
@@ -31,7 +29,7 @@ function invalidateSettings() {
   revalidatePath("/[locale]/admin/setup", "page");
 }
 
-/** A refresh retry has no write payload and must pass a fresh session check. */
+/** Initial refresh and retries have no write payload and re-check the session. */
 export async function refreshSettingsAction() {
   try {
     const actor = await getCurrentUser();
@@ -43,8 +41,9 @@ export async function refreshSettingsAction() {
   }
 }
 
-export async function saveSettingsAction(patch: SettingsPatch): Promise<SettingsActionState> {
-  let changed: string[];
+/** Next flushes queued invalidations *after* an action returns. A rejected
+ * flush must never replace a successful commit response with HTTP 500. */
+export async function saveSettingsAction(patch: SettingsPatch): Promise<SettingsSaveResult> {
   try {
     const actor = await getCurrentUser();
     if (!actor || !can(actor.role, "settings:manage"))
@@ -52,20 +51,12 @@ export async function saveSettingsAction(patch: SettingsPatch): Promise<Settings
     const parsed = patchSchema.safeParse(patch);
     if (!parsed.success) return { status: "error", code: "invalid" };
     const applied = await updateSettings({ actor, ...parsed.data });
-    changed = applied.map((entry) => entry.key);
+    return { status: "committed", changed: applied.map((entry) => entry.key) };
   } catch (error) {
     if (error instanceof SettingsUpdateError) {
       return { status: "error", code: error.code, fields: error.fields };
     }
     // Never surface a database message: it can contain connection details.
     return { status: "error", code: "unavailable" };
-  }
-
-  // The transaction has committed. A cache failure must not prompt a replay.
-  try {
-    invalidateSettings();
-    return { status: "success", code: "saved", changed };
-  } catch {
-    return { status: "refresh_pending", changed };
   }
 }

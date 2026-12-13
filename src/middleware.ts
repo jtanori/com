@@ -172,9 +172,9 @@ function singleLanguagePage(request: NextRequest): NextResponse | null {
     return new NextResponse("Bad Request", { status: 400 });
   }
   const locale = SUPPORTED_LOCALES.find((value) => value.toLowerCase() === segment);
-  if (!locale) return null;
-
-  if (
+  if (!locale) {
+    if (pathname === "/" || !pathname.endsWith("/")) return null;
+  } else if (
     locale !== routing.defaultLocale ||
     rest.startsWith("//") ||
     /[\\/]/.test(target) ||
@@ -188,7 +188,7 @@ function singleLanguagePage(request: NextRequest): NextResponse | null {
   // Assign only the pathname. Never resolve an untrusted suffix as a URL or
   // copy an origin from headers. Retain duplicate and encoded query values.
   const url = new URL(request.url);
-  url.pathname = localePath(locale, rest);
+  url.pathname = localePath(routing.defaultLocale, locale ? rest : pathname);
   return NextResponse.redirect(url, 308);
 }
 

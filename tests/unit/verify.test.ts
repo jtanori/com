@@ -46,6 +46,7 @@ set -eu
 command="${tool} $*"
 printf '%s\\n' "$command" >> calls
 echo 'tool output, not command text'
+echo 'tool diagnostic' >&2
 if [[ "$command" == "$FAIL_COMMAND" ]]; then exit 17; fi
 if [[ "$command" == "$BREAK_REPORT" ]]; then
   mv ${report} partial.md
@@ -77,10 +78,17 @@ function verify(failCommand = "", breakReport = "") {
   });
   expect(result.error).toBeUndefined();
   expect(result.signal).toBeNull();
+  const calls = read("calls").split("\n").filter(Boolean);
+  expect(result.stdout.match(/tool output/g) ?? []).toHaveLength(calls.length);
+  expect(result.stderr.match(/tool diagnostic/g) ?? []).toHaveLength(calls.length);
+  expect(result.stdout).not.toContain("tool diagnostic");
+  expect(result.stderr).not.toContain("tool output");
+  expect(result.stderr).not.toContain(banner);
   return {
     status: result.status,
-    output: result.stdout + result.stderr,
-    calls: read("calls").split("\n").filter(Boolean),
+    stdout: result.stdout,
+    stderr: result.stderr,
+    calls,
     report: read(report),
     latest: read(latest),
   };
@@ -91,18 +99,22 @@ describe("scripts/verify.sh (#275 HIGH-05)", () => {
     const run = verify();
     expect(run.status).toBe(0);
     expect(run.calls).toEqual(commands);
-    expect(run.output).toContain(banner);
+    expect(run.stdout).toContain(banner);
     expect(run.latest).toBe(run.report);
     expect(run.report.match(/\| PASS \|/g)).toHaveLength(9);
     expect(run.report).not.toContain("tool output");
+    expect(run.report).not.toContain("tool diagnostic");
+    expect(run.stderr).not.toContain("FAIL");
     expect(run.report.match(/`[^`]+`/g)).toEqual(commands.map((command) => `\`${command}\``));
   });
 
   it.each(commands)("stops at %s and reports its real failure", (command) => {
     const run = verify(command);
     expect(run.status).toBe(17);
+    expect(run.stdout).not.toContain("FAIL");
+    expect(run.stderr).toMatch(/^Gate [\da-z]+: .+ — FAIL \(exit 17\)$/m);
     expect(run.calls).toEqual(commands.slice(0, commands.indexOf(command) + 1));
-    expect(run.output).not.toContain(banner);
+    expect(run.stdout).not.toContain(banner);
     expect(run.latest).toBe(run.report);
     const row = run.report.split("\n").find((line) => line.includes(`\`${command}\``));
     expect(row).toContain("FAIL (exit 17)");
@@ -116,26 +128,32 @@ describe("scripts/verify.sh (#275 HIGH-05)", () => {
     mkdirSync(join(root, report));
     const run = verify();
     expect(run.status).not.toBe(0);
+    expect(run.stderr).toContain(report);
     expect(run.calls).toEqual([]);
-    expect(run.output).not.toContain(banner);
+    expect(run.stdout).not.toContain(banner);
     expect(run.latest).not.toContain("PASS");
   });
 
   it("stops when a row cannot be appended, even after a successful command", () => {
     const run = verify("", "npm run lint");
     expect(run.status).not.toBe(0);
+    expect(run.stderr).toContain(report);
     expect(run.calls).toEqual(commands.slice(0, 2));
-    expect(run.output).not.toContain(banner);
+    expect(run.stdout).not.toContain(banner);
     expect(read("partial.md")).not.toContain("npm run lint");
     expect(run.latest).not.toContain("PASS");
   });
 
   it("propagates a report publication failure instead of printing the banner", () => {
-    writeFileSync(join(root, "cp"), "#!/usr/bin/env bash\nexit 23\n", { mode: 0o755 });
+    writeFileSync(join(root, "cp"), "#!/usr/bin/env bash\necho publication-error >&2\nexit 23\n", {
+      mode: 0o755,
+    });
     const run = verify();
     expect(run.status).toBe(23);
+    expect(run.stderr).toContain("publication-error");
+    expect(run.stdout).not.toContain("publication-error");
     expect(run.calls).toEqual(commands);
-    expect(run.output).not.toContain(banner);
+    expect(run.stdout).not.toContain(banner);
     expect(run.latest).not.toContain("PASS");
   });
 });

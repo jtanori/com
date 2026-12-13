@@ -1,4 +1,4 @@
-import { readLocaleProfile, type LocaleProfile } from "../../src/i18n/profile";
+import { profileKey, readLocaleProfile, type LocaleProfile } from "../../src/i18n/profile";
 
 /** Deployment creation and the maintenance window use the preflight copies.
  * A missing optional GitHub secret is delivered as "". Local/preview builds
@@ -12,10 +12,7 @@ export function configuredStorefrontProfile(
   );
 }
 
-/** Public, canonical deployment metadata, not a copy of the environment. */
-export function profileKey(profile: LocaleProfile): string {
-  return `${profile.locales.join(",")}:${profile.localePrefix}`;
-}
+export { profileKey };
 
 /** Never infer a smaller test set from HTTP responses, a failed release's
  * settings or the SHA alone. A previous deployment of the same commit can

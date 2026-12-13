@@ -89,7 +89,9 @@ not a payment failure. Do not send addresses through redirect parameters or logs
 stop **new** reservations in PostgreSQL before calling Stripe or Conekta. The
 storefront offers a localized return to the cart. API `409 variant_inactive`
 identifies the affected variant, not a pending payment. Do not route the
-shopper to a provider or issue another session to recover.
+shopper to a provider or issue another session to recover. Existing holds
+may still settle or release after retirement, in variant UUID order. This
+does not verify the drawer, retry and cleanup races or the [outbound amount](../domains/payments.md#retired-variants-before-a-new-hold-275-high-06).
 
 ## Headless API Transport (ADR-031)
 

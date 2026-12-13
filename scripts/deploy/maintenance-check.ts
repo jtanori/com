@@ -6,7 +6,7 @@
  */
 import { pagePrefix } from "../../src/i18n/profile";
 import { configuredStorefrontProfile } from "./storefront-profile";
-import { matchesRedirect } from "./storefront-smoke";
+import { compiledProfileMatches, matchesRedirect, storefrontOrigin } from "./storefront-smoke";
 
 function argValue(name: string): string | undefined {
   const index = process.argv.indexOf(name);
@@ -14,7 +14,7 @@ function argValue(name: string): string | undefined {
 }
 
 export async function main(): Promise<void> {
-  const baseUrl = (
+  const base = (
     argValue("--base-url") ??
     process.env.APP_URL ??
     process.env.PROD_APP_URL ??
@@ -22,25 +22,29 @@ export async function main(): Promise<void> {
     ""
   ).replace(/\/+$/, "");
 
-  if (!baseUrl) {
+  if (!base) {
     console.error("[release:maintenance] a base URL is required");
     process.exit(1);
   }
 
+  const baseUrl = storefrontOrigin(base);
   const fetchWithTimeout = (pathname: string, init: RequestInit = {}) =>
     fetch(`${baseUrl}${pathname}`, { ...init, signal: AbortSignal.timeout(15_000) });
 
-  const prefix = pagePrefix(configuredStorefrontProfile());
+  const profile = configuredStorefrontProfile();
+  const prefix = pagePrefix(profile);
   const storefront = await fetchWithTimeout(prefix || "/", { redirect: "manual" });
   const ready = await fetchWithTimeout("/api/ready", { redirect: "manual" });
   const adminPath = `${prefix}/admin`;
   const admin = await fetchWithTimeout(adminPath, { redirect: "manual" });
   const login = matchesRedirect(admin, baseUrl + adminPath, 307, `${prefix}/login`, [baseUrl]);
 
-  const ok = storefront.status === 503 && ready.status === 200 && login;
+  const health = await fetchWithTimeout("/api/health", { redirect: "manual", cache: "no-store" });
+  const compiled = await compiledProfileMatches(health, baseUrl, profile, false);
+  const ok = storefront.status === 503 && ready.status === 200 && login && compiled;
 
   console.log(
-    `[release:maintenance] storefront=${storefront.status} ready=${ready.status} admin=${admin.status} login-redirect=${login}`,
+    `[release:maintenance] storefront=${storefront.status} ready=${ready.status} admin=${admin.status} login-redirect=${login} compiled-profile=${compiled}`,
   );
 
   if (!ok) {

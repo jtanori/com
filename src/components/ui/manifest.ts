@@ -153,7 +153,7 @@ export const componentManifest: ComponentManifestEntry[] = [
     purpose:
       "Product-image drop zone: drag/drop, paste, and file picker with a named reason for every rejected file and an upload status per row.",
     whenToUse:
-      "Uploading image files where drag-and-drop or paste is the expected flow (state 10 — the admin product gallery).",
+      "Uploading product images by drag-and-drop, paste or file picker (state 10). Disable edits while a write is pending. Pair with Alert for detach and queued cleanup in the admin gallery.",
     whenNotToUse:
       "A single short text value; a file that is not an image; bulk CSV import, which is a different flow with its own parser.",
     status: "stable",
@@ -1722,7 +1722,7 @@ export const componentManifest: ComponentManifestEntry[] = [
     name: "SettingsForm",
     layer: "organism",
     file: "src/components/settings/settings-form.tsx",
-    purpose: "Saves changed settings with source badges, explicit resets and conflict recovery.",
+    purpose: "Saves intentional edits and resets with source badges, conflict recovery and a refresh-only retry after commit.",
     whenToUse: "The owner/admin settings screen when editing registry-backed settings.",
     whenNotToUse:
       "Arbitrary forms or authorization decisions; use Field and let the route/action enforce access.",

@@ -13,6 +13,14 @@ for (const maintenance of [false, true]) {
         process.env.NEXT_PUBLIC_STOREFRONT_LOCALES,
         process.env.NEXT_PUBLIC_LOCALE_PREFIX,
       );
+      const health = await fetch(`${legalApp.url}/api/health`, {
+        redirect: "manual",
+        headers: { "x-commerce-storefront": "untrusted" },
+      });
+      expect(health.status).toBe(200);
+      expect
+        .soft(health.headers.get("x-commerce-storefront"))
+        .toBe(`${profile.locales.join(",")}:${profile.localePrefix}`);
       const { checks, home } = await probeStorefront({
         profile,
         baseUrl: SMOKE_ORIGIN,

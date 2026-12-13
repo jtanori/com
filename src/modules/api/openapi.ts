@@ -1032,13 +1032,18 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
           description:
             "Requires `catalog:manage`. Verifies the product/image pair and private object ownership " +
             "before deleting the exact stored object. Detaches legacy HTTP(S) references without accessing storage. " +
-            "Compacts positions under the same per-product lock as upload, replacement and import.",
+            "Compacts positions under the same per-product lock as upload, replacement and import. " +
+            "A 503 before detach keeps the row. A 202 means the row is detached; do not submit again.",
           security: cookieOrBearerSecurity,
           parameters: [
             pathParam("id", "Product id", "uuid"),
             pathParam("imageId", "Image id", "uuid"),
           ],
           responses: {
+            202: jsonResponse(
+              "ImageCleanupPending",
+              "Image detached; private object cleanup queued",
+            ),
             204: { description: "Image detached" },
             ...authResponses,
             ...errorResponses(
@@ -1744,11 +1749,23 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             },
           },
         },
+        ImageCleanupPending: {
+          type: "object",
+          required: ["data"],
+          properties: {
+            data: {
+              type: "object",
+              required: ["status"],
+              properties: { status: { type: "string", const: "cleanup_pending" } },
+            },
+          },
+        },
         ProductImageInputs: {
           type: "array",
           maxItems: 10,
           description:
-            "HTTP(S) URLs only. On update, omit to preserve; supply an array to replace, including [] to clear. Private keys are not accepted.",
+            "HTTP(S) URLs only. On update, omit to preserve; supply an array to replace, including [] to clear. Private keys are not accepted. " +
+            "Sort by sortOrder (default 0), breaking ties by input order. Stored positions are consecutive from zero.",
           items: {
             type: "object",
             required: ["url"],

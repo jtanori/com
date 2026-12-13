@@ -318,16 +318,20 @@ Release and rollback smoke require `--deployment-id`, `--tested-sha`, `--allowed
 Supply the [storefront profile](DEPLOYMENT.md#storefront-language-rollout-275)
 at build and mirror the pair to the protected `PROD_*` keys for preflight,
 creation and the contract window. New release/contract tags must include the
-profile-aware tools. Check `storefront-profile` against the verified deployment,
-not a different release's settings. Canonical pages must not redirect; the
-signed-out admin redirect must go straight to login on the same HTTPS origin.
+v2 profile-aware tools. Check `storefront-profile` and `compiled-storefront`
+against the verified destination, not a different release's settings. Probe
+the build's own HTTPS origin before explicit promotion/rollback, then the
+assigned origin at smoke. A matching 200 and language alone are insufficient:
+verify each versioned legal document, direct admin → login redirect and sign-in
+form. Unmarked legacy targets need both languages and all 12 legal URLs.
 
 The Vercel deploy step selects a rollback target that owns every configured
 production hostname: the active target if it owns them, otherwise the newest READY
 production deployment whose aliases own them. If no such deployment exists, the release
 stops before creating a candidate; it never uses an unaliased active target as the
-rollback. It validates the candidate project/SHA/production target and READY state,
-sends at most one promotion request unless the candidate and all aliases are already
+rollback. It requests a staged candidate, validates identity, READY/STAGED
+state and compiled profile, sends at most one explicit promotion request unless
+the candidate and all aliases are already
 verified, then polls the project production target and aliases for every configured
 public hostname. A timed-out or lost promotion response is reconciled through reads only;
 release smoke is not run unless the candidate and aliases are verified. If deployment
@@ -346,6 +350,11 @@ hosts; the second is the actual anti-bypass control for Git pushes. Both values 
 recorded in release evidence. Do not use `autoAssignCustomDomains=false` as the
 anti-bypass lever. If `autoAssignCustomDomains` is disabled, promotion moves the target
 pointer but not the custom domains, and the release must fail before mutating.
+The **individual deployment** request to defer assignment (CLI `--skip-domain`)
+is not a project update. Require `STAGED` evidence and recheck both settings
+and the live pointer after the build probe.
+If staging, origin access or profile verification fails, stop and check the
+actual pointer and aliases before taking any other action.
 
 The release also runs `deploy:bucket-cors:check` before deploying the catalog-import UI:
 the bucket must allow `POST` only from the configured production origins, with `*` form
@@ -471,7 +480,10 @@ still fails without it.
 
 `Production Rollback` accepts `previous` or a deployment ID. It refuses contract releases
 and database outages. Auto-rollback in the release workflow is limited to schema-compatible
-(smoke-failed) releases; it promotes the previous READY deployment and re-runs smoke.
+(smoke-failed) releases with a completed, conclusive target verification; missing
+results or a compiled-profile mismatch on a 200 health response require manual
+reconciliation. When eligible, it checks the previous READY deployment's profile,
+rolls back to it and re-runs smoke.
 Evidence records the rollback target and post-rollback smoke.
 
 ### Backup restore and drills (ISS-159)

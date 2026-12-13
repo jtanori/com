@@ -18,9 +18,11 @@ and native confirmation; it introduces no theme token, slot, or screen override.
 Its authorization and session behavior remain server-owned.
 
 `SettingsForm` (#275) remains an admin feature, not an overridable storefront
-region. Its source badges, explicit reset controls, conflict and refresh alerts
-use existing components and inherit their semantic colors. Presets cannot
-change which fields are submitted or replace the recovery actions.
+region. Its source badges, explicit reset controls and alerts for conflict,
+unknown outcome and committed-but-stale data use existing components. In the
+product editor, `ImageDropzone` and `Alert` communicate upload, detach and
+pending cleanup. Presets style these states through semantic colors; they
+cannot change which fields are submitted or replace the recovery actions.
 
 ## 1. Architectural Overview
 

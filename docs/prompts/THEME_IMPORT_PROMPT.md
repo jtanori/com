@@ -157,7 +157,10 @@ A retired selection must not trigger a provider redirect.
 Use the shell’s resolved public hrefs verbatim. Use `localePath` for new page paths, and derive switcher visibility from enabled languages, not the imported theme.
 
 Reuse `SettingsForm` for admin configuration. Preserve changed-field submission,
-explicit resets, conflict feedback and refresh-only recovery; these are not theme overrides.
+explicit resets and conflict feedback. Reload to check an unconfirmed save;
+retry only refresh after a confirmed commit. In the `ImageDropzone` gallery,
+announce queued cleanup without inviting another removal. These are admin
+behaviors, not theme overrides.
 
 Admin-only components such as `CatalogImportWizard` (ISS-213) follow the same
 manifest, semantic-token, and catalog rules. Reuse the registered component

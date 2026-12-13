@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   refreshSettingsAction,
   saveSettingsAction,
-  type SettingsActionState,
+  type SettingsSaveResult,
   type SettingsPatch,
 } from "@/app/actions/settings";
 import { AdminFormSection } from "@/components/surfaces/admin/admin-form-section";
@@ -48,11 +48,18 @@ export interface SettingsFormLabels {
   reload: string;
   forbidden: string;
   unavailable: string;
+  unconfirmed: string;
   refreshPending: string;
   refreshFailed: string;
   retryRefresh: string;
   refreshed: string;
 }
+
+type SettingsActionState =
+  | { status: "idle" | "unconfirmed" }
+  | Extract<SettingsSaveResult, { status: "error" }>
+  | { status: "success"; code: "saved" | "refreshed" }
+  | { status: "refresh_pending"; code?: "forbidden" | "unavailable" };
 
 type Edit = { expected: string; value: string; reset: boolean };
 
@@ -82,21 +89,34 @@ export function SettingsForm({
 
   const [state, submit, pending] = useActionState<SettingsActionState, FormData>(
     async (previous) => {
-      if (previous.status === "refresh_pending") {
-        const code = await refreshSettingsAction();
-        if (code !== "refreshed") return { ...previous, code };
+      const retry = previous.status === "refresh_pending";
+      if (!retry) {
+        if (
+          !dirty ||
+          previous.status === "unconfirmed" ||
+          (previous.status === "error" && previous.code === "conflict")
+        )
+          return previous;
+        const patch: SettingsPatch = { changes: {}, expected: {} };
+        for (const [key, draft] of Object.entries(edits)) {
+          patch.changes[key] = draft.reset ? null : draft.value;
+          patch.expected[key] = draft.expected;
+        }
+        try {
+          const result = await saveSettingsAction(patch);
+          if (result.status === "error") return result;
+        } catch {
+          // A lost acknowledgement proves neither a commit nor a rollback.
+          return { status: "unconfirmed" };
+        }
         setEdits({});
-        return { status: "success", code, changed: previous.changed };
       }
-      if (!dirty || (previous.status === "error" && previous.code === "conflict")) return previous;
-      const patch: SettingsPatch = { changes: {}, expected: {} };
-      for (const [key, draft] of Object.entries(edits)) {
-        patch.changes[key] = draft.reset ? null : draft.value;
-        patch.expected[key] = draft.expected;
-      }
-      const result = await saveSettingsAction(patch);
-      if (result.status === "success") setEdits({});
-      return result;
+
+      // This second request can fail during Next's deferred cache flush.
+      // The write is already acknowledged; no retry can carry a patch.
+      const code = await refreshSettingsAction().catch(() => "unavailable" as const);
+      if (code === "refreshed") return { status: "success", code: retry ? "refreshed" : "saved" };
+      return { status: "refresh_pending", code: retry || code === "forbidden" ? code : undefined };
     },
     { status: "idle" },
   );
@@ -125,6 +145,7 @@ export function SettingsForm({
 
   const error = state.status === "error" ? state : null;
   const conflict = error?.code === "conflict";
+  const unconfirmed = state.status === "unconfirmed";
   return (
     <form action={submit} className="flex flex-col gap-4" data-testid="settings-form">
       {settings.map((field) => {
@@ -134,7 +155,7 @@ export function SettingsForm({
         const input = {
           name: field.key,
           value: draft?.reset ? String(field.defaultValue) : (draft?.value ?? String(field.value)),
-          disabled: pending || draft?.reset,
+          disabled: pending || unconfirmed || draft?.reset,
           onChange: (event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
             edit(field, { value: event.target.value }),
         };
@@ -206,7 +227,7 @@ export function SettingsForm({
                   id={`${id}-reset`}
                   data-testid={`setting-reset-${field.key}`}
                   checked={draft?.reset ?? false}
-                  disabled={pending}
+                  disabled={pending || unconfirmed}
                   onChange={(event) => edit(field, { reset: event.target.checked })}
                 />
                 <Label htmlFor={`${id}-reset`}>
@@ -229,11 +250,11 @@ export function SettingsForm({
         );
       })}
 
-      {conflict ? (
+      {conflict || unconfirmed ? (
         <Alert
           tone="warning"
           live="assertive"
-          data-testid="settings-conflict"
+          data-testid={unconfirmed ? "settings-unconfirmed" : "settings-conflict"}
           action={
             <Button
               size="sm"
@@ -244,7 +265,7 @@ export function SettingsForm({
             </Button>
           }
         >
-          {labels.conflict}
+          {unconfirmed ? labels.unconfirmed : labels.conflict}
         </Alert>
       ) : (
         <div className="flex flex-wrap items-center gap-3">

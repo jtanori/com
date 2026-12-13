@@ -52,9 +52,17 @@ catalog keys on dots.
 - A conflict means **none** of this submission was saved. Copy any edits you
   want to keep before reloading. Review the latest values before editing again.
   Validation and transaction failures keep the draft. A no-op adds no audit row.
-- **Settings were saved** with a refresh warning means the database and audit
-  already committed. Use **Retry refresh**, not another save. This rechecks
-  access and retries the settings tag and affected admin paths only.
+- If the save response is lost, the outcome is **unconfirmed**. There is
+  no automatic retry. Copy edits and reload the fresh editor to see what is
+  stored. Never treat a network error as proof of a rollback. If the browser
+  misses the acknowledgement, it cannot request the follow-up refresh;
+  other readers may lag until the runtime cache revalidates (60-second interval).
+- After the server acknowledges a committed change, the editor requests
+  refresh separately. **Settings were saved** with a refresh warning means
+  the change and audit already committed even if Next failed later. Use
+  **Retry refresh**, not another save. This rechecks `settings:manage` and
+  retries the settings tag and affected admin paths without a patch. If
+  permission has expired, have an authorized operator check the editor.
 
 ### Business
 

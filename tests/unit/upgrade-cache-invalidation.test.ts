@@ -43,10 +43,14 @@ describe("Next 16 cache invalidation after a successful mutation", () => {
     expect(mocks.revalidateTag).toHaveBeenCalledWith("legal", { expire: 0 });
   });
 
-  it("expires the settings cache immediately", async () => {
-    await expect(saveSettingsAction(patch)).resolves.toMatchObject({
-      status: "success",
+  it("acknowledges the commit separately, then immediately expires the settings cache", async () => {
+    await expect(saveSettingsAction(patch)).resolves.toEqual({
+      status: "committed",
+      changed: [key],
     });
+    expect(mocks.revalidateTag).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    await expect(refreshSettingsAction()).resolves.toBe("refreshed");
     expect(mocks.revalidateTag).toHaveBeenCalledWith(SETTINGS_CACHE_TAG, { expire: 0 });
   });
 
@@ -58,9 +62,10 @@ describe("Next 16 cache invalidation after a successful mutation", () => {
         throw new Error("private cache details");
       });
       await expect(saveSettingsAction(patch)).resolves.toEqual({
-        status: "refresh_pending",
+        status: "committed",
         changed: [key],
       });
+      await expect(refreshSettingsAction()).resolves.toBe("unavailable");
       expect(mocks.updateSettings).toHaveBeenCalledWith({
         actor: { id: "owner", role: "owner" },
         ...patch,

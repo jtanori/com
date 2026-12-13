@@ -149,6 +149,7 @@ export default async function EditProductPage({ params, searchParams }: EditProd
     sectionHint: t("imagesSectionHint"),
     savedBanner: t("imageUploaded"),
     removedBanner: t("imageRemoved"),
+    cleanupPending: t("imageCleanupPending"),
     removeFailed: t("imageRemoveFailed"),
     dropHere: t("imageDropHere"),
     browse: t("imageBrowse"),

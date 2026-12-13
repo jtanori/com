@@ -51,8 +51,14 @@ proof. Keep the cart intact until the shopper chooses which lines to remove.
 This check does not retroactively validate a saved order against today's
 catalog. An existing key reuses the original order; settled replay still needs
 valid input and the matching attempt. Commit and release of a prior reservation
-remain possible. This does not couple the retry key or price to the cart read
-(R-02) or change the scope of later cleanup (R-03).
+remain possible. Both visit held inventory in ascending variant UUID order,
+including orders with customized sibling lines. The retry-key snapshot (R-02)
+and scope of later cleanup (R-03) are still **TBD**.
+
+**Release limitation (#275 R-01):** the current Stripe and Conekta line
+payloads can omit saved tax and shipping. Do not infer amount agreement
+from a successful session response. [The isolated comparison](../planning/GH-275-ACCEPTANCE-REVIEW.md#payment-totals)
+verified a proposed calculation, not this checkout or a real charge.
 
 ## Public checkout identity (#275 HIGH-04)
 

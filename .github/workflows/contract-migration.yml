@@ -119,7 +119,7 @@ jobs:
         run: |
           git checkout --detach "${RELEASE_SHA}"
           test "$(git rev-parse HEAD)" = "${RELEASE_SHA}"
-          if ! grep -Fq 'GH_275_STOREFRONT_SMOKE_VERSION = 1' scripts/deploy/smoke.ts; then
+          if ! grep -Fq 'GH_275_STOREFRONT_SMOKE_VERSION = 2' scripts/deploy/smoke.ts; then
             echo "Contract tag lacks profile-aware maintenance smoke; refusing before backup or migration." >&2
             exit 1
           fi

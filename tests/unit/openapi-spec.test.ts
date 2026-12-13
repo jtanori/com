@@ -98,7 +98,13 @@ describe("Unit: OpenAPI 3.1 contract coverage", () => {
     expect(admin.post).toMatchObject({
       responses: { 201: expect.anything(), 422: expect.anything() },
     });
-    expect(document.components.schemas.ProductImageInputs).toMatchObject({ maxItems: 10 });
+    expect(remove).toMatchObject({
+      responses: { 202: expect.anything(), 204: expect.anything(), 503: expect.anything() },
+    });
+    expect(document.components.schemas.ProductImageInputs).toMatchObject({
+      maxItems: 10,
+      description: expect.stringContaining("breaking ties by input order"),
+    });
   });
 
   it("models the ISS-115 customization contracts", () => {

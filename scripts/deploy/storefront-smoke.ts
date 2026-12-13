@@ -1,10 +1,13 @@
 import {
   pagePrefix,
+  profileKey,
+  STOREFRONT_PROFILE_HEADER,
   readLocaleProfile,
   SUPPORTED_LOCALES,
   type Locale,
   type LocaleProfile,
 } from "../../src/i18n/profile";
+import { storefrontMarkupProblems } from "./storefront-markup";
 import type { SmokeCheckResult } from "./state";
 
 // The short privacy notice is governed, but has no separate public page.
@@ -35,6 +38,25 @@ export function findLocalhostLeak(html: string): string | null {
     if (match) return match[0];
   }
   return null;
+}
+
+/** The contract window must use the same origin rules before migration
+ * as public smoke uses afterwards. Never print the unvalidated input. */
+export function storefrontOrigin(base: string): string {
+  const url = URL.canParse(base) && new URL(base);
+  if (
+    !url ||
+    url.protocol !== "https:" ||
+    url.username ||
+    url.password ||
+    url.port ||
+    url.pathname !== "/" ||
+    url.search ||
+    url.hash
+  ) {
+    throw new Error("Smoke requires an HTTPS origin without a path, credentials or custom port");
+  }
+  return url.origin;
 }
 
 /** A followed redirect is acceptable only if its final host is an assigned host. */
@@ -86,6 +108,79 @@ export function redirectLocationUsesConfiguredHost(
 
 export type PageResponse = Pick<Response, "url" | "status" | "headers" | "text">;
 
+/** Read the public value compiled into the application, not the operator's
+ * declared metadata. Only unmarked bilingual builds may predate this header. */
+export async function compiledProfileMatches(
+  health: PageResponse,
+  baseUrl: string,
+  profile: LocaleProfile,
+  legacy: boolean,
+): Promise<boolean> {
+  const compiled = health.headers.get(STOREFRONT_PROFILE_HEADER);
+  if (
+    health.status !== 200 ||
+    health.url !== `${baseUrl}/api/health` ||
+    health.headers.has("location") ||
+    !/^application\/json(?:\s*;|$)/i.test(health.headers.get("content-type") ?? "")
+  )
+    return false;
+  try {
+    const body = JSON.parse(await health.text());
+    if (body?.status !== "ok" || body.service !== "commerce-starter") return false;
+  } catch {
+    return false;
+  }
+  return (
+    compiled === profileKey(profile) ||
+    (legacy && profile.locales.length === 2 && compiled === null)
+  );
+}
+
+/** Reject credentials, paths, unverified suffixes and custom ports before
+ * fetching or recording the generated deployment URL. */
+export function deploymentBuildOrigin(url: string): string | undefined {
+  const host = /^(?:https:\/\/)?([a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.vercel\.app)\/?$/i.exec(
+    url,
+  )?.[1];
+  return host ? `https://${host.toLowerCase()}` : undefined;
+}
+
+/** The verified deployment's generated hostname, NOT a movable alias. These
+ * public reads must not inherit control-plane credentials or follow redirects. */
+export async function verifyStorefrontBuild(url: string, profile: LocaleProfile, legacy: boolean) {
+  const baseUrl = deploymentBuildOrigin(url);
+  if (!baseUrl) throw new Error("Cannot verify build profile on an invalid deployment origin");
+  // Bound the entire precondition, including the legacy page checks, while
+  // a rollback holds the delivery fence. Do not log transport details.
+  const signal = AbortSignal.timeout(30_000);
+  const request = (target: string) =>
+    fetch(target, {
+      credentials: "omit",
+      redirect: "manual",
+      cache: "no-store",
+      signal,
+    }).catch(() => {
+      throw new Error("Cannot reach the deployment to verify its build profile");
+    });
+  const health = await request(`${baseUrl}/api/health`);
+  if (!(await compiledProfileMatches(health, baseUrl, profile, legacy))) {
+    throw new Error("Cannot verify the compiled storefront build profile");
+  }
+  if (legacy) {
+    // No build declaration. Require real starter behavior on the destination
+    // before rollback as well as the full 12 legal paths in public smoke.
+    const { checks } = await probeStorefront({
+      baseUrl,
+      allowedHosts: [new URL(baseUrl).host],
+      profile,
+      maintenance: false,
+      request,
+    });
+    if (checks.some((row) => !row.ok))
+      throw new Error("Cannot verify legacy bilingual build profile");
+  }
+}
+
 /** Check the Location itself. A locale hop, a loop, another alias or a
  * redirect to some other page on the right host is not a successful check. */
 export function matchesRedirect(
@@ -120,7 +215,8 @@ export async function probeStorefront(options: {
   const onTarget = (response: PageResponse, path: string) =>
     response.url === baseUrl + path && responseUsesConfiguredHost(response.url, allowedHosts);
 
-  async function document(path: string, locale: Locale, login = false) {
+  async function document(path: string, locale: Locale, kind: "login" | "page" | "legal" = "page") {
+    const login = kind === "login";
     const response = await get(path);
     const html = await response.text();
     const expected = maintenance && !login ? 503 : 200;
@@ -130,11 +226,10 @@ export async function probeStorefront(options: {
       problems.push("not canonical");
     if (findLocalhostLeak(html)) problems.push("localhost in HTML");
     // The emergency 503 is one static document, independent of next-intl.
-    if (expected === 200 && /<html\b[^>]*\slang=["']([^"']+)["']/i.exec(html)?.[1] !== locale) {
-      problems.push("wrong or missing page language");
-    }
-    if (login && !/<input\b[^>]*\stype=["']password["']/i.test(html)) {
-      problems.push("missing sign-in form");
+    if (expected === 200) {
+      if (!/^text\/html(?:\s*;|$)/i.test(response.headers.get("content-type") ?? ""))
+        problems.push("not HTML");
+      problems.push(...storefrontMarkupProblems(html, locale, kind, path));
     }
     checks.push({
       name: login ? "admin-login" : `page:${path}`,
@@ -147,11 +242,12 @@ export async function probeStorefront(options: {
   const disabled = SUPPORTED_LOCALES.find((locale) => !profile.locales.includes(locale));
   const prefix = pagePrefix(profile);
   const omitted = profile.localePrefix === "never";
-  async function aliases(route: string) {
+  async function aliases(route: string, withSlash = false) {
     if (!disabled) return;
     const canonical = prefix + route || "/";
-    const alias = omitted ? `/${profile.defaultLocale}${route}` : route || "/";
-    const inactive = `/${disabled}${route}`;
+    const suffix = withSlash ? route.replace(/(?=\?|$)/, "/") : route;
+    const alias = omitted ? `/${profile.defaultLocale}${suffix}` : route || "/";
+    const inactive = `/${disabled}${suffix}`;
     // Maintenance takes precedence over disabled storefront URLs and over
     // canonicalization. The enabled admin path still bypasses that window.
     const paused = maintenance && route !== "/admin";
@@ -186,7 +282,7 @@ export async function probeStorefront(options: {
     if (locale === profile.defaultLocale) home = response;
     await aliases("");
     for (const route of LEGAL_ROUTES) {
-      await document(root + route, locale);
+      await document(root + route, locale, "legal");
       await aliases(route);
     }
   }
@@ -197,6 +293,9 @@ export async function probeStorefront(options: {
     await document(prefix + catalog, profile.defaultLocale);
     await aliases(catalog);
     await aliases("/admin");
+    if (omitted) {
+      for (const route of ["", catalog, "/admin"]) await aliases(route, true);
+    }
   }
   const adminPath = `${prefix}/admin`;
   const loginPath = `${prefix}/login`;
@@ -210,6 +309,6 @@ export async function probeStorefront(options: {
     detail: `status ${admin.status}; expected 307 from ${adminPath} to ${loginPath} on the same verified HTTPS origin`,
   });
   // Never follow an untrusted Location, even for the login-page check.
-  await document(loginPath, profile.defaultLocale, true);
+  await document(loginPath, profile.defaultLocale, "login");
   return { checks, home };
 }

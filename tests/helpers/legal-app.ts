@@ -54,6 +54,8 @@ export const test = base.extend<
     legalSettingsUnavailable: boolean;
     appScenario:
       | "shared"
+      | "settings-fault"
+      | "gallery"
       | "catalog"
       | "facts"
       | "configured-facts"
@@ -124,6 +126,9 @@ export const test = base.extend<
         server = spawn(
           process.execPath,
           [
+            ...(appScenario === "settings-fault"
+              ? ["--require", path.join(root, "tests/helpers/reject-settings-invalidation.cjs")]
+              : []),
             path.join(root, "node_modules/next/dist/bin/next"),
             "start",
             directory,
@@ -156,7 +161,16 @@ export const test = base.extend<
               DATABASE_URL_UNPOOLED: fixture.url,
               APP_URL: smoke ? SMOKE_ORIGIN : url,
               NEXT_PUBLIC_APP_URL: smoke ? SMOKE_ORIGIN : url,
-              ...(smoke ? { MAINTENANCE_MODE: String(appScenario === "contract-smoke") } : {}),
+              ...(smoke
+                ? {
+                    MAINTENANCE_MODE: String(appScenario === "contract-smoke"),
+                    // Deliberately disagree with the build: neither the release
+                    // header nor public route behavior can follow runtime settings.
+                    NEXT_PUBLIC_STOREFRONT_LOCALES:
+                      process.env.NEXT_PUBLIC_STOREFRONT_LOCALES === "en" ? "es-MX" : "en",
+                    NEXT_PUBLIC_LOCALE_PREFIX: "always",
+                  }
+                : {}),
             },
             stdio: ["ignore", "pipe", "pipe"],
           },

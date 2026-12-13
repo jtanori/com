@@ -68,7 +68,10 @@ database. Regression guard: `tests/integration/admin-actions.test.ts`.
   (ISS-113/115 fields) and posts nested `variants`/`options`/`attributes` JSON to
   `updateProductAction`; _Images_ lists, uploads and detaches gallery images under
   `catalog:manage`. Use the returned image UUID for removal; a mismatched product
-  or private key returns 404 and leaves the row in place. See the
+  or private key returns 404 and leaves the row in place. Disable gallery
+  edits while a write is pending. Only 204 and 202 remove the displayed row.
+  A 202 announces queued cleanup in a warning `Alert`, not a failed detach.
+  For a missing or unexpected response, check the gallery before retrying. See the
   [image contract](../domains/catalog-inventory.md#product-image-storage-contract-iss-218).
   _Prompts_ (ISS-116) renders the 5 deterministic marketing
   drafts (`src/modules/catalog/marketing-prompts.ts`) with copy-to-clipboard and
@@ -183,8 +186,11 @@ form sends changed keys with their observed versions. The server validates the
 whole patch, creates the row if needed with `ON CONFLICT DO NOTHING`, then
 locks it and compares those keys before merging. Different keys can proceed;
 a mismatch rejects the entire patch. Each actual change and its audit entry
-commit together. A cache error after commit offers a separate, write-free
-refresh. See the [settings matrix](../operations/SETTINGS-MATRIX.md) for
+commit together. The write acknowledges `committed` **before** a second,
+independently authorized request schedules cache invalidation. Even failure
+during Next's deferred flush only offers a refresh retry. A lost write
+response instead requires reloading the uncached editor; don't assert a
+rollback or resubmit. See the [settings matrix](../operations/SETTINGS-MATRIX.md) for
 reset and recovery behavior. This is separate from legal settings revisions.
 
 ## Owner legal workflow (ISS-126)

@@ -146,6 +146,7 @@ export default async function ConfigurationPage({ params, searchParams }: Config
           reload: t("reload"),
           forbidden: t("forbidden"),
           unavailable: t("unavailable"),
+          unconfirmed: t("unconfirmed"),
           refreshPending: t("refreshPending"),
           refreshFailed: t("refreshFailed"),
           retryRefresh: t("retryRefresh"),

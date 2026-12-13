@@ -58,7 +58,7 @@ export async function generateMetadata({ params }: ProductPageProps): Promise<Me
     .select({ id: productImages.id, url: productImages.url })
     .from(productImages)
     .where(eq(productImages.productId, product.id))
-    .orderBy(productImages.sortOrder);
+    .orderBy(productImages.sortOrder, productImages.id);
 
   return buildPageMetadata({
     locale,

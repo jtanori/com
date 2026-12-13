@@ -94,7 +94,9 @@ file limit and the 10-image per-product cap, and read the request body through a
 parsing multipart. The cap check and insert share a transaction-scoped advisory lock with detach,
 product replacement and import (`modules/catalog/gallery.ts`). The lock hashes the validated,
 lowercase product UUID, **before** product row locks. Import locks existing IDs in sorted order
-before reclassifying the preview. Creation gets a new database-generated UUID in its own transaction.
+before reclassifying the preview. Recheck the original UUID/slug pairs under row locks; if an
+owner changed during the wait, return `preview_stale` rather than switching to an unlocked gallery.
+Creation gets a new database-generated UUID in its own transaction.
 
 New private keys and public paths use lowercase UUIDs. For a public read or an admin detach, the
 row must match both product and image IDs. For a private reference, the `products/` scope and UUID
@@ -103,10 +105,21 @@ without touching the object or changing the row. **Never lowercase a persisted k
 mixed-case owner UUID and `CoverPhoto.PNG` must reach storage exactly as written. Archived products
 are not public. A legacy HTTP(S) row redirects on public read and detaches without any storage call.
 
-An append checks the cap before writing; if needed it compacts tied or gapped positions in
-`(sort_order, id)` order before assigning the new position. A successful admin detach removes the
-object for a private key, deletes the row and compacts remaining positions. These are origin
-semantics, not a guarantee that cached copies have been withdrawn. See the
+Create, replacement and import treat each supplied `sortOrder` as an ordering
+hint (default 0). Sort ascending, preserve input order on ties and assign dense
+positions starting at zero **before** hashing a preview or writing. An omitted
+array preserves existing rows on update; `[]` removes the rows. Replacement
+is not object garbage collection. Read existing ties in `(sort_order, id)` order,
+including the metadata cover. Append checks the cap before writing and compacts
+legacy gaps in that same order.
+
+Explicit admin DELETE preflights private storage. An outage here leaves both
+row and bytes intact. Detach, compaction and the private cleanup task commit
+together. Only then may the request or [worker](../guides/BACKGROUND-JOBS.md#detached-product-images)
+remove the exact key, after reacquiring the gallery lock and checking for
+remaining references. A SQL rollback cannot resurrect a row without its bytes.
+A 202 is a committed detach with cleanup pending; 204 requires no client action.
+These are origin semantics, not a guarantee that cached copies have been withdrawn. See the
 [headless guide](../guides/HEADLESS-API.md#product-images) and [admin spec](../specs/ADMIN_SPEC.md).
 
 ## Admin create form (ISS-170)
@@ -225,12 +238,15 @@ locks the existing variants in ascending UUID order **before** processing form
 rows. The omission pass compares canonical returned IDs with that pre-write set,
 so it neither retires new inserts nor mistakes UUID case for omission. Synchronous
 import commit locks existing variants across **all** affected products in that
-same order before applying a plan in slug order. Preview takes no write locks.
-Neither form nor file order controls the lock order.
+same order, then locks the complete set of existing stock rows for set/delta
+operations in variant UUID order **before** applying the plan in slug order.
+Preview takes no write locks. Neither form nor file order controls the lock order.
 
 If retirement commits first, the waiting reservation observes the inactive row.
 If the order wins, it keeps its original line snapshots. Retirement cannot
-prevent committing or releasing an existing hold. Commit reduces `total_stock`
+prevent committing or releasing an existing hold. Reserve, commit and release
+sum positive quantities per lowercase variant UUID and visit them in UUID
+order, regardless of line order or case. Commit reduces `total_stock`
 and `reserved_stock`; release reverses the reservation. This guard is for new
 holds, not a fix for add, quantity increase, merge or the checkout retry key.
 
@@ -250,9 +266,11 @@ holds, not a fix for add, quantity increase, merge or the checkout retry key.
   `tests/e2e/checkout-retirement.spec.ts`.
 
 - `tests/integration/product-image-contract.test.ts`: authenticated route handlers, PostgreSQL
-  lock waits, real S3-compatible operations, legacy/mismatched keys and public metadata.
+  lock waits, slug reassignment, real S3-compatible operations, legacy/mismatched keys and public metadata.
+- `tests/integration/product-image-cleanup.test.ts`: detach commit rollback, pending receipts,
+  reattached or shared keys, retries and concurrent request/worker claims.
 - `tests/e2e/product-image-identity.spec.ts`: multipart upload, admin gallery, PDP metadata and
-  JSON-LD, public bytes and removal on an isolated production app.
+  JSON-LD, public bytes, removal and pending/unknown receipts on an isolated production app.
 
 `tests/integration/catalog.test.ts` (6), `tests/integration/catalog-import.test.ts` (15),
 `tests/integration/inventory-stock-safety.test.ts` (1), `tests/integration/inventory.test.ts` (3),

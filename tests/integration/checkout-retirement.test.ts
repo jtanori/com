@@ -407,3 +407,95 @@ for (const writer of ["admin", "import"] as const) {
     });
   });
 }
+
+describe("#275 A9: inventory lock order across existing holds and multi-SKU writers", () => {
+  it.each(["commitStock", "releaseReservation", "import"] as const)(
+    "%s waits on the lower UUID first even with descending input",
+    async (operation) => {
+      const { inventoryService } = await import("@/modules/inventory/service");
+      const { previewCatalogImport, commitCatalogImport } =
+        await import("@/modules/catalog/import/service");
+      const { target: high, other: low, product, snapshot } = await prepare();
+      const ordered = [low, high].map(({ id }) => ({ variantId: id, quantity: 1 }));
+      await inventoryService.reserveStock([...ordered, ...ordered]);
+      const descending = [...ordered].reverse();
+      const file = {
+        filename: "stock.json",
+        text: JSON.stringify([
+          {
+            ...product,
+            variants: [high, low].map(({ sku, priceInCents, name }) => ({
+              sku,
+              priceInCents,
+              name,
+              stock: 6,
+            })),
+          },
+        ]),
+      };
+      const preview = await previewCatalogImport(file);
+      expect(preview.ok).toBe(true);
+      const first = async () => {
+        if (operation !== "import") return inventoryService[operation](descending);
+        const applied = await commitCatalogImport({
+          ...file,
+          actorId,
+          previewId: randomUUID(),
+          expectedPlanHash: preview.planHash,
+        });
+        expect(applied).toMatchObject({ ok: true, stockChanges: 2 });
+      };
+      const tasks: Promise<unknown>[] = [];
+      try {
+        await fixture.client.begin(async (gate) => {
+          const [barrier] = await gate`select pg_backend_pid() as pid from inventory_levels
+            where variant_id = ${low.id} for update`;
+          tasks.push(first());
+          const blocked = await waitingFor(barrier!.pid);
+          // A descending writer owns high while it waits for low. Prove the
+          // inversion directly instead of relying on a deadlock timeout.
+          const unlocked = await gate`select variant_id from inventory_levels
+            where variant_id = ${high.id} for update skip locked`;
+          expect.soft(unlocked).toHaveLength(1);
+          tasks.push(
+            operation === "import"
+              ? inventoryService.releaseReservation(ordered)
+              : inventoryService.reserveStock(ordered),
+          );
+          expect((await waitingFor(blocked.pid)).pid).not.toBe(blocked.pid);
+        });
+      } finally {
+        await Promise.all(tasks);
+      }
+      const expected =
+        operation === "import"
+          ? { totalStock: 6, reservedStock: 1, availableStock: 5 }
+          : operation === "commitStock"
+            ? { totalStock: 3, reservedStock: 2, availableStock: 1 }
+            : { totalStock: 4, reservedStock: 2, availableStock: 2 };
+      expect((await snapshot()).stock).toMatchObject([expected, expected]);
+    },
+  );
+
+  it("aggregates repeated and case-varied UUIDs, then honors settlement and release after retirement", async () => {
+    const { inventoryService } = await import("@/modules/inventory/service");
+    const cart = await prepare();
+    const { target, other } = cart;
+    const lines = [target, other, target, other].map(({ id }, i) => ({
+      variantId: i < 2 ? id.toUpperCase() : id,
+      quantity: 1,
+    }));
+    await inventoryService.reserveStock(lines);
+    const held = { totalStock: 4, reservedStock: 2, availableStock: 2 };
+    expect((await cart.snapshot()).stock).toMatchObject([held, held]);
+    await (
+      await planRetirement("admin", cart)
+    )();
+    await inventoryService.commitStock(lines.filter((_, index) => index % 2 === 0));
+    await inventoryService.releaseReservation(lines.filter((_, index) => index % 2 === 1));
+    expect((await cart.snapshot()).stock).toMatchObject([
+      { totalStock: 4, reservedStock: 0, availableStock: 4 },
+      { totalStock: 2, reservedStock: 0, availableStock: 2 },
+    ]);
+  });
+});

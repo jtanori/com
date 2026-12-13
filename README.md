@@ -154,8 +154,9 @@ starter. For Spanish without a prefix, for example, set
   changes. This is not an admin setting, currency selector or legal exemption.
 - In one language, the enabled locale is the default regardless of cookies or
   `Accept-Language`. With `always`, bare pages redirect to the prefix (307).
-  With `never`, `/` is home and old links like `/es-MX/catalog?q=tv` redirect
-  once to `/catalog?q=tv` (308). Disabled prefixes return 404. API, spec and
+  With `never`, `/` is home. Both `/es-MX/catalog?q=tv` and `/es-MX/catalog/?q=tv`
+  redirect once to `/catalog?q=tv` (308), preserving repeated and encoded
+  query parameters. Disabled prefixes return 404. API, spec and
   asset URLs do not change. Examples elsewhere use the bilingual default.
 - Run `npm run test:e2e:locales` separately on the isolated starter stack
   (PostgreSQL, Mailpit, production Next and Chromium). It rebuilds each profile,
@@ -166,8 +167,12 @@ starter. For Spanish without a prefix, for example, set
   follow the verified deployment, not today's configuration. The starter keeps
   both homes and all 12 legal URLs. One language requires its home, all six
   public legal pages, alias redirects and disabled-prefix 404s. Every profile
-  requires the canonical admin → login redirect. The local matrix does not
-  replace `npm run verify`, production checks or either legal evaluation.
+  requires the canonical admin → login redirect, a sign-in form and actual
+  versioned legal documents. Compare the `x-commerce-storefront` header on
+  `/api/health` with the expected build (for example `es-MX:never`). This is
+  public build information, not a live readiness or legal-compliance result.
+  The local matrix does not replace `npm run verify`, production checks or
+  either legal evaluation.
 
 ### 5. Headless API (optional)
 
@@ -181,7 +186,7 @@ curl -s http://localhost:3000/spec/agent | head -n 20     # agent builder pack
 
 - Auth: `Authorization: Bearer <sessionToken>` from `/api/v1/auth/login` (cookie optional).
 - Carts: `X-Cart-Id` header; no third-party cookies required.
-- [Product images](docs/guides/HEADLESS-API.md#product-images): use the returned public URL, not a bucket key. UUID casing does not change the gallery or its ten-image limit.
+- [Product images](docs/guides/HEADLESS-API.md#product-images): use the returned public URL, not a bucket key. UUID casing does not change the gallery or its ten-image limit. DELETE `202` means detached with [file cleanup queued](docs/guides/BACKGROUND-JOBS.md#detached-product-images); do not repeat it.
 - CORS: set `CORS_ALLOWED_ORIGINS` to a comma-separated allowlist.
 - API-only deployment: `HEADLESS_STOREFRONT_ONLY=true` (admin/login/API/spec stay; storefront 404s).
 - Production: set `SPEC_PUBLIC_ENABLED=false` to require an admin token for `/spec*`.

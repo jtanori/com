@@ -26,7 +26,7 @@ export async function loadProductPageData(slug: string, db: Database = defaultDb
         orderBy: displayVariantOrder,
         with: { inventoryLevel: true },
       },
-      images: { orderBy: (images, { asc }) => [asc(images.sortOrder)] },
+      images: { orderBy: (images, { asc }) => [asc(images.sortOrder), asc(images.id)] },
       options: {
         orderBy: (options, { asc }) => [asc(options.sortOrder)],
         with: { values: { orderBy: (values, { asc }) => [asc(values.sortOrder)] } },

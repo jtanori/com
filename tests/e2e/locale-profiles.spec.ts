@@ -234,7 +234,42 @@ for (const [locale, other, messages] of [
     }) => {
       const origin = legalApp.url;
       const get = (path: string) => page.request.get(path, { maxRedirects: 0 });
-      const query = "?q=tv%2Bhd&sort=newest&q=ni%C3%B1o";
+      const query = "?q=tv%2Bhd&sort=newest&q=ni%C3%B1o&blank=&plus=1+2";
+      if (omit) {
+        for (const path of [
+          "",
+          "/catalog",
+          "/cart",
+          "/checkout",
+          "/admin",
+          "/account",
+          "/privacy",
+        ]) {
+          const legacy = `/${locale}${path}/${query}`;
+          const target = origin + (path || "/") + query;
+          for (const response of [
+            await get(legacy),
+            await page.request.head(legacy, { maxRedirects: 0 }),
+          ]) {
+            expect(response.status(), legacy).toBe(308);
+            expect.soft(new URL(response.headers().location!, origin).href, legacy).toBe(target);
+          }
+          const disabled = await get(`/${other}${path}/${query}`);
+          expect.soft(disabled.status()).toBe(404);
+          expect.soft(disabled.headers().location).toBeUndefined();
+          if (path) {
+            const slash = await get(`${path}/${query}`);
+            expect.soft(slash.status()).toBe(308);
+            expect.soft(new URL(slash.headers().location!, origin).href).toBe(target);
+          }
+        }
+      }
+      // Keep Next's slash policy even for resources excluded from i18n.
+      for (const path of ["/api/health", "/spec", "/spec/agent", "/robots.txt", "/sitemap.xml"]) {
+        const response = await get(`${path}/?test=1`);
+        expect(response.status(), path).toBe(308);
+        expect(new URL(response.headers().location!, origin).href).toBe(`${origin}${path}?test=1`);
+      }
       if (single) {
         for (const path of ["", "/catalog", "/privacy", "/admin"]) {
           expect((await get(`/${other}${path}`)).status()).toBe(404);

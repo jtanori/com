@@ -15,12 +15,17 @@ import {
   profileKey,
   targetStorefrontProfile,
 } from "./storefront-profile";
-import { probeStorefront, responseUsesConfiguredHost } from "./storefront-smoke";
+import {
+  compiledProfileMatches,
+  probeStorefront,
+  responseUsesConfiguredHost,
+  storefrontOrigin,
+} from "./storefront-smoke";
 import { createVercelApiClient, verifySmokeDeploymentTarget } from "./vercel";
 
 /** Workflow guard paired with the deployment-tool version marker. */
 export const ISS_269_SMOKE_VERIFICATION_VERSION = 1;
-export const GH_275_STOREFRONT_SMOKE_VERSION = 1;
+export const GH_275_STOREFRONT_SMOKE_VERSION = 2;
 
 /** The only contract this repository defers to the app-first contract workflow. */
 export const DEFERRED_BOOKING_CONTRACT = "0021_booking_valid_time_range";
@@ -121,20 +126,8 @@ export async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const url = new URL(base);
-  if (
-    url.protocol !== "https:" ||
-    url.username ||
-    url.password ||
-    url.port ||
-    url.pathname !== "/" ||
-    url.search ||
-    url.hash
-  ) {
-    throw new Error("Smoke requires an HTTPS origin without a path, credentials or custom port");
-  }
-  const baseUrl = url.origin;
-  const baseHost = url.host;
+  const baseUrl = storefrontOrigin(base);
+  const baseHost = new URL(baseUrl).host;
   const configuredHosts = (argValue("--allowed-hosts") ?? baseHost)
     .split(",")
     .map((host) => {
@@ -260,7 +253,18 @@ export async function main(): Promise<void> {
       : "verified deployment";
   checks.push(check("storefront-profile", true, `${profileKey(profile)} (${source})`));
 
-  const health = await fetchWithTimeout(`${baseUrl}/api/health`);
+  const health = await fetchWithTimeout(`${baseUrl}/api/health`, {
+    redirect: "manual",
+    cache: "no-store",
+  });
+  const allowLegacy = !contractMode && deploymentMarker === undefined;
+  checks.push(
+    check(
+      "compiled-storefront",
+      await compiledProfileMatches(health, baseUrl, profile, allowLegacy),
+      `expected ${profileKey(profile)}${allowLegacy && profile.locales.length === 2 ? " (legacy header optional)" : ""}`,
+    ),
+  );
   checks.push(
     check(
       "health",
@@ -369,11 +373,14 @@ export async function main(): Promise<void> {
   }
 
   const passed = checks.every((entry) => entry.ok);
-  const verificationFailed = checks.some((entry) =>
-    entry.name === "deployment-target-before-smoke" ||
-    entry.name === "deployment-target-after-smoke"
-      ? !entry.ok
-      : false,
+  // A healthy origin advertising a different build is a target mismatch,
+  // not an ordinary page failure eligible for blind automatic rollback.
+  const verificationFailed = checks.some(
+    (entry) =>
+      !entry.ok &&
+      (entry.name === "deployment-target-before-smoke" ||
+        entry.name === "deployment-target-after-smoke" ||
+        (testedDeploymentId && health.status === 200 && entry.name === "compiled-storefront")),
   );
   fs.mkdirSync(releaseDir(tag), { recursive: true });
   fs.writeFileSync(
@@ -395,8 +402,14 @@ export async function main(): Promise<void> {
       allowedHosts: [...allowedHosts],
     },
   });
-  if (verificationFailed && process.env.GITHUB_OUTPUT) {
-    fs.appendFileSync(process.env.GITHUB_OUTPUT, "target_verification_failed=true\n", "utf8");
+  // Only a completed proof can explicitly clear the automatic rollback
+  // interlock. An interrupted HTTP probe or an artifact write error cannot.
+  if (testedDeploymentId && process.env.GITHUB_OUTPUT) {
+    fs.appendFileSync(
+      process.env.GITHUB_OUTPUT,
+      `target_verification_failed=${verificationFailed}\n`,
+      "utf8",
+    );
   }
 
   for (const entry of checks) {

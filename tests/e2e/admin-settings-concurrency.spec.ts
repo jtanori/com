@@ -177,38 +177,74 @@ test("a session lost after load cannot save the draft", async ({ page, legalApp 
   expect(row!.value).toEqual(initial);
 });
 
-test("a simulated refresh-pending result offers refresh only after a real commit", async ({
+const cacheFault = test.extend({ appScenario: "settings-fault" });
+
+cacheFault(
+  "a deferred cache failure after commit allows only an authorized refresh",
+  async ({ page, legalApp }) => {
+    await open(page);
+    const posts: { status: number; payload: string | null }[] = [];
+    page.on("response", (res) => {
+      if (res.request().method() === "POST" && new URL(res.url()).pathname.endsWith(path)) {
+        posts.push({ status: res.status(), payload: res.request().postData() });
+      }
+    });
+    await input(page, budget).fill("3869");
+    await save(page);
+    const notice = page.getByTestId("settings-refresh-pending");
+    const retry = page.getByTestId("settings-retry-refresh");
+    await expect(notice).toContainText("Settings were saved");
+    await expect(page.getByTestId("settings-save")).toHaveCount(0);
+    expect(legalApp.serverLogged("deferred-settings-outage-1")).toBe(true);
+    expect(posts.map((post) => post.status)).toEqual([200, 500]);
+    const [stored] = await legalApp.database
+      .select()
+      .from(appSettings)
+      .where(eq(appSettings.key, CONFIGURATION_KEY));
+    expect(stored!.value).toEqual({ ...initial, [budget]: 3869 });
+
+    await retry.click();
+    await expect(notice).toContainText("The refresh failed again");
+    expect(legalApp.serverLogged("deferred-settings-outage-2")).toBe(true);
+    await expect(notice).not.toContainText("Test-only");
+    await retry.click();
+    await expect(page.getByTestId("settings-saved")).toContainText("Settings refreshed");
+    await expect(input(page, budget)).toHaveValue("3869");
+    expect(posts.map((post) => post.status)).toEqual([200, 500, 500, 200]);
+    expect(posts[0]!.payload).toContain(budget);
+    for (const post of posts.slice(1)) expect(post.payload).not.toContain(budget);
+    const rows = await legalApp.database
+      .select()
+      .from(adminAuditLog)
+      .where(eq(adminAuditLog.entityId, budget));
+    expect(rows.filter((row) => row.after?.value === 3869)).toHaveLength(1);
+  },
+);
+
+test("a lost write acknowledgement asks the operator to reload instead of claiming success or rollback", async ({
   page,
   legalApp,
 }) => {
-  await open(page);
-  await input(page, budget).fill("3869");
-  // The unit suite makes the cache functions throw. Here change only the
-  // action result delivered to the browser, leaving both DB and server real.
-  const saved = JSON.stringify({ status: "success", code: "saved", changed: [budget] });
-  const pending = JSON.stringify({ status: "refresh_pending", changed: [budget] });
+  await open(page, "es-MX");
+  await input(page, budget).fill("5106");
   await page.route(
     page.url(),
     async (route) => {
       const response = await route.fetch();
-      const body = (await response.text()).replace(saved, pending);
-      await route.fulfill({ response, body });
+      expect(response.ok()).toBe(true);
+      await route.abort("failed");
     },
     { times: 1 },
   );
-  await save(page);
-  await expect(page.getByTestId("settings-refresh-pending")).toContainText("Settings were saved");
+  await page.getByTestId("settings-save").click();
+  await expect(page.getByTestId("settings-unconfirmed")).toContainText("No pudimos confirmar");
   await expect(page.getByTestId("settings-save")).toHaveCount(0);
-  const retry = page.waitForRequest(
-    (req) => req.method() === "POST" && new URL(req.url()).pathname.endsWith(path),
-  );
-  await page.getByTestId("settings-retry-refresh").click();
-  expect((await retry).postData()).not.toContain(budget);
-  await expect(page.getByTestId("settings-saved")).toContainText("Settings refreshed");
-  await expect(input(page, budget)).toHaveValue("3869");
+  await expect(input(page, budget)).toHaveValue("5106");
+  await page.getByTestId("settings-reload").click();
+  await expect(input(page, budget)).toHaveValue("5106");
   const rows = await legalApp.database
     .select()
     .from(adminAuditLog)
     .where(eq(adminAuditLog.entityId, budget));
-  expect(rows.filter((row) => row.after?.value === 3869)).toHaveLength(1);
+  expect(rows.filter((row) => row.after?.value === 5106)).toHaveLength(1);
 });

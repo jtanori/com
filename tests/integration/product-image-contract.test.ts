@@ -13,6 +13,8 @@ import {
 } from "@/app/api/v1/admin/products/[id]/images/route";
 import { DELETE as detachDELETE } from "@/app/api/v1/admin/products/[id]/images/[imageId]/route";
 import { GET as publicImageGET } from "@/app/api/v1/products/[id]/images/[imageId]/route";
+import { POST as createProduct } from "@/app/api/v1/admin/products/route";
+import { loadProductPageData } from "@/app/[locale]/products/[slug]/product-data";
 import { GET as productGET, PATCH } from "@/app/api/v1/admin/products/[id]/route";
 import { GET as catalogGET } from "@/app/api/v1/catalog/products/[slug]/route";
 import { generateMetadata } from "@/app/[locale]/products/[slug]/page";
@@ -159,6 +161,8 @@ afterEach(async () => {
   uploadSpy.mockClear();
   downloadSpy.mockClear();
   deleteSpy.mockClear();
+  await sql`delete from jobs where queue = 'product-images'
+    and payload->>'productId' in (${productId}, ${otherProductId})`;
   await db.delete(products).where(inArray(products.id, [productId, otherProductId]));
 });
 
@@ -371,6 +375,163 @@ async function race<A, B>(first: () => Promise<A>, second: () => Promise<B>) {
 }
 
 describe("#275 HIGH-07 independent gallery writers", () => {
+  it.each(["admin", "import"])("%s create compacts omitted ranks in input order", async (via) => {
+    const newSlug = `created-${slug}`;
+    const input = {
+      title: "New gallery",
+      slug: newSlug,
+      variants: [{ name: "One", sku: newSlug, priceInCents: 100 }],
+      images: externalImages(3).map(({ url }) => ({ url })),
+    };
+    try {
+      if (via === "admin") {
+        const response = await createProduct(
+          request("/api/v1/admin/products", adminToken, {
+            method: "POST",
+            body: JSON.stringify(input),
+          }),
+          params({}),
+        );
+        expect(response.status).toBe(201);
+        expect((await response.json()).data.images).toMatchObject(externalImages(3));
+      } else {
+        const file = { filename: "new.json", text: JSON.stringify([input]) };
+        const preview = await previewCatalogImport(file);
+        expect(preview.ok).toBe(true);
+        const commit = await commitCatalogImport({
+          ...file,
+          actorId: adminId,
+          expectedPlanHash: preview.planHash,
+          previewId: randomUUID(),
+        });
+        expect(commit.ok).toBe(true);
+      }
+      const [created] = await db.select().from(products).where(eq(products.slug, newSlug));
+      expect(await rows(created!.id)).toMatchObject(externalImages(3));
+    } finally {
+      await db.delete(products).where(eq(products.slug, newSlug));
+    }
+  });
+
+  it("orders legacy ties by UUID for gallery, PDP and metadata before an append compacts them", async () => {
+    const images = externalImages(3);
+    const ids = images.map(() => randomUUID()).sort();
+    await db.insert(productImages).values(
+      images
+        .map((image, i) => ({
+          ...image,
+          id: ids[i]!,
+          productId,
+          sortOrder: 12,
+        }))
+        .reverse(),
+    );
+    const galleryResponse = await galleryGET(
+      request(gallery(productId), adminToken),
+      params({ id: productId }),
+    );
+    const urls = images.map(({ url }) => url);
+    expect((await galleryResponse.json()).data.map((image: { url: string }) => image.url)).toEqual(
+      urls,
+    );
+    expect.soft((await loadProductPageData(slug))!.images.map((image) => image.url)).toEqual(urls);
+    const meta = await generateMetadata(params({ locale: "en", slug }));
+    expect.soft(meta.twitter?.images).toEqual(urls);
+    expect((await upload(productId)).status).toBe(201);
+    const saved = await rows();
+    expect(saved.slice(0, 3)).toMatchObject(images);
+    expect(saved[3]!.sortOrder).toBe(3);
+  });
+
+  it.each(["patch", "import"])(
+    "%s persists dense stable positions without a later append",
+    async (via) => {
+      const input = replacement(4);
+      input.images.forEach((image, i) => {
+        image.sortOrder = [12, 4, 4, -1][i]!;
+      });
+      const expected = [3, 1, 2, 0].map((index, sortOrder) => ({
+        url: input.images[index]!.url,
+        sortOrder,
+      }));
+      if (via === "patch") {
+        const response = await replace(mixed(productId), input);
+        expect(response.status).toBe(200);
+        expect((await response.json()).data.images).toMatchObject(expected);
+      } else {
+        const file = { filename: "images.json", text: JSON.stringify([input]) };
+        const preview = await previewCatalogImport(file);
+        expect(preview.ok).toBe(true);
+        const normalized = await previewCatalogImport({
+          ...file,
+          text: JSON.stringify([{ ...input, images: expected }]),
+        });
+        expect.soft(preview.planHash).toBe(normalized.planHash);
+        const commit = await commitCatalogImport({
+          ...file,
+          actorId: adminId,
+          expectedPlanHash: preview.planHash,
+          previewId: randomUUID(),
+        });
+        expect(commit.ok).toBe(true);
+      }
+      expect(await rows()).toMatchObject(expected);
+      const before = await rows();
+      const withoutImages = { ...input, images: undefined };
+      const preserved = await PATCH(
+        request(`/api/v1/admin/products/${productId}`, adminToken, {
+          method: "PATCH",
+          body: JSON.stringify(withoutImages),
+        }),
+        params({ id: productId }),
+      );
+      expect(preserved.status).toBe(200);
+      expect(await rows()).toEqual(before);
+      expect((await replace(productId, replacement(0))).status).toBe(200);
+      expect(await rows()).toHaveLength(0);
+    },
+  );
+
+  it("a replacement queued behind an upload is compact even when it commits last", async () => {
+    await seedGallery(9);
+    const input = replacement(10);
+    input.images.forEach((image) => {
+      image.sortOrder = 4;
+    });
+    const [add, patch] = await race(
+      () => upload(mixed(productId)),
+      () => replace(productId.toUpperCase(), input),
+    );
+    expect([add.status, patch.status]).toEqual([201, 200]);
+    expect(await rows()).toMatchObject(externalImages(10));
+    expect(uploadSpy).toHaveBeenCalledTimes(1);
+    expect(deleteSpy).not.toHaveBeenCalled();
+  });
+
+  it("checks the cap when import commits before an upload", async () => {
+    const input = replacement(10);
+    input.images.forEach((image) => {
+      image.sortOrder = 4;
+    });
+    const file = { filename: "images.json", text: JSON.stringify([input]) };
+    const preview = await previewCatalogImport(file);
+    expect(preview.ok).toBe(true);
+    const [commit, add] = await race(
+      () =>
+        commitCatalogImport({
+          ...file,
+          actorId: adminId,
+          expectedPlanHash: preview.planHash,
+          previewId: randomUUID(),
+        }),
+      () => upload(productId.toUpperCase()),
+    );
+    expect(commit.ok).toBe(true);
+    expect(add.status).toBe(422);
+    expect(uploadSpy).not.toHaveBeenCalled();
+    expect(await rows()).toMatchObject(externalImages(10));
+  });
+
   it.each(["same", "mixed"])(
     "serializes %s-case uploads at nine: one 201, one 422, positions 0–9",
     async (spelling) => {
@@ -400,7 +561,7 @@ describe("#275 HIGH-07 independent gallery writers", () => {
     expect(saved.at(-1)!.id).toBe((await add.json()).data.id);
   });
 
-  it("an append following replacement compacts legacy tied and sparse positions", async () => {
+  it("an append follows the normalized positions of a tied and sparse replacement", async () => {
     const id = mixed(productId);
     const input = replacement(9);
     input.images.forEach((image, index) => {
@@ -413,7 +574,7 @@ describe("#275 HIGH-07 independent gallery writers", () => {
     expect([patch.status, add.status]).toEqual([200, 201]);
     const saved = await rows();
     expect(saved.map((r) => r.sortOrder)).toEqual(positions(10));
-    expect(saved[8]!.url).toBe(input.images[8]!.url);
+    expect(saved.slice(0, 9)).toMatchObject(externalImages(9));
     expect(saved[9]!.id).toBe((await add.json()).data.id);
   });
 
@@ -429,6 +590,50 @@ describe("#275 HIGH-07 independent gallery writers", () => {
       .soft((await rows()).map(({ url, sortOrder }) => ({ url, sortOrder })))
       .toEqual(externalImages(10));
     expect(uploadSpy).not.toHaveBeenCalled();
+  });
+
+  it("never switches galleries if a slug is reassigned while import waits for its lock", async () => {
+    const file = {
+      filename: "moving.json",
+      text: JSON.stringify([
+        {
+          ...replacement(2),
+          variants: [{ name: "New", sku: `new-${slug}`, priceInCents: 300 }],
+        },
+      ]),
+    };
+    let commit!: ReturnType<typeof commitCatalogImport>;
+    try {
+      await sql.begin(async (gate) => {
+        for (const id of [productId, otherProductId].sort()) {
+          await gate`select pg_advisory_xact_lock(hashtextextended(${id}, 0))`;
+        }
+        const [barrier] = await gate`select pg_backend_pid() as pid`;
+        // Exercise the service without the extra signed-plan check. The
+        // writer lock must cover its real target even without a preview.
+        commit = commitCatalogImport({
+          ...file,
+          actorId: adminId,
+          previewId: randomUUID(),
+          confirmDeactivations: true,
+        });
+        await expect
+          .poll(async () => {
+            const waiting = await sql`select pid from pg_stat_activity
+            where datname = current_database() and wait_event = 'advisory'
+            and ${barrier!.pid} = any(pg_blocking_pids(pid))`;
+            return waiting.length;
+          })
+          .toBe(1);
+        await gate`update products set slug = ${`moved-${slug}`} where id = ${productId}`;
+        await gate`update products set slug = ${slug} where id = ${otherProductId}`;
+      });
+    } finally {
+      await commit;
+    }
+    expect.soft(await commit).toMatchObject({ ok: false, issues: [{ code: "preview_stale" }] });
+    expect(await rows()).toHaveLength(0);
+    expect(await rows(otherProductId)).toHaveLength(0);
   });
 
   it("an earlier mixed-case upload makes the import preview stale under the shared lock", async () => {

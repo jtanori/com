@@ -88,6 +88,8 @@ curl -s http://localhost:3000/api/v1/booking/reserve \
 ```
 
 `reserve` creates a 15-minute `pending` hold for the authenticated customer.
+This is not a confirmed booking. The current cart API does not attach a booking
+number to a line; do not assume a SKU purchase confirms a particular hold.
 
 ## Checkout
 
@@ -182,11 +184,16 @@ Do not construct bucket keys or use the image path to infer storage topology.
   the same path with a raw PNG, JPEG, WebP or AVIF, or multipart `file` and optional `altText`.
   The file limit is 5 MiB. At ten images another upload returns `422 image_limit_reached`.
 - `DELETE /api/v1/admin/products/{id}/images/{imageId}` detaches an image and compacts the gallery.
-  Product `PATCH` and import preserve images when omitted. Supplying an array of HTTP(S) image
-  records replaces rows, not objects; `[]` clears all rows. Do not resubmit private upload paths.
+  `204` (empty body) and `202 {"data":{"status":"cleanup_pending"}}` **both** mean detached.
+  On 202 the private cleanup task is pending; do not repeat the DELETE. A storage preflight
+  failure (`503`) leaves the gallery intact. If the response was lost, reload the list first.
+- Product `PATCH` and import preserve images when omitted. Supplying an array of HTTP(S) image
+  records replaces rows, not objects; `[]` clears all rows. `sortOrder` defaults to zero.
+  Create and replacement sort by this hint, preserve input order on ties and assign consecutive
+  positions from zero. Do not resubmit private upload paths.
 - Malformed gallery UUIDs return `400 validation_error`. Public reads and admin detach return
   `404 image_not_found` for mismatched pairs or private keys outside the product's scope. Archived
-  products are not publicly readable. A storage operation failure returns `503 storage_not_configured`.
+  products are not publicly readable. An unavailable store during read, upload or detach preflight returns `503 storage_not_configured`.
 
 ## Newsletter and contact
 

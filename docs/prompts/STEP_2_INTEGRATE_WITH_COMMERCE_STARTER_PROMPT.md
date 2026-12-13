@@ -153,7 +153,10 @@ cart intact and test the recovery link with `checkout-retirement.spec.ts`.
 Keep the internal `[locale]` routes. Reuse public href props and `localePath` for new links; rebuild each profile with `npm run test:e2e:locales` outside the release smoke run.
 
 Reuse `SettingsForm` for admin configuration. Preserve changed-field submission,
-explicit resets, conflict feedback and refresh-only recovery; these are not theme overrides.
+explicit resets and conflict feedback. Reload to check an unconfirmed save;
+retry only refresh after a confirmed commit. In the `ImageDropzone` gallery,
+announce queued cleanup without inviting another removal. These are admin
+behaviors, not theme overrides.
 
 Admin-only components such as `CatalogImportWizard` (ISS-213) follow the same
 manifest, semantic-token, and catalog rules. Reuse the registered component

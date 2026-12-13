@@ -11,6 +11,7 @@ import {
 } from "@/infrastructure/db/schema";
 import {
   CreateProductSchema,
+  MAX_PRODUCT_IMAGES,
   UpdateProductSchema,
   type CreateProductInput,
   type UpdateProductInput,
@@ -31,7 +32,6 @@ export const MAX_IMPORT_VARIANTS = 5_000;
 export const MAX_IMPORT_IMAGES = 50_000;
 export const MAX_IMPORT_OPTIONS = 5_000;
 export const MAX_IMPORT_OPTION_VALUES = 20_000;
-const MAX_IMAGES_PER_PRODUCT = 10;
 const MAX_INT4 = 2_147_483_647;
 
 type CatalogDatabase = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -240,7 +240,7 @@ export async function classifyCatalog(
     );
   }, 0);
   const oversizedImages = parsed.products.some(
-    (product) => Array.isArray(product.images) && product.images.length > MAX_IMAGES_PER_PRODUCT,
+    (product) => Array.isArray(product.images) && product.images.length > MAX_PRODUCT_IMAGES,
   );
   const oversizedOptions = parsed.products.some(
     (product) => Array.isArray(product.options) && product.options.length > MAX_OPTIONS_PER_PRODUCT,
@@ -253,7 +253,7 @@ export async function classifyCatalog(
         : optionValueCount > MAX_IMPORT_OPTION_VALUES
           ? `The file has ${optionValueCount} option values; the limit is ${MAX_IMPORT_OPTION_VALUES}`
           : oversizedImages
-            ? `Each product may have at most ${MAX_IMAGES_PER_PRODUCT} images`
+            ? `Each product may have at most ${MAX_PRODUCT_IMAGES} images`
             : oversizedOptions
               ? `Each product may have at most ${MAX_OPTIONS_PER_PRODUCT} options`
               : null;
@@ -316,6 +316,22 @@ export async function classifyCatalog(
     ),
   );
 
+  // A slug can be reassigned while we wait for a gallery. Lock product
+  // rows by the discovered UUIDs only, never a new owner of the slug:
+  // locking that row first would invert the upload/replace lock order.
+  const galleries = new Map<string, string>();
+  if (options.lock && slugs.length > 0) {
+    const targets = await database
+      .select({ id: products.id, slug: products.slug })
+      .from(products)
+      .where(inArray(products.slug, slugs))
+      .orderBy(products.id);
+    for (const { id, slug } of targets) {
+      await database.execute(productGalleryLock(id));
+      galleries.set(id, slug);
+    }
+  }
+
   const loadExistingProducts = async (): Promise<ExistingProduct[]> => {
     if (slugs.length === 0) return [];
     const query = database
@@ -332,19 +348,11 @@ export async function classifyCatalog(
         updatedAt: products.updatedAt,
       })
       .from(products)
-      .where(inArray(products.slug, slugs));
+      .where(
+        options.lock ? inArray(products.id, [...galleries.keys()]) : inArray(products.slug, slugs),
+      );
     return options.lock ? query.for("update") : query;
   };
-
-  if (options.lock && slugs.length > 0) {
-    const ids = await database
-      .select({ id: products.id })
-      .from(products)
-      .where(inArray(products.slug, slugs));
-    for (const { id } of ids.sort((left, right) => left.id.localeCompare(right.id))) {
-      await database.execute(productGalleryLock(id));
-    }
-  }
 
   const [existingProducts, variantsBySku, categoryRows] = await Promise.all([
     loadExistingProducts(),
@@ -375,6 +383,22 @@ export async function classifyCatalog(
       : Promise.resolve([] as Array<{ id: string; slug: string }>),
   ]);
 
+  if (
+    options.lock &&
+    (existingProducts.length !== galleries.size ||
+      existingProducts.some(({ id, slug }) => galleries.get(id) !== slug))
+  ) {
+    issues.push({
+      row: null,
+      code: "preview_stale",
+      message: "A product changed while acquiring gallery locks; preview the file again.",
+    });
+    return {
+      plan: { products: [], hasStockChanges: false, requiresInventoryCapability: false },
+      issues,
+      summary: { ...emptySummary(), errors: issues.length },
+    };
+  }
   const productBySlug = new Map(existingProducts.map((product) => [product.slug, product]));
   const categoryBySlug = new Map(categoryRows.map((row) => [row.slug, row.id]));
   const variantsBySkuMap = new Map<string, ExistingVariant[]>();

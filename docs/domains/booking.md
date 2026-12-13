@@ -25,6 +25,10 @@ and honours duration/buffer.
 - Availability generation is bounded by the exact requested UTC window, including the requested UTC date when revalidating a slot around midnight. Reservation rejects a duration that differs from the variant's configured duration before loading availability, resolves explicit collaborator IDs to their canonical database value, and revalidates explicit and automatic assignments alike.
 - `reserveSlotForCheckout` inserts a `pending` booking holding the slot; a sweep cancels `pending` rows older
   than 15 minutes (`processExpiredPendingBookings`, called from `/api/jobs/process`).
+- A hold is not confirmation. The current PDP action returns `bookingNumber`,
+  but the picker adds only the SKU to the cart. The checkout reservation guard
+  does not cover an earlier booking hold. Activity at hold/attach and the
+  association with the paid order still need the coordinated #275/#276 changes.
 - Reminders: `processUpcomingBookingReminders` sweeps confirmed bookings entering the 24h and 1h windows,
   stamped via `reminder_24h_sent_at` / `reminder_1h_sent_at` (idempotent). Bookings created inside the 1h
   window receive only the 1h reminder.

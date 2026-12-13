@@ -9,6 +9,20 @@ import {
   StockOutOfRangeError,
 } from "./types";
 
+// PostgreSQL compares UUID values, not the caller's spelling. Use the same
+// order for each single-row UPDATE as the ORDER BY on multi-row lock reads.
+function orderedItems(items: InventoryReservationItem[]) {
+  const quantities = new Map<string, number>();
+  for (const item of items) {
+    if (item.quantity <= 0) continue;
+    const id = item.variantId.toLowerCase();
+    quantities.set(id, (quantities.get(id) ?? 0) + item.quantity);
+  }
+  return [...quantities.keys()]
+    .sort()
+    .map((variantId) => ({ variantId, quantity: quantities.get(variantId)! }));
+}
+
 export class InventoryService {
   async getStock(variantId: string, tx?: DrizzleTx) {
     const client = tx ?? db;
@@ -21,24 +35,26 @@ export class InventoryService {
     return level ?? null;
   }
 
+  /** Lock the complete write set before applying a purchase or an import.
+   * ORDER BY, not the order of the IN list, controls row lock acquisition. */
+  async lockStockRows(variantIds: string[], tx: DrizzleTx) {
+    if (!variantIds.length) return [];
+    return tx
+      .select()
+      .from(inventoryLevels)
+      .where(inArray(inventoryLevels.variantId, variantIds))
+      .orderBy(inventoryLevels.variantId)
+      .for("update");
+  }
+
   /**
    * Reserves stock atomically using PostgreSQL SELECT ... FOR UPDATE row locks.
    * Sorts variant IDs deterministically to prevent relational deadlocks.
    */
   async reserveStock(items: InventoryReservationItem[], tx?: DrizzleTx) {
-    if (items.length === 0) return;
-
-    // Deduplicate and aggregate quantities
-    const aggregated = new Map<string, number>();
-    for (const item of items) {
-      if (item.quantity <= 0) continue;
-      const current = aggregated.get(item.variantId) ?? 0;
-      aggregated.set(item.variantId, current + item.quantity);
-    }
-
-    if (aggregated.size === 0) return;
-
-    const sortedVariantIds = Array.from(aggregated.keys()).sort();
+    const ordered = orderedItems(items);
+    if (!ordered.length) return;
+    const sortedVariantIds = ordered.map((item) => item.variantId);
 
     const executeReservation = async (transaction: DrizzleTx) => {
       // A cart read (or an earlier stock check) is not purchase authorization.
@@ -56,25 +72,17 @@ export class InventoryService {
         .orderBy(productVariants.id)
         .for("share");
       const byId = new Map(variants.map((variant) => [variant.id, variant]));
-      for (const id of sortedVariantIds) {
+      for (const { variantId: id, quantity } of ordered) {
         const variant = byId.get(id);
-        if (!variant) throw new InsufficientStockError(id, aggregated.get(id)!, 0);
+        if (!variant) throw new InsufficientStockError(id, quantity, 0);
         if (!variant.isActive) throw new InactiveVariantError(id, variant.sku);
       }
 
-      // ORDER BY, not the order of the IN list, controls row lock acquisition.
-      const lockedRows = await transaction
-        .select()
-        .from(inventoryLevels)
-        .where(inArray(inventoryLevels.variantId, sortedVariantIds))
-        .orderBy(inventoryLevels.variantId)
-        .for("update");
-
+      const lockedRows = await this.lockStockRows(sortedVariantIds, transaction);
       const rowMap = new Map(lockedRows.map((r) => [r.variantId, r]));
 
       // Verify availability across all requested items
-      for (const variantId of sortedVariantIds) {
-        const required = aggregated.get(variantId)!;
+      for (const { variantId, quantity: required } of ordered) {
         const row = rowMap.get(variantId);
         const available = row ? row.availableStock : 0;
 
@@ -84,8 +92,7 @@ export class InventoryService {
       }
 
       // Apply reservation: transfer availableStock -> reservedStock
-      for (const variantId of sortedVariantIds) {
-        const quantity = aggregated.get(variantId)!;
+      for (const { variantId, quantity } of ordered) {
         await transaction
           .update(inventoryLevels)
           .set({
@@ -97,24 +104,18 @@ export class InventoryService {
       }
     };
 
-    if (tx) {
-      await executeReservation(tx);
-    } else {
-      await db.transaction(async (innerTx) => {
-        await executeReservation(innerTx);
-      });
-    }
+    return tx ? executeReservation(tx) : db.transaction(executeReservation);
   }
 
   /**
    * Releases previously held stock reservation back to available inventory.
    */
   async releaseReservation(items: InventoryReservationItem[], tx?: DrizzleTx) {
-    if (items.length === 0) return;
+    const ordered = orderedItems(items);
+    if (!ordered.length) return;
 
     const executeRelease = async (transaction: DrizzleTx) => {
-      for (const item of items) {
-        if (item.quantity <= 0) continue;
+      for (const item of ordered) {
         await transaction
           .update(inventoryLevels)
           .set({
@@ -126,24 +127,18 @@ export class InventoryService {
       }
     };
 
-    if (tx) {
-      await executeRelease(tx);
-    } else {
-      await db.transaction(async (innerTx) => {
-        await executeRelease(innerTx);
-      });
-    }
+    return tx ? executeRelease(tx) : db.transaction(executeRelease);
   }
 
   /**
    * Commits reserved stock upon completed payment, reducing total and reserved stock.
    */
   async commitStock(items: InventoryReservationItem[], tx?: DrizzleTx) {
-    if (items.length === 0) return;
+    const ordered = orderedItems(items);
+    if (!ordered.length) return;
 
     const executeCommit = async (transaction: DrizzleTx) => {
-      for (const item of items) {
-        if (item.quantity <= 0) continue;
+      for (const item of ordered) {
         await transaction
           .update(inventoryLevels)
           .set({
@@ -155,13 +150,7 @@ export class InventoryService {
       }
     };
 
-    if (tx) {
-      await executeCommit(tx);
-    } else {
-      await db.transaction(async (innerTx) => {
-        await executeCommit(innerTx);
-      });
-    }
+    return tx ? executeCommit(tx) : db.transaction(executeCommit);
   }
 
   /**

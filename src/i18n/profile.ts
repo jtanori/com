@@ -36,6 +36,13 @@ export function readLocaleProfile(
   };
 }
 
+export const STOREFRONT_PROFILE_HEADER = "x-commerce-storefront";
+
+/** Public build identity, also used for the expected deployment metadata. */
+export function profileKey(profile: LocaleProfile): string {
+  return `${profile.locales.join(",")}:${profile.localePrefix}`;
+}
+
 /** The empty root is intentional: append /catalog, or use / for home. */
 export function pagePrefix(profile: LocaleProfile, locale: Locale = profile.defaultLocale): string {
   return profile.localePrefix === "never" ? "" : `/${locale}`;

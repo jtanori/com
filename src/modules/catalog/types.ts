@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PRODUCT_IMAGE_MAX_COUNT } from "./image-upload";
 
 // ---------------------------------------------------------------------------
 // Purchase-time customizations (ISS-115)
@@ -7,7 +8,7 @@ import { z } from "zod";
 export const ProductOptionTypeSchema = z.enum(["select", "text", "checkbox"]);
 export type ProductOptionType = z.infer<typeof ProductOptionTypeSchema>;
 
-export const MAX_PRODUCT_IMAGES = 10;
+export const MAX_PRODUCT_IMAGES = PRODUCT_IMAGE_MAX_COUNT;
 
 export const ProductImageSchema = z.object({
   url: z
@@ -17,6 +18,18 @@ export const ProductImageSchema = z.object({
   altText: z.string().max(255).optional(),
   sortOrder: z.number().int().default(0),
 });
+
+// A supplied array is a complete new gallery. Stable sort keeps input order
+// for ties (including omitted ranks). Normalize before import hashing as well
+// as writes so a preview describes exactly the positions that will be stored.
+const ProductImagesSchema = z
+  .array(ProductImageSchema)
+  .max(MAX_PRODUCT_IMAGES)
+  .transform((images) =>
+    images
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map((image, sortOrder) => ({ ...image, sortOrder })),
+  );
 
 /** Max length for free-text customizations (type "text"). */
 export const OPTION_TEXT_MAX_LENGTH = 200;
@@ -53,7 +66,7 @@ export const CreateProductSchema = z.object({
       }),
     )
     .min(1, "At least one variant is required"),
-  images: z.array(ProductImageSchema).max(MAX_PRODUCT_IMAGES).optional(),
+  images: ProductImagesSchema.optional(),
   metadata: z.record(z.string(), z.unknown()).default({}),
   // Purchase-time customizations (ISS-115). Shape rules per type:
   // - "select": at least one value (pick one at purchase time)
@@ -128,7 +141,7 @@ export const UpdateProductSchema = z.object({
   isArchived: z.boolean().optional(),
   attributes: z.record(z.string(), z.string()).default({}),
   categoryId: z.string().uuid().nullable().optional(),
-  images: z.array(ProductImageSchema).max(MAX_PRODUCT_IMAGES).optional(),
+  images: ProductImagesSchema.optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
   variants: z
     .array(

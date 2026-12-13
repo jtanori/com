@@ -61,13 +61,19 @@ Details per domain: `docs/domains/*.md`; map in `DOMAIN-MAP.md`.
 ## 4. Request/background flow
 
 - Page (RSC) -> domain service -> Drizzle -> PostgreSQL.
-- Mutations -> server action -> domain service -> revalidatePath.
+- Mutations -> server action -> domain service -> revalidatePath. For runtime
+  configuration, return the durable patch result first. A separate authorized
+  action schedules invalidation so deferred cache failures cannot mask a commit.
 - External API -> `/api/v1/*` route handler -> Zod -> domain service -> JSON (Bearer or cookie
   auth; `X-Cart-Id` for carts). Middleware applies the CORS allowlist and the optional
   `HEADLESS_STOREFRONT_ONLY` 404 guard. `/spec` and `/spec/agent` are generated from
   `src/modules/api/*` without a database call.
 - Async: enqueue row in `jobs` -> `POST /api/jobs/process` (CRON_SECRET) drains queues and runs booking
   maintenance (expiry sweep + 24h/1h reminders) plus the due account-deletion sweep and the daily retention job.
+- Private image detach: the row change and `product-images` task share a
+  transaction. Only a committed task can delete bytes. The request and
+  [worker](../guides/BACKGROUND-JOBS.md#detached-product-images) coordinate
+  through the job row and the existing gallery lock. No new queue backend.
 - AI deliverables: job -> provider adapter or deterministic fallback -> PDF -> MinIO -> presigned URL.
 - Payments: order created `pending_payment` -> provider webhook (HMAC + replay ledger) -> paid/cancelled + stock.
 

@@ -154,6 +154,13 @@ for (const locale of ["en", "es-MX"] as const) {
           if (!prefix)
             expect(new URL(rendered.headers.get("x-middleware-rewrite")!).pathname).toBe(legacy);
           expect(middleware(request(`/${other}${tail}`, other)).status).toBe(404);
+          if (mode === "never") {
+            for (const alias of [legacy, tail].filter(Boolean)) {
+              const withSlash = middleware(request(`${alias}/${query}`, other));
+              expect(withSlash.status).toBe(308);
+              expect(withSlash.headers.get("location")).toBe(origin + canonical + query);
+            }
+          }
         }
       });
       it("keeps API, spec, CSP, status, headless and maintenance contracts separate from page prefixes", async () => {
@@ -168,11 +175,13 @@ for (const locale of ["en", "es-MX"] as const) {
         }
         vi.stubEnv("HEADLESS_STOREFRONT_ONLY", "true");
         expect(run(`${prefix}/catalog`).status).toBe(404);
+        expect(run(`/${locale}/catalog/`).status).toBe(404);
         for (const path of ["/login", "/admin", "/account/verify-email"])
           expect(run(prefix + path).status).toBe(200);
         vi.stubEnv("HEADLESS_STOREFRONT_ONLY", "false");
         vi.stubEnv("MAINTENANCE_MODE", "true");
         expect(run(`${prefix}/catalog`).status).toBe(503);
+        expect(run(`/${locale}/catalog/`).status).toBe(503);
         expect(run("/api/v1/cart").status).toBe(503);
         for (const path of ["/login", "/admin", "/owner-setup"])
           expect(run(prefix + path).status).toBe(200);

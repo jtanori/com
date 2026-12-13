@@ -300,6 +300,8 @@ describe("ISS-170 DSH-AC-05: extended create fields", () => {
             metadata: JSON.stringify({ featured: true }),
             images: JSON.stringify([
               { url: "https://example.com/test.jpg", altText: "Test", sortOrder: 1 },
+              { url: "https://example.com/back.jpg", altText: "Back", sortOrder: 12 },
+              { url: "https://example.com/cover.jpg", altText: "Front" },
             ]),
             options: JSON.stringify([
               {
@@ -319,15 +321,17 @@ describe("ISS-170 DSH-AC-05: extended create fields", () => {
         attributes: { format: "pdf" },
         metadata: { featured: true },
       });
-      const [image] = await db
+      // Submitted ranks are ordering hints, not positions to store verbatim.
+      const images = await db
         .select()
         .from(productImages)
-        .where(eq(productImages.productId, product!.id));
-      expect(image).toMatchObject({
-        url: "https://example.com/test.jpg",
-        altText: "Test",
-        sortOrder: 1,
-      });
+        .where(eq(productImages.productId, product!.id))
+        .orderBy(productImages.sortOrder);
+      expect(images).toMatchObject([
+        { url: "https://example.com/cover.jpg", altText: "Front", sortOrder: 0 },
+        { url: "https://example.com/test.jpg", altText: "Test", sortOrder: 1 },
+        { url: "https://example.com/back.jpg", altText: "Back", sortOrder: 2 },
+      ]);
       const [option] = await db
         .select()
         .from(productOptions)

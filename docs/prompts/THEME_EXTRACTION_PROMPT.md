@@ -185,7 +185,10 @@ not a rule to auto-select or delete a line.
 Treat locale prefixes and language controls as deployment behavior, not brand assets. Record both language states without hardcoding a locale into a token or URL.
 
 Reuse `SettingsForm` for admin configuration. Preserve changed-field submission,
-explicit resets, conflict feedback and refresh-only recovery; these are not theme overrides.
+explicit resets and conflict feedback. Reload to check an unconfirmed save;
+retry only refresh after a confirmed commit. In the `ImageDropzone` gallery,
+announce queued cleanup without inviting another removal. These are admin
+behaviors, not theme overrides.
 
 Admin-only components such as `CatalogImportWizard` (ISS-213) follow the same
 manifest, semantic-token, and catalog rules. Reuse the registered component

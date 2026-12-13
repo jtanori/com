@@ -122,7 +122,11 @@ localized announcement, focus and keyboard navigation through removal.
 For runtime configuration, extend `SettingsForm` rather than creating another
 editor. Preserve its per-field labels, explicit resets, and comparison tokens.
 Check two tabs: disjoint edits must survive, conflicts must identify the field,
-and a refresh retry must not submit any changes.
+a lost response requires checking the current values, and a refresh retry
+must not submit any changes. Exercise a deferred invalidation failure, not
+only a synchronous exception. In the admin gallery, keep `ImageDropzone` and
+use `Alert` for the response. A 202 is detached with cleanup pending: don't
+leave a second remove action for that image.
 
 ### Worked example
 

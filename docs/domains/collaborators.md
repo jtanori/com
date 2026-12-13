@@ -28,7 +28,9 @@ No `subtotalInCents`, `totalInCents`, tax, or store revenue. This is documented 
 (`requireApiUser()` + `requireCapability()`). Collaborator order list/detail responses are built
 from `getAssignedOrdersForCollaborator()` and contain no monetary keys (recursively asserted by
 `tests/integration/headless-api.test.ts`). Product, inventory, and session-reassignment endpoints
-require admin-only capabilities and return `403` for collaborators.
+require admin-only capabilities and return `403` for collaborators. In particular,
+assignment does not grant `catalog:manage` to detach an image, `jobs:manage` to
+retry cleanup, or `settings:manage` to refresh runtime configuration.
 
 ## Profile and availability
 

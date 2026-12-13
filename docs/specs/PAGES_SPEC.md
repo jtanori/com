@@ -19,8 +19,9 @@ The [deployment profile](../../README.md#storefront-language-and-page-urls)
 determines the public URL. In the default profile the header can change language;
 with one language it hides that control, ignores language cookies/negotiation
 and rejects the disabled prefix. `never` rewrites canonical bare pages internally
-and redirects legacy enabled prefixes with their original query, not another
-locale. Eligibility checks (empty cart → cart, signed-out account/admin → login)
+and redirects the enabled legacy prefix and any trailing page slash together
+in one same-origin 308. Keep the raw query, including order and duplicates.
+Eligibility checks (empty cart → cart, signed-out account/admin → login)
 still run on the canonical destination.
 
 Use `localePath(locale, "/catalog")` from `@/i18n/paths` for `next/link`,
@@ -198,7 +199,8 @@ Every public and customer-facing route is wrapped in the localized root shell:
 - **Slots:** The media gallery resolves through `<StoreSlot name="PdpMediaGallery">` on the server and is passed into
   the client PDP component as a node; the stock badge stays client-side. The default gallery,
   featured grid and catalog fallback reserve a 4:3 `aspect-product` frame. They still use initials
-  by default (image sourcing is ISS-191); a direct image child fills the frame without pushing
+  by default (image sourcing is ISS-191). The gallery, Open Graph cover and
+  JSON-LD read images in `(sort_order, id)` order. A direct image child fills the frame without pushing
   out the stock badge. Overrides own their layout. Booking products render
   `<StoreSlot name="BookingSlotPicker">` with `{ variantId, durationMinutes }` per active
   choice. Only the selected picker mounts; switching choices resets any slot selection.
@@ -250,7 +252,10 @@ Every public and customer-facing route is wrapped in the localized root shell:
     (option name, purchased label/text, frozen price delta) during the checkout transaction;
     order totals include the server-computed deltas via the effective unit price. The order
     confirmation page and the confirmation email render the snapshot lines per item.
-  - If cart contains a `booking` item (`bookingSlotStart`, `bookingSlotEnd`), `reserveSlotForCheckout` acquires a `SELECT ... FOR UPDATE` row lock on the specialist profile, verifies zero overlap, creates the `confirmed` booking with Jitsi video/voice URLs, and sends a confirmation email via Mailpit SMTP.
+  - **Booking limitation (#275 HIGH-06):** the signed-in PDP picker reserves a
+    `pending` hold **before** adding the SKU. It currently does not pass the
+    booking number to the cart. Do not promise confirmation, meeting links or
+    an email on checkout. See [booking lifecycle](../domains/booking.md).
 - **Payment Navigation Contract (ISS-105):** Successful `checkoutAction` results and thrown
   `CheckoutPaymentError`s resolve through `planCheckoutNavigation`
   (`src/modules/payments/checkout.ts`). A created provider session redirects the buyer to the
@@ -422,7 +427,7 @@ owner editor/consent scope.
     - `/admin/bookings`: All store consultations with specialist reassignment (`<AdminBookingActions />`). `/admin/sessions` reports booking-overlap conflicts inline when staff reassigns a session or changes it to an active status; the database rejects the mutation and preserves the existing row.
     - `/admin/users`: User directory and governed role management; `users:manage` gates per-user and global session revocation controls. Global revocation includes the acting session but cannot prevent a sign-in already in progress from issuing a new session. Mutations are audited server-side.
     - `/admin/jobs`: Durable PostgreSQL job queue inspector.
-    - `/admin/settings/configuration`: Admin/owner configuration by tier (`settings:manage`). `SettingsForm` submits edits or explicit resets only. An unreadable baseline shows a retry instead of editable defaults. Stale fields require review; a committed save with a refresh error offers refresh only. See [ADMIN_SPEC](./ADMIN_SPEC.md).
+    - `/admin/settings/configuration`: Admin/owner configuration by tier (`settings:manage`). `SettingsForm` submits edits or explicit resets only. An unreadable baseline shows a retry instead of editable defaults. Stale fields require review; a lost response requires reloading to confirm the values. A committed save with a refresh error offers refresh only. See [ADMIN_SPEC](./ADMIN_SPEC.md).
     - `/admin/arco`: Data-subject (ARCO) request inbox (`privacy:manage`). Records offline/email requests, lists access/rectification/cancellation/opposition requests with 20+15 business-day anchors, overdue highlighting, state transitions, and response summaries; every create/update writes an audit row, but the inbox does not display an audit history. Rectification requests open `/admin/arco/[id]/rectify` for staff-mediated correction of open order/booking contact data. `/admin/arco/templates` shows the approved response wording. Account holders create their own requests through `GET/POST /api/v1/account/privacy-requests`. Retention loads legal holds and skips held entities; the inbox does not yet expose a hold control.
 
 **Shared portal composition (ISS-203):** `admin/layout.tsx` builds the role-aware
@@ -584,8 +589,10 @@ List: search, productType/archive filters, stock badges highlighted at or below
 _Details_ (scalars, attributes, variants, customization options — nested rows
 serialized as JSON hidden fields consumed by `updateProductAction`), _Images_
 (the [product gallery](../guides/HEADLESS-API.md#product-images), limited to ten images
-per product regardless of UUID casing) and _Prompts_ (§7.3). Variants are reconciled, never deleted; omitted variants are
-deactivated.
+per product regardless of UUID casing) and _Prompts_ (§7.3). A 202 removes the
+row and announces pending file cleanup; a 204 announces removal. Check the
+gallery on an unconfirmed response. Variants are reconciled, never deleted;
+omitted variants are deactivated.
 
 ### 7.3 Prompts tab (`ISS-116`)
 

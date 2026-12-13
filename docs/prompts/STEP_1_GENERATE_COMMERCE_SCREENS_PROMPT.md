@@ -171,7 +171,10 @@ focus the link to the cart. Keep unrelated selections intact.
 Design navigation for optional locale prefixes. A single-language header has no language switcher. Use the supplied page language for formatting, not as a currency decision.
 
 Reuse `SettingsForm` for admin configuration. Preserve changed-field submission,
-explicit resets, conflict feedback and refresh-only recovery; these are not theme overrides.
+explicit resets and conflict feedback. Reload to check an unconfirmed save;
+retry only refresh after a confirmed commit. In the `ImageDropzone` gallery,
+announce queued cleanup without inviting another removal. These are admin
+behaviors, not theme overrides.
 
 Admin-only components such as `CatalogImportWizard` (ISS-213) follow the same
 manifest, semantic-token, and catalog rules. Reuse the registered component

@@ -10,12 +10,29 @@
    hour.
 4. Enqueues one daily `maintenance` / `retention.purge` job (dry-run unless
    `RETENTION_MODE=enforce`).
-5. Drains registered worker queues (`deliverables`, `privacy`, `maintenance`).
+5. Drains registered worker queues (`deliverables`, `privacy`, `maintenance`, `product-images`).
 
 The `privacy` queue runs the delayed `account_deletion_execute` job. The sweep in step 3 exists
 because a lost job must not leave a subject's deletion request stranded after the grace period.
 The `maintenance` queue runs the retention pass; its per-table due/applied/skipped counts land in the
 job result.
+
+## Detached product images
+
+`DELETE` writes `product-images` / `delete-detached-image` in the same transaction
+as a private gallery detach. No worker runs on rollback. After commit, the
+request tries the exact pending job under `FOR UPDATE SKIP LOCKED`. The normal
+worker skips that row during the attempt. On interruption or failure the job
+remains pending, scheduled 60 seconds after enqueue with the normal three
+worker attempts. A delayed acknowledgement can mean the bytes are already gone.
+Deletion is idempotent. Both paths lock the gallery, check product/key ownership
+and bucket, and skip an exact key still in use. HTTP(S) references never enqueue.
+
+For `202 cleanup_pending`, **do not repeat DELETE**. Inspect the queue in
+`/admin/jobs`. Check storage configuration and permissions before retrying a
+failed task (`jobs:manage`). A malformed task, mismatched bucket or unowned
+key is terminal. Never repoint a task at a different bucket or normalize the
+saved object name. The admin queue lists status and fixed errors, not payloads.
 
 ## Handler registration
 
@@ -28,7 +45,7 @@ admin drain action) import for that side effect. Add a new queue by registering 
 
 A handler marks an error as non-retryable by throwing `TerminalJobError`
 (`src/modules/jobs/types.ts`) or any error carrying `terminal = true`. `failJob` then moves the job
-straight to `failed` with the message in `last_error` instead of scheduling another attempt. The
+straight to `failed` with a fixed safe description in `last_error` instead of scheduling another attempt. The
 `deliverables` handler uses this for the ISS-157 `skipped_budget` refusal, so a restricted
 generation is never retried into a spend it was denied.
 

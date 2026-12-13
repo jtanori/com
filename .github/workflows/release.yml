@@ -177,8 +177,8 @@ jobs:
             echo "Release candidate lacks ISS-269 exact-target verification; refusing before backup or migration." >&2
             exit 1
           fi
-          if ! grep -Fq 'GH_275_DEPLOYMENT_PROFILE_VERSION = 1' scripts/deploy/vercel.ts || \
-             ! grep -Fq 'GH_275_STOREFRONT_SMOKE_VERSION = 1' scripts/deploy/smoke.ts; then
+          if ! grep -Fq 'GH_275_DEPLOYMENT_PROFILE_VERSION = 2' scripts/deploy/vercel.ts || \
+             ! grep -Fq 'GH_275_STOREFRONT_SMOKE_VERSION = 2' scripts/deploy/smoke.ts; then
             echo "Release candidate predates deployment-bound storefront checks; refusing before backup or migration." >&2
             exit 1
           fi
@@ -419,7 +419,7 @@ jobs:
           npx tsx scripts/deploy/smoke.ts "${SMOKE_ARGS[@]}"
 
       - name: Fail closed on inconclusive target verification
-        if: steps.smoke.outputs.target_verification_failed == 'true'
+        if: steps.smoke.outcome == 'failure' && steps.smoke.outputs.target_verification_failed != 'false'
         run: |
           echo "Production target verification failed; reconcile the active Vercel target before any rollback." >&2
           exit 1
@@ -430,7 +430,7 @@ jobs:
 
       - name: Roll back schema-compatible release
         id: rollback
-        if: steps.smoke.outcome == 'failure' && steps.smoke.outputs.target_verification_failed != 'true'
+        if: steps.smoke.outcome == 'failure' && steps.smoke.outputs.target_verification_failed == 'false'
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
