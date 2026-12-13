@@ -15,6 +15,7 @@ import {
   type CreateProductInput,
   type UpdateProductInput,
 } from "../types";
+import { productGalleryLock } from "../gallery";
 import type { ImportIssue, ParsedCatalog, RawProduct, RawVariant } from "./types";
 import {
   hashPlan,
@@ -341,7 +342,7 @@ export async function classifyCatalog(
       .from(products)
       .where(inArray(products.slug, slugs));
     for (const { id } of ids.sort((left, right) => left.id.localeCompare(right.id))) {
-      await database.execute(sql`select pg_advisory_xact_lock(hashtextextended(${id}, 0))`);
+      await database.execute(productGalleryLock(id));
     }
   }
 

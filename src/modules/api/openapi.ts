@@ -39,12 +39,12 @@ const cartHeader = {
   schema: { type: "string", format: "uuid" },
 };
 
-const pathParam = (name: string, description: string): JsonObject => ({
+const pathParam = (name: string, description: string, format?: "uuid"): JsonObject => ({
   name,
   in: "path",
   required: true,
   description,
-  schema: { type: "string" },
+  schema: { type: "string", ...(format ? { format } : {}) },
 });
 
 const authResponses = errorResponses(
@@ -919,12 +919,15 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
           tags: ["Admin"],
           summary: "Update product fields/variants",
           security: bearerSecurity,
-          parameters: [pathParam("id", "Product id")],
+          parameters: [pathParam("id", "Product id", "uuid")],
           requestBody: { required: true, content: jsonSchema("UpdateProductRequest") },
           responses: {
             200: jsonResponse("ProductDetailEnvelope"),
             ...authResponses,
-            ...errorResponses(["404", "Product not found"]),
+            ...errorResponses(
+              ["400", "Invalid UUID or product input"],
+              ["404", "Product not found"],
+            ),
           },
         },
         delete: {
@@ -965,12 +968,12 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
         get: {
           tags: ["Admin"],
           summary: "List a product's gallery images",
-          security: bearerSecurity,
-          parameters: [pathParam("id", "Product id")],
+          security: cookieOrBearerSecurity,
+          parameters: [pathParam("id", "Product id", "uuid")],
           responses: {
             200: jsonResponse("ProductImageList"),
             ...authResponses,
-            ...errorResponses(["404", "Product not found"]),
+            ...errorResponses(["400", "Invalid product UUID"], ["404", "Product not found"]),
           },
         },
         post: {
@@ -979,9 +982,10 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
           description:
             "Accepts multipart/form-data (`file`, optional `altText`) or a raw image body with a `Content-Type` header. " +
             "The server re-validates the declared type against the file's magic number, enforces the size and per-product " +
-            "count limits, and returns `503 storage_not_configured` when object storage is unavailable rather than a generic 500.",
-          security: bearerSecurity,
-          parameters: [pathParam("id", "Product id")],
+            "count limits, and returns `503 storage_not_configured` when object storage is unavailable. " +
+            "UUID casing does not change the gallery, its ten-image limit or the returned public path.",
+          security: cookieOrBearerSecurity,
+          parameters: [pathParam("id", "Product id", "uuid")],
           requestBody: {
             required: true,
             content: {
@@ -1005,6 +1009,7 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             201: jsonResponse("ProductImageEnvelope", "Created"),
             ...authResponses,
             ...errorResponses(
+              ["400", "Invalid product UUID, file or request body"],
               ["404", "Product not found"],
               ["413", "Image exceeds the 5 MB limit"],
               ["422", "Unsupported media type, content-type mismatch, or image limit reached"],
@@ -1018,13 +1023,22 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
           tags: ["Admin"],
           summary: "Detach a product image",
           description:
-            "Requires `catalog:manage`. Deletes the stored object, removes the row, and compacts the remaining sort order under the same per-product lock as upload.",
-          security: bearerSecurity,
-          parameters: [pathParam("id", "Product id"), pathParam("imageId", "Image id")],
+            "Requires `catalog:manage`. Verifies the product/image pair and private object ownership " +
+            "before deleting the exact stored object. Detaches legacy HTTP(S) references without accessing storage. " +
+            "Compacts positions under the same per-product lock as upload, replacement and import.",
+          security: cookieOrBearerSecurity,
+          parameters: [
+            pathParam("id", "Product id", "uuid"),
+            pathParam("imageId", "Image id", "uuid"),
+          ],
           responses: {
             204: { description: "Image detached" },
             ...authResponses,
-            ...errorResponses(["404", "Image not found"], ["503", "Object storage unavailable"]),
+            ...errorResponses(
+              ["400", "Invalid product or image UUID"],
+              ["404", "Image not found or not owned by this product"],
+              ["503", "Object storage unavailable"],
+            ),
           },
         },
       },
@@ -1033,14 +1047,23 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
           tags: ["Storefront"],
           summary: "Read a product image",
           description:
-            "Stable public image path. Streams the private storage object; the bucket key is never exposed.",
-          parameters: [pathParam("id", "Product id"), pathParam("imageId", "Image id")],
+            "Reads a non-archived product's image after verifying row and private object ownership. " +
+            "The public path contains lowercase UUIDs, never a bucket key. Legacy HTTP(S) references redirect.",
+          parameters: [
+            pathParam("id", "Product id", "uuid"),
+            pathParam("imageId", "Image id", "uuid"),
+          ],
           responses: {
             200: {
               description: "Image bytes",
               content: { "image/*": { schema: { type: "string", format: "binary" } } },
             },
-            ...errorResponses(["404", "Image not found"], ["503", "Object storage unavailable"]),
+            302: { description: "Legacy external image" },
+            ...errorResponses(
+              ["400", "Invalid product or image UUID"],
+              ["404", "Image not found or not owned by this product"],
+              ["503", "Object storage unavailable"],
+            ),
           },
         },
       },
@@ -1269,7 +1292,7 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             productType: { type: "string" },
             attributes: { type: "object", additionalProperties: { type: "string" } },
             category: { type: ["object", "null"] },
-            images: { type: "array", items: { type: "object" } },
+            images: { type: "array", items: { $ref: "#/components/schemas/ProductImage" } },
             variants: { type: "array", items: { $ref: "#/components/schemas/ProductVariant" } },
           },
         },
@@ -1700,6 +1723,21 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             },
           },
         },
+        ProductImageInputs: {
+          type: "array",
+          maxItems: 10,
+          description:
+            "HTTP(S) URLs only. On update, omit to preserve; supply an array to replace, including [] to clear. Private keys are not accepted.",
+          items: {
+            type: "object",
+            required: ["url"],
+            properties: {
+              url: { type: "string", format: "uri" },
+              altText: { type: "string", maxLength: 255 },
+              sortOrder: { type: "integer" },
+            },
+          },
+        },
         CreateProductRequest: {
           type: "object",
           required: ["title", "slug", "variants"],
@@ -1711,7 +1749,7 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             productType: { type: "string", enum: ["physical", "digital", "booking"] },
             attributes: { type: "object", additionalProperties: { type: "string" } },
             variants: { type: "array", items: { type: "object" } },
-            images: { type: "array", items: { type: "object" } },
+            images: { $ref: "#/components/schemas/ProductImageInputs" },
             options: { type: "array", items: { type: "object" } },
             metadata: { type: "object" },
           },
@@ -1726,6 +1764,7 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             productType: { type: "string", enum: ["physical", "digital", "booking"] },
             attributes: { type: "object", additionalProperties: { type: "string" } },
             isArchived: { type: "boolean" },
+            images: { $ref: "#/components/schemas/ProductImageInputs" },
             variants: { type: "array", items: { type: "object" } },
           },
         },
@@ -1766,7 +1805,8 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             id: { type: "string", format: "uuid" },
             url: {
               type: "string",
-              description: "Stable public image path; the storage key is private",
+              description:
+                "Stable public image path or legacy HTTP(S) URL; the storage key is private",
             },
             name: { type: "string", description: "Display filename derived from the storage key" },
             altText: { type: ["string", "null"] },

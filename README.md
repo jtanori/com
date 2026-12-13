@@ -129,6 +129,7 @@ curl -s http://localhost:3000/spec/agent | head -n 20     # agent builder pack
 
 - Auth: `Authorization: Bearer <sessionToken>` from `/api/v1/auth/login` (cookie optional).
 - Carts: `X-Cart-Id` header; no third-party cookies required.
+- [Product images](docs/guides/HEADLESS-API.md#product-images): use the returned public URL, not a bucket key. UUID casing does not change the gallery or its ten-image limit.
 - CORS: set `CORS_ALLOWED_ORIGINS` to a comma-separated allowlist.
 - API-only deployment: `HEADLESS_STOREFRONT_ONLY=true` (admin/login/API/spec stay; storefront 404s).
 - Production: set `SPEC_PUBLIC_ENABLED=false` to require an admin token for `/spec*`.

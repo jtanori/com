@@ -61,6 +61,24 @@ describe("Unit: OpenAPI 3.1 contract coverage", () => {
     expect(document.components.securitySchemes.cookieAuth).toBeDefined();
   });
 
+  it("documents gallery UUIDs, ownership failures, the cap and legacy redirects", () => {
+    const admin = document.paths["/api/v1/admin/products/{id}/images"]!;
+    const remove = document.paths["/api/v1/admin/products/{id}/images/{imageId}"]!.delete;
+    const read = document.paths["/api/v1/products/{id}/images/{imageId}"]!.get;
+    const uuid = { schema: { format: "uuid" } };
+    for (const operation of [admin.get, admin.post, read, remove]) {
+      expect(operation).toMatchObject({
+        parameters: [read, remove].includes(operation) ? [uuid, uuid] : [uuid],
+        responses: { 400: expect.anything(), 404: expect.anything() },
+      });
+    }
+    expect(read).toMatchObject({ responses: { 200: expect.anything(), 302: expect.anything() } });
+    expect(admin.post).toMatchObject({
+      responses: { 201: expect.anything(), 422: expect.anything() },
+    });
+    expect(document.components.schemas.ProductImageInputs).toMatchObject({ maxItems: 10 });
+  });
+
   it("models the ISS-115 customization contracts", () => {
     const serialized = JSON.stringify(document);
     expect(serialized).toContain("selectedOptions");

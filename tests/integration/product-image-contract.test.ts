@@ -1,150 +1,452 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { eq } from "drizzle-orm";
-import { db } from "@/infrastructure/db/client";
-import { productImages, products, users } from "@/infrastructure/db/schema";
+import { eq, inArray } from "drizzle-orm";
+import { db, sql } from "@/infrastructure/db/client";
+import { productImages, products, productVariants, users } from "@/infrastructure/db/schema";
 import { createSessionToken } from "@/modules/identity/service";
 import { storageService } from "@/modules/storage/service";
-import { POST as uploadPOST } from "@/app/api/v1/admin/products/[id]/images/route";
+import { commitCatalogImport, previewCatalogImport } from "@/modules/catalog/import/service";
+import {
+  GET as galleryGET,
+  POST as uploadPOST,
+} from "@/app/api/v1/admin/products/[id]/images/route";
 import { DELETE as detachDELETE } from "@/app/api/v1/admin/products/[id]/images/[imageId]/route";
 import { GET as publicImageGET } from "@/app/api/v1/products/[id]/images/[imageId]/route";
+import { GET as productGET, PATCH } from "@/app/api/v1/admin/products/[id]/route";
+import { GET as catalogGET } from "@/app/api/v1/catalog/products/[slug]/route";
+import { generateMetadata } from "@/app/[locale]/products/[slug]/page";
+import { absoluteUrl } from "@/modules/seo/site-url";
 
 const BASE = "http://localhost:3000";
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
-const suffix = randomUUID().replaceAll("-", "");
+const suffix = randomUUID();
 let adminId: string;
 let adminToken: string;
+let customerId: string;
+let customerToken: string;
 let productId: string;
 let otherProductId: string;
+let variantId: string;
+let slug: string;
 
+// Spies observe the real MinIO adapter. Never stub successful object operations.
 const uploadSpy = vi.spyOn(storageService, "uploadFile");
 const deleteSpy = vi.spyOn(storageService, "deleteFile");
 const downloadSpy = vi.spyOn(storageService, "downloadFile");
 
-function request(path: string, init: { method: string; body?: BodyInit; token?: string }): NextRequest {
+const mixed = (id: string) => id.slice(0, 2).toUpperCase() + id.slice(2);
+const gallery = (id: string) => `/api/v1/admin/products/${id}/images`;
+const publicPath = (id: string, imageId: string) => `/api/v1/products/${id}/images/${imageId}`;
+const params = <T extends Record<string, string>>(values: T) => ({
+  params: Promise.resolve(values),
+});
+const positions = (count: number) => Array.from({ length: count }, (_, i) => i);
+
+function request(
+  path: string,
+  token?: string,
+  init?: { method: string; body?: BodyInit; headers?: Record<string, string> },
+) {
   return new NextRequest(`${BASE}${path}`, {
-    method: init.method,
-    headers: {
-      ...(init.token ? { authorization: `Bearer ${init.token}` } : {}),
-      ...(init.body ? { "content-type": "image/png" } : {}),
-    },
-    ...(init.body ? { body: init.body } : {}),
+    ...init,
+    headers: { ...(token && { authorization: `Bearer ${token}` }), ...init?.headers },
   });
 }
 
-function params(id: string): { params: Promise<{ id: string }> } {
-  return { params: Promise.resolve({ id }) };
+function upload(id: string, token = adminToken) {
+  return uploadPOST(
+    request(gallery(id), token, {
+      method: "POST",
+      headers: { "content-type": "image/png" },
+      body: PNG,
+    }),
+    params({ id }),
+  );
+}
+
+function read(id: string, imageId: string) {
+  return publicImageGET(request(publicPath(id, imageId)), params({ id, imageId }));
+}
+
+function detach(id: string, imageId: string, token = adminToken) {
+  return detachDELETE(
+    request(`${gallery(id)}/${imageId}`, token, { method: "DELETE" }),
+    params({ id, imageId }),
+  );
+}
+
+function rows(id = productId) {
+  return db
+    .select()
+    .from(productImages)
+    .where(eq(productImages.productId, id))
+    .orderBy(productImages.sortOrder, productImages.id);
+}
+
+function externalImages(count: number) {
+  return positions(count).map((sortOrder) => ({
+    url: `https://example.test/legacy/${sortOrder}.png`,
+    sortOrder,
+  }));
+}
+
+async function seedGallery(count: number) {
+  await db
+    .insert(productImages)
+    .values(externalImages(count).map((image) => ({ productId, ...image })));
+}
+
+function replacement(count: number) {
+  return {
+    title: "Replacement",
+    slug,
+    variants: [{ id: variantId, name: "One", sku: slug, priceInCents: 200 }],
+    images: externalImages(count),
+  };
+}
+
+function replace(id: string, input: ReturnType<typeof replacement>) {
+  return PATCH(
+    request(`/api/v1/admin/products/${id}`, adminToken, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    }),
+    params({ id }),
+  );
 }
 
 beforeAll(async () => {
-  const [admin] = await db
+  const [admin, customer] = await db
     .insert(users)
-    .values({ email: `image-contract-${suffix}@example.test`, role: "admin" })
+    .values([
+      { email: `image-admin-${suffix}@example.test`, role: "admin" },
+      { email: `image-customer-${suffix}@example.test`, role: "customer" },
+    ])
     .returning({ id: users.id });
   adminId = admin!.id;
+  customerId = customer!.id;
   adminToken = await createSessionToken(adminId);
+  customerToken = await createSessionToken(customerId);
+});
 
-  const [product, other] = await db
-    .insert(products)
-    .values([
-      { title: "Image contract", slug: `image-contract-${suffix}`, productType: "physical" },
-      { title: "Image detach", slug: `image-detach-${suffix}`, productType: "physical" },
-    ])
-    .returning({ id: products.id });
-  productId = product!.id;
-  otherProductId = other!.id;
+beforeEach(async () => {
+  // Ensure the three spellings differ even if the random UUID starts with digits.
+  productId = `abc${randomUUID().slice(3)}`;
+  otherProductId = randomUUID();
+  slug = `image-contract-${productId}`;
+  variantId = randomUUID();
+  await db.insert(products).values([
+    { id: productId, title: "Image contract", slug },
+    { id: otherProductId, title: "Other", slug: `other-${slug}` },
+  ]);
+  await db
+    .insert(productVariants)
+    .values({ id: variantId, productId, name: "One", sku: slug, priceInCents: 200 });
+});
 
-  await db.insert(productImages).values(
-    Array.from({ length: 9 }, (_, index) => ({
-      productId,
-      url: `products/${productId}/${index}.png`,
-      altText: null,
-      sortOrder: index,
-    })),
-  );
+afterEach(async () => {
+  // Also clean up objects left by a failed assertion or a rolled-back upload.
+  for (const [{ key }] of uploadSpy.mock.calls) {
+    if (
+      [productId, otherProductId, productId.replaceAll("-", "")].some((id) =>
+        key.toLowerCase().startsWith(`products/${id}/`),
+      )
+    ) {
+      await storageService.deleteFile(key);
+    }
+  }
+  uploadSpy.mockClear();
+  downloadSpy.mockClear();
+  deleteSpy.mockClear();
+  await db.delete(products).where(inArray(products.id, [productId, otherProductId]));
 });
 
 afterAll(async () => {
   uploadSpy.mockRestore();
   deleteSpy.mockRestore();
   downloadSpy.mockRestore();
-  await db.delete(products).where(eq(products.id, productId));
-  await db.delete(products).where(eq(products.id, otherProductId));
-  await db.delete(users).where(eq(users.id, adminId));
+  await db.delete(users).where(inArray(users.id, [adminId, customerId]));
 });
 
-describe("ISS-218 product image contract", () => {
-  it("serializes two uploads at the cap so exactly ten rows and unique sort orders remain", async () => {
-    uploadSpy.mockResolvedValue({ key: "mock", bucket: "mock" });
+describe("ISS-218 product image contract / #275 HIGH-07", () => {
+  it.each(["lower", "upper", "mixed"])(
+    "%s UUIDs: upload, gallery, API, PDP metadata and private bytes agree",
+    async (spelling) => {
+      const id =
+        spelling === "upper"
+          ? productId.toUpperCase()
+          : spelling === "mixed"
+            ? mixed(productId)
+            : productId;
+      const uploaded = await upload(id);
+      expect(uploaded.status).toBe(201);
+      const [image] = await rows();
+      const key = image!.url;
+      const path = publicPath(productId, image!.id);
+      expect(key.startsWith(`products/${productId}/`)).toBe(true);
+      expect(uploadSpy).toHaveBeenCalledTimes(1);
+      expect((await uploaded.json()).data).toMatchObject({
+        id: image!.id,
+        url: path,
+        sortOrder: 0,
+      });
+      const list = await galleryGET(request(gallery(id), adminToken), params({ id }));
+      expect((await list.json()).data).toMatchObject([{ id: image!.id, url: path }]);
+      for (const response of [
+        await productGET(request(`/api/v1/admin/products/${id}`, adminToken), params({ id })),
+        await catalogGET(request(`/api/v1/catalog/products/${slug}`), params({ slug })),
+      ]) {
+        const { data } = await response.json();
+        expect(data.images).toMatchObject([{ id: image!.id, url: path }]);
+        expect(JSON.stringify(data)).not.toContain(key);
+      }
+      const meta = await generateMetadata(params({ locale: "en", slug }));
+      expect(meta.openGraph?.images).toMatchObject([{ url: absoluteUrl(path) }]);
+      expect(meta.twitter?.images).toEqual([absoluteUrl(path)]);
+      expect(JSON.stringify(meta)).not.toContain(key);
 
-    const responses = await Promise.all([
-      uploadPOST(request(`/api/v1/admin/products/${productId}/images`, {
-        method: "POST",
-        token: adminToken,
-        body: PNG.buffer.slice(0) as ArrayBuffer,
-      }), params(productId)),
-      uploadPOST(request(`/api/v1/admin/products/${productId}/images`, {
-        method: "POST",
-        token: adminToken,
-        body: PNG.buffer.slice(0) as ArrayBuffer,
-      }), params(productId)),
-    ]);
+      const response = await read(id, image!.id.toUpperCase());
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toBe("image/png");
+      expect(response.headers.get("cache-control")).toContain("public");
+      expect(new Uint8Array(await response.arrayBuffer())).toEqual(PNG);
+      expect(downloadSpy).toHaveBeenCalledWith(key);
+      expect((await detach(id, image!.id.toUpperCase())).status).toBe(204);
+      expect(deleteSpy).toHaveBeenCalledWith(key);
+      expect(await rows()).toEqual([]);
+      expect(await storageService.getObjectInfo(key)).toBeNull();
+      expect((await read(id, image!.id)).status).toBe(404);
+      expect(downloadSpy).toHaveBeenCalledTimes(1);
+    },
+  );
 
-    expect(responses.map((response) => response.status).sort()).toEqual([201, 422]);
-    const rows = await db
-      .select({ sortOrder: productImages.sortOrder })
-      .from(productImages)
-      .where(eq(productImages.productId, productId));
-    expect(rows).toHaveLength(10);
-    expect(new Set(rows.map((row) => row.sortOrder)).size).toBe(10);
-  });
-
-  it("persists detach and compacts the remaining sort order", async () => {
-    await db.insert(productImages).values([
-      { productId: otherProductId, url: `products/${otherProductId}/a.png`, sortOrder: 0 },
-      { productId: otherProductId, url: `products/${otherProductId}/b.png`, sortOrder: 1 },
-    ]);
+  it("compares UUIDs, not object keys: reads and detaches the exact legacy object and compacts", async () => {
+    const key = `products/${mixed(productId)}/CoverPhoto.PNG`;
+    const different = key.toLowerCase();
+    await storageService.uploadFile({ key, buffer: Buffer.from(PNG), contentType: "image/png" });
+    await storageService.uploadFile({ key: different, buffer: Buffer.from("different") });
     const [removed, remaining] = await db
-      .select({ id: productImages.id, key: productImages.url })
-      .from(productImages)
-      .where(eq(productImages.productId, otherProductId))
-      .orderBy(productImages.sortOrder);
-    deleteSpy.mockResolvedValue(undefined);
-
-    const response = await detachDELETE(
-      request(`/api/v1/admin/products/${otherProductId}/images/${removed!.id}`, {
-        method: "DELETE",
-        token: adminToken,
-      }),
-      { params: Promise.resolve({ id: otherProductId, imageId: removed!.id }) },
-    );
-
-    expect(response.status).toBe(204);
-    expect(deleteSpy).toHaveBeenCalledWith(removed!.key);
-    const rows = await db
-      .select({ id: productImages.id, key: productImages.url, sortOrder: productImages.sortOrder })
-      .from(productImages)
-      .where(eq(productImages.productId, otherProductId));
-    expect(rows).toEqual([{ id: remaining!.id, key: remaining!.key, sortOrder: 0 }]);
+      .insert(productImages)
+      .values([
+        { productId, url: key, sortOrder: 0 },
+        { productId, url: different, sortOrder: 1 },
+      ])
+      .returning();
+    const response = await read(productId.toUpperCase(), removed!.id);
+    expect(response.headers.get("content-type")).toBe("image/png");
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(PNG);
+    expect(downloadSpy).toHaveBeenCalledWith(key);
+    expect((await detach(productId, removed!.id)).status).toBe(204);
+    expect(deleteSpy).toHaveBeenCalledWith(key);
+    expect(await rows()).toEqual([{ ...remaining, sortOrder: 0 }]);
+    expect(await storageService.getObjectInfo(key)).toBeNull();
+    expect((await storageService.downloadFile(different)).toString()).toBe("different");
   });
 
-  it("serves the stable public path with a private-key lookup", async () => {
-    const [image] = await db
-      .select({ id: productImages.id, key: productImages.url })
-      .from(productImages)
-      .where(eq(productImages.productId, otherProductId))
-      .limit(1);
-    downloadSpy.mockResolvedValue(Buffer.from(PNG));
-
-    const response = await publicImageGET(
-      request(`/api/v1/products/${otherProductId}/images/${image!.id}`, { method: "GET" }),
-      { params: Promise.resolve({ id: otherProductId, imageId: image!.id }) },
+  it("rejects a wrong pair and a matching row with another product's key without object access or writes", async () => {
+    const key = `products/${otherProductId}/CoverPhoto.PNG`;
+    await storageService.uploadFile({ key, buffer: Buffer.from(PNG), contentType: "image/png" });
+    const [foreign, mismatched] = await db
+      .insert(productImages)
+      .values([
+        { productId: otherProductId, url: key },
+        { productId, url: key },
+      ])
+      .returning();
+    const before = await db.query.products.findFirst({ where: eq(products.id, productId) });
+    for (const image of [foreign!, mismatched!]) {
+      const get = await read(productId.toUpperCase(), image.id);
+      const remove = await detach(mixed(productId), image.id);
+      expect.soft([get.status, remove.status]).toEqual([404, 404]);
+    }
+    expect.soft(downloadSpy).not.toHaveBeenCalled();
+    expect.soft(deleteSpy).not.toHaveBeenCalled();
+    expect.soft(await rows()).toEqual([mismatched]);
+    expect(await rows(otherProductId)).toEqual([foreign]);
+    expect(await db.query.products.findFirst({ where: eq(products.id, productId) })).toEqual(
+      before,
     );
+    expect(await storageService.getObjectInfo(key)).not.toBeNull();
+  });
 
-    expect(response.status).toBe(200);
-    expect(response.headers.get("content-type")).toBe("image/png");
-    expect(response.headers.get("cache-control")).toContain("public");
-    expect(downloadSpy).toHaveBeenCalledWith(image!.key);
+  it("a private object is not read for an archived product, but an admin can still detach it", async () => {
+    expect((await upload(productId)).status).toBe(201);
+    const [image] = await rows();
+    await db.update(products).set({ isArchived: true }).where(eq(products.id, productId));
+    expect((await read(productId, image!.id)).status).toBe(404);
+    expect(downloadSpy).not.toHaveBeenCalled();
+    expect((await detach(mixed(productId), image!.id)).status).toBe(204);
+    expect(await storageService.getObjectInfo(image!.url)).toBeNull();
+  });
+
+  it("preserves external redirects and detach, while denying archived public reads", async () => {
+    await seedGallery(1);
+    const [image] = await rows();
+    const redirect = await read(mixed(productId), image!.id);
+    expect(redirect.status).toBe(302);
+    expect(redirect.headers.get("location")).toBe(image!.url);
+    await db.update(products).set({ isArchived: true }).where(eq(products.id, productId));
+    expect((await read(productId, image!.id)).status).toBe(404);
+    expect(await generateMetadata(params({ locale: "en", slug }))).toEqual({});
+    expect((await detach(productId, image!.id)).status).toBe(204);
+    expect(await rows()).toEqual([]);
+    expect(downloadSpy).not.toHaveBeenCalled();
+    expect(deleteSpy).not.toHaveBeenCalled();
+  });
+
+  it("checks authorization before validating UUIDs; malformed paths never reach storage", async () => {
+    await seedGallery(1);
+    const before = await rows();
+    const imageId = before[0]!.id;
+    for (const [token, status] of [
+      ["", 401],
+      [customerToken, 403],
+    ] as const) {
+      expect((await upload(productId, token)).status).toBe(status);
+      expect((await detach(productId, imageId, token)).status).toBe(status);
+      expect((await galleryGET(request(gallery("bad"), token), params({ id: "bad" }))).status).toBe(
+        status,
+      );
+    }
+    const bad = productId.replaceAll("-", ""); // PostgreSQL also accepts this non-API spelling.
+    for (const response of [
+      await upload(bad),
+      await replace(bad, replacement(2)),
+      await galleryGET(request(gallery(bad), adminToken), params({ id: bad })),
+      await read(bad, imageId),
+      await detach(productId, "not-an-id"),
+      await read(productId, "not-an-id"),
+    ]) {
+      expect(response.status).toBe(400);
+      expect((await response.json()).error.code).toBe("validation_error");
+    }
+    expect(uploadSpy).not.toHaveBeenCalled();
+    expect(downloadSpy).not.toHaveBeenCalled();
+    expect(deleteSpy).not.toHaveBeenCalled();
+    expect(await rows()).toEqual(before);
+  });
+});
+
+// Hold only this fixture's product row. The first writer will block on the FK
+// or product update *after* obtaining the gallery lock. Require another backend
+// to queue behind it, not just two resolved promises from one pool connection.
+async function race<A, B>(first: () => Promise<A>, second: () => Promise<B>) {
+  let a!: Promise<A>;
+  let b!: Promise<B>;
+  let advisoryWaiters = 0;
+  try {
+    await sql.begin(async (tx) => {
+      const [barrier] =
+        await tx`select pg_backend_pid() as pid from products where id = ${productId} for update`;
+      async function waitForWriters(count: number) {
+        await expect
+          .poll(
+            async () => {
+              const waiting = await sql`
+            with blocked as (
+              select pid, wait_event, pg_blocking_pids(pid) as blockers
+              from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'
+            )
+            select pid, wait_event from blocked w where ${barrier!.pid} = any(w.blockers)
+              or exists (select 1 from blocked parent where parent.pid = any(w.blockers)
+                         and ${barrier!.pid} = any(parent.blockers))`;
+              advisoryWaiters = waiting.filter((row) => row.wait_event === "advisory").length;
+              return waiting.length;
+            },
+            { timeout: 5000 },
+          )
+          .toBe(count);
+      }
+      a = first();
+      await waitForWriters(1);
+      b = second();
+      await waitForWriters(2);
+    });
+  } finally {
+    await Promise.allSettled([a, b]);
+  }
+  expect.soft(advisoryWaiters).toBe(1);
+  return [await a, await b] as const;
+}
+
+describe("#275 HIGH-07 independent gallery writers", () => {
+  it.each(["same", "mixed"])(
+    "serializes %s-case uploads at nine: one 201, one 422, positions 0–9",
+    async (spelling) => {
+      await seedGallery(9);
+      const responses = await race(
+        () => upload(productId),
+        () => upload(spelling === "same" ? productId : productId.toUpperCase()),
+      );
+      expect.soft(responses.map((r) => r.status).sort()).toEqual([201, 422]);
+      expect.soft((await rows()).map((r) => r.sortOrder)).toEqual(positions(10));
+      expect(uploadSpy).toHaveBeenCalledTimes(1);
+      expect((await responses[1].json()).error.code).toBe("image_limit_reached");
+    },
+  );
+
+  it("serializes mixed-case removal then append, with no gap or duplicate", async () => {
+    await seedGallery(9);
+    const [removed] = await rows();
+    const [remove, add] = await race(
+      () => detach(mixed(productId), removed!.id),
+      () => upload(productId.toUpperCase()),
+    );
+    expect([remove.status, add.status]).toEqual([204, 201]);
+    const saved = await rows();
+    expect(saved.some((r) => r.id === removed!.id)).toBe(false);
+    expect(saved.map((r) => r.sortOrder)).toEqual(positions(9));
+    expect(saved.at(-1)!.id).toBe((await add.json()).data.id);
+  });
+
+  it("an append following replacement compacts legacy tied and sparse positions", async () => {
+    const id = mixed(productId);
+    const input = replacement(9);
+    input.images.forEach((image, index) => {
+      image.sortOrder = index < 3 ? 0 : index + 1;
+    });
+    const [patch, add] = await race(
+      () => replace(id, input),
+      () => upload(productId),
+    );
+    expect([patch.status, add.status]).toEqual([200, 201]);
+    const saved = await rows();
+    expect(saved.map((r) => r.sortOrder)).toEqual(positions(10));
+    expect(saved[8]!.url).toBe(input.images[8]!.url);
+    expect(saved[9]!.id).toBe((await add.json()).data.id);
+  });
+
+  it("checks the cap after a mixed-case PATCH replaces the gallery", async () => {
+    await seedGallery(9);
+    const id = mixed(productId);
+    const [patch, add] = await race(
+      () => replace(id, replacement(10)),
+      () => upload(productId),
+    );
+    expect.soft([patch.status, add.status]).toEqual([200, 422]);
+    expect
+      .soft((await rows()).map(({ url, sortOrder }) => ({ url, sortOrder })))
+      .toEqual(externalImages(10));
+    expect(uploadSpy).not.toHaveBeenCalled();
+  });
+
+  it("an earlier mixed-case upload makes the import preview stale under the shared lock", async () => {
+    const file = { filename: "images.json", text: JSON.stringify([replacement(2)]) };
+    const preview = await previewCatalogImport(file);
+    expect(preview.ok).toBe(true);
+    const [add, commit] = await race(
+      () => upload(mixed(productId)),
+      () =>
+        commitCatalogImport({
+          ...file,
+          actorId: adminId,
+          expectedPlanHash: preview.planHash,
+          previewId: randomUUID(),
+        }),
+    );
+    expect(add.status).toBe(201);
+    expect(commit).toMatchObject({ ok: false, issues: [{ code: "preview_stale" }] });
+    expect(await rows()).toMatchObject([{ id: (await add.json()).data.id, sortOrder: 0 }]);
   });
 });

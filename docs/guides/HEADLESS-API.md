@@ -132,6 +132,24 @@ Collaborators receive assigned orders only with **no monetary fields**. Product,
 reassignment endpoints require admin capabilities and return `403` otherwise. Account resources
 verify ownership and return `404` for non-owned identifiers.
 
+## Product images
+
+Use `images[].url` from the product response as returned. New uploads use a stable path
+`/api/v1/products/{id}/images/{imageId}`. Resolve it against the API origin. The IDs are
+hyphenated UUIDs; any letter case addresses the same row, but the returned path is lowercase.
+Legacy absolute HTTP(S) URLs pass through; requesting their public path gives a 302 redirect.
+Do not construct bucket keys or use the image path to infer storage topology.
+
+- With `catalog:manage`, `GET /api/v1/admin/products/{id}/images` lists the gallery. `POST` to
+  the same path with a raw PNG, JPEG, WebP or AVIF, or multipart `file` and optional `altText`.
+  The file limit is 5 MiB. At ten images another upload returns `422 image_limit_reached`.
+- `DELETE /api/v1/admin/products/{id}/images/{imageId}` detaches an image and compacts the gallery.
+  Product `PATCH` and import preserve images when omitted. Supplying an array of HTTP(S) image
+  records replaces rows, not objects; `[]` clears all rows. Do not resubmit private upload paths.
+- Malformed gallery UUIDs return `400 validation_error`. Public reads and admin detach return
+  `404 image_not_found` for mismatched pairs or private keys outside the product's scope. Archived
+  products are not publicly readable. A storage operation failure returns `503 storage_not_configured`.
+
 ## Newsletter and contact
 
 ```bash

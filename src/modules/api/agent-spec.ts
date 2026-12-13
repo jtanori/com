@@ -78,6 +78,19 @@ curl -s ${baseUrl}/api/v1/cart \\
 - \`DELETE /api/v1/cart\` with \`{ itemId }\` removes a line; \`{ clear: true }\` empties the cart.
 - Prices are always server-authoritative; client input never carries labels or deltas.
 
+## Product images
+
+Use the returned image \`url\` as-is: a stable public path or an existing HTTP(S)
+URL, not a private object key. The public image route accepts UUIDs in either
+case. A malformed UUID returns 400; an archived product, mismatched image or
+unowned object returns 404. Legacy external images redirect (302).
+
+With \`catalog:manage\`, upload to \`POST /api/v1/admin/products/{id}/images\`
+(multipart \`file\` and optional \`altText\` or raw bytes; 5 MiB, 10 per product).
+Use the returned image UUID to DELETE the image under that same gallery. On
+product PATCH, omitting \`images\` preserves the gallery; supplying external URLs
+replaces the rows. Do not send an upload's public path back as a replacement URL.
+
 ## Newsletter
 
 \`\`\`bash

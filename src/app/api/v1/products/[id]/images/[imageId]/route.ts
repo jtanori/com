@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { db } from "@/infrastructure/db/client";
 import { productImages, products } from "@/infrastructure/db/schema";
+import { GalleryImageParams, isProductImageReference } from "@/modules/catalog/gallery";
 import { storageService } from "@/modules/storage/service";
 import { isExternalImageUrl, productImageMimeFromKey } from "@/modules/catalog/image-upload";
 import { ApiError, handleApi } from "@/app/api/v1/_lib/http";
@@ -15,7 +16,7 @@ import { ApiError, handleApi } from "@/app/api/v1/_lib/http";
  * leaking expiring presigned URLs.
  */
 export const GET = handleApi<{ id: string; imageId: string }>(async (_request, context) => {
-  const { id: productId, imageId } = await context.params;
+  const { id: productId, imageId } = GalleryImageParams.parse(await context.params);
 
   const [image] = await db
     .select({ key: productImages.url })
@@ -30,7 +31,7 @@ export const GET = handleApi<{ id: string; imageId: string }>(async (_request, c
     )
     .limit(1);
 
-  if (!image) {
+  if (!image || !isProductImageReference(productId, image.key)) {
     throw new ApiError(404, "image_not_found", "No image with that id for this product");
   }
 

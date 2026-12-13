@@ -89,6 +89,12 @@ Evidence lives in the referenced modules and their tests; this document records 
 
 ## Storage
 
+- Product images use a public route, not a presigned download. A fresh public read requires a
+  non-archived product. Reads and `catalog:manage` detach operations check both the product/image
+  pair and the private key's product scope before object access. UUIDs compare case-insensitively;
+  storage reads and deletes use the exact key. See the
+  [image contract](../domains/catalog-inventory.md#product-image-storage-contract-iss-218).
+
 - Presigned download URLs (default 1h TTL) via `@aws-sdk/s3-request-presigner`; the storage client never
   exposes credentials to the browser. Local MinIO credentials are development-only.
 - Deliverable server-action and account-API signing use the same order-bound authorization check.

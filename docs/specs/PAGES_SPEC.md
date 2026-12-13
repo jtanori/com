@@ -507,8 +507,9 @@ the payout integration lands; the detail page says so.
 List: search, productType/archive filters, stock badges highlighted at or below
 `storeConfig.inventory.lowStockThreshold`. Edit: tab container with
 _Details_ (scalars, attributes, variants, customization options — nested rows
-serialized as JSON hidden fields consumed by `updateProductAction`) and
-_Prompts_ (§7.3). Variants are reconciled, never deleted; omitted variants are
+serialized as JSON hidden fields consumed by `updateProductAction`), _Images_
+(the [product gallery](../guides/HEADLESS-API.md#product-images), limited to ten images
+per product regardless of UUID casing) and _Prompts_ (§7.3). Variants are reconciled, never deleted; omitted variants are
 deactivated.
 
 ### 7.3 Prompts tab (`ISS-116`)

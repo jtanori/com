@@ -57,6 +57,23 @@ not be silently absorbed by later work.
   same-key writer reported `unavailable`, and a disjoint edit failed too.
   Existing row: both conflicting writes succeeded; disjoint writes passed.
 
+## #275 image identity baseline (2026-12-13 UTC)
+
+- On `3024c20` plus the initial expanded regression file, `npx vitest run tests/integration/product-image-contract.test.ts --reporter verbose`
+  exited 1 (8 failed / 4 passed). The tests used real PostgreSQL 16.16 and local MinIO,
+  not stubbed storage. A barrier on just the fixture product row exposed two waiting writer PIDs.
+  Same-case uploads at nine correctly returned 201/422. Different casing returned **201/201**,
+  with two object writes and positions `0,1,2,3,4,5,6,7,8,9,9`. Detach/append left a gap at 8;
+  a replacement with ten images plus an upload returned 200/201. Import did not wait on the same
+  advisory lock. A dashless product ID was accepted. A mismatched row pointing at a different
+  fixture product's real object returned **200/204** on GET/DELETE and removed the row and object.
+- `npx playwright test tests/e2e/product-image-identity.spec.ts --retries=0` against the prior
+  `25e0359` build exited 1: a multipart upload returned the request spelling instead of the
+  canonical public path. The fixture used a separate production app, database and object prefix.
+- After correcting only lock identity and ownership, `npx vitest run tests/integration/product-image-contract.test.ts -t 'following replacement'`
+  still failed (1 failed, 13 excluded, exit 1): a replacement with tied/gapped ranks followed by
+  append yielded `0,0,0,4,5,6,7,8,9,9`. This is why append also checks positions under the lock.
+
 ## ISS-190 current-branch baseline (`aed0b68`, 2026-12-09)
 
 - Active branch: `arena/aa07484b-com`, clean at issue start, based on

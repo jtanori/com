@@ -62,7 +62,11 @@ database. Regression guard: `tests/integration/admin-actions.test.ts`.
 - **Product edit** (`/admin/products/[id]/edit`): tab container —
   _Details_ edits scalars + attributes + variants + customization options
   (ISS-113/115 fields) and posts nested `variants`/`options`/`attributes` JSON to
-  `updateProductAction`; _Prompts_ (ISS-116) renders the 5 deterministic marketing
+  `updateProductAction`; _Images_ lists, uploads and detaches gallery images under
+  `catalog:manage`. Use the returned image UUID for removal; a mismatched product
+  or private key returns 404 and leaves the row in place. See the
+  [image contract](../domains/catalog-inventory.md#product-image-storage-contract-iss-218).
+  _Prompts_ (ISS-116) renders the 5 deterministic marketing
   drafts (`src/modules/catalog/marketing-prompts.ts`) with copy-to-clipboard and
   `.txt` download. No LLM or network calls; drafts are pure functions of product data.
   Variant reconciliation never deletes: omitted existing variants are deactivated

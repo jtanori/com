@@ -1,6 +1,12 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/infrastructure/db/client";
 import { productImages, products } from "@/infrastructure/db/schema";
+import {
+  compactProductGallery,
+  GalleryImageParams,
+  isProductImageReference,
+  productGalleryLock,
+} from "@/modules/catalog/gallery";
 import { storageService } from "@/modules/storage/service";
 import { ApiError, handleApi, noContent } from "@/app/api/v1/_lib/http";
 import { isExternalImageUrl } from "@/modules/catalog/image-upload";
@@ -19,18 +25,18 @@ export const DELETE = handleApi<{ id: string; imageId: string }>(async (request,
   const user = await requireApiUser(request);
   requireCapability(user, "catalog:manage");
 
-  const { id: productId, imageId } = await context.params;
+  const { id: productId, imageId } = GalleryImageParams.parse(await context.params);
 
   await db.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${productId}, 0))`);
+    await tx.execute(productGalleryLock(productId));
 
     const [image] = await tx
-      .select({ id: productImages.id, key: productImages.url, sortOrder: productImages.sortOrder })
+      .select({ id: productImages.id, key: productImages.url })
       .from(productImages)
       .where(and(eq(productImages.id, imageId), eq(productImages.productId, productId)))
       .limit(1);
 
-    if (!image) {
+    if (!image || !isProductImageReference(productId, image.key)) {
       throw new ApiError(404, "image_not_found", "No image with that id for this product");
     }
 
@@ -49,11 +55,7 @@ export const DELETE = handleApi<{ id: string; imageId: string }>(async (request,
     }
 
     await tx.delete(productImages).where(eq(productImages.id, image.id));
-    await tx.execute(
-      sql`update product_images
-          set sort_order = sort_order - 1
-          where product_id = ${productId} and sort_order > ${image.sortOrder}`,
-    );
+    await tx.execute(compactProductGallery(productId));
     await tx.update(products).set({ updatedAt: new Date() }).where(eq(products.id, productId));
   });
 

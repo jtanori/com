@@ -18,6 +18,7 @@ import {
   type OptionDefinition,
   type ProductOptionType,
 } from "./types";
+import { productGalleryLock } from "./gallery";
 
 type CatalogTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -80,7 +81,7 @@ export class CatalogService {
           with: { inventoryLevel: true },
         },
         images: {
-          orderBy: (img, { asc }) => [asc(img.sortOrder)],
+          orderBy: (img, { asc }) => [asc(img.sortOrder), asc(img.id)],
         },
       },
       limit: options?.limit ?? 50,
@@ -98,7 +99,7 @@ export class CatalogService {
           with: { inventoryLevel: true },
         },
         images: {
-          orderBy: (img, { asc }) => [asc(img.sortOrder)],
+          orderBy: (img, { asc }) => [asc(img.sortOrder), asc(img.id)],
         },
         options: {
           orderBy: (o, { asc }) => [asc(o.sortOrder)],
@@ -122,7 +123,7 @@ export class CatalogService {
         variants: {
           with: { inventoryLevel: true },
         },
-        images: true,
+        images: { orderBy: (img, { asc }) => [asc(img.sortOrder), asc(img.id)] },
         options: {
           orderBy: (o, { asc }) => [asc(o.sortOrder)],
           with: {
@@ -275,7 +276,7 @@ export class CatalogService {
     const execute = async (tx: CatalogTransaction) => {
       // Gallery upload/delete use the same per-product advisory lock. Take it
       // before the product row lock so all image writers share one lock order.
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${id}, 0))`);
+      await tx.execute(productGalleryLock(id));
 
       const [existing] = await tx
         .select()

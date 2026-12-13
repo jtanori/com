@@ -61,11 +61,23 @@ ISS-115 semantics (implemented):
 
 Uploads require `catalog:manage`, re-check the declared MIME against magic numbers, enforce the 5 MiB
 file limit and the 10-image per-product cap, and read the request body through a bounded stream before
-parsing multipart. The cap check and insert are serialized per product with a transaction-scoped
-advisory lock, and `sortOrder` is assigned inside that lock. `DELETE
-/api/v1/admin/products/{id}/images/{imageId}` deletes the object, removes the row, and compacts the
-remaining sort order; an external legacy URL is detached without an object-store call. See
-`docs/specs/ADMIN_SPEC.md`/OpenAPI for the admin surface.
+parsing multipart. The cap check and insert share a transaction-scoped advisory lock with detach,
+product replacement and import (`modules/catalog/gallery.ts`). The lock hashes the validated,
+lowercase product UUID, **before** product row locks. Import locks existing IDs in sorted order
+before reclassifying the preview. Creation gets a new database-generated UUID in its own transaction.
+
+New private keys and public paths use lowercase UUIDs. For a public read or an admin detach, the
+row must match both product and image IDs. For a private reference, the `products/` scope and UUID
+segment must also match and the remainder must be a single object name. A mismatch returns 404
+without touching the object or changing the row. **Never lowercase a persisted key**: a legacy
+mixed-case owner UUID and `CoverPhoto.PNG` must reach storage exactly as written. Archived products
+are not public. A legacy HTTP(S) row redirects on public read and detaches without any storage call.
+
+An append checks the cap before writing; if needed it compacts tied or gapped positions in
+`(sort_order, id)` order before assigning the new position. A successful admin detach removes the
+object for a private key, deletes the row and compacts remaining positions. These are origin
+semantics, not a guarantee that cached copies have been withdrawn. See the
+[headless guide](../guides/HEADLESS-API.md#product-images) and [admin spec](../specs/ADMIN_SPEC.md).
 
 ## Admin create form (ISS-170)
 
@@ -180,6 +192,11 @@ to avoid deadlocks, then moves `available_stock -> reserved_stock`. Commit reduc
 `pricing` pure helpers (`calculateOrderTotals`, `formatMoney`).
 
 ## Tests
+
+- `tests/integration/product-image-contract.test.ts`: authenticated route handlers, PostgreSQL
+  lock waits, real S3-compatible operations, legacy/mismatched keys and public metadata.
+- `tests/e2e/product-image-identity.spec.ts`: multipart upload, admin gallery, PDP metadata and
+  JSON-LD, public bytes and removal on an isolated production app.
 
 `tests/integration/catalog.test.ts` (6), `tests/integration/catalog-import.test.ts` (15),
 `tests/integration/inventory-stock-safety.test.ts` (1), `tests/integration/inventory.test.ts` (3),
