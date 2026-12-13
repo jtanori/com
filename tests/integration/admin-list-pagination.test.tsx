@@ -417,14 +417,18 @@ describe("AC-02 actual route pagination on PostgreSQL", () => {
 
   it("collaborator windows stay assigned-only and money-free", async () => {
     actor.current = { id: collaboratorId, role: "collaborator" };
-    const first = await collaboratorService.getAssignedOrdersForCollaborator(collaboratorId, {
-      limit: 26,
-      offset: 0,
-    });
-    const second = await collaboratorService.getAssignedOrdersForCollaborator(collaboratorId, {
-      limit: 26,
-      offset: 25,
-    });
+    const first = (
+      await collaboratorService.getAssignedOrdersForCollaborator(collaboratorId, {
+        limit: 26,
+        offset: 0,
+      })
+    ).orders;
+    const second = (
+      await collaboratorService.getAssignedOrdersForCollaborator(collaboratorId, {
+        limit: 26,
+        offset: 25,
+      })
+    ).orders;
     expect(first).toHaveLength(26);
     expect(second).toHaveLength(2);
     for (const row of [...first, ...second]) {

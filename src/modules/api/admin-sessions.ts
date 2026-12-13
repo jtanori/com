@@ -1,7 +1,8 @@
-import { and, desc, eq, gte, lte, type SQL } from "drizzle-orm";
+import { and, count, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/infrastructure/db/client";
 import { bookings, collaboratorProfiles, users } from "@/infrastructure/db/schema";
+import { sessionWindowConditions } from "@/modules/booking/session-query";
 import {
   validateBookingStatusTransition,
   type BookingStatus,
@@ -27,29 +28,31 @@ export const AdminSessionListQuerySchema = z.object({
 
 export type AdminSessionListQuery = z.infer<typeof AdminSessionListQuerySchema>;
 
-export function listSessionsForAdmin(options: AdminSessionListQuery) {
-  const conditions: SQL[] = [];
+/**
+ * Admin session list envelope. `total` counts every row matching the filters,
+ * matching the collaborator branch's `meta.count` (ISS-302).
+ */
+export async function listSessionsForAdmin(options: AdminSessionListQuery) {
+  const conditions = sessionWindowConditions({
+    collaboratorId: options.collaboratorId,
+    status: options.status,
+    from: options.from ? new Date(options.from) : undefined,
+    to: options.to ? new Date(options.to) : undefined,
+  });
+  const where = conditions.length > 0 ? and(...conditions) : undefined;
 
-  if (options.status) {
-    conditions.push(eq(bookings.status, options.status));
-  }
-  if (options.collaboratorId) {
-    conditions.push(eq(bookings.collaboratorId, options.collaboratorId));
-  }
-  if (options.from) {
-    conditions.push(gte(bookings.scheduledStartAt, new Date(options.from)));
-  }
-  if (options.to) {
-    conditions.push(lte(bookings.scheduledEndAt, new Date(options.to)));
-  }
+  const [rows, totals] = await Promise.all([
+    db
+      .select()
+      .from(bookings)
+      .where(where)
+      .orderBy(desc(bookings.scheduledStartAt))
+      .limit(Math.min(Math.max(options.limit ?? 50, 1), 200))
+      .offset(Math.max(options.offset ?? 0, 0)),
+    db.select({ value: count() }).from(bookings).where(where),
+  ]);
 
-  return db
-    .select()
-    .from(bookings)
-    .where(and(...conditions))
-    .orderBy(desc(bookings.scheduledStartAt))
-    .limit(Math.min(Math.max(options.limit ?? 50, 1), 200))
-    .offset(Math.max(options.offset ?? 0, 0));
+  return { rows, total: Number(totals[0]?.value ?? 0) };
 }
 
 export async function getSessionForAdmin(bookingNumber: string) {

@@ -1,6 +1,6 @@
-import { and, desc, eq, ilike, or, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, ilike, or, type SQL } from "drizzle-orm";
 import { db } from "@/infrastructure/db/client";
-import { orderAddresses, orders, payments } from "@/infrastructure/db/schema";
+import { orders, payments } from "@/infrastructure/db/schema";
 import { orderService } from "@/modules/orders/service";
 import { collaboratorService } from "@/modules/collaborators/service";
 
@@ -11,7 +11,12 @@ export interface AdminOrderListOptions {
   offset?: number;
 }
 
-export function listOrdersForAdmin(options: AdminOrderListOptions = {}) {
+/**
+ * Admin list envelope. `total` counts every row matching the filters, so the
+ * API's `meta.count` means the same thing on the admin and collaborator
+ * branches (ISS-302). Ordering adds the `id` tie-break the browse index uses.
+ */
+export async function listOrdersForAdmin(options: AdminOrderListOptions = {}) {
   const conditions: SQL[] = [];
 
   if (options.status) {
@@ -25,13 +30,19 @@ export function listOrdersForAdmin(options: AdminOrderListOptions = {}) {
     conditions.push(or(ilike(orders.orderNumber, term), ilike(orders.guestEmail, term))!);
   }
 
-  return db
-    .select()
-    .from(orders)
-    .where(and(...conditions))
-    .orderBy(desc(orders.createdAt))
-    .limit(Math.min(Math.max(options.limit ?? 50, 1), 200))
-    .offset(Math.max(options.offset ?? 0, 0));
+  const where = and(...conditions);
+  const [rows, totals] = await Promise.all([
+    db
+      .select()
+      .from(orders)
+      .where(where)
+      .orderBy(desc(orders.createdAt), desc(orders.id))
+      .limit(Math.min(Math.max(options.limit ?? 50, 1), 200))
+      .offset(Math.max(options.offset ?? 0, 0)),
+    db.select({ value: count() }).from(orders).where(where),
+  ]);
+
+  return { rows, total: Number(totals[0]?.value ?? 0) };
 }
 
 export function getOrderForAdmin(orderNumber: string) {
@@ -47,24 +58,23 @@ export async function getAssignedOrderDetailForCollaborator(
   collaboratorId: string,
   orderNumber: string,
 ) {
-  const summaries = await collaboratorService.getAssignedOrdersForCollaborator(collaboratorId);
-  const summary = summaries.find((order) => order.orderNumber === orderNumber);
-  if (!summary) return null;
+  const detail = await collaboratorService.getAssignedOrderForCollaborator(
+    collaboratorId,
+    orderNumber,
+  );
+  if (!detail) return null;
 
-  const [addresses, paymentRows] = await Promise.all([
-    db.select().from(orderAddresses).where(eq(orderAddresses.orderId, summary.id)),
-    db
-      .select({
-        provider: payments.provider,
-        status: payments.status,
-        currency: payments.currency,
-        createdAt: payments.createdAt,
-      })
-      .from(payments)
-      .where(eq(payments.orderId, summary.id)),
-  ]);
+  const paymentRows = await db
+    .select({
+      provider: payments.provider,
+      status: payments.status,
+      currency: payments.currency,
+      createdAt: payments.createdAt,
+    })
+    .from(payments)
+    .where(eq(payments.orderId, detail.summary.id));
 
-  return { summary, addresses, payments: paymentRows };
+  return { summary: detail.summary, addresses: detail.addresses, payments: paymentRows };
 }
 
 export async function updateAdminOrderStatus(

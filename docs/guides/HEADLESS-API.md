@@ -138,6 +138,12 @@ Collaborators receive assigned orders only with **no monetary fields**. Product,
 reassignment endpoints require admin capabilities and return `403` otherwise. Account resources
 verify ownership and return `404` for non-owned identifiers.
 
+`GET /api/v1/admin/orders` and `/api/v1/admin/sessions` accept `limit`/`offset`; sessions
+also accept `status`, `from`, and `to`. On both the admin and collaborator branches,
+`meta.count` is the total number of rows matching the filters, not the page length. The
+collaborator branch always scopes to the caller and ignores a `collaboratorId` query
+parameter.
+
 ## Newsletter and contact
 
 ```bash

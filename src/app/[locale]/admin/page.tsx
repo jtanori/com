@@ -40,9 +40,11 @@ async function DashboardContent({ params }: { params: Promise<{ locale: string }
   if (user.role === "collaborator") {
     const profile = await collaboratorService.ensureCollaboratorProfile(user.id);
     const bookingEnabled = await isBookingEnabledForUser(user.id);
-    const assignedOrders = await collaboratorService.getAssignedOrdersForCollaborator(user.id);
+    const assignedOrders = (
+      await collaboratorService.getAssignedOrdersForCollaborator(user.id)
+    ).orders;
     const mySessions = bookingEnabled
-      ? await collaboratorService.getCollaboratorSessions(user.id)
+      ? (await collaboratorService.getCollaboratorSessions(user.id)).sessions
       : [];
 
     return (

@@ -166,13 +166,13 @@ export const iss156QueryInventory = [
     file: "src/modules/api/admin-orders.ts",
     entrypoint: "listOrdersForAdmin",
     access: ["S"],
-    tables: ["orders"],
+    tables: ["orders", "orders"],
   },
   {
     file: "src/modules/api/admin-sessions.ts",
     entrypoint: "listSessionsForAdmin",
     access: ["S"],
-    tables: ["bookings"],
+    tables: ["bookings", "bookings"],
   },
   {
     file: "src/modules/api/admin-sessions.ts",
@@ -377,6 +377,12 @@ export const iss156QueryInventory = [
     file: "src/modules/collaborators/service.ts",
     entrypoint: "CollaboratorService.getAssignedOrdersForCollaborator",
     access: ["C"],
+    tables: ["orders", "orders", "order_items"],
+  },
+  {
+    file: "src/modules/collaborators/service.ts",
+    entrypoint: "CollaboratorService.getAssignedOrderForCollaborator",
+    access: ["C"],
     tables: ["orders", "order_items"],
   },
   {
@@ -395,7 +401,7 @@ export const iss156QueryInventory = [
     file: "src/modules/collaborators/service.ts",
     entrypoint: "CollaboratorService.getCollaboratorSessions",
     access: ["C"],
-    tables: ["bookings"],
+    tables: ["bookings", "bookings"],
   },
   {
     file: "src/modules/deliverables/download.ts",

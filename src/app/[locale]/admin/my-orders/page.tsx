@@ -30,13 +30,13 @@ async function CollaboratorMyOrdersPage({
     limit: PAGE_SIZE + 1,
     offset: (page - 1) * PAGE_SIZE,
   });
-  const assignedOrders = result.slice(0, PAGE_SIZE);
+  const assignedOrders = result.orders.slice(0, PAGE_SIZE);
   const footer = await paginationFooter(
     locale,
     `/${locale}/admin/my-orders`,
     query,
     page,
-    result.length > PAGE_SIZE,
+    result.orders.length > PAGE_SIZE,
   );
 
   return (
