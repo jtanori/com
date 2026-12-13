@@ -115,6 +115,20 @@ export const componentManifest: ComponentManifestEntry[] = [
     since: "pre-ISS-200",
   },
   {
+    name: "CartRecoveryButton",
+    layer: "molecule",
+    file: "src/components/cart/cart-recovery-button.tsx",
+    purpose: "Clears a server-side incompatible cart before removing its local drawer copy.",
+    whenToUse: "Cart-page recovery when the server cannot safely total the existing cart.",
+    whenNotToUse:
+      "Removing one valid line or clearing a cart from checkout; use the normal cart actions.",
+    status: "stable",
+    ownerSurface: ["cart"],
+    tokens: ["brand-primary", "fg-on-brand", "status-error", "space-2"],
+    a11y: ["pending state disables repeat submission", "server failure announced with role=alert"],
+    since: "PR #280",
+  },
+  {
     name: "CartEmptyState",
     layer: "molecule",
     file: "src/components/cart/cart-empty-state.tsx",
@@ -349,6 +363,42 @@ export const componentManifest: ComponentManifestEntry[] = [
     since: "pre-ISS-200",
   },
   {
+    name: "CheckoutForm",
+    layer: "organism",
+    file: "src/components/checkout/checkout-form.tsx",
+    purpose:
+      "Server-rendered checkout form for contact and shipping details, legal consent, subtotal, and the place-order action.",
+    whenToUse:
+      "Default fallback for CheckoutScreen; pass translated labels, a validated currency, subtotal, and the server action.",
+    whenNotToUse:
+      "A custom theme screen that owns checkout rendering; pricing, consent validation, and provider work stay in server modules/actions.",
+    status: "stable",
+    ownerSurface: ["checkout"],
+    tokens: [
+      "surface-card",
+      "border-subtle",
+      "fg-default",
+      "fg-muted",
+      "radius-card",
+      "space-card",
+      "shadow-card",
+      "space-2",
+      "space-4",
+      "space-6",
+      "space-8",
+      "text-sm",
+      "text-lg",
+      "text-2xl",
+    ],
+    a11y: [
+      "native form and submit semantics",
+      "Field associates labels, ids, and required status",
+      "LegalConsent keeps policy links outside checkbox labels",
+      "submit is disabled when shipping or provider currency is unsupported",
+    ],
+    since: "PR #280",
+  },
+  {
     name: "PreferencesModal",
     layer: "organism",
     file: "src/components/consent/preferences-modal.tsx",
@@ -450,8 +500,10 @@ export const componentManifest: ComponentManifestEntry[] = [
     name: "BookingSlotPicker",
     layer: "organism",
     file: "src/components/pdp/booking-slot-picker.tsx",
-    purpose: "Consultation availability grid and selection.",
-    whenToUse: "Booking product detail pages.",
+    purpose:
+      "Consultation availability grid and selection, formatted with the selected variant's explicit currency.",
+    whenToUse:
+      "Booking product detail pages with the selected variant's required currency prop; never infer a denomination.",
     whenNotToUse: "Admin availability editing; that is a different surface.",
     status: "stable",
     ownerSurface: ["pdp", "booking"],
@@ -1305,8 +1357,9 @@ export const componentManifest: ComponentManifestEntry[] = [
     layer: "atom",
     file: "src/components/ui/money.tsx",
     purpose:
-      "A localized currency amount rendered from integer minor units through the single shared formatter.",
-    whenToUse: "Every price, line total, tax, shipping, and order amount shown to a user.",
+      "A localized currency amount rendered from integer minor units and an explicit ISO 4217 currency through the single shared formatter; no currency fallback is supplied.",
+    whenToUse:
+      "Every known-currency price, line total, tax, shipping, and order amount shown to a user; render unavailable-price copy when currency is unknown.",
     whenNotToUse:
       "Percentages, quantities, or non-currency numbers; revenue figures in a collaborator view, which must be omitted entirely.",
     status: "stable",

@@ -15,14 +15,18 @@ export const CheckoutInputSchema = z.object({
   userId: z.string().uuid().optional(),
   guestEmail: z.string().email().optional(),
   idempotencyKey: z.string().min(10).max(255),
+  /** Checkout-session selection, bound to the order while the currency row is locked. */
+  paymentProvider: z.enum(["stripe", "conekta"]).optional(),
   shippingAddress: AddressSchema,
   billingAddress: AddressSchema,
   /** Internal server-resolved consent snapshot. Public checkout requires it upstream. */
-  consent: z.object({
-    privacyVersion: z.string().min(1).max(255),
-    termsVersion: z.string().min(1).max(255),
-    consentAcceptedAt: z.date(),
-  }).optional(),
+  consent: z
+    .object({
+      privacyVersion: z.string().min(1).max(255),
+      termsVersion: z.string().min(1).max(255),
+      consentAcceptedAt: z.date(),
+    })
+    .optional(),
   /** Legacy field accepted for old internal callers; OrderService recomputes from the locked store profile. */
   shippingInCents: z.number().int().nonnegative().default(0),
   taxRateBps: z.number().int().nonnegative().default(0),
@@ -38,10 +42,4 @@ export type AddressInput = z.infer<typeof AddressSchema>;
 export type CheckoutInput = z.input<typeof CheckoutInputSchema>;
 
 export type OrderStatus =
-  | "pending_payment"
-  | "paid"
-  | "processing"
-  | "shipped"
-  | "delivered"
-  | "cancelled"
-  | "refunded";
+  "pending_payment" | "paid" | "processing" | "shipped" | "delivered" | "cancelled" | "refunded";

@@ -4,14 +4,17 @@ export function ProductCurrencyNotices({
   locale,
   error,
   isCurrencyConfigured,
+  canManageCurrency,
   labels,
 }: {
   locale: string;
   error?: string;
   isCurrencyConfigured: boolean;
+  canManageCurrency: boolean;
   labels: {
     profileRequired: string;
     openSettings: string;
+    contactOwner: string;
     mismatch: string;
   };
 }) {
@@ -20,12 +23,16 @@ export function ProductCurrencyNotices({
       {(!isCurrencyConfigured || error === "currency_unconfigured") && (
         <Alert tone="warning" live="assertive" data-testid="product-currency-unconfigured">
           <p>{labels.profileRequired}</p>
-          <a
-            className="mt-2 inline-block font-semibold underline"
-            href={`/${locale}/admin/settings/currency`}
-          >
-            {labels.openSettings}
-          </a>
+          {canManageCurrency ? (
+            <a
+              className="mt-2 inline-block font-semibold underline"
+              href={`/${locale}/admin/settings/currency`}
+            >
+              {labels.openSettings}
+            </a>
+          ) : (
+            <p className="mt-2 text-sm">{labels.contactOwner}</p>
+          )}
         </Alert>
       )}
       {error === "currency_mismatch" && (

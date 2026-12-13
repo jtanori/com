@@ -85,6 +85,24 @@ npm run db:seed
 npm run db:seed:legal # explicit demo settings/legal drafts required for checkout
 ```
 
+### Store currency and legacy upgrades
+
+Migration `0023_store_currency_profile` creates the singleton store-currency profile. A genuinely
+fresh database (including the untouched `{}` `owner_governance` bootstrap row) starts in MXN, so the
+normal migration-then-seed flow works. Existing databases are deliberately left unconfigured when
+legacy records exist: the USD database defaults and stored product prices are not reliable evidence
+of the intended currency. After migrating a legacy store, an owner must open **Admin → Settings →
+Currency**, reconcile the existing prices without automatic conversion, and save a denomination plus
+its shipping policy before running price-sensitive seeds/imports or enabling cart and checkout flows.
+
+The profile is authoritative for new variant prices, populated-cart totals, currency-specific
+shipping, and the immutable currency snapshot on each order. Empty carts carry no denomination
+(`currency: null`); populated carts and orders never borrow a currency from locale or a database
+fallback. Go-live locks the currency while leaving shipping policies editable. See
+[`docs/guides/DATABASE-MIGRATIONS.md`](docs/guides/DATABASE-MIGRATIONS.md) for the expand rollout:
+legacy cart/product/order defaults remain only for N-1 writer compatibility and must be removed, if
+still needed, in a separately approved contract release after those writers are retired.
+
 ### Two commerce seeders, different fixtures
 
 ```bash

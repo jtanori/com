@@ -25,8 +25,15 @@ import { CookieBanner } from "@/components/consent/cookie-banner";
 import { CookiePreferencesModal } from "@/components/consent/preferences-modal";
 import { getCurrentUser } from "@/modules/auth/service";
 import { createLogger } from "@/infrastructure/logging/logger";
-import { configuredShippingPolicy, getStoreCurrencyProfile } from "@/modules/store-currency/service";
-import { StoreCurrencySchema, type ShippingPolicy, type StoreCurrency } from "@/modules/store-currency/types";
+import {
+  configuredShippingPolicy,
+  getStoreCurrencyProfile,
+} from "@/modules/store-currency/service";
+import {
+  StoreCurrencySchema,
+  type ShippingPolicy,
+  type StoreCurrency,
+} from "@/modules/store-currency/types";
 
 const logger = createLogger("theme");
 
@@ -99,7 +106,12 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
       getCurrentUser(),
       getLegalIdentity(locale),
       getLegalBundle(locale),
-      getStoreCurrencyProfile(),
+      getStoreCurrencyProfile().catch((error: unknown) => {
+        logger.warn("Store currency profile unavailable; using display-safe defaults", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return null;
+      }),
     ]);
     user = currentUser;
     legalIdentity = identity;
@@ -163,9 +175,15 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
                 {statutory.visible && (
                   <StatutoryIdentity
                     identity={statutory.unavailable ? statutory.identity : legalIdentity}
-                    label={statutory.unavailable ? tLegal("identityUnavailableTitle") : tLegal("statutoryIdentity")}
+                    label={
+                      statutory.unavailable
+                        ? tLegal("identityUnavailableTitle")
+                        : tLegal("statutoryIdentity")
+                    }
                     pending={tLegal("identityPending")}
-                    unavailableNotice={statutory.unavailable ? tLegal("identityUnavailable") : undefined}
+                    unavailableNotice={
+                      statutory.unavailable ? tLegal("identityUnavailable") : undefined
+                    }
                   />
                 )}
                 <StoreSlot name="CartDrawer" fallback={CartDrawer} slotProps={{}} />

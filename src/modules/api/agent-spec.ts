@@ -231,7 +231,7 @@ export interface CartItem {
 export interface Cart {
   cartId: string;
   userId: string | null;
-  currency: string;
+  currency: string | null;
   itemCount: number;
   subtotalInCents: number;
   items: CartItem[];

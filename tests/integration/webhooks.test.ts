@@ -4,6 +4,8 @@ import { POST as stripeWebhookHandler } from "../../src/app/api/webhooks/stripe/
 import { POST as conektaWebhookHandler } from "../../src/app/api/webhooks/conekta/route";
 import { StripeAdapter } from "../../src/modules/payments/stripe";
 import { ConektaAdapter } from "../../src/modules/payments/conekta";
+import { db } from "../../src/infrastructure/db/client";
+import { orders } from "../../src/infrastructure/db/schema";
 import { catalogService } from "../../src/modules/catalog/service";
 import { cartService } from "../../src/modules/cart/service";
 import { orderService } from "../../src/modules/orders/service";
@@ -113,30 +115,27 @@ describe("Integration: Live Webhook HTTP Route Handlers", () => {
   });
 
   it("handles Conekta webhook POST request via live Next.js route handler", async () => {
-    const cartId = await cartService.getOrCreateGuestCart(`conekta_route_${Date.now()}`);
-    await cartService.addItem(cartId, { variantId: testVariantId, quantity: 1 });
-
-    const order = await orderService.checkout({
-      cartId,
-      guestEmail: "conekta_route@commerce.local",
-      idempotencyKey: `idem_wh_conekta_${Date.now()}`,
-      shippingAddress: {
-        fullName: "Test Conekta",
-        line1: "Insurgentes 123",
-        city: "CDMX",
-        state: "CDMX",
-        postalCode: "01000",
-        country: "MX",
-      },
-      billingAddress: {
-        fullName: "Test Conekta",
-        line1: "Insurgentes 123",
-        city: "CDMX",
-        state: "CDMX",
-        postalCode: "01000",
-        country: "MX",
-      },
-    });
+    // Conekta only accepts MXN. Insert an immutable MXN order fixture directly
+    // so this webhook-route test does not pretend an older USD checkout can be
+    // re-denominated by the incoming provider event.
+    const token = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const amountInCents = 4500;
+    const [order] = await db
+      .insert(orders)
+      .values({
+        orderNumber: `ORD-CONEKTA-${token}`,
+        guestEmail: `conekta_route_${token}@commerce.local`,
+        status: "pending_payment",
+        currency: "MXN",
+        paymentProvider: "conekta",
+        subtotalInCents: amountInCents,
+        taxInCents: 0,
+        shippingInCents: 0,
+        totalInCents: amountInCents,
+        idempotencyKey: `idem_wh_conekta_${token}`,
+      })
+      .returning();
+    if (!order) throw new Error("Failed to create MXN Conekta webhook fixture");
 
     const secret = CONEKTA_FIXTURE_SECRET;
     const rawBody = JSON.stringify({

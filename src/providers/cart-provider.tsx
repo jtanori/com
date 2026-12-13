@@ -2,10 +2,15 @@
 
 import React, { createContext, useContext, useState, useCallback, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { addToCartAction, updateCartItemAction, removeCartItemAction } from "@/app/actions/commerce";
+import {
+  addToCartAction,
+  updateCartItemAction,
+  removeCartItemAction,
+} from "@/app/actions/commerce";
 import type { ShippingPolicy } from "@/modules/store-currency/types";
 import { stableSelectionsKey } from "@/modules/catalog/customizations";
 import type { SelectedOptionsInput } from "@/modules/catalog/types";
+import { parseStoredCartItems } from "./cart-storage";
 
 /** Cosmetic per-line customization summaries for the drawer (ISS-115). */
 export interface CartItemOptionSummary {
@@ -59,14 +64,16 @@ interface CartContextType {
   drawerReturnFocusRef: React.MutableRefObject<HTMLElement | null>;
   openCartDrawer: () => void;
   closeCartDrawer: () => void;
-  addItem: (input: AddCartItemInput) => Promise<void>;
+  addItem: (input: AddCartItemInput) => Promise<boolean>;
   updateItem: (cartItemId: string, quantity: number) => Promise<void>;
   removeItem: (cartItemId: string) => Promise<void>;
   clearCart: () => void;
 }
 
 const CartContext = createContext<CartContextType | undefined>(undefined);
-const STORAGE_KEY = "commerce_drawer_cart_v1";
+// v1 entries predate explicit currency and are deliberately discarded instead
+// of being relabelled from the current store profile.
+const STORAGE_KEY = "commerce_drawer_cart_v2";
 
 export function CartProvider({
   children,
@@ -96,7 +103,13 @@ export function CartProvider({
     try {
       const saved = sessionStorage.getItem(STORAGE_KEY);
       if (saved) {
-        setItems(JSON.parse(saved));
+        const restored = parseStoredCartItems(saved);
+        setItems(restored);
+        if (restored.length === 0) {
+          sessionStorage.removeItem(STORAGE_KEY);
+        } else {
+          sessionStorage.setItem(STORAGE_KEY, JSON.stringify(restored));
+        }
       }
     } catch {
       // Ignore storage errors
@@ -125,24 +138,29 @@ export function CartProvider({
       const formData = new FormData();
       formData.append("variantId", input.variantId);
       formData.append("quantity", input.quantity.toString());
-      formData.append(
-        "selectedOptions",
-        JSON.stringify(input.selectedOptions ?? {})
-      );
+      formData.append("selectedOptions", JSON.stringify(input.selectedOptions ?? {}));
       const actionResult = await addToCartAction(formData);
       if (!actionResult.ok) {
         setCartErrorCode(actionResult.code);
         setIsCartDrawerOpen(true);
         router.refresh();
-        return;
+        return false;
       }
-      if (!storeCurrency || input.currency !== storeCurrency) {
+      if (
+        !storeCurrency ||
+        input.currency !== storeCurrency ||
+        actionResult.currency !== input.currency
+      ) {
         // A stale server-rendered product must not be locally relabeled after a
-        // profile change. The action itself already validated the persisted cart.
+        // profile change. Compare the server-saved cart currency as well as the
+        // render snapshot before writing any display-only line to storage.
         setCartErrorCode("currency_mismatch");
         setIsCartDrawerOpen(true);
         router.refresh();
-        return;
+        // The server accepted and priced the line against its current profile;
+        // only the stale display copy is rejected. Report the persisted add as
+        // successful so callers do not release a related booking reservation.
+        return true;
       }
       setCartErrorCode(null);
 
@@ -150,7 +168,9 @@ export function CartProvider({
       // (ISS-115), mirroring the server-side cart line rules.
       const inputKey = stableSelectionsKey(input.selectedOptions ?? {});
       const existingIndex = items.findIndex(
-        (i) => i.variantId === input.variantId && stableSelectionsKey(i.selectedOptions ?? {}) === inputKey
+        (i) =>
+          i.variantId === input.variantId &&
+          stableSelectionsKey(i.selectedOptions ?? {}) === inputKey,
       );
       if (existingIndex > -1) {
         const next = [...items];
@@ -182,6 +202,7 @@ export function CartProvider({
 
       setIsCartDrawerOpen(true);
       router.refresh();
+      return true;
     } finally {
       setIsUpdating(false);
     }
@@ -227,6 +248,7 @@ export function CartProvider({
   const clearCart = useCallback(() => {
     setItems([]);
     setCartErrorCode(null);
+    setIsCartDrawerOpen(false);
     try {
       sessionStorage.removeItem(STORAGE_KEY);
     } catch {
@@ -239,12 +261,15 @@ export function CartProvider({
   const currencies = new Set(items.map((item) => item.currency).filter(Boolean));
   const currencyMismatch =
     items.length > 0 &&
-    (!storeCurrency || items.some((item) => !item.currency || item.currency !== storeCurrency) || currencies.size !== 1);
+    (!storeCurrency ||
+      items.some((item) => !item.currency || item.currency !== storeCurrency) ||
+      currencies.size !== 1);
   const currency = storeCurrency;
   const subtotalInCents = currencyMismatch
     ? 0
     : items.reduce(
-        (sum, item) => sum + (item.unitPriceInCents + (item.optionsDeltaInCents ?? 0)) * item.quantity,
+        (sum, item) =>
+          sum + (item.unitPriceInCents + (item.optionsDeltaInCents ?? 0)) * item.quantity,
         0,
       );
 

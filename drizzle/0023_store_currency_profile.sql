@@ -34,7 +34,15 @@ SELECT
       AND NOT EXISTS (SELECT 1 FROM "carts")
       AND NOT EXISTS (SELECT 1 FROM "orders")
       AND NOT EXISTS (SELECT 1 FROM "payments")
-      AND NOT EXISTS (SELECT 1 FROM "app_settings")
+      -- Migration 0006 creates this pristine lock row on every new install.
+      -- Treat only that untouched bootstrap value as metadata, not application
+      -- state. Any additional setting or edited governance value is evidence
+      -- that an owner must reconcile the legacy database explicitly.
+      AND NOT EXISTS (
+        SELECT 1 FROM "app_settings"
+        WHERE "key" <> 'owner_governance'
+          OR "value" <> '{}'::jsonb
+      )
       AND NOT EXISTS (SELECT 1 FROM "legal_settings")
       AND NOT EXISTS (SELECT 1 FROM "admin_audit_log")
     THEN 'MXN'

@@ -1,7 +1,11 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { getAvailableBookingSlotsAction, reserveBookingSlotAction } from "@/app/actions/booking";
+import {
+  getAvailableBookingSlotsAction,
+  releasePendingBookingReservationAction,
+  reserveBookingSlotAction,
+} from "@/app/actions/booking";
 import { useCart } from "@/providers/cart-provider";
 
 interface BookingSlotPickerProps {
@@ -9,18 +13,26 @@ interface BookingSlotPickerProps {
   variantName: string;
   productTitle: string;
   priceInCents: number;
+  /** Explicit denomination from the selected variant; no locale or USD fallback. */
   currency: string;
   sku?: string;
 }
 
-export function BookingSlotPicker({ variantId, variantName, productTitle, priceInCents, currency, sku }: BookingSlotPickerProps) {
+export function BookingSlotPicker({
+  variantId,
+  variantName,
+  productTitle,
+  priceInCents,
+  currency,
+  sku,
+}: BookingSlotPickerProps) {
   const [slots, setSlots] = useState<Array<{ start: string; end: string }>>([]);
   const [selectedSlot, setSelectedSlot] = useState<{ start: string; end: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [reserving, setReserving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const { addItem, openCartDrawer } = useCart();
+  const { addItem, openCartDrawer, currency: storeCurrency } = useCart();
 
   useEffect(() => {
     let mounted = true;
@@ -29,7 +41,11 @@ export function BookingSlotPicker({ variantId, variantName, productTitle, priceI
       setError(null);
       const now = new Date();
       const end = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000);
-      const res = await getAvailableBookingSlotsAction(variantId, now.toISOString(), end.toISOString());
+      const res = await getAvailableBookingSlotsAction(
+        variantId,
+        now.toISOString(),
+        end.toISOString(),
+      );
       if (mounted) {
         if (res.success) {
           setSlots(res.slots);
@@ -55,31 +71,65 @@ export function BookingSlotPicker({ variantId, variantName, productTitle, priceI
     setReserving(true);
     setError(null);
 
-    const fd = new FormData();
-    fd.append("variantId", variantId);
-    fd.append("start", selectedSlot.start);
-    fd.append("end", selectedSlot.end);
-
-    const res = await reserveBookingSlotAction(fd);
-    if (!res.success) {
-      setError(res.error || "Could not reserve slot.");
+    if (!storeCurrency || currency !== storeCurrency) {
+      setError("This booking currency no longer matches the store. Refresh and try again.");
       setReserving(false);
       return;
     }
 
-    // Add item to cart with booking session reference
-    await addItem({
-      variantId,
-      title: productTitle,
-      variantName,
-      sku: sku ?? variantId,
-      unitPriceInCents: priceInCents,
-      quantity: 1,
-      currency,
-    });
+    let reservedBookingNumber: string | null = null;
+    try {
+      const fd = new FormData();
+      fd.append("variantId", variantId);
+      fd.append("start", selectedSlot.start);
+      fd.append("end", selectedSlot.end);
 
-    setReserving(false);
-    openCartDrawer();
+      const reservation = await reserveBookingSlotAction(fd);
+      if (!reservation.success || !reservation.bookingNumber) {
+        setError(reservation.error || "Could not reserve slot.");
+        return;
+      }
+      const bookingNumber = reservation.bookingNumber;
+      reservedBookingNumber = bookingNumber;
+
+      const added = await addItem({
+        variantId,
+        title: productTitle,
+        variantName,
+        sku: sku ?? variantId,
+        unitPriceInCents: priceInCents,
+        quantity: 1,
+        currency,
+      });
+      if (!added) {
+        const released = await releasePendingBookingReservationAction(bookingNumber);
+        reservedBookingNumber = null;
+        setError(
+          released.success
+            ? "The booking could not be added to your cart; its reservation was released."
+            : "The booking could not be added to your cart, and its temporary reservation could not be released.",
+        );
+        return;
+      }
+
+      reservedBookingNumber = null;
+      openCartDrawer();
+    } catch {
+      if (reservedBookingNumber) {
+        const released = await releasePendingBookingReservationAction(reservedBookingNumber).catch(
+          () => ({ success: false as const }),
+        );
+        setError(
+          released.success
+            ? "The booking could not be added to your cart; its reservation was released."
+            : "The booking could not be added to your cart, and its temporary reservation could not be released.",
+        );
+      } else {
+        setError("Could not reserve or add the booking. Please try again.");
+      }
+    } finally {
+      setReserving(false);
+    }
   };
 
   return (
@@ -98,8 +148,16 @@ export function BookingSlotPicker({ variantId, variantName, productTitle, priceI
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-4 max-h-56 overflow-y-auto p-1">
           {slots.map((s) => {
             const date = new Date(s.start);
-            const timeStr = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
-            const dateStr = date.toLocaleDateString([], { month: "short", day: "numeric", timeZone: "UTC" });
+            const timeStr = date.toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+              timeZone: "UTC",
+            });
+            const dateStr = date.toLocaleDateString([], {
+              month: "short",
+              day: "numeric",
+              timeZone: "UTC",
+            });
             const isSelected = selectedSlot?.start === s.start;
 
             return (

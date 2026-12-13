@@ -267,10 +267,10 @@ describe("Integration: Headless API journey (zero-cookie client)", () => {
     const listResponse = await productsGET(
       request(
         `/api/v1/catalog/products?q=headless&attributes=${encodeURIComponent(
-          JSON.stringify({ color: "black" })
-        )}`
+          JSON.stringify({ color: "black" }),
+        )}`,
       ),
-      emptyContext
+      emptyContext,
     );
     expect(listResponse.status, await listResponse.clone().text()).toBe(200);
     const listed = (await listResponse.json()) as Envelope<
@@ -281,7 +281,7 @@ describe("Integration: Headless API journey (zero-cookie client)", () => {
 
     const detailResponse = await productDetailGET(
       request(`/api/v1/catalog/products/${productSlug}`),
-      { params: Promise.resolve({ slug: productSlug }) }
+      { params: Promise.resolve({ slug: productSlug }) },
     );
     expect(detailResponse.status, await detailResponse.clone().text()).toBe(200);
     const detail = (await detailResponse.json()) as Envelope<{
@@ -324,10 +324,7 @@ describe("Integration: Headless API journey (zero-cookie client)", () => {
     expect(readBody.data.items[0]?.productTitle).toBe(productTitle);
 
     // A user-owned cart is not accessible by possession alone.
-    const anonymousCart = await cartGET(
-      request("/api/v1/cart", { cartId }),
-      emptyContext
-    );
+    const anonymousCart = await cartGET(request("/api/v1/cart", { cartId }), emptyContext);
     expect(anonymousCart.status).toBe(404);
 
     const rangeStart = new Date();
@@ -419,12 +416,14 @@ describe("Integration: Headless API journey (zero-cookie client)", () => {
     expect(checkout.data.order?.taxInCents).toBe(800);
     expect(checkout.data.order?.totalInCents).toBe(6300);
 
-    const clearedCart = await cartGET(
+    // With no configured provider, the pending order keeps its reservation and
+    // the cart remains available for a same-provider retry after configuration.
+    const retryCartResponse = await cartGET(
       request("/api/v1/cart", { token: customerToken, cartId }),
       emptyContext,
     );
-    const cleared = (await clearedCart.json()) as Envelope<CartData>;
-    expect(cleared.data.itemCount).toBe(0);
+    const retryCart = (await retryCartResponse.json()) as Envelope<CartData>;
+    expect(retryCart.data.itemCount).toBe(2);
 
     const orderResponse = await accountOrderGET(
       request(`/api/v1/account/orders/${orderNumber}`, { token: customerToken }),
@@ -455,14 +454,28 @@ describe("Integration: Headless API journey (zero-cookie client)", () => {
       postalCode: "78701",
       country: "US",
     };
-    const bad = ApiCheckoutSchema.safeParse({ acceptTerms: true, acceptPrivacy: true, shippingAddress: address, locale: "xx" });
+    const bad = ApiCheckoutSchema.safeParse({
+      acceptTerms: true,
+      acceptPrivacy: true,
+      shippingAddress: address,
+      locale: "xx",
+    });
     expect(bad.success).toBe(false);
 
-    const ok = ApiCheckoutSchema.safeParse({ acceptTerms: true, acceptPrivacy: true, shippingAddress: address });
+    const ok = ApiCheckoutSchema.safeParse({
+      acceptTerms: true,
+      acceptPrivacy: true,
+      shippingAddress: address,
+    });
     expect(ok.success).toBe(true);
     if (ok.success) expect(ok.data.locale).toBe("en");
 
-    const esmx = ApiCheckoutSchema.safeParse({ acceptTerms: true, acceptPrivacy: true, shippingAddress: address, locale: "es-MX" });
+    const esmx = ApiCheckoutSchema.safeParse({
+      acceptTerms: true,
+      acceptPrivacy: true,
+      shippingAddress: address,
+      locale: "es-MX",
+    });
     expect(esmx.success).toBe(true);
   });
 
@@ -483,7 +496,10 @@ describe("Integration: Headless API journey (zero-cookie client)", () => {
       email: `api-inactive-${unique}@example.com`,
       password: PASSWORD,
     });
-    await db.update(users).set({ role: "collaborator", isActive: false }).where(eq(users.id, deactivated.id));
+    await db
+      .update(users)
+      .set({ role: "collaborator", isActive: false })
+      .where(eq(users.id, deactivated.id));
     await db.insert(collaboratorProfiles).values({
       userId: deactivated.id,
       displayName: "Inactive Specialist",
@@ -623,9 +639,7 @@ describe("Integration: Headless API journey (zero-cookie client)", () => {
     }>;
     expect(englishBody.data.productId).toBe(productId);
     expect(englishBody.data.drafts).toHaveLength(5);
-    expect(englishBody.data.drafts.map((draft) => draft.id)).toContain(
-      "seo-meta-description",
-    );
+    expect(englishBody.data.drafts.map((draft) => draft.id)).toContain("seo-meta-description");
     expect(englishBody.data.drafts.every((draft) => draft.prompt.includes(productTitle))).toBe(
       true,
     );
@@ -666,7 +680,7 @@ describe("Integration: Headless API journey (zero-cookie client)", () => {
         method: "POST",
         body: { email, source: "api-test" },
       }),
-      emptyContext
+      emptyContext,
     );
     expect(noConsent.status).toBe(422);
     const noConsentBody = (await noConsent.json()) as { error?: { code?: string } };
@@ -677,7 +691,7 @@ describe("Integration: Headless API journey (zero-cookie client)", () => {
         method: "POST",
         body: { email, source: "api-test", consent: true, locale: "en" },
       }),
-      emptyContext
+      emptyContext,
     );
     expect(first.status, await first.clone().text()).toBe(201);
     const firstBody = (await first.json()) as Envelope<{ status: string }>;
@@ -688,7 +702,7 @@ describe("Integration: Headless API journey (zero-cookie client)", () => {
         method: "POST",
         body: { email: email.toUpperCase(), consent: true },
       }),
-      emptyContext
+      emptyContext,
     );
     expect(duplicate.status).toBe(200);
     const duplicateBody = (await duplicate.json()) as Envelope<{ status: string }>;
@@ -699,7 +713,7 @@ describe("Integration: Headless API journey (zero-cookie client)", () => {
         method: "POST",
         body: { email: "not-an-email", consent: true },
       }),
-      emptyContext
+      emptyContext,
     );
     expect(invalid.status).toBe(400);
 
@@ -712,7 +726,7 @@ describe("Integration: Headless API journey (zero-cookie client)", () => {
           consent: true,
         },
       }),
-      emptyContext
+      emptyContext,
     );
     expect(honeypot.status).toBe(202);
   });

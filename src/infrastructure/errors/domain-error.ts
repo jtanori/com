@@ -30,6 +30,14 @@ const CONTRACTS = {
     status: 422,
     message: "The selected payment provider does not support the store currency.",
   },
+  money_out_of_range: {
+    status: 422,
+    message: "The order total is outside the supported money range.",
+  },
+  payment_snapshot_conflict: {
+    status: 409,
+    message: "Payment details need reconciliation before checkout can continue.",
+  },
   webhook_amount_mismatch: {
     status: 409,
     message: "The payment event does not match the order amount or currency.",

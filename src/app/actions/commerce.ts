@@ -66,9 +66,15 @@ export async function addToCartAction(formData: FormData) {
   }
 
   const sessionId = await getOrCreateSessionId();
+  let savedCurrency: string | null;
 
   try {
-    await cartService.addItemForGuestSession(sessionId, { variantId, quantity, selectedOptions });
+    const created = await cartService.addItemForGuestSession(sessionId, {
+      variantId,
+      quantity,
+      selectedOptions,
+    });
+    savedCurrency = created.cart.currency;
   } catch (error) {
     if (error instanceof DomainError) {
       return { ok: false as const, code: error.code };
@@ -80,7 +86,7 @@ export async function addToCartAction(formData: FormData) {
   }
   revalidatePath("/[locale]/cart", "page");
   revalidatePath("/[locale]", "layout");
-  return { ok: true as const };
+  return { ok: true as const, currency: savedCurrency };
 }
 
 export async function updateCartItemAction(formData: FormData) {
@@ -111,6 +117,7 @@ export async function clearCartAction() {
   revalidatePath("/[locale]/cart", "page");
   revalidatePath("/[locale]/checkout", "page");
   revalidatePath("/[locale]", "layout");
+  return { ok: true as const };
 }
 
 function resolveCheckoutProvider(formData: FormData): PaymentProviderName {

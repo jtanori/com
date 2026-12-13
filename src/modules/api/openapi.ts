@@ -1374,7 +1374,7 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
           properties: {
             cartId: { type: "string", format: "uuid" },
             userId: { type: ["string", "null"], format: "uuid" },
-            currency: { type: "string" },
+            currency: { type: ["string", "null"] },
             itemCount: { type: "integer" },
             subtotalInCents: { type: "integer" },
             items: { type: "array", items: { $ref: "#/components/schemas/CartItem" } },

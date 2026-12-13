@@ -21,8 +21,8 @@ Every public and customer-facing route is wrapped in the localized root shell:
 | `NextIntlClientProvider`              | `next-intl`                                           | Supplies bilingual translations (`en`, `es-MX`)                                                                                                                                                                |
 | Generated theme CSS + `ThemeProvider` | `src/app/layout.tsx`, `src/themes/theme-provider.tsx` | Root layout loads the checked-in preset CSS; the locale layout server-renders allowlisted `data-theme`, `data-mode`, and `data-density`. The client provider is switcher context only and does not inject CSS. |
 | `CookieConsentProvider`               | `src/components/consent/*`                            | Manages GDPR/Privacy consent state (`commerce_cookie_consent`)                                                                                                                                                 |
-| `CartProvider`                        | `src/providers/cart-provider.tsx`                     | Manages client cart items, quantities, and slide-over drawer state                                                                                                                                             |
-| `PromoBar` (Slot)                     | `Header` top bar                                      | Announces store-wide promotions (e.g. free shipping threshold)                                                                                                                                                 |
+| `CartProvider`                        | `src/providers/cart-provider.tsx`                     | Manages display-only drawer state; persisted lines require an explicit currency and legacy unconfirmed storage is discarded                                                                                    |
+| `PromoBar` (Slot)                     | `Header` top bar                                      | Receives nullable store currency and its shipping policy; hides the threshold when either is unavailable                                                                                                       |
 | `Header` (Slot)                       | `src/components/layout/header.tsx`                    | `[BrandLogo] <-> [Nav Menu] <-> [Search, Locale, Cart, AccountPopover]`                                                                                                                                        |
 | `CartDrawer`                          | `src/components/cart/CartDrawer.tsx`                  | Slide-over cart with free-shipping progress bar & checkout trigger                                                                                                                                             |
 | `Footer` (Slot)                       | `src/components/layout/footer.tsx`                    | 4-column institutional links, newsletter, and copyright; copy and link labels resolve through the `Navigation` catalog (`footerTagline`, `footerCopyright`, `footerLinks.*`)                                   |
@@ -115,6 +115,9 @@ Every public and customer-facing route is wrapped in the localized root shell:
 - **Sale pricing (ISS-113):** Cards receive optional `compareAtPriceInCents` (display-only —
   checkout and providers always charge `priceInCents`). When strictly above the current price the
   fallback renders a `Catalog.sale` badge plus the strikethrough "was" price.
+- **Currency display:** Product-card and PDP slot contracts may carry `currency: null`. Theme packs
+  must render their localized unavailable-price state (or omit the price) instead of using USD,
+  locale, or another product's currency. A formatted monetary value always has an explicit currency.
 - **Required Empty State (state 2 — no results):** Two variants, because they need different next steps
   (DESIGN-SYSTEM_SPEC §5.4.1). With **any** active filter (`q`, `category`, `inStock=1`, or an `attr_`
   facet) the grid renders `Catalog.emptyFilteredTitle` / `emptyFilteredHint` with a
@@ -140,7 +143,7 @@ Every public and customer-facing route is wrapped in the localized root shell:
   - `booking`: Renders session duration variant pills (e.g. 30-min vs 60-min) and mounts `<BookingSlotPicker />` (`src/components/pdp/booking-slot-picker.tsx`) to fetch live specialist availability via `getAvailableBookingSlotsAction`.
 - **Slots:** The media gallery resolves through `<StoreSlot name="PdpMediaGallery">` on the server and is passed into
   the client PDP component as a node; the stock badge stays client-side. Booking products render
-  `<StoreSlot name="BookingSlotPicker">` with `{ variantId, durationMinutes }`, falling back to the existing picker.
+  `<StoreSlot name="BookingSlotPicker">` with `{ variantId, durationMinutes }`, falling back to the existing picker. The picker itself also requires the selected variant's explicit `currency` to format its price; missing currency is never defaulted.
 - **Component inventory:** The generated `docs/specs/COMPONENT-CATALOG.md` records shared component
   layer, ownership, and token consumption. For example, `ProductDetailClient`'s root `gap-12` maps to
   the `space-12` token; this is styling metadata, not a page-specific layout override.
@@ -166,6 +169,13 @@ Every public and customer-facing route is wrapped in the localized root shell:
   (`data-testid="cart-drawer-empty"`), so the two surfaces cannot describe an empty basket
   differently. `/checkout` never renders an empty-cart state; it redirects here (DESIGN-SYSTEM_SPEC
   §5.3 Cart region order).
+- **Currency and recovery:** the cart service validates populated carts against the locked store
+  currency; an empty cart has `currency: null` when the profile is unconfigured. Checkout redirect
+  query errors are notices only when a fresh cart read succeeds. Only a current currency validation
+  failure replaces the lines with recovery UI. Clearing an incompatible cart clears the server rows,
+  resets drawer/session storage only after success, and navigates back to the clean localized cart URL.
+  Drawer storage is versioned and entries without an explicit supported currency are discarded, never
+  relabelled from the current profile.
 
 ### 3.4 Checkout & Order Confirmation (`/[locale]/checkout` & `/[locale]/orders/[orderNumber]`)
 

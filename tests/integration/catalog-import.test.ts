@@ -6,6 +6,7 @@ import {
   inventoryLevels,
   productVariants,
   products,
+  storeCurrencySettings,
   users,
 } from "../../src/infrastructure/db/schema";
 import {
@@ -77,6 +78,43 @@ describe("catalog import service (ISS-213)", () => {
     expect(preview.ok).toBe(true);
     expect(preview.summary).toMatchObject({ products: 1, variants: 2, errors: 0 });
     expect(after).toHaveLength(before.length);
+  });
+
+  it("preserves the actionable currency issue when commit holds an unconfigured profile lock", async () => {
+    const [profile] = await db
+      .select()
+      .from(storeCurrencySettings)
+      .where(eq(storeCurrencySettings.id, 1));
+    if (!profile) throw new Error("Expected the migrated store currency profile");
+
+    const suffix = Date.now();
+    const slug = `import-unconfigured-${suffix}`;
+    const sku = `IMP-UNCONFIGURED-${suffix}`;
+    try {
+      await db
+        .update(storeCurrencySettings)
+        .set({ currency: null, currencyLockedAt: null })
+        .where(eq(storeCurrencySettings.id, 1));
+
+      const result = await commitCatalogImport({
+        text: jsonCatalog(slug, sku),
+        filename: "catalog.json",
+        actorId: adminId,
+        previewId: `preview-unconfigured-${suffix}`,
+      });
+
+      expect(result.ok).toBe(false);
+      expect(result.issues).toEqual(
+        expect.arrayContaining([expect.objectContaining({ code: "currency_unconfigured" })]),
+      );
+      const inserted = await db.select().from(products).where(eq(products.slug, slug));
+      expect(inserted).toHaveLength(0);
+    } finally {
+      await db
+        .update(storeCurrencySettings)
+        .set({ currency: profile.currency, currencyLockedAt: profile.currencyLockedAt })
+        .where(eq(storeCurrencySettings.id, 1));
+    }
   });
 
   it("commits products, variants, stock, and an audit row in one transaction", async () => {

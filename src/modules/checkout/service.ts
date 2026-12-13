@@ -14,7 +14,6 @@ import {
 } from "@/modules/payments/checkout";
 import {
   PaymentProviderError,
-  providerSupportsCurrency,
   type PaymentOrderInput,
   type PaymentProviderName,
   type PaymentSessionResult,
@@ -105,14 +104,11 @@ export async function createCheckoutSession(
   if (!cartCurrency.success) {
     throw new DomainError("currency_unconfigured", "The cart has no validated store currency.");
   }
-  const provider = resolveProvider(input.paymentProvider);
-  if (!providerSupportsCurrency(provider, cartCurrency.data)) {
-    throw new DomainError(
-      "provider_currency_unsupported",
-      `${provider} does not support ${cartCurrency.data}.`,
-    );
-  }
-  const providerConfigured = paymentService.isConfigured(provider);
+  // This is only a preference. New orders validate it under the locked store
+  // currency; an existing pending order always reuses its atomically bound
+  // provider, even if a caller submits a different preference on retry.
+  const preferredProvider = resolveProvider(input.paymentProvider);
+  let provider = preferredProvider;
   const baseKey = stableCheckoutIdempotencyKey(
     input.cartId,
     cart.items.map((item) => ({ id: item.id, quantity: item.quantity })),
@@ -125,6 +121,7 @@ export async function createCheckoutSession(
   const checkoutInput = CheckoutInputSchema.parse({
     idempotencyKey: baseKey,
     cartId: input.cartId,
+    paymentProvider: preferredProvider,
     userId: input.userId,
     guestEmail: input.guestEmail,
     shippingAddress,
@@ -132,8 +129,9 @@ export async function createCheckoutSession(
     // The order transaction resolves shipping from the locked per-currency
     // profile; neither browser nor headless callers can choose an amount.
     taxRateBps: CHECKOUT_TAX_RATE_BPS,
-    // Clearing is deferred until a payment session exists (or the deterministic
-    // unconfigured flow completes), keeping definitive failures retryable.
+    // Clearing is deferred until a provider session is persisted. If provider
+    // credentials are missing or the outcome is ambiguous, keep the cart available
+    // for an explicit same-provider retry.
     clearCart: false,
   });
   if (!checkoutInput.userId && !checkoutInput.guestEmail) {
@@ -147,6 +145,7 @@ export async function createCheckoutSession(
   const createOrder = async (idempotencyKey: string) =>
     orderService.checkout({
       ...checkoutInput,
+      paymentProvider: preferredProvider,
       consent: resolveCheckoutConsent(legalBundle),
       idempotencyKey,
     });
@@ -179,12 +178,17 @@ export async function createCheckoutSession(
       orderId: order.id,
       redirectUrl: null,
       paymentStatus: "already_settled",
-      provider,
+      provider: order.paymentProvider ?? preferredProvider,
     };
   }
 
-  if (!providerConfigured) {
-    await cartService.clearCart(input.cartId);
+  provider = await orderService.bindPaymentProvider(
+    order.id,
+    order.paymentProvider ?? preferredProvider,
+  );
+  if (!paymentService.isConfigured(provider)) {
+    // The order and cart remain pending for a safe same-provider retry; no
+    // remote provider call is made and no fallback provider is selected.
     return {
       orderNumber: order.orderNumber,
       orderId: order.id,
@@ -253,7 +257,6 @@ export async function createCheckoutSession(
   }
 
   if (paymentSession.status === "not_configured") {
-    await cartService.clearCart(input.cartId);
     return {
       orderNumber: order.orderNumber,
       orderId: order.id,
@@ -263,11 +266,18 @@ export async function createCheckoutSession(
     };
   }
 
-  await paymentService.persistPaymentSession({
-    orderId: order.id,
-    provider,
-    session: paymentSession,
-  });
+  try {
+    await paymentService.persistPaymentSession({
+      orderId: order.id,
+      provider,
+      session: paymentSession,
+    });
+  } catch (error) {
+    // The provider may have created the session even though the local bind or
+    // payment-row write did not commit. Keep the same order/reservation and
+    // retry with its provider idempotency key; never cancel based on ambiguity.
+    throw new CheckoutPaymentError("payment_pending", provider, error);
+  }
 
   await cartService.clearCart(input.cartId);
 

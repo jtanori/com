@@ -54,7 +54,7 @@ export const POST = handleApi(async (request) => {
   // For an identity with no cart yet, let the service validate currency and
   // price compatibility before inserting anything. The new cart and its first
   // line are created atomically, so an incompatible item has no side effects.
-  const guestSessionId = request.cookies.get(CART_COOKIE_NAME)?.value ?? `api_${randomUUID()}`;
+  const guestSessionId = request.cookies.get(CART_COOKIE_NAME)?.value || `api_${randomUUID()}`;
   const created = user
     ? await cartService.addItemForUser(user.id, input)
     : await cartService.addItemForGuestSession(guestSessionId, input);

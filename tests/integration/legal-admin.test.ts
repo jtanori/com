@@ -9,6 +9,7 @@ import {
   legalDocumentVersions,
   legalSettings,
   sessions,
+  storeCurrencySettings,
   users,
 } from "@/infrastructure/db/schema";
 import {
@@ -131,6 +132,29 @@ describe("ISS-126 real session owner-only access matrix", () => {
 });
 
 describe("ISS-126 real PostgreSQL editing / audit / history", () => {
+  it("locks the configured currency when legal settings enable live mode directly", async () =>
+    rollbackTest(async (tx) => {
+      const { settings } = await fixture(tx);
+      await tx
+        .update(storeCurrencySettings)
+        .set({ currency: "MXN", currencyLockedAt: null, revision: 1 })
+        .where(eq(storeCurrencySettings.id, 1));
+
+      const live = await saveLegalJurisdiction(
+        owner(),
+        { expectedRevision: settings.revision, jurisdictionPacks: [], complianceMode: "live" },
+        tx,
+      );
+      const [profile] = await tx
+        .select()
+        .from(storeCurrencySettings)
+        .where(eq(storeCurrencySettings.id, 1));
+
+      expect(live.complianceMode).toBe("live");
+      expect(profile?.currency).toBe("MXN");
+      expect(profile?.currencyLockedAt).toBeInstanceOf(Date);
+    }));
+
   it("persists identity with before/after, rejects invalid MX identity and stale settings without audit", async () =>
     rollbackTest(async (tx) => {
       const { settings } = await fixture(tx);

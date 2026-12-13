@@ -15,7 +15,9 @@ export const PROVIDER_SUPPORTED_CURRENCIES = {
 } as const satisfies Record<PaymentProviderName, readonly string[]>;
 
 export function providerSupportsCurrency(provider: PaymentProviderName, currency: string): boolean {
-  return (PROVIDER_SUPPORTED_CURRENCIES[provider] as readonly string[]).includes(currency.trim().toUpperCase());
+  return (PROVIDER_SUPPORTED_CURRENCIES[provider] as readonly string[]).includes(
+    currency.trim().toUpperCase(),
+  );
 }
 
 export type PaymentStatus = "pending" | "succeeded" | "failed" | "refunded";
@@ -26,9 +28,13 @@ export interface ParsedWebhookEvent {
   eventType: string;
   orderId: string;
   externalPaymentId: string;
+  /** Provider IDs explicitly linked by the signed event (Stripe session/intent/charge aliases). */
+  externalPaymentAliases?: string[];
   amountInCents: number;
   currency: string;
   status: PaymentStatus;
+  /** Declines that can be retried on the same order keep its reservation alive. */
+  retryableFailure?: boolean;
   rawPayload: Record<string, unknown>;
 }
 
@@ -130,7 +136,13 @@ export function validatePaymentOrder(
   const items =
     order.items && order.items.length > 0
       ? order.items
-      : [{ title: `Order ${order.orderNumber}`, unitPriceInCents: order.totalInCents, quantity: 1 }];
+      : [
+          {
+            title: `Order ${order.orderNumber}`,
+            unitPriceInCents: order.totalInCents,
+            quantity: 1,
+          },
+        ];
   let lineTotal = 0;
   for (const item of items) {
     if (
@@ -142,7 +154,8 @@ export function validatePaymentOrder(
       throw new PaymentProviderError({
         provider,
         code: "invalid_order_amount",
-        message: "Payment line items must use non-negative integer prices and positive integer quantities",
+        message:
+          "Payment line items must use non-negative integer prices and positive integer quantities",
       });
     }
     lineTotal += item.unitPriceInCents * item.quantity;

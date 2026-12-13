@@ -69,6 +69,14 @@ describe("Unit: OpenAPI 3.1 contract coverage", () => {
     expect(document.components.schemas.OrderItem).toBeDefined();
   });
 
+  it("allows an unconfigured empty cart to expose a null currency without a fallback", () => {
+    const cart = document.components.schemas.Cart as {
+      properties: Record<string, { type?: string | string[] }>;
+    };
+    expect(cart.properties.currency?.type).toEqual(["string", "null"]);
+    expect(buildAgentSpec("https://api.example.com")).toContain("currency: string | null;");
+  });
+
   it("keeps shipping and tax out of the checkout request contract (F1)", () => {
     const checkoutRequest = document.components.schemas["CheckoutRequest"] as {
       properties: Record<string, { enum?: string[] }>;

@@ -85,7 +85,7 @@ describe("Integration: Purchase-Time Customizations (ISS-115)", () => {
             ],
           },
         ],
-      })
+      }),
     ).rejects.toThrow(/exactly one value/);
 
     await expect(
@@ -96,7 +96,7 @@ describe("Integration: Purchase-Time Customizations (ISS-115)", () => {
           { name: "Standard", sku: `SKU-BS-${stamp}`, priceInCents: 100, initialStock: 1 },
         ],
         options: [{ name: "Pick one", type: "select", required: false, values: [] }],
-      })
+      }),
     ).rejects.toThrow(/at least one value/);
 
     await expect(
@@ -114,7 +114,7 @@ describe("Integration: Purchase-Time Customizations (ISS-115)", () => {
             values: [{ value: "not allowed", priceDeltaInCents: 0 }],
           },
         ],
-      })
+      }),
     ).rejects.toThrow(/cannot have values/);
   });
 
@@ -127,7 +127,7 @@ describe("Integration: Purchase-Time Customizations (ISS-115)", () => {
         variantId,
         quantity: 1,
         selectedOptions: { [giftWrapOptionId]: { valueId: giftPremiumValueId } },
-      })
+      }),
     ).rejects.toThrow(InvalidOptionSelectionError);
 
     // Unknown option id.
@@ -139,7 +139,7 @@ describe("Integration: Purchase-Time Customizations (ISS-115)", () => {
           [engravingOptionId]: { text: "OK" },
           ["99999999-9999-4999-8999-999999999999"]: { valueId: giftPremiumValueId },
         },
-      })
+      }),
     ).rejects.toThrow(/does not belong to this product/);
 
     // Value id that does not belong to its option (option id as value id).
@@ -151,7 +151,7 @@ describe("Integration: Purchase-Time Customizations (ISS-115)", () => {
           [engravingOptionId]: { text: "OK" },
           [giftWrapOptionId]: { valueId: giftWrapOptionId },
         },
-      })
+      }),
     ).rejects.toThrow(/does not belong to option/);
 
     // Oversized free text is rejected by the Zod shape layer (max 200);
@@ -162,7 +162,7 @@ describe("Integration: Purchase-Time Customizations (ISS-115)", () => {
         variantId,
         quantity: 1,
         selectedOptions: { [engravingOptionId]: { text: "x".repeat(201) } },
-      })
+      }),
     ).rejects.toThrow(/200/);
 
     await expect(
@@ -170,7 +170,7 @@ describe("Integration: Purchase-Time Customizations (ISS-115)", () => {
         variantId,
         quantity: 1,
         selectedOptions: { [engravingOptionId]: { text: "   " } },
-      })
+      }),
     ).rejects.toThrow(InvalidOptionSelectionError);
   });
 
@@ -206,12 +206,8 @@ describe("Integration: Purchase-Time Customizations (ISS-115)", () => {
     expect(cart).not.toBeNull();
     expect(cart!.items).toHaveLength(2);
 
-    const merged = cart!.items.find((i) =>
-      i.selectedOptions.some((o) => o.text === "To A.G.")
-    );
-    const split = cart!.items.find((i) =>
-      i.selectedOptions.some((o) => o.text === "To B.G.")
-    );
+    const merged = cart!.items.find((i) => i.selectedOptions.some((o) => o.text === "To A.G."));
+    const split = cart!.items.find((i) => i.selectedOptions.some((o) => o.text === "To B.G."));
 
     expect(merged!.quantity).toBe(2);
     expect(split!.quantity).toBe(1);
@@ -263,10 +259,12 @@ describe("Integration: Purchase-Time Customizations (ISS-115)", () => {
       },
     });
 
-    // (5900 + 500) * 2 = 12800 subtotal; 16% tax = 2048; + 1000 shipping.
+    // (5900 + 500) * 2 = 12800 subtotal; 16% tax = 2048. The configured
+    // USD policy makes shipping free above its 10,000-cent threshold.
     expect(order.subtotalInCents).toBe(12800);
+    expect(order.shippingInCents).toBe(0);
     expect(order.taxInCents).toBe(2048);
-    expect(order.totalInCents).toBe(15848);
+    expect(order.totalInCents).toBe(14848);
 
     const fullOrder = await orderService.getOrderById(order.id);
     const item = fullOrder?.items[0];

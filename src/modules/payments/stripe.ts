@@ -15,6 +15,14 @@ import {
 const STRIPE_CHECKOUT_SESSIONS_URL = "https://api.stripe.com/v1/checkout/sessions";
 const PROVIDER_TIMEOUT_MS = 30_000;
 
+function isSecureProviderUrl(value: string): boolean {
+  try {
+    return new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 interface StripeCheckoutSessionResponse {
   id?: string;
   url?: string | null;
@@ -134,6 +142,8 @@ export class StripeAdapter implements PaymentProviderAdapter {
           payment_status?: string;
           metadata?: Record<string, string>;
           client_reference_id?: string;
+          payment_intent?: string | null;
+          latest_charge?: string | null;
         };
       };
     };
@@ -144,6 +154,8 @@ export class StripeAdapter implements PaymentProviderAdapter {
     if (
       typeof event.id !== "string" ||
       !event.id.trim() ||
+      typeof event.type !== "string" ||
+      !event.type.trim() ||
       typeof obj.id !== "string" ||
       !obj.id.trim() ||
       typeof orderId !== "string" ||
@@ -152,7 +164,17 @@ export class StripeAdapter implements PaymentProviderAdapter {
       throw new WebhookValidationError();
     }
 
-    const amountInCents = obj.amount_received ?? obj.amount ?? obj.amount_total;
+    // Stripe event objects carry different monetary fields. A failed
+    // PaymentIntent has amount_received === 0 even though its attempted amount
+    // is `amount`; Checkout Sessions use amount_total. Never validate a failed
+    // attempt against zero or borrow the local order total.
+    const amountInCents = event.type.startsWith("checkout.session.")
+      ? obj.amount_total
+      : event.type === "payment_intent.succeeded"
+        ? (obj.amount_received ?? obj.amount)
+        : event.type === "payment_intent.payment_failed" || event.type.startsWith("charge.")
+          ? obj.amount
+          : (obj.amount_received ?? obj.amount ?? obj.amount_total);
     let status: ParsedWebhookEvent["status"] = "pending";
     if (
       event.type === "payment_intent.succeeded" ||
@@ -177,9 +199,19 @@ export class StripeAdapter implements PaymentProviderAdapter {
       eventType: event.type,
       orderId,
       externalPaymentId: obj.id,
+      externalPaymentAliases: [
+        ...new Set(
+          [obj.payment_intent, obj.latest_charge].filter(
+            (value): value is string =>
+              typeof value === "string" && Boolean(value.trim()) && value !== obj.id,
+          ),
+        ),
+      ],
       amountInCents: Number.isSafeInteger(amountInCents) ? (amountInCents as number) : Number.NaN,
       currency: typeof obj.currency === "string" ? obj.currency.trim().toUpperCase() : "",
       status,
+      retryableFailure:
+        event.type === "payment_intent.payment_failed" || event.type === "charge.failed",
       rawPayload: event as unknown as Record<string, unknown>,
     };
   }
@@ -265,6 +297,7 @@ export class StripeAdapter implements PaymentProviderAdapter {
         provider: "stripe",
         code: "invalid_response",
         message: "Stripe returned a response that was not valid JSON",
+        retryable: true,
         cause: error,
       });
     }
@@ -274,12 +307,16 @@ export class StripeAdapter implements PaymentProviderAdapter {
       !payload.id.trim() ||
       !Number.isSafeInteger(payload.amount_total) ||
       typeof payload.currency !== "string" ||
-      !payload.currency.trim()
+      !payload.currency.trim() ||
+      typeof payload.url !== "string" ||
+      !isSecureProviderUrl(payload.url)
     ) {
       throw new PaymentProviderError({
         provider: "stripe",
         code: "invalid_response",
-        message: "Stripe Checkout Session response did not include an id, integer amount, and currency",
+        message:
+          "Stripe Checkout Session response did not include a usable id, amount, currency, and HTTPS URL",
+        retryable: true,
       });
     }
 

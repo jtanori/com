@@ -1,7 +1,12 @@
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, afterEach } from "vitest";
 import { eq } from "drizzle-orm";
 import { db } from "../../src/infrastructure/db/client";
-import { orders, payments, inventoryLevels } from "../../src/infrastructure/db/schema";
+import {
+  orders,
+  payments,
+  processedWebhookEvents,
+  inventoryLevels,
+} from "../../src/infrastructure/db/schema";
 import { catalogService } from "../../src/modules/catalog/service";
 import { cartService } from "../../src/modules/cart/service";
 import { orderService } from "../../src/modules/orders/service";
@@ -16,6 +21,7 @@ import {
 describe("Integration: checkout session persistence then webhook update", () => {
   let testVariantId: string;
   const webhookSecret = "integration_checkout_secret_123456789";
+  const ordersToCleanUp = new Set<string>();
 
   beforeAll(async () => {
     const prod = await catalogService.createProduct({
@@ -38,6 +44,103 @@ describe("Integration: checkout session persistence then webhook update", () => 
     testVariantId = full.variants[0].id;
   });
 
+  async function createStripePendingOrder(label: string, bindProviderAtCreation = true) {
+    const token = `${label}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const cartId = await cartService.getOrCreateGuestCart(`checkout_${token}`);
+    await cartService.addItem(cartId, { variantId: testVariantId, quantity: 1 });
+    const address = {
+      fullName: "Checkout Payment Test",
+      line1: "123 Main St",
+      city: "Austin",
+      state: "TX",
+      postalCode: "78701",
+      country: "US",
+    };
+    const order = await orderService.checkout({
+      cartId,
+      guestEmail: `${token}@commerce.local`,
+      idempotencyKey: `idem_${token}`,
+      ...(bindProviderAtCreation ? { paymentProvider: "stripe" as const } : {}),
+      shippingAddress: address,
+      billingAddress: address,
+    });
+    ordersToCleanUp.add(order.id);
+    return order;
+  }
+
+  afterEach(async () => {
+    for (const orderId of ordersToCleanUp) {
+      await orderService.cancelPendingOrderAndReleaseStock(orderId);
+    }
+    ordersToCleanUp.clear();
+  });
+
+  function signedStripeEvent(event: Record<string, unknown>) {
+    const rawBody = JSON.stringify(event);
+    return {
+      rawBody,
+      signatureHeader: StripeAdapter.generateSignatureHeader(rawBody, webhookSecret),
+    };
+  }
+
+  it("rejects an unsupported provider against the locked store currency before side effects", async () => {
+    const token = `unsupported_provider_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const cartId = await cartService.getOrCreateGuestCart(`checkout_${token}`);
+    await cartService.addItem(cartId, { variantId: testVariantId, quantity: 1 });
+    const [beforeStock] = await db
+      .select()
+      .from(inventoryLevels)
+      .where(eq(inventoryLevels.variantId, testVariantId));
+    const idempotencyKey = `idem_${token}`;
+    const address = {
+      fullName: "Unsupported Provider Test",
+      line1: "123 Main St",
+      city: "Austin",
+      state: "TX",
+      postalCode: "78701",
+      country: "US",
+    };
+
+    await expect(
+      orderService.checkout({
+        cartId,
+        guestEmail: `${token}@commerce.local`,
+        idempotencyKey,
+        paymentProvider: "conekta",
+        shippingAddress: address,
+        billingAddress: address,
+      }),
+    ).rejects.toMatchObject({ code: "provider_currency_unsupported" });
+
+    const [afterStock] = await db
+      .select()
+      .from(inventoryLevels)
+      .where(eq(inventoryLevels.variantId, testVariantId));
+    const [createdOrder] = await db
+      .select()
+      .from(orders)
+      .where(eq(orders.idempotencyKey, idempotencyKey));
+    const cart = await cartService.getCart(cartId);
+    expect(afterStock?.availableStock).toBe(beforeStock?.availableStock);
+    expect(afterStock?.reservedStock).toBe(beforeStock?.reservedStock);
+    expect(createdOrder).toBeUndefined();
+    expect(cart?.items).toHaveLength(1);
+    await cartService.clearCart(cartId);
+  });
+
+  it("binds a pending legacy order exactly once before provider session creation", async () => {
+    const order = await createStripePendingOrder("provider-binding", false);
+    expect(order.paymentProvider).toBeNull();
+
+    await expect(orderService.bindPaymentProvider(order.id, "stripe")).resolves.toBe("stripe");
+    // A conflicting later preference cannot switch a pending order after the
+    // first provider has been bound.
+    await expect(orderService.bindPaymentProvider(order.id, "conekta")).resolves.toBe("stripe");
+
+    const [boundOrder] = await db.select().from(orders).where(eq(orders.id, order.id));
+    expect(boundOrder?.paymentProvider).toBe("stripe");
+  });
+
   it("updates the checkout payment row on webhook instead of inserting a duplicate external_id", async () => {
     const cartId = await cartService.getOrCreateGuestCart(`checkout_pay_${Date.now()}`);
     await cartService.addItem(cartId, { variantId: testVariantId, quantity: 1 });
@@ -46,6 +149,7 @@ describe("Integration: checkout session persistence then webhook update", () => 
       cartId,
       guestEmail: "checkout-pay@commerce.local",
       idempotencyKey: `idem_checkout_pay_${Date.now()}`,
+      paymentProvider: "stripe",
       shippingAddress: {
         fullName: "Checkout Payer",
         line1: "123 Main St",
@@ -63,6 +167,13 @@ describe("Integration: checkout session persistence then webhook update", () => 
         country: "US",
       },
     });
+    ordersToCleanUp.add(order.id);
+
+    const [stockBeforePayment] = await db
+      .select()
+      .from(inventoryLevels)
+      .where(eq(inventoryLevels.variantId, testVariantId));
+    if (!stockBeforePayment) throw new Error("Expected stockBeforePayment to exist");
 
     const externalId = `cs_checkout_${Date.now()}`;
     const session: PaymentSessionCreated = {
@@ -117,10 +228,7 @@ describe("Integration: checkout session persistence then webhook update", () => 
     expect(result.status).toBe("processed");
     expect(result.paymentStatus).toBe("succeeded");
 
-    const rows = await db
-      .select()
-      .from(payments)
-      .where(eq(payments.externalId, externalId));
+    const rows = await db.select().from(payments).where(eq(payments.externalId, externalId));
     expect(rows).toHaveLength(1);
     expect(rows[0]?.status).toBe("succeeded");
     expect(rows[0]?.payload).toMatchObject({
@@ -135,7 +243,342 @@ describe("Integration: checkout session persistence then webhook update", () => 
       .select()
       .from(inventoryLevels)
       .where(eq(inventoryLevels.variantId, testVariantId));
-    expect(stock?.reservedStock).toBe(0);
+    expect(stock?.totalStock).toBe(stockBeforePayment.totalStock - 1);
+    expect(stock?.reservedStock).toBe(stockBeforePayment.reservedStock - 1);
+  });
+
+  it("reconciles a webhook that wins the race with session persistence and serializes concurrent replays", async () => {
+    const order = await createStripePendingOrder("early-webhook");
+    const sessionId = `cs_early_${Date.now()}`;
+    const paymentIntentId = `pi_early_${Date.now()}`;
+    const eventId = `evt_early_${Date.now()}`;
+    const signed = signedStripeEvent({
+      id: eventId,
+      type: "checkout.session.completed",
+      data: {
+        object: {
+          id: sessionId,
+          payment_intent: paymentIntentId,
+          amount_total: order.totalInCents,
+          currency: order.currency.toLowerCase(),
+          metadata: { orderId: order.id, orderNumber: order.orderNumber },
+        },
+      },
+    });
+    const deliver = () =>
+      paymentService.processWebhook({
+        provider: "stripe",
+        ...signed,
+        secret: webhookSecret,
+      });
+
+    const replayResults = await Promise.all([deliver(), deliver()]);
+    expect(replayResults.map((result) => result.status).sort()).toEqual([
+      "already_processed",
+      "processed",
+    ]);
+
+    const session: PaymentSessionCreated = {
+      status: "created",
+      provider: "stripe",
+      externalId: sessionId,
+      clientSecret: null,
+      redirectUrl: `https://checkout.stripe.test/${sessionId}`,
+      amountInCents: order.totalInCents,
+      currency: order.currency,
+      providerStatus: "open",
+      raw: { id: sessionId, payment_intent: paymentIntentId, status: "open" },
+    };
+    await paymentService.persistPaymentSession({
+      orderId: order.id,
+      provider: "stripe",
+      session,
+    });
+
+    const rows = await db.select().from(payments).where(eq(payments.orderId, order.id));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      externalId: sessionId,
+      status: "succeeded",
+      amountInCents: order.totalInCents,
+      currency: order.currency,
+      payload: {
+        redirectUrl: session.redirectUrl,
+        providerStatus: "open",
+        externalPaymentAliases: [paymentIntentId],
+      },
+    });
+    const events = await db
+      .select()
+      .from(processedWebhookEvents)
+      .where(eq(processedWebhookEvents.eventId, eventId));
+    expect(events).toHaveLength(1);
+  });
+
+  it("reconciles historical session and intent rows using only explicit provider aliases", async () => {
+    const order = await createStripePendingOrder("historical-aliases");
+    const sessionId = `cs_history_${Date.now()}`;
+    const paymentIntentId = `pi_history_${Date.now()}`;
+    const chargeId = `ch_history_${Date.now()}`;
+    await db.insert(payments).values([
+      {
+        orderId: order.id,
+        provider: "stripe",
+        externalId: sessionId,
+        status: "pending",
+        amountInCents: order.totalInCents,
+        currency: order.currency,
+        payload: { session: { id: sessionId, payment_intent: paymentIntentId } },
+      },
+      {
+        orderId: order.id,
+        provider: "stripe",
+        externalId: paymentIntentId,
+        status: "pending",
+        amountInCents: order.totalInCents,
+        currency: order.currency,
+        payload: {},
+      },
+    ]);
+
+    const signed = signedStripeEvent({
+      id: `evt_history_${Date.now()}`,
+      type: "payment_intent.succeeded",
+      data: {
+        object: {
+          id: paymentIntentId,
+          latest_charge: chargeId,
+          amount: order.totalInCents,
+          amount_received: order.totalInCents,
+          currency: order.currency.toLowerCase(),
+          metadata: { orderId: order.id },
+        },
+      },
+    });
+    await paymentService.processWebhook({
+      provider: "stripe",
+      ...signed,
+      secret: webhookSecret,
+    });
+
+    const session: PaymentSessionCreated = {
+      status: "created",
+      provider: "stripe",
+      externalId: sessionId,
+      clientSecret: null,
+      redirectUrl: `https://checkout.stripe.test/${sessionId}`,
+      amountInCents: order.totalInCents,
+      currency: order.currency,
+      providerStatus: "open",
+      raw: { id: sessionId, payment_intent: paymentIntentId, status: "open" },
+    };
+    await paymentService.persistPaymentSession({
+      orderId: order.id,
+      provider: "stripe",
+      session,
+    });
+
+    const rows = await db.select().from(payments).where(eq(payments.orderId, order.id));
+    expect(rows.map((row) => row.externalId).sort()).toEqual([sessionId, paymentIntentId].sort());
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          externalId: sessionId,
+          status: "succeeded",
+          amountInCents: order.totalInCents,
+          currency: order.currency,
+        }),
+        expect.objectContaining({
+          externalId: paymentIntentId,
+          status: "succeeded",
+          amountInCents: order.totalInCents,
+          currency: order.currency,
+        }),
+      ]),
+    );
+    for (const row of rows) {
+      expect(row.payload.latestWebhookEvent).toBeDefined();
+      expect(row.payload.externalPaymentAliases).toContain(
+        row.externalId === sessionId ? paymentIntentId : sessionId,
+      );
+    }
+  });
+
+  it("rejects payment-session and webhook identifiers already owned by another order", async () => {
+    const ownerOrder = await createStripePendingOrder("identifier-owner");
+    const targetOrder = await createStripePendingOrder("identifier-conflict");
+    const reusedIntentId = `pi_reused_${Date.now()}`;
+    await db.insert(payments).values({
+      orderId: ownerOrder.id,
+      provider: "stripe",
+      externalId: reusedIntentId,
+      status: "pending",
+      amountInCents: ownerOrder.totalInCents,
+      currency: ownerOrder.currency,
+      payload: {},
+    });
+
+    const sessionId = `cs_conflict_${Date.now()}`;
+    await expect(
+      paymentService.persistPaymentSession({
+        orderId: targetOrder.id,
+        provider: "stripe",
+        session: {
+          status: "created",
+          provider: "stripe",
+          externalId: sessionId,
+          clientSecret: null,
+          redirectUrl: `https://checkout.stripe.test/${sessionId}`,
+          amountInCents: targetOrder.totalInCents,
+          currency: targetOrder.currency,
+          providerStatus: "open",
+          raw: { id: sessionId, payment_intent: reusedIntentId },
+        },
+      }),
+    ).rejects.toMatchObject({ code: "external_id_conflict" });
+
+    const webhookEventId = `evt_conflict_${Date.now()}`;
+    const signed = signedStripeEvent({
+      id: webhookEventId,
+      type: "payment_intent.succeeded",
+      data: {
+        object: {
+          id: reusedIntentId,
+          amount: targetOrder.totalInCents,
+          amount_received: targetOrder.totalInCents,
+          currency: targetOrder.currency.toLowerCase(),
+          metadata: { orderId: targetOrder.id },
+        },
+      },
+    });
+    await expect(
+      paymentService.processWebhook({
+        provider: "stripe",
+        ...signed,
+        secret: webhookSecret,
+      }),
+    ).rejects.toMatchObject({ name: "WebhookValidationError" });
+
+    const targetPayments = await db
+      .select()
+      .from(payments)
+      .where(eq(payments.orderId, targetOrder.id));
+    const rejectedEvents = await db
+      .select()
+      .from(processedWebhookEvents)
+      .where(eq(processedWebhookEvents.eventId, webhookEventId));
+    expect(targetPayments).toHaveLength(0);
+    expect(rejectedEvents).toHaveLength(0);
+  });
+
+  it("does not let delayed failure or pending events downgrade success or refund", async () => {
+    const order = await createStripePendingOrder("delayed-events");
+    const sessionId = `cs_delayed_${Date.now()}`;
+    const paymentIntentId = `pi_delayed_${Date.now()}`;
+    const chargeId = `ch_delayed_${Date.now()}`;
+    await paymentService.persistPaymentSession({
+      orderId: order.id,
+      provider: "stripe",
+      session: {
+        status: "created",
+        provider: "stripe",
+        externalId: sessionId,
+        clientSecret: null,
+        redirectUrl: `https://checkout.stripe.test/${sessionId}`,
+        amountInCents: order.totalInCents,
+        currency: order.currency,
+        providerStatus: "open",
+        raw: { id: sessionId, payment_intent: paymentIntentId, status: "open" },
+      },
+    });
+
+    const send = (event: Record<string, unknown>) => {
+      const signed = signedStripeEvent(event);
+      return paymentService.processWebhook({
+        provider: "stripe",
+        ...signed,
+        secret: webhookSecret,
+      });
+    };
+    const eventObject = (overrides: Record<string, unknown>) => ({
+      amount: order.totalInCents,
+      currency: order.currency.toLowerCase(),
+      metadata: { orderId: order.id },
+      ...overrides,
+    });
+
+    await send({
+      id: `evt_success_${Date.now()}`,
+      type: "checkout.session.completed",
+      data: {
+        object: eventObject({
+          id: sessionId,
+          payment_intent: paymentIntentId,
+          amount_total: order.totalInCents,
+        }),
+      },
+    });
+    const [stockAfterSuccess] = await db
+      .select()
+      .from(inventoryLevels)
+      .where(eq(inventoryLevels.variantId, testVariantId));
+
+    await send({
+      id: `evt_late_failure_${Date.now()}`,
+      type: "payment_intent.payment_failed",
+      data: {
+        object: eventObject({
+          id: paymentIntentId,
+          amount_received: 0,
+        }),
+      },
+    });
+    let [payment] = await db.select().from(payments).where(eq(payments.orderId, order.id));
+    expect(payment?.status).toBe("succeeded");
+
+    await send({
+      id: `evt_refund_${Date.now()}`,
+      type: "charge.refunded",
+      data: {
+        object: eventObject({
+          id: chargeId,
+          payment_intent: paymentIntentId,
+        }),
+      },
+    });
+    await send({
+      id: `evt_failure_after_refund_${Date.now()}`,
+      type: "payment_intent.payment_failed",
+      data: {
+        object: eventObject({
+          id: paymentIntentId,
+          amount_received: 0,
+        }),
+      },
+    });
+    await send({
+      id: `evt_expired_after_refund_${Date.now()}`,
+      type: "checkout.session.expired",
+      data: {
+        object: eventObject({
+          id: sessionId,
+          amount_total: order.totalInCents,
+        }),
+      },
+    });
+
+    const rows = await db.select().from(payments).where(eq(payments.orderId, order.id));
+    const [updatedOrder] = await db.select().from(orders).where(eq(orders.id, order.id));
+    const [stockAfterDelayedEvents] = await db
+      .select()
+      .from(inventoryLevels)
+      .where(eq(inventoryLevels.variantId, testVariantId));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.externalId).toBe(sessionId);
+    expect(rows[0]?.status).toBe("refunded");
+    expect(updatedOrder?.status).toBe("paid");
+    expect(stockAfterDelayedEvents?.totalStock).toBe(stockAfterSuccess?.totalStock);
+    expect(stockAfterDelayedEvents?.reservedStock).toBe(stockAfterSuccess?.reservedStock);
   });
 
   it("creates a fresh order after a definitive failure cancels the attempt", async () => {
@@ -146,10 +589,15 @@ describe("Integration: checkout session persistence then webhook update", () => 
     if (!cart || cart.items.length === 0) {
       throw new Error("Failed to prepare retry cart");
     }
+    const [stockBeforeAttempts] = await db
+      .select()
+      .from(inventoryLevels)
+      .where(eq(inventoryLevels.variantId, testVariantId));
+    if (!stockBeforeAttempts) throw new Error("Expected stockBeforeAttempts to exist");
 
     const baseKey = stableCheckoutIdempotencyKey(
       cartId,
-      cart.items.map((item) => ({ id: item.id, quantity: item.quantity }))
+      cart.items.map((item) => ({ id: item.id, quantity: item.quantity })),
     );
 
     const checkoutInput = {
@@ -178,6 +626,7 @@ describe("Integration: checkout session persistence then webhook update", () => 
       ...checkoutInput,
       idempotencyKey: baseKey,
     });
+    ordersToCleanUp.add(first.id);
     expect(first.status).toBe("pending_payment");
 
     // Deferred clearing keeps the same cart retryable after a cancel.
@@ -191,6 +640,7 @@ describe("Integration: checkout session persistence then webhook update", () => 
       ...checkoutInput,
       idempotencyKey: nextOrderAttemptKey(baseKey, first.id),
     });
+    ordersToCleanUp.add(second.id);
     expect(second.id).not.toBe(first.id);
     expect(second.status).toBe("pending_payment");
 
@@ -201,6 +651,6 @@ describe("Integration: checkout session persistence then webhook update", () => 
       .select()
       .from(inventoryLevels)
       .where(eq(inventoryLevels.variantId, testVariantId));
-    expect(stock?.reservedStock).toBe(1);
+    expect(stock?.reservedStock).toBe(stockBeforeAttempts.reservedStock + 1);
   });
 });

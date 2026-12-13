@@ -8,9 +8,11 @@ import {
   bookingConfigs,
   bookings,
   orders,
+  productVariants,
   users,
 } from "@/infrastructure/db/schema";
 import { eq, and, gte, lte, asc, inArray } from "drizzle-orm";
+import { lockStoreCurrencyForCheckout } from "@/modules/store-currency/service";
 import {
   generateDailyTimeSlots,
   mergeCollaboratorSlots,
@@ -216,45 +218,66 @@ export async function reserveSlotForCheckout(params: {
     assignedCollaboratorId = explicit.id;
   }
 
-  // Revalidate availability for both auto-assignment and an explicitly chosen
-  // collaborator. The explicit path must not bypass schedule or collision checks.
-  const availableSlots = await getAvailableSlotsForVariant({
-    variantId: params.variantId,
-    startDate: new Date(params.scheduledStartAt.getTime() - 60000),
-    endDate: new Date(params.scheduledEndAt.getTime() + 60000),
-    ...(assignedCollaboratorId ? { collaboratorId: assignedCollaboratorId } : {}),
-  });
-
-  const matching = availableSlots.find(
-    (s) =>
-      s.start.getTime() === params.scheduledStartAt.getTime() &&
-      s.end.getTime() === params.scheduledEndAt.getTime() &&
-      (!assignedCollaboratorId || s.availableCollaboratorIds.includes(assignedCollaboratorId)),
-  );
-
-  if (!matching || matching.availableCollaboratorIds.length === 0) {
-    throw new DomainError("booking_conflict", "Selected time slot is no longer available.");
-  }
-  if (!assignedCollaboratorId) assignedCollaboratorId = matching.availableCollaboratorIds[0]!;
-
   const bookingNumber = generateBookingNumber();
 
   let newBooking: typeof bookings.$inferSelect | undefined;
   try {
-    [newBooking] = await db
-      .insert(bookings)
-      .values({
-        bookingNumber,
+    newBooking = await db.transaction(async (tx) => {
+      // Keep the currency profile lock through the reservation insert. A stale
+      // booking page cannot create a hold for a variant the current store may
+      // not sell in its configured denomination.
+      const currencyProfile = await lockStoreCurrencyForCheckout(tx);
+      const [variant] = await tx
+        .select({ currency: productVariants.currency })
+        .from(productVariants)
+        .where(eq(productVariants.id, params.variantId))
+        .for("share")
+        .limit(1);
+      if (!variant) throw new DomainError("not_found", "Booking variant not found.");
+      if (variant.currency !== currencyProfile.currency) {
+        throw new DomainError(
+          "currency_mismatch",
+          "Booking variant currency does not match the configured store currency.",
+        );
+      }
+
+      // Revalidate availability for both auto-assignment and an explicitly
+      // chosen collaborator. The explicit path must not bypass schedule or
+      // collision checks. The profile lock remains held through the insert.
+      const availableSlots = await getAvailableSlotsForVariant({
         variantId: params.variantId,
-        userId: params.customerId,
-        collaboratorId: assignedCollaboratorId,
-        status: "pending",
-        scheduledStartAt: params.scheduledStartAt,
-        scheduledEndAt: params.scheduledEndAt,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      })
-      .returning();
+        startDate: new Date(params.scheduledStartAt.getTime() - 60000),
+        endDate: new Date(params.scheduledEndAt.getTime() + 60000),
+        ...(assignedCollaboratorId ? { collaboratorId: assignedCollaboratorId } : {}),
+      });
+      const matching = availableSlots.find(
+        (slot) =>
+          slot.start.getTime() === params.scheduledStartAt.getTime() &&
+          slot.end.getTime() === params.scheduledEndAt.getTime() &&
+          (!assignedCollaboratorId ||
+            slot.availableCollaboratorIds.includes(assignedCollaboratorId)),
+      );
+      if (!matching || matching.availableCollaboratorIds.length === 0) {
+        throw new DomainError("booking_conflict", "Selected time slot is no longer available.");
+      }
+
+      const collaboratorId = assignedCollaboratorId ?? matching.availableCollaboratorIds[0]!;
+      const [created] = await tx
+        .insert(bookings)
+        .values({
+          bookingNumber,
+          variantId: params.variantId,
+          userId: params.customerId,
+          collaboratorId,
+          status: "pending",
+          scheduledStartAt: params.scheduledStartAt,
+          scheduledEndAt: params.scheduledEndAt,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .returning();
+      return created;
+    });
   } catch (error) {
     if (isDeadlockError(error)) {
       let stillAvailable: boolean;
@@ -269,7 +292,8 @@ export async function reserveSlotForCheckout(params: {
           (slot) =>
             slot.start.getTime() === params.scheduledStartAt.getTime() &&
             slot.end.getTime() === params.scheduledEndAt.getTime() &&
-            slot.availableCollaboratorIds.includes(assignedCollaboratorId!),
+            (!assignedCollaboratorId ||
+              slot.availableCollaboratorIds.includes(assignedCollaboratorId)),
         );
       } catch {
         rethrowBookingOverlap(error);
@@ -283,6 +307,38 @@ export async function reserveSlotForCheckout(params: {
 
   if (!newBooking) throw new Error("Failed to reserve booking slot");
   return newBooking;
+}
+
+/** Cancel a provisional hold when its matching cart line could not be saved. */
+export async function releasePendingBookingReservation(params: {
+  bookingNumber: string;
+  userId: string;
+}) {
+  return db.transaction(async (tx) => {
+    const [booking] = await tx
+      .select()
+      .from(bookings)
+      .where(eq(bookings.bookingNumber, params.bookingNumber))
+      .for("update")
+      .limit(1);
+    if (!booking || booking.userId !== params.userId) {
+      throw new DomainError("not_found", "Booking reservation not found.");
+    }
+    if (booking.status === "cancelled") return booking;
+    if (booking.status !== "pending") {
+      throw new DomainError("booking_conflict", "Only a pending reservation can be released.");
+    }
+
+    const [released] = await tx
+      .update(bookings)
+      .set({ status: "cancelled", updatedAt: new Date() })
+      .where(and(eq(bookings.id, booking.id), eq(bookings.status, "pending")))
+      .returning();
+    if (!released) {
+      throw new DomainError("booking_conflict", "The pending reservation could not be released.");
+    }
+    return released;
+  });
 }
 
 /**

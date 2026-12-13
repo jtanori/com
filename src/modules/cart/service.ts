@@ -159,7 +159,7 @@ export class CartService {
 
     if (existing) return existing.id;
 
-    const [created] = await db.insert(carts).values({ guestSessionId }).returning();
+    const [created] = await db.insert(carts).values({ guestSessionId, currency: null }).returning();
     if (!created) throw new Error("Failed to create guest cart");
     return created.id;
   }
@@ -168,7 +168,7 @@ export class CartService {
     const [existing] = await db.select().from(carts).where(eq(carts.userId, userId)).limit(1);
     if (existing) return existing.id;
 
-    const [created] = await db.insert(carts).values({ userId }).returning();
+    const [created] = await db.insert(carts).values({ userId, currency: null }).returning();
     if (!created) throw new Error("Failed to create user cart");
     return created.id;
   }
@@ -449,7 +449,7 @@ export class CartService {
         if (existingUserCart) return existingUserCart.id;
         const [createdUserCart] = await tx
           .insert(carts)
-          .values({ userId })
+          .values({ userId, currency: null })
           .returning({ id: carts.id });
         if (!createdUserCart) throw new Error("Failed to create user cart");
         return createdUserCart.id;
@@ -458,7 +458,10 @@ export class CartService {
       const [userCartRow] = await tx.select().from(carts).where(eq(carts.userId, userId)).limit(1);
       let userCartId = userCartRow?.id;
       if (!userCartId) {
-        const [created] = await tx.insert(carts).values({ userId }).returning({ id: carts.id });
+        const [created] = await tx
+          .insert(carts)
+          .values({ userId, currency: null })
+          .returning({ id: carts.id });
         if (!created) throw new Error("Failed to create user cart");
         userCartId = created.id;
       }
@@ -534,8 +537,7 @@ export class CartService {
         variantTotals.set(guestItem.variantId, currentTotal + addQuantity);
       }
 
-      const mergedCurrency =
-        userCart.items.length > 0 || guestCart.items.length > 0 ? storeCurrency : null;
+      const mergedCurrency = userLines.length > 0 ? storeCurrency : null;
       await tx
         .update(carts)
         .set({ currency: mergedCurrency, updatedAt: new Date() })

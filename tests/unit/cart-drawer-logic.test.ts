@@ -1,0 +1,46 @@
+import { describe, expect, it } from "vitest";
+import {
+  cartErrorMessageKey,
+  isCartCheckoutDisabled,
+} from "../../src/components/cart/cart-drawer-logic";
+
+describe("cart drawer checkout eligibility", () => {
+  const ready = {
+    currencyMismatch: false,
+    hasCurrency: true,
+    hasShippingPolicy: true,
+    hasItems: true,
+  };
+
+  it("keeps checkout enabled for a configured, non-empty cart", () => {
+    expect(isCartCheckoutDisabled(ready)).toBe(false);
+  });
+
+  it.each([
+    ["an empty cart", { hasItems: false }],
+    ["a missing currency", { hasCurrency: false }],
+    ["a missing shipping policy", { hasShippingPolicy: false }],
+    ["mixed currencies", { currencyMismatch: true }],
+  ] as const)("disables checkout for %s", (_description, override) => {
+    expect(isCartCheckoutDisabled({ ...ready, ...override })).toBe(true);
+  });
+});
+
+describe("cart drawer error messages", () => {
+  it("maps configuration and checkout errors to actionable messages", () => {
+    expect(cartErrorMessageKey("currency_unconfigured", false)).toBe("currencyProfileRequired");
+    expect(cartErrorMessageKey("shipping_unconfigured", false)).toBe("shippingPolicyUnavailable");
+    expect(cartErrorMessageKey("provider_currency_unsupported", false)).toBe(
+      "providerCurrencyUnsupported",
+    );
+    expect(cartErrorMessageKey("currency_mismatch", false)).toBe("currencyMismatch");
+    expect(cartErrorMessageKey("insufficient_stock", false)).toBe("insufficientStock");
+    expect(cartErrorMessageKey("not_found", false)).toBe("itemUnavailable");
+    expect(cartErrorMessageKey("unknown", false)).toBe("addToCartFailed");
+  });
+
+  it("reports a server currency mismatch even without a local error code", () => {
+    expect(cartErrorMessageKey(null, true)).toBe("currencyMismatch");
+    expect(cartErrorMessageKey(null, false)).toBeNull();
+  });
+});

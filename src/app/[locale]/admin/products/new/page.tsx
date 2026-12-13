@@ -54,9 +54,16 @@ export default async function NewProductPage({ params, searchParams }: NewProduc
       {(error === "currency_unconfigured" || !defaultCurrency) && (
         <Alert tone="warning" className="mt-4" data-testid="product-currency-unconfigured">
           <p>{t("currencyProfileRequired")}</p>
-          <a className="mt-2 inline-block font-semibold underline" href={`/${locale}/admin/settings/currency`}>
-            {t("openCurrencySettings")}
-          </a>
+          {can(user.role, "legal:manage") ? (
+            <a
+              className="mt-2 inline-block font-semibold underline"
+              href={`/${locale}/admin/settings/currency`}
+            >
+              {t("openCurrencySettings")}
+            </a>
+          ) : (
+            <p className="mt-2 text-sm">{t("contactOwnerToConfigureCurrency")}</p>
+          )}
         </Alert>
       )}
       {error === "currency_mismatch" && (

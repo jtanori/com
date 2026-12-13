@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { Alert } from "@/components/ui/alert";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -8,7 +9,10 @@ import { Select } from "@/components/ui/select";
 import { AdminTemplate } from "@/components/surfaces/admin/admin-template";
 import { getCurrentUser } from "@/modules/auth/service";
 import { can } from "@/modules/auth/permissions";
-import { getStoreCurrencyProfile, normalizeShippingPolicies } from "@/modules/store-currency/service";
+import {
+  getStoreCurrencyProfile,
+  normalizeShippingPolicies,
+} from "@/modules/store-currency/service";
 import { StoreCurrencySchema } from "@/modules/store-currency/types";
 import { saveStoreCurrencyProfileAction } from "@/app/actions/settings";
 
@@ -54,10 +58,7 @@ export default async function StoreCurrencySettingsPage({
     <AdminTemplate
       title={t("currencySettingsTitle")}
       description={t("currencySettingsDescription")}
-      breadcrumbs={[
-        { label: t("navOwner") },
-        { label: t("currencySettingsTitle") },
-      ]}
+      breadcrumbs={[{ label: t("navOwner") }, { label: t("currencySettingsTitle") }]}
       data-testid="admin-store-currency-settings"
     >
       {success === "saved" && (
@@ -102,7 +103,11 @@ export default async function StoreCurrencySettingsPage({
                 disabled={isLocked}
                 required={!isLocked}
               >
-                {!currency.success && <option value="" disabled>{t("chooseCurrency")}</option>}
+                {!currency.success && (
+                  <option value="" disabled>
+                    {t("chooseCurrency")}
+                  </option>
+                )}
                 <option value="USD">USD</option>
                 <option value="MXN">MXN</option>
               </Select>
@@ -116,11 +121,7 @@ export default async function StoreCurrencySettingsPage({
             )}
             {!isLocked && (
               <label className="flex items-start gap-2 text-sm text-fg-default">
-                <input
-                  type="checkbox"
-                  name="confirmExistingPrices"
-                  className="mt-1 size-4 accent-brand-primary"
-                />
+                <Checkbox name="confirmExistingPrices" className="mt-1" />
                 <span>{t("confirmExistingPrices")}</span>
               </label>
             )}
@@ -128,15 +129,24 @@ export default async function StoreCurrencySettingsPage({
 
           <section className="space-y-3 rounded-card border border-border-subtle bg-surface-card p-card">
             <div>
-              <h2 className="text-base font-semibold text-fg-default">{t("shippingPoliciesTitle")}</h2>
+              <h2 className="text-base font-semibold text-fg-default">
+                {t("shippingPoliciesTitle")}
+              </h2>
               <p className="text-sm text-fg-muted">{t("shippingPoliciesHelp")}</p>
             </div>
             {(["USD", "MXN"] as const).map((code) => {
               const policy = policies[code];
               return (
-                <fieldset key={code} className="space-y-3 rounded-control border border-border-subtle p-4">
-                  <legend className="px-1 text-sm font-semibold text-fg-default">{t("currencyPolicyHeading", { currency: code })}</legend>
-                  {policy ? null : <p className="text-xs text-fg-muted">{t("shippingPolicyUnset")}</p>}
+                <fieldset
+                  key={code}
+                  className="space-y-3 rounded-control border border-border-subtle p-4"
+                >
+                  <legend className="px-1 text-sm font-semibold text-fg-default">
+                    {t("currencyPolicyHeading", { currency: code })}
+                  </legend>
+                  {policy ? null : (
+                    <p className="text-xs text-fg-muted">{t("shippingPolicyUnset")}</p>
+                  )}
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Field
                       htmlFor={`${code}-free-threshold`}
@@ -169,11 +179,7 @@ export default async function StoreCurrencySettingsPage({
                   </div>
                   {policy && (
                     <label className="flex items-center gap-2 text-sm text-fg-default">
-                      <input
-                        type="checkbox"
-                        name={`clear${code}Policy`}
-                        className="size-4 accent-brand-primary"
-                      />
+                      <Checkbox name={`clear${code}Policy`} />
                       {t("clearShippingPolicy", { currency: code })}
                     </label>
                   )}

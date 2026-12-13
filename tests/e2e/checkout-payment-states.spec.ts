@@ -69,12 +69,14 @@ test.describe("Checkout payment states (ISS-105 client half)", () => {
       page.locator('button[type="submit"]').click(),
     ]);
 
-    // The deterministic no-provider flow (CI runs without provider credentials):
-    // the order is recorded, the cart cleared, and the buyer told online payment
-    // is not configured instead of a silent success.
+    // The deterministic no-provider flow (CI runs without provider credentials)
+    // records the order but keeps the cart so the same bound order/provider can
+    // be retried once credentials are configured.
     expect(page.url()).toContain("payment=payment_not_configured");
     await expect(page.getByTestId("payment-notice")).toContainText(
-      "Online payment is not configured"
+      "Online payment is not configured",
     );
+    await page.goto("/en/cart", { waitUntil: "domcontentloaded" });
+    await expect(page.locator("body")).toContainText("Minimalist Wool Hoodie");
   });
 });

@@ -2,11 +2,15 @@ import { describe, it, expect, beforeAll } from "vitest";
 import { identityService } from "../../src/modules/identity/service";
 import { catalogService } from "../../src/modules/catalog/service";
 import { cartService } from "../../src/modules/cart/service";
+import { requireStoreCurrency } from "../../src/modules/store-currency/service";
+import type { StoreCurrency } from "../../src/modules/store-currency/types";
 
 describe("Integration: Cart Management and Merging", () => {
   let variantId: string;
+  let storeCurrency: StoreCurrency;
 
   beforeAll(async () => {
+    storeCurrency = await requireStoreCurrency();
     const prod = await catalogService.createProduct({
       title: `Cart Test Product ${Date.now()}`,
       slug: `cart-test-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
@@ -15,7 +19,7 @@ describe("Integration: Cart Management and Merging", () => {
           name: "Standard",
           sku: `SKU-CART-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
           priceInCents: 5900,
-          currency: "USD",
+          currency: storeCurrency,
           initialStock: 50,
         },
       ],

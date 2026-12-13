@@ -1,4 +1,5 @@
 import { inArray, sql } from "drizzle-orm";
+import { DomainError } from "@/infrastructure/errors/domain-error";
 import { db, type DrizzleTx } from "@/infrastructure/db/client";
 import {
   getStoreCurrencyProfile,
@@ -223,9 +224,20 @@ export async function classifyCatalog(
 ): Promise<ClassifiedCatalog> {
   const database = options.database ?? db;
   const issues: ImportIssue[] = [...parsed.issues];
-  const currencyProfile = options.lock
-    ? await lockStoreCurrencyForProductWrite(database as DrizzleTx)
-    : await getStoreCurrencyProfile(database);
+  let currencyProfile:
+    | Awaited<ReturnType<typeof getStoreCurrencyProfile>>
+    | Awaited<ReturnType<typeof lockStoreCurrencyForProductWrite>>;
+  try {
+    currencyProfile = options.lock
+      ? await lockStoreCurrencyForProductWrite(database as DrizzleTx)
+      : await getStoreCurrencyProfile(database);
+  } catch (error) {
+    if (!(error instanceof DomainError) || error.code !== "currency_unconfigured") throw error;
+    // Commit holds the currency profile lock for the entire write plan. Keep
+    // the same actionable issue as preview when the locked profile is missing;
+    // do not turn it into a generic import failure.
+    currencyProfile = null;
+  }
   const storeCurrencyResult = StoreCurrencySchema.safeParse(currencyProfile?.currency);
   if (!storeCurrencyResult.success) {
     issues.push({
@@ -633,8 +645,11 @@ export async function classifyCatalog(
 
       const targetCurrency = variant.presence.currency
         ? variant.currency
-        : existingVariant?.currency ?? storeCurrency;
-      if (!StoreCurrencySchema.safeParse(targetCurrency).success || targetCurrency !== storeCurrency) {
+        : (existingVariant?.currency ?? storeCurrency);
+      if (
+        !StoreCurrencySchema.safeParse(targetCurrency).success ||
+        targetCurrency !== storeCurrency
+      ) {
         pushIssue(
           issues,
           variant.row,

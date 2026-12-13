@@ -53,21 +53,34 @@ fails closed with a structured `PaymentProviderError`; it never falls back to th
 
 Stripe uses hosted Checkout Sessions with `success_url` / `cancel_url` built from `APP_URL` (with
 `NEXT_PUBLIC_APP_URL` accepted as a fallback), locale, and the order number. Conekta uses its hosted
-checkout URL. Checkout still creates and reserves the order when the selected provider is
-unconfigured, but skips the outbound call and returns `not_configured` so local development, CI, and
-Playwright keep the deterministic flow; no fake provider keys are exported in CI.
+checkout URL. Stripe supports `USD` and `MXN`; Conekta supports `MXN` only. Checkout validates the
+selected provider against the store currency profile locked in the order transaction before it
+writes the order or reserves stock. An order is bound to that provider before the remote request; a
+retry cannot switch provider midway through a pending attempt.
+
+Checkout still binds a pending order and reserves stock when the selected provider is unconfigured,
+but skips the outbound call and returns `not_configured`. The cart remains intact for a retry with the
+same provider and idempotency key after credentials are configured; it is cleared only after a session
+is persisted. Local development and CI therefore need no fake provider keys.
 
 Provider idempotency is scoped per order (`checkout_<orderId>`). A definitive failure cancels the
-order and releases stock, and the next submit creates a fresh order attempt and a fresh provider
-session; ambiguous failures reuse the same order and session.
+order and releases stock, and the next submit creates a fresh order attempt and provider key.
+Ambiguous failures—including timeout/network/5xx/429, incomplete 2xx responses, or a response whose
+amount/currency cannot be reconciled—keep the order pending and reservation intact; retry with the
+same order and key rather than creating another session or releasing stock.
 
-Checkout and webhooks share an **update-or-insert by `payments.external_id`** path. The created
-session is stored with `payments.payload` as the only home for `clientSecret` / `redirectUrl`; no
-schema columns are added.
+Checkout and webhooks lock the order and validate provider plus amount/currency against its immutable
+snapshot. `payments.external_id` is unique globally; historical orders may retain separate rows for
+related provider identifiers. The service links only explicit identifiers/aliases from the signed
+Stripe session/event (session, PaymentIntent, or charge) and never chooses an unrelated row by
+order/provider alone. It preserves external IDs and money snapshots, rejects conflicting rows, and
+does not require a one-row-per-order migration in this rollout. The created session and verified
+aliases live in `payments.payload`; that is also the only home for `clientSecret` / `redirectUrl`.
 
-**Implemented:** order → provider session → `payments.payload` → redirect/cancel URL, with
-non-retryable failures cancelling/releasing stock and ambiguous failures keeping the reservation.
-The checkout page consumes `redirectUrl` (ISS-105 client half; PR #34).
+**Implemented:** locked order → provider binding → remote session → `payments.payload` →
+redirect/cancel URL, with definitive failures cancelling/releasing stock and ambiguous failures
+keeping the reservation. The webhook snapshot gate rejects mismatched money before recording the
+event. The checkout page consumes `redirectUrl` (ISS-105 client half; PR #34).
 
 ## Headless API Transport (ADR-031)
 

@@ -1,15 +1,33 @@
 import { DomainError } from "@/infrastructure/errors/domain-error";
 import { randomBytes } from "node:crypto";
-import { and, desc, eq, or, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
 import { db, DrizzleTx } from "../../infrastructure/db/client";
-import { orders, orderItems, orderAddresses, users } from "../../infrastructure/db/schema";
+import {
+  orders,
+  orderItems,
+  orderAddresses,
+  payments,
+  users,
+} from "../../infrastructure/db/schema";
 import { cartService } from "../cart/service";
 import { inventoryService } from "../inventory/service";
 import { calculateOrderTotals } from "../pricing/calculator";
 import { shippingForSubtotal } from "@/config/policy";
-import { configuredShippingPolicy, lockStoreCurrencyForCheckout } from "@/modules/store-currency/service";
+import {
+  configuredShippingPolicy,
+  lockStoreCurrencyForCheckout,
+} from "@/modules/store-currency/service";
 import type { CurrencyCode } from "../pricing/types";
+import { providerSupportsCurrency, type PaymentProviderName } from "@/modules/payments/types";
 import { CheckoutInput, CheckoutInputSchema, OrderStatus } from "./types";
+
+const POSTGRES_INTEGER_MAX = 2_147_483_647;
+
+function assertPostgresMoney(value: number, field: string): void {
+  if (!Number.isSafeInteger(value) || value < 0 || value > POSTGRES_INTEGER_MAX) {
+    throw new DomainError("money_out_of_range", `${field} does not fit a PostgreSQL integer.`);
+  }
+}
 
 export class OrderService {
   /**
@@ -63,6 +81,18 @@ export class OrderService {
     // inventory writes, so a currency change cannot split the checkout snapshot.
     return db.transaction(async (tx) => {
       const currencyProfile = await lockStoreCurrencyForCheckout(tx);
+      // The selected provider is checked against the currency protected by
+      // this transaction, not the earlier storefront read. Reject before cart
+      // mutation, inventory reservation, or order insertion.
+      if (
+        input.paymentProvider &&
+        !providerSupportsCurrency(input.paymentProvider, currencyProfile.currency)
+      ) {
+        throw new DomainError(
+          "provider_currency_unsupported",
+          `${input.paymentProvider} does not support ${currencyProfile.currency}.`,
+        );
+      }
       const cart = await cartService.getCartInTransaction(
         tx,
         input.cartId,
@@ -95,24 +125,35 @@ export class OrderService {
         }
       }
 
-      // 3a. Reserve inventory with row locks
-      await inventoryService.reserveStock(
-        cart.items.map((i) => ({ variantId: i.variantId, quantity: i.quantity })),
-        tx,
-      );
-
-      // 3b. Calculate server-authoritative totals. Customization deltas
-      // (ISS-115) were resolved server-side when the cart was read; the
-      // effective unit price is base + per-unit deltas.
+      // Validate every persisted money field before any inventory reservation.
+      // PostgreSQL `integer` is signed 32-bit; a JS-safe value can still fail
+      // at the database boundary and leave an avoidable checkout error.
+      assertPostgresMoney(cart.subtotalInCents, "Cart subtotal");
+      const shippingInCents = shippingForSubtotal(cart.subtotalInCents, shippingPolicy);
+      assertPostgresMoney(shippingInCents, "Shipping amount");
+      for (const item of cart.items) {
+        assertPostgresMoney(item.unitPriceInCents + item.optionsDeltaInCents, "Line unit price");
+        assertPostgresMoney(item.totalPriceInCents, "Line total");
+      }
       const totals = calculateOrderTotals({
         items: cart.items.map((i) => ({
           unitPriceInCents: i.unitPriceInCents + i.optionsDeltaInCents,
           quantity: i.quantity,
         })),
-        shippingInCents: shippingForSubtotal(cart.subtotalInCents, shippingPolicy),
+        shippingInCents,
         taxRateBps: input.taxRateBps,
         currency: currencyProfile.currency as CurrencyCode,
       });
+      assertPostgresMoney(totals.subtotalInCents, "Order subtotal");
+      assertPostgresMoney(totals.taxInCents, "Order tax");
+      assertPostgresMoney(totals.shippingInCents, "Order shipping");
+      assertPostgresMoney(totals.totalInCents, "Order total");
+
+      // Only a valid, persistable order reaches inventory reservation.
+      await inventoryService.reserveStock(
+        cart.items.map((i) => ({ variantId: i.variantId, quantity: i.quantity })),
+        tx,
+      );
 
       // 3c. Create order record
       const orderNumber = this.generateOrderNumber();
@@ -124,6 +165,7 @@ export class OrderService {
           guestEmail: input.guestEmail,
           status: "pending_payment",
           currency: totals.currency,
+          paymentProvider: input.paymentProvider ?? null,
           subtotalInCents: totals.subtotalInCents,
           taxInCents: totals.taxInCents,
           shippingInCents: totals.shippingInCents,
@@ -184,6 +226,93 @@ export class OrderService {
       }
 
       return order;
+    });
+  }
+
+  /** Atomically bind a pending order before any remote provider request. */
+  async bindPaymentProvider(
+    orderId: string,
+    preferredProvider: PaymentProviderName,
+  ): Promise<PaymentProviderName> {
+    return db.transaction(async (tx) => {
+      const [order] = await tx
+        .select({
+          id: orders.id,
+          status: orders.status,
+          currency: orders.currency,
+          totalInCents: orders.totalInCents,
+          paymentProvider: orders.paymentProvider,
+        })
+        .from(orders)
+        .where(eq(orders.id, orderId))
+        .for("update")
+        .limit(1);
+      if (!order) throw new DomainError("not_found", "Order not found for provider binding.");
+
+      // Orders created by the previous release may already have a payment row
+      // but no provider binding. Preserve that ownership on retry. Multiple
+      // same-provider rows can be historical Stripe aliases; mismatched money
+      // snapshots or providers require explicit reconciliation.
+      const existingPayments = await tx
+        .select({
+          provider: payments.provider,
+          amountInCents: payments.amountInCents,
+          currency: payments.currency,
+        })
+        .from(payments)
+        .where(eq(payments.orderId, orderId))
+        .for("update");
+      let historicalProvider: PaymentProviderName | null = null;
+      for (const payment of existingPayments) {
+        if (
+          (payment.provider !== "stripe" && payment.provider !== "conekta") ||
+          payment.amountInCents !== order.totalInCents ||
+          payment.currency.trim().toUpperCase() !== order.currency.trim().toUpperCase() ||
+          (historicalProvider !== null && historicalProvider !== payment.provider)
+        ) {
+          throw new DomainError(
+            "payment_snapshot_conflict",
+            "Existing payment rows disagree with the order snapshot or provider binding.",
+          );
+        }
+        historicalProvider = payment.provider;
+      }
+
+      const storedProvider = order.paymentProvider as PaymentProviderName | null;
+      if (storedProvider && historicalProvider && storedProvider !== historicalProvider) {
+        throw new DomainError(
+          "payment_snapshot_conflict",
+          "The bound provider disagrees with the order's existing payment rows.",
+        );
+      }
+      const provider = storedProvider ?? historicalProvider ?? preferredProvider;
+
+      if (!providerSupportsCurrency(provider, order.currency)) {
+        throw new DomainError(
+          "provider_currency_unsupported",
+          `${provider} does not support the order currency ${order.currency}.`,
+        );
+      }
+
+      // Settled legacy orders need no new provider session. Pending orders bind
+      // exactly once under this row lock; competing provider preferences cannot
+      // open sessions for the same order.
+      if (order.status !== "pending_payment") return provider;
+      if (storedProvider === provider) return provider;
+
+      const [bound] = await tx
+        .update(orders)
+        .set({ paymentProvider: provider, updatedAt: new Date() })
+        .where(and(eq(orders.id, orderId), isNull(orders.paymentProvider)))
+        .returning({ paymentProvider: orders.paymentProvider });
+      const result = (bound?.paymentProvider ?? provider) as PaymentProviderName;
+      if (result !== provider) {
+        throw new DomainError(
+          "payment_snapshot_conflict",
+          "The order was concurrently bound to a different provider.",
+        );
+      }
+      return result;
     });
   }
 

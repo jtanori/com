@@ -302,18 +302,36 @@ export class CatalogService {
       if (!existing) throw new DomainError("not_found", "Product not found");
 
       const storedVariantCurrencies = await tx
-        .select({ id: productVariants.id, currency: productVariants.currency })
+        .select({
+          id: productVariants.id,
+          currency: productVariants.currency,
+          priceInCents: productVariants.priceInCents,
+          isActive: productVariants.isActive,
+        })
         .from(productVariants)
         .where(eq(productVariants.productId, id));
+      const variantById = new Map(storedVariantCurrencies.map((variant) => [variant.id, variant]));
       const currencyByVariantId = new Map(
         storedVariantCurrencies.map((variant) => [variant.id, variant.currency]),
       );
       for (const variant of input.variants) {
-        const targetCurrency =
-          variant.currency ??
-          (variant.id ? currencyByVariantId.get(variant.id) : undefined) ??
-          storeCurrency;
-        if (targetCurrency !== storeCurrency) {
+        const storedVariant = variant.id ? variantById.get(variant.id) : undefined;
+        const targetCurrency = variant.currency ?? storedVariant?.currency ?? storeCurrency;
+        if (storedVariant && storedVariant.currency !== storeCurrency) {
+          // Preserve an inactive legacy denomination so historical snapshots
+          // remain accurate. Compatible product edits may keep that row as-is,
+          // but cannot activate, reprice, or relabel it into the store currency.
+          const safeLegacyVariant =
+            variant.isActive === false &&
+            variant.priceInCents === storedVariant.priceInCents &&
+            targetCurrency === storedVariant.currency;
+          if (!safeLegacyVariant) {
+            throw new DomainError(
+              "currency_mismatch",
+              `Variant currency ${targetCurrency} does not match store currency ${storeCurrency}.`,
+            );
+          }
+        } else if (targetCurrency !== storeCurrency) {
           throw new DomainError(
             "currency_mismatch",
             `Variant currency ${targetCurrency} does not match store currency ${storeCurrency}.`,
@@ -352,7 +370,8 @@ export class CatalogService {
               name: variantInput.name,
               sku: variantInput.sku,
               priceInCents: variantInput.priceInCents,
-              currency: variantInput.currency ?? currencyByVariantId.get(variantInput.id) ?? storeCurrency,
+              currency:
+                variantInput.currency ?? currencyByVariantId.get(variantInput.id) ?? storeCurrency,
               ...(variantInput.options !== undefined ? { options: variantInput.options } : {}),
               compareAtPriceInCents: variantInput.compareAtPriceInCents ?? null,
               weightGrams: variantInput.weightGrams ?? null,

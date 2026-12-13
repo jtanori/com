@@ -3,6 +3,7 @@ import { StripeAdapter } from "../../src/modules/payments/stripe";
 import { ConektaAdapter } from "../../src/modules/payments/conekta";
 import {
   paymentService,
+  nextPaymentStatus,
   upsertPaymentRecord,
   validateWebhookOrderSnapshot,
   type PaymentStore,
@@ -262,6 +263,31 @@ describe("Outbound payment session creation", () => {
     });
   });
 
+  it.each([
+    {
+      missing: "currency",
+      body: {
+        id: "ord_conekta_missing_currency",
+        amount: 14500,
+        checkout: { url: "https://pay.conekta.test/checkout/missing-currency" },
+      },
+    },
+    {
+      missing: "hosted checkout URL",
+      body: { id: "ord_conekta_missing_url", amount: 14500, currency: "MXN" },
+    },
+  ])(
+    "treats an incomplete Conekta 2xx response missing $missing as ambiguous",
+    async ({ body }) => {
+      vi.stubEnv("CONEKTA_PRIVATE_KEY", "key_test_incomplete_response");
+      fetchMock.mockResolvedValue(jsonResponse(body));
+
+      await expect(
+        conekta.createPaymentSession(conektaOrder, "idem_conekta_incomplete_response"),
+      ).rejects.toMatchObject({ code: "invalid_response", retryable: true });
+    },
+  );
+
   it("surfaces Conekta 422 responses as non-retryable structured errors", async () => {
     vi.stubEnv("CONEKTA_PRIVATE_KEY", "key_test_123");
     fetchMock.mockResolvedValue(
@@ -304,7 +330,12 @@ describe("Outbound payment session creation", () => {
   it("sends an explicit MXN denomination to Stripe regardless of the order locale", async () => {
     vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_mxn");
     fetchMock.mockResolvedValue(
-      jsonResponse({ id: "cs_mxn", amount_total: 5900, currency: "mxn" }),
+      jsonResponse({
+        id: "cs_mxn",
+        url: "https://checkout.stripe.test/cs_mxn",
+        amount_total: 5900,
+        currency: "mxn",
+      }),
     );
     const order = { ...stripeOrder, currency: "MXN" };
 
@@ -325,14 +356,17 @@ describe("Outbound payment session creation", () => {
   it.each([
     { missing: "amount", body: { id: "cs_missing_amount", currency: "usd" } },
     { missing: "currency", body: { id: "cs_missing_currency", amount_total: 5900 } },
-  ])("does not infer a missing Stripe response $missing from the requested order", async ({ body }) => {
-    vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_missing_response_value");
-    fetchMock.mockResolvedValue(jsonResponse(body));
+  ])(
+    "does not infer a missing Stripe response $missing from the requested order",
+    async ({ body }) => {
+      vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_missing_response_value");
+      fetchMock.mockResolvedValue(jsonResponse(body));
 
-    await expect(
-      stripe.createPaymentSession(stripeOrder, "idem_stripe_missing_response"),
-    ).rejects.toMatchObject({ code: "invalid_response" });
-  });
+      await expect(
+        stripe.createPaymentSession(stripeOrder, "idem_stripe_missing_response"),
+      ).rejects.toMatchObject({ code: "invalid_response", retryable: true });
+    },
+  );
 
   it("rejects a provider response that changes the order currency", async () => {
     vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_response_mismatch");
@@ -342,7 +376,7 @@ describe("Outbound payment session creation", () => {
 
     await expect(
       paymentService.createPaymentSession("stripe", stripeOrder, "idem_stripe_response_mismatch"),
-    ).rejects.toMatchObject({ code: "invalid_response" });
+    ).rejects.toMatchObject({ code: "invalid_response", retryable: true });
   });
 });
 
@@ -374,18 +408,57 @@ describe("Payment currency and amount invariants", () => {
     const order = { totalInCents: 5900, currency: "USD" };
     const matching = { provider: "stripe" as const, amountInCents: 5900, currency: "USD" };
     expect(() => validateWebhookOrderSnapshot(matching, order)).not.toThrow();
-    expect(() =>
-      validateWebhookOrderSnapshot({ ...matching, amountInCents: 5901 }, order),
-    ).toThrow(WebhookValidationError);
-    expect(() =>
-      validateWebhookOrderSnapshot({ ...matching, currency: "MXN" }, order),
-    ).toThrow(WebhookValidationError);
+    expect(() => validateWebhookOrderSnapshot({ ...matching, amountInCents: 5901 }, order)).toThrow(
+      WebhookValidationError,
+    );
+    expect(() => validateWebhookOrderSnapshot({ ...matching, currency: "MXN" }, order)).toThrow(
+      WebhookValidationError,
+    );
     expect(() =>
       validateWebhookOrderSnapshot(
         { provider: "conekta", amountInCents: 5900, currency: "USD" },
         order,
       ),
     ).toThrow(WebhookValidationError);
+  });
+});
+
+describe("Webhook payment status reconciliation", () => {
+  it.each([
+    { existing: "succeeded", incoming: "pending", expected: "succeeded" },
+    { existing: "succeeded", incoming: "failed", expected: "succeeded" },
+    { existing: "refunded", incoming: "pending", expected: "refunded" },
+    { existing: "refunded", incoming: "failed", expected: "refunded" },
+    { existing: "failed", incoming: "pending", expected: "failed" },
+    { existing: "failed", incoming: "succeeded", expected: "succeeded" },
+    { existing: "succeeded", incoming: "refunded", expected: "refunded" },
+  ])("keeps $existing monotonic against $incoming", ({ existing, incoming, expected }) => {
+    expect(nextPaymentStatus(existing, incoming)).toBe(expected);
+  });
+
+  it("uses Stripe's attempted amount and marks a declined PaymentIntent retryable", () => {
+    const secret = "stripe_decline_fixture_secret";
+    const rawBody = JSON.stringify({
+      id: "evt_declined_payment_intent",
+      type: "payment_intent.payment_failed",
+      data: {
+        object: {
+          id: "pi_declined_payment_intent",
+          amount: stripeOrder.totalInCents,
+          amount_received: 0,
+          currency: "usd",
+          metadata: { orderId: stripeOrder.id },
+        },
+      },
+    });
+    const signature = StripeAdapter.generateSignatureHeader(rawBody, secret);
+    const event = new StripeAdapter().parseWebhookEvent(rawBody, signature, secret);
+
+    expect(event).toMatchObject({
+      amountInCents: stripeOrder.totalInCents,
+      status: "failed",
+      retryableFailure: true,
+    });
   });
 });
 

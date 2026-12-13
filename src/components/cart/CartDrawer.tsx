@@ -11,6 +11,7 @@ import type { CurrencyCode } from "@/modules/pricing/types";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { CartEmptyState } from "@/components/cart/cart-empty-state";
+import { cartErrorMessageKey, isCartCheckoutDisabled } from "@/components/cart/cart-drawer-logic";
 
 export function CartDrawer() {
   const t = useTranslations("Cart");
@@ -51,8 +52,13 @@ export function CartDrawer() {
   }, [isCartDrawerOpen, drawerReturnFocusRef]);
 
   const progress = freeShippingProgress(subtotalInCents, shippingPolicy);
-  const checkoutDisabled =
-    currencyMismatch || !currency || !shippingPolicy || items.length === 0 || Boolean(cartErrorCode);
+  const checkoutDisabled = isCartCheckoutDisabled({
+    currencyMismatch,
+    hasCurrency: currency !== null,
+    hasShippingPolicy: shippingPolicy !== null,
+    hasItems: items.length > 0,
+  });
+  const errorMessageKey = cartErrorMessageKey(cartErrorCode, currencyMismatch);
 
   if (!isCartDrawerOpen) return null;
 
@@ -85,10 +91,22 @@ export function CartDrawer() {
         >
           {/* Header */}
           <div className="flex items-center justify-between border-b border-border-subtle px-6 py-4">
-            <h2 id="cart-drawer-title" className="text-lg font-bold text-fg-default">{t("title")}</h2>
-            <IconButton type="button" onClick={closeCartDrawer} aria-label={t("close")} data-cart-drawer-close>
+            <h2 id="cart-drawer-title" className="text-lg font-bold text-fg-default">
+              {t("title")}
+            </h2>
+            <IconButton
+              type="button"
+              onClick={closeCartDrawer}
+              aria-label={t("close")}
+              data-cart-drawer-close
+            >
               <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M6 18L18 6M6 6l12 12"
+                />
               </svg>
             </IconButton>
           </div>
@@ -121,17 +139,19 @@ export function CartDrawer() {
 
           {/* Items */}
           <div className="flex-1 overflow-y-auto px-6 py-4">
-            {(currencyMismatch || cartErrorCode) && (
-              <div className="mb-4 rounded-control border border-status-error-border bg-status-error-bg p-3 text-sm text-status-error-fg" role="alert" data-testid="cart-currency-error">
-                <p>
-                  {cartErrorCode === "currency_unconfigured"
-                    ? t("currencyProfileRequired")
-                    : cartErrorCode === "shipping_unconfigured"
-                      ? t("shippingPolicyUnavailable")
-                      : t("currencyMismatch")}
-                </p>
+            {errorMessageKey && (
+              <div
+                className="mb-4 rounded-control border border-status-error-border bg-status-error-bg p-3 text-sm text-status-error-fg"
+                role="alert"
+                data-testid="cart-error"
+              >
+                <p>{t(errorMessageKey)}</p>
                 {cartErrorCode && (
-                  <button type="button" className="mt-1 font-semibold underline" onClick={clearCartError}>
+                  <button
+                    type="button"
+                    className="mt-1 font-semibold underline"
+                    onClick={clearCartError}
+                  >
                     {t("dismissCartError")}
                   </button>
                 )}
@@ -166,7 +186,8 @@ export function CartDrawer() {
                         <p className="ml-4">
                           {item.currency
                             ? formatMoney(
-                                (item.unitPriceInCents + (item.optionsDeltaInCents ?? 0)) * item.quantity,
+                                (item.unitPriceInCents + (item.optionsDeltaInCents ?? 0)) *
+                                  item.quantity,
                                 item.currency as CurrencyCode,
                                 locale,
                               )
@@ -178,14 +199,16 @@ export function CartDrawer() {
                       {(item.optionSummaries ?? []).length > 0 && (
                         <div className="mt-1 space-y-0.5">
                           {(item.optionSummaries ?? []).map((option) => (
-                            <p
-                              key={`${item.id}-${option.name}`}
-                              className="text-xs text-fg-muted"
-                            >
+                            <p key={`${item.id}-${option.name}`} className="text-xs text-fg-muted">
                               {option.name}: {option.label}
                               {option.priceDeltaInCents > 0 && item.currency && (
                                 <span className="ml-1 font-semibold text-status-success">
-                                  +{formatMoney(option.priceDeltaInCents, item.currency as CurrencyCode, locale)}
+                                  +
+                                  {formatMoney(
+                                    option.priceDeltaInCents,
+                                    item.currency as CurrencyCode,
+                                    locale,
+                                  )}
                                 </span>
                               )}
                             </p>
@@ -204,7 +227,12 @@ export function CartDrawer() {
                           >
                             −
                           </Button>
-                          <span className="px-2 py-0.5 font-medium text-fg-default" aria-live="polite">{item.quantity}</span>
+                          <span
+                            className="px-2 py-0.5 font-medium text-fg-default"
+                            aria-live="polite"
+                          >
+                            {item.quantity}
+                          </span>
                           <Button
                             type="button"
                             size="sm"

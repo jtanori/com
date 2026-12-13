@@ -4,10 +4,28 @@ import { z } from "zod";
 export const StoreCurrencySchema = z.enum(["USD", "MXN"]);
 export type StoreCurrency = z.infer<typeof StoreCurrencySchema>;
 
-export const ShippingPolicySchema = z.object({
-  freeThresholdInCents: z.number().int().min(0).max(2_147_483_647),
-  standardInCents: z.number().int().min(0).max(2_147_483_647),
-});
+const MAX_POSTGRES_MONEY = 2_147_483_647;
+
+export const ShippingPolicySchema = z
+  .object({
+    freeThresholdInCents: z.number().int().min(0).max(MAX_POSTGRES_MONEY),
+    standardInCents: z.number().int().min(0).max(MAX_POSTGRES_MONEY),
+  })
+  .superRefine((policy, ctx) => {
+    // The largest subtotal that still incurs standard shipping is one cent
+    // below the threshold. Reject policies whose subtotal + shipping alone
+    // cannot fit the order's PostgreSQL integer total. Checkout separately
+    // validates tax-inclusive totals before it reserves stock.
+    const largestShippedSubtotal = Math.max(0, policy.freeThresholdInCents - 1);
+    if (largestShippedSubtotal + policy.standardInCents > MAX_POSTGRES_MONEY) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["standardInCents"],
+        message:
+          "The maximum below-threshold subtotal plus standard shipping exceeds the order limit.",
+      });
+    }
+  });
 export type ShippingPolicy = z.infer<typeof ShippingPolicySchema>;
 export type ShippingPolicies = Partial<Record<StoreCurrency, ShippingPolicy>>;
 

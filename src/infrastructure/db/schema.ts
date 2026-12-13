@@ -75,9 +75,13 @@ export const appSettings = pgTable("app_settings", {
 
 /**
  * Store-wide currency and denomination-specific shipping policy. The row is a
- * singleton so checkout can lock it in the same transaction as order creation.
- * `currency` stays nullable for legacy installs whose intended currency cannot
- * be established from historical USD defaults or product data.
+ * singleton so checkout and price writes can lock it in the same transaction
+ * as order/catalog changes. Migration 0023 gives a genuinely empty install the
+ * approved MXN starting denomination (including its pristine owner_governance
+ * bootstrap row); a legacy store stays null until an owner explicitly
+ * reconciles it. Never infer this value from locale, a legacy USD column
+ * default, or existing product prices. Populated carts must use this currency,
+ * and each order stores it as an immutable point-in-time snapshot.
  */
 export const storeCurrencySettings = pgTable(
   "store_currency_settings",
@@ -323,7 +327,10 @@ export const productVariants = pgTable(
     sku: varchar("sku", { length: 100 }).notNull().unique(),
     name: varchar("name", { length: 255 }).notNull(),
     priceInCents: integer("price_in_cents").notNull(),
-    currency: varchar("currency", { length: 3 }).notNull(),
+    // Retain the USD default during expand for still-running N-1 writers.
+    // Current catalog writes always pass the explicitly configured profile currency;
+    // the legacy default is not evidence of the store's intended denomination.
+    currency: varchar("currency", { length: 3 }).notNull().default("USD"),
     // Sale pricing (ISS-113): display-only "was" price. Checkout and providers
     // always charge `priceInCents`; this column never feeds money movement.
     compareAtPriceInCents: integer("compare_at_price_in_cents"),
@@ -425,9 +432,10 @@ export const carts = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }),
     guestSessionId: varchar("guest_session_id", { length: 255 }),
-    // Historical cart currency labels are not authoritative: older carts may
-    // have inherited the USD DB default even when their variants did not.
-    currency: varchar("currency", { length: 3 }).$type<string | null>(),
+    // Keep the legacy default during expand for still-running N-1 writers.
+    // Current writers pass null for empty carts and the profile currency for
+    // priced carts; this default is compatibility-only, never application truth.
+    currency: varchar("currency", { length: 3 }).$type<string | null>().default("USD"),
     ...timestamps,
   },
   (table) => [
@@ -477,7 +485,15 @@ export const orders = pgTable(
     }),
     guestEmail: varchar("guest_email", { length: 255 }),
     status: varchar("status", { length: 50 }).notNull().default("pending_payment"),
-    currency: varchar("currency", { length: 3 }).notNull(),
+    // Immutable denomination snapshot from the locked store profile. Keep the
+    // legacy USD default only while N-1 writers may still omit the field.
+    currency: varchar("currency", { length: 3 }).notNull().default("USD"),
+    // Bound under the checkout order lock before a provider session is opened.
+    // Nullable only for pre-feature orders; their first retry binds atomically.
+    paymentProvider: varchar("payment_provider", { length: 20 }).$type<
+      "stripe" | "conekta" | null
+    >(),
+
     subtotalInCents: integer("subtotal_in_cents").notNull(),
     taxInCents: integer("tax_in_cents").notNull().default(0),
     shippingInCents: integer("shipping_in_cents").notNull().default(0),
@@ -498,6 +514,10 @@ export const orders = pgTable(
     // share the suffix. Measured for #144 / ISS-217, ADR-039.
     index("idx_orders_created_id").on(table.createdAt, table.id),
     index("idx_orders_status_created_id").on(table.status, table.createdAt, table.id),
+    check(
+      "orders_payment_provider_check",
+      sql`${table.paymentProvider} is null or ${table.paymentProvider} in ('stripe', 'conekta')`,
+    ),
   ],
 );
 

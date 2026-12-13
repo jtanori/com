@@ -3,6 +3,7 @@ import {
   configuredShippingPolicy,
   normalizeShippingPolicies,
 } from "@/modules/store-currency/service";
+import { ShippingPolicySchema } from "@/modules/store-currency/types";
 
 const usdPolicy = { freeThresholdInCents: 10_000, standardInCents: 500 };
 const mxnPolicy = { freeThresholdInCents: 100_000, standardInCents: 5_000 };
@@ -17,6 +18,24 @@ describe("store currency shipping policies", () => {
         CAD: { freeThresholdInCents: -1, standardInCents: 1 },
       }),
     ).toEqual({ USD: usdPolicy, MXN: mxnPolicy });
+  });
+
+  it("rejects shipping policies whose largest charged subtotal overflows an order", () => {
+    expect(
+      ShippingPolicySchema.safeParse({
+        freeThresholdInCents: 2,
+        standardInCents: 2_147_483_647,
+      }).success,
+    ).toBe(false);
+    expect(ShippingPolicySchema.safeParse(usdPolicy).success).toBe(true);
+    // A zero threshold always makes shipping free, so the configured flat fee
+    // cannot contribute to an order total in that policy.
+    expect(
+      ShippingPolicySchema.safeParse({
+        freeThresholdInCents: 0,
+        standardInCents: 2_147_483_647,
+      }).success,
+    ).toBe(true);
   });
 
   it("never borrows another currency's shipping policy", () => {

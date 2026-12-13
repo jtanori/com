@@ -5,11 +5,18 @@ import { runSeeds } from "../../src/infrastructure/db/seed";
 import { catalogService } from "../../src/modules/catalog/service";
 import { db } from "../../src/infrastructure/db/client";
 import { products, productVariants } from "../../src/infrastructure/db/schema";
+import { requireStoreCurrency } from "../../src/modules/store-currency/service";
+import type { StoreCurrency } from "../../src/modules/store-currency/types";
 
 describe("Integration: Catalog Module", () => {
+  let storeCurrency: StoreCurrency;
+  let legacyCurrency: StoreCurrency;
+
   beforeAll(async () => {
     await runMigrations();
     await runSeeds();
+    storeCurrency = await requireStoreCurrency();
+    legacyCurrency = storeCurrency === "USD" ? "MXN" : "USD";
   });
 
   it("retrieves seeded categories and active products", async () => {
@@ -42,7 +49,7 @@ describe("Integration: Catalog Module", () => {
           name: "Size 10 - Blue",
           sku: `SHOE-10-BLU-${Date.now()}`,
           priceInCents: 12000,
-          currency: "USD",
+          currency: storeCurrency,
           options: { size: "10", color: "blue" },
           initialStock: 25,
         },
@@ -115,7 +122,7 @@ describe("Integration: Catalog Module", () => {
       sku: `ISS113-SALE-${suffix}`,
       name: "Sale variant",
       priceInCents: 12000,
-      currency: "USD",
+      currency: storeCurrency,
       compareAtPriceInCents: 15000,
       weightGrams: 450,
       dimensionsJson: { lengthCm: 30, widthCm: 25, heightCm: 5 },
@@ -125,7 +132,7 @@ describe("Integration: Catalog Module", () => {
       sku: `ISS113-PLAIN-${suffix}`,
       name: "Plain variant",
       priceInCents: 9900,
-      currency: "USD",
+      currency: storeCurrency,
     });
 
     const variants = await db
@@ -164,7 +171,7 @@ describe("Integration: Catalog Module", () => {
           name: "Small",
           sku: smallSku,
           priceInCents: 1000,
-          currency: "USD",
+          currency: storeCurrency,
           options: { size: "S" },
           initialStock: 5,
         },
@@ -172,7 +179,7 @@ describe("Integration: Catalog Module", () => {
           name: "Medium",
           sku: mediumSku,
           priceInCents: 1000,
-          currency: "USD",
+          currency: storeCurrency,
           options: { size: "M" },
           initialStock: 5,
         },
@@ -213,7 +220,7 @@ describe("Integration: Catalog Module", () => {
           name: "Small edited",
           sku: smallSku,
           priceInCents: 1200,
-          currency: "USD",
+          currency: storeCurrency,
           options: { size: "S" },
           isActive: true,
         },
@@ -221,7 +228,7 @@ describe("Integration: Catalog Module", () => {
           name: "Large",
           sku: largeSku,
           priceInCents: 1300,
-          currency: "USD",
+          currency: storeCurrency,
           options: { size: "L" },
           initialStock: 3,
           isActive: true,
@@ -265,5 +272,96 @@ describe("Integration: Catalog Module", () => {
     expect(afterOption.values.find((value) => value.id === sValue.id)?.priceDeltaInCents).toBe(100);
     expect(afterOption.values.find((value) => value.id === mValue.id)?.priceDeltaInCents).toBe(200);
     expect(afterOption.values.find((value) => value.value === "L")?.priceDeltaInCents).toBe(300);
+  });
+
+  it("allows unchanged inactive legacy-currency variants during compatible product edits", async () => {
+    const suffix = Date.now();
+    const product = await catalogService.createProduct({
+      title: `Legacy currency edit ${suffix}`,
+      slug: `legacy-currency-edit-${suffix}`,
+      variants: [
+        {
+          name: "Current",
+          sku: `LEGACY-CURRENCY-CURRENT-${suffix}`,
+          priceInCents: 2000,
+          currency: storeCurrency,
+          initialStock: 4,
+        },
+        {
+          name: "Historical",
+          sku: `LEGACY-CURRENCY-HISTORICAL-${suffix}`,
+          priceInCents: 1500,
+          currency: storeCurrency,
+          initialStock: 0,
+        },
+      ],
+    });
+    const initial = await catalogService.getProductById(product.id);
+    if (!initial) throw new Error("Expected product fixture");
+    const historical = initial.variants.find((variant) => variant.name === "Historical");
+    if (!historical) throw new Error("Expected historical variant fixture");
+
+    // Simulate a pre-profile row left in a denomination different from the
+    // current store. It is inactive and must remain untouched by unrelated edits.
+    await db
+      .update(productVariants)
+      .set({ currency: legacyCurrency, isActive: false })
+      .where(eq(productVariants.id, historical.id));
+
+    const current = (await catalogService.getProductById(product.id))!;
+    const compatibleInput = (title: string, variants = current.variants) => ({
+      title,
+      slug: product.slug,
+      productType: "physical" as const,
+      attributes: {},
+      variants: variants.map((variant) => ({
+        id: variant.id,
+        name: variant.name,
+        sku: variant.sku,
+        priceInCents: variant.priceInCents,
+        currency: variant.currency as "USD" | "MXN",
+        options: variant.options,
+        isActive: variant.isActive,
+      })),
+    });
+
+    await catalogService.updateProduct(product.id, compatibleInput(`${product.title} edited`));
+    const afterEdit = (await catalogService.getProductById(product.id))!;
+    const preserved = afterEdit.variants.find((variant) => variant.id === historical.id);
+    expect(preserved).toMatchObject({
+      isActive: false,
+      currency: legacyCurrency,
+      priceInCents: 1500,
+    });
+
+    const repriced = afterEdit.variants.map((variant) =>
+      variant.id === historical.id ? { ...variant, priceInCents: 1600 } : variant,
+    );
+    await expect(
+      catalogService.updateProduct(
+        product.id,
+        compatibleInput(`${product.title} repriced`, repriced),
+      ),
+    ).rejects.toMatchObject({ code: "currency_mismatch" });
+
+    const reactivated = afterEdit.variants.map((variant) =>
+      variant.id === historical.id ? { ...variant, isActive: true } : variant,
+    );
+    await expect(
+      catalogService.updateProduct(
+        product.id,
+        compatibleInput(`${product.title} reactivated`, reactivated),
+      ),
+    ).rejects.toMatchObject({ code: "currency_mismatch" });
+
+    const relabelled = afterEdit.variants.map((variant) =>
+      variant.id === historical.id ? { ...variant, currency: storeCurrency } : variant,
+    );
+    await expect(
+      catalogService.updateProduct(
+        product.id,
+        compatibleInput(`${product.title} relabelled`, relabelled),
+      ),
+    ).rejects.toMatchObject({ code: "currency_mismatch" });
   });
 });

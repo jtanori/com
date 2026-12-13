@@ -63,6 +63,34 @@ export `DATABASE_URL_UNPOOLED` in the shell (or run through the release workflow
    Rollback is redeploying the previous code against the expanded schema. A Neon
    branch/snapshot is the recovery point for data loss.
 
+### Store-currency rollout (0023–0025)
+
+Migrations `0023_store_currency_profile`, `0024_nullable_legacy_cart_currency`, and
+`0025_bind_order_payment_provider` are all **expand** changes. Migration 0023 creates the
+`store_currency_settings` singleton. A truly empty install receives the approved MXN default;
+the pristine `{}` `owner_governance` lock row from migration 0006 does not count as application
+data. If identity, commerce, legal, or other settings data exists, the profile remains null. Do
+not infer a legacy store's currency from the historical USD column defaults, product prices,
+locale, or address. An owner must explicitly reconcile existing prices and save the currency and
+shipping policy in **Admin → Settings → Currency** before price-sensitive seeding/import or
+checkout.
+
+`store_currency_settings.currency` is authoritative for new variant writes and populated carts;
+empty carts have no denomination and are written with `NULL`. Checkout reads and locks that profile,
+validates provider support and PostgreSQL integer money bounds before reserving stock, and snapshots
+the denomination into the order. The currency becomes immutable at go-live; shipping schedules
+remain keyed by currency.
+
+The cart USD default and the legacy USD defaults on variants/orders are intentionally retained in
+this expand release so still-running N-1 writers remain compatible. The former draft contract that
+removed currency defaults is **not journaled in this rollout** (journal index 25 is now the provider
+binding expand). Default removal is optional cleanup, not a prerequisite for correct currency
+safety. If it is still desired, do it only in a separate, owner-approved contract release after the
+currency-aware writers have been deployed and every N-1 instance that can omit currency has been
+drained; back up first, verify the pending plan, and use the protected contract workflow. Never add
+that contract behind 0023–0025 in the same release tag: preflight would block the expand-and-deploy
+sequence, and keeping a compatibility default is safer than forcing the cutover.
+
 ## Phase and destructive annotations
 
 Every migration added after the frozen legacy set (`0000`–`0005`) must declare a phase.
@@ -115,6 +143,12 @@ it in the normal expand window for a catalog-sized table. The seed and admin
 writers trim SKUs, so new rows stay compatible.
 
 ## Release sequencing
+
+For a local phase plan, `npm run deploy:plan -- --applied <count>` classifies the
+journal entries after the supplied applied-migration count. This command is a
+pure journal/SQL planner: if `--applied` is omitted it assumes `0` and does not
+inspect PostgreSQL. Use the migration-safety check or release preflight when you
+need the live database count; those commands query the configured direct URL.
 
 1. Preflight and audit run before any migration.
 2. A backup (Neon branch or verified dump) is created and recorded.

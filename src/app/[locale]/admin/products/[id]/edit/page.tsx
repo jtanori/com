@@ -132,9 +132,11 @@ export default async function EditProductPage({ params, searchParams }: EditProd
         locale={locale}
         error={error}
         isCurrencyConfigured={Boolean(defaultCurrency)}
+        canManageCurrency={can(actor.role, "legal:manage")}
         labels={{
           profileRequired: t("currencyProfileRequired"),
           openSettings: t("openCurrencySettings"),
+          contactOwner: t("contactOwnerToConfigureCurrency"),
           mismatch: t("productCurrencyMismatch"),
         }}
       />

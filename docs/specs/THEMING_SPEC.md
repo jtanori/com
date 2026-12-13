@@ -306,19 +306,25 @@ that inventory (usage or an explicit `@slot-reserved` annotation). `SlotPropsMap
 `Navigation` catalog (`footerLinks.*`); `label` remains the untranslated fallback for consumers that do
 not resolve i18n.
 
-The locale layout resolves `PromoBar` and `CartDrawer` through `<StoreSlot>` using their typed
-empty-props contracts. They are shared-shell slots, not regions inside `StorefrontTemplate`: the
+The locale layout resolves `PromoBar` and `CartDrawer` through `<StoreSlot>`. `PromoBar` receives
+`{ currency, shippingPolicy }` from the uncached store profile; both may be null, and its fallback
+renders no threshold unless both are available. `CartDrawer` has an empty-props contract and reads
+its shared client context. They are shared-shell slots, not regions inside `StorefrontTemplate`: the
 localized root layout also wraps account/admin routes and retains Header/Footer, statutory identity,
 consent, and overlays. This resolves DS-M02/DS-M03; the original audit evidence remains historical.
 
 Three integrations are worth calling out:
 
 - `ProductCard` is client-bound; its fallback lives in `src/components/catalog/product-card-slot.tsx`
-  and receives only serializable product fields.
+  and receives only serializable product fields. Product-card and PDP product contracts can carry
+  `currency: null`; theme authors must omit the amount or show the localized unavailable-price state,
+  never substitute USD or infer currency from locale.
 - `PdpMediaGallery` is resolved on the server and passed into the client PDP component as a React node.
   The fallback keeps the current letter placeholder; the stock badge stays client-side.
 - `BookingSlotPicker` renders on `productType === "booking"` and wraps the existing client picker
   (`src/components/pdp/booking-slot-picker.tsx`) with the `{ variantId, durationMinutes }` slot contract.
+  The picker fallback also receives the selected variant's required explicit `currency`; it must not
+  use a currency fallback when formatting the booking price.
 
 ### 5.2 Shipped screen wiring (ISS-204 defaults and slots)
 
