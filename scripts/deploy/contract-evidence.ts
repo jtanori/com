@@ -38,15 +38,17 @@ function requireMatchingIdentity(release: ReleaseState, contract: ReleaseState):
   }
 }
 
-function requireStatus(contract: ReleaseState): NonNullable<ReleaseState["contractMigrationStatus"]> {
+function contractStatus(
+  contract: ReleaseState,
+): NonNullable<ReleaseState["contractMigrationStatus"]> {
   const status = contract.contractMigrationStatus;
   if (!status) {
+    // A contract run that failed at N-1/preflight or maintenance verification
+    // uploads a pre-begin snapshot. It has no `applying` marker because the
+    // migration never started, so it is equivalent to `deferred` — not corrupt
+    // evidence that should disable rollback forever.
     const pending = (contract.migrationPlan as { contract?: string[] } | undefined)?.contract;
-    throw new ContractEvidenceError(
-      pending?.length
-        ? "contract evidence has a pending contract plan but no migration status"
-        : "contract evidence has no migration status",
-    );
+    return pending?.length ? "deferred" : "none";
   }
   if (!(status in STATUS_RANK)) {
     throw new ContractEvidenceError(`contract evidence has unknown status ${String(status)}`);
@@ -55,15 +57,12 @@ function requireStatus(contract: ReleaseState): NonNullable<ReleaseState["contra
 }
 
 /** Merge one trusted contract state into the release state. Never downgrades. */
-export function mergeContractEvidence(
-  release: ReleaseState,
-  contract: ReleaseState,
-): ReleaseState {
+export function mergeContractEvidence(release: ReleaseState, contract: ReleaseState): ReleaseState {
   requireMatchingIdentity(release, contract);
-  const contractStatus = requireStatus(contract);
+  const evidenceStatus = contractStatus(contract);
   const releaseStatus = release.contractMigrationStatus ?? "none";
   const status =
-    STATUS_RANK[contractStatus] > STATUS_RANK[releaseStatus] ? contractStatus : releaseStatus;
+    STATUS_RANK[evidenceStatus] > STATUS_RANK[releaseStatus] ? evidenceStatus : releaseStatus;
 
   return {
     ...release,
@@ -97,9 +96,11 @@ function argValue(name: string): string | undefined {
 }
 
 function main(): void {
-  const releasePath = argValue("--release-state") ?? (process.env.RELEASE_TAG
-    ? `reports/releases/${process.env.RELEASE_TAG}/state.json`
-    : undefined);
+  const releasePath =
+    argValue("--release-state") ??
+    (process.env.RELEASE_TAG
+      ? `reports/releases/${process.env.RELEASE_TAG}/state.json`
+      : undefined);
   const contractPath = argValue("--contract-state");
   if (!releasePath) throw new Error("--release-state is required");
   if (!contractPath) throw new Error("--contract-state is required");

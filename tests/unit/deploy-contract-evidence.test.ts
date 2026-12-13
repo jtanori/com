@@ -45,7 +45,7 @@ describe("Unit: rollback contract evidence (ISS-274)", () => {
     expect(merged.contractMigrationStatus).toBe("deferred");
   });
 
-  it("rejects mismatched tag, SHA, missing status, and unknown status", () => {
+  it("rejects mismatched tag, SHA, and unknown status", () => {
     expect(() =>
       mergeContractEvidence(state(), state({ tag: "v9.9.9", contractMigrationStatus: "applied" })),
     ).toThrow(ContractEvidenceError);
@@ -53,20 +53,22 @@ describe("Unit: rollback contract evidence (ISS-274)", () => {
       mergeContractEvidence(state(), state({ sha: "other", contractMigrationStatus: "applied" })),
     ).toThrow(ContractEvidenceError);
     expect(() =>
-      mergeContractEvidence(state(), state({ contractMigrationStatus: undefined })),
-    ).toThrow(/no migration status/);
+      mergeContractEvidence(state(), state({ contractMigrationStatus: "unknown" as never })),
+    ).toThrow(/unknown status/);
     expect(() =>
       mergeContractEvidence(state(), state({ contractMigrationStatus: "applying" })),
     ).not.toThrow();
   });
 
-  it("rejects a pending contract plan with no status", () => {
-    expect(() =>
-      mergeContractEvidence(
-        state(),
-        state({ migrationPlan: { contract: ["0021_booking_valid_time_range"] } }),
-      ),
-    ).toThrow(/pending contract plan/);
+  it("treats a pre-begin artifact with no status as deferred, and a later artifact upgrades it", () => {
+    const preBegin = mergeContractEvidence(
+      state({ contractMigrationStatus: "deferred" }),
+      state({ migrationPlan: { contract: ["0021_booking_valid_time_range"] } }),
+    );
+    expect(preBegin.contractMigrationStatus).toBe("deferred");
+
+    const applied = mergeContractEvidence(preBegin, state({ contractMigrationStatus: "applied" }));
+    expect(applied.contractMigrationStatus).toBe("applied");
   });
 
   it("writes the merged state atomically through the file reconciler", () => {
