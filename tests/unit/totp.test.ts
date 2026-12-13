@@ -47,12 +47,13 @@ describe("Unit: TOTP MFA utilities", () => {
     expect(stored.startsWith(BASE32_SECRET_PREFIX)).toBe(true);
     expect(verifyTOTPCode(stored, generateTOTPCode(stored))).toBe(true);
     expect(displaySecret(stored)).toBe(bare);
-    // The same key encoded as hex must produce the same codes.
+    // The same key encoded as hex must verify the same code. Generate once so a
+    // 30-second boundary between calls cannot produce two different counters.
     const bytes = secretKeyBytes(stored);
     expect(bytes).not.toBeNull();
     const hex = bytes!.toString("hex");
-    expect(generateTOTPCode(hex)).toBe(generateTOTPCode(stored));
-    expect(verifyTOTPCode(hex, generateTOTPCode(stored))).toBe(true);
+    const code = generateTOTPCode(stored);
+    expect(verifyTOTPCode(hex, code)).toBe(true);
   });
 
   it("still verifies a legacy unprefixed hex secret", () => {

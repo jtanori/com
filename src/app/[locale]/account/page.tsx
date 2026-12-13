@@ -67,7 +67,6 @@ export default async function AccountPage({ params, searchParams }: AccountPageP
   const { tab = "overview" } = query;
   const sessionUser = await getCurrentUser();
   if (!sessionUser) redirect(`/${locale}/login`);
-
   // Projection, not `select()`: the route never needs the password hash or the
   // active factor secret, so they cannot leak into props or an RSC payload.
   const [dbUser] = await db
@@ -76,6 +75,7 @@ export default async function AccountPage({ params, searchParams }: AccountPageP
       mfaEnabled: users.mfaEnabled,
       mfaPendingSecret: users.mfaPendingSecret,
       mfaPendingExpiresAt: users.mfaPendingExpiresAt,
+      mfaPendingSession: users.mfaPendingSession,
     })
     .from(users)
     .where(eq(users.id, sessionUser.id))

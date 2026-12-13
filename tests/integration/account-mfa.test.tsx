@@ -203,6 +203,17 @@ describe("ISS-314 account MFA and re-authentication", () => {
     expect(pending.mfaPendingSecret).toMatch(/^base32:/u);
     expect(pending.mfaPendingExpiresAt).toBeInstanceOf(Date);
 
+    // The initiating session must be able to read the setup material: the page
+    // projection has to include the session binding it filters on.
+    const setupHtml = renderToStaticMarkup(
+      (await AccountPage({
+        params: Promise.resolve({ locale: "en" }),
+        searchParams: Promise.resolve({ tab: "security" }),
+      })) as never,
+    );
+    expect(setupHtml).toContain("account-mfa-setup");
+    expect(setupHtml).toContain(pending.mfaPendingSecret!.replace(/^base32:/u, ""));
+
     expect(
       await captureRedirect(confirmMfaSetupAction(form({ locale: "en", totpCode: "000000" }))),
     ).toContain("securityError=code");

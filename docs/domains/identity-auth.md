@@ -9,7 +9,7 @@ Registration, credential login, session cookie issuance/validation, MFA settings
 
 ## Tables
 
-- `users(id uuid pk, email unique, password_hash, role, is_active, mfa_secret, mfa_enabled, mfa_pending_secret, mfa_pending_expires_at, timestamps)`
+- `users(id uuid pk, email unique, password_hash, role, is_active, mfa_secret, mfa_enabled, mfa_pending_secret, mfa_pending_expires_at, mfa_pending_session, timestamps)`
   - `role` is constrained to `customer`, `collaborator`, `admin`, `owner`.
 - `sessions(id uuid pk, user_id -> users cascade, token unique, expires_at, created_at)`
 - `app_settings(key varchar pk, value jsonb, updated_at)` — `owner_governance` is the lock row
