@@ -8,6 +8,11 @@ import es from "../../messages/es-MX.json";
 
 // One isolated production app per worker. Neither the empty store nor the
 // specific starter slugs are safe to simulate by altering the shared seeds.
+test.use({ appScenario: "catalog" });
+test.beforeEach(async ({ legalApp }) => {
+  expect(await legalApp.database.select({ id: products.id }).from(products).limit(1)).toEqual([]);
+});
+
 const screens = process.env.THEME_PACKS?.includes("editorial-reference");
 const slot = process.env.THEME_PACKS?.includes("atelier-sample");
 const books = { slug: "books+more&art", name: "Libros y arte", title: "Tinta y papel" };

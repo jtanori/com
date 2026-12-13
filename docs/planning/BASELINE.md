@@ -107,6 +107,15 @@ not be silently absorbed by later work.
   selection retained the previous title, submitting a valid edit rather than a blank. Clear
   that field first and check the actual DOM value before testing native rejection.
 
+### Catalog worker isolation (261d0e8)
+
+The nine stages exited 0 but the English empty-catalog assertion passed only on retry.
+`npx playwright test tests/e2e/admin-list-recovery.spec.ts tests/e2e/catalog-promotions.spec.ts -g "existing detail records|retry re-runs|en: empty" --retries=0`
+exited 1 (two passed, one failed). The Chromium snapshot showed `Recovered product`
+and `Recovery fixture` on the supposedly empty landing page. The app's database is
+worker-scoped, not file-scoped; the retry had a fresh worker. Give the catalog its own
+worker option and assert the empty precondition without deleting any other suite's data.
+
 ## ISS-190 current-branch baseline (`aed0b68`, 2026-12-09)
 
 - Active branch: `arena/aa07484b-com`, clean at issue start, based on

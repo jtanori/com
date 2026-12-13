@@ -44,14 +44,21 @@ async function stop(server: ChildProcess) {
  * guarded test-owned database; immutable-history triggers are never disabled. */
 export const test = base.extend<
   Record<never, never>,
-  { legalApp: LegalApp; legalSettingsUnavailable: boolean }
+  { legalApp: LegalApp; legalSettingsUnavailable: boolean; appScenario: "shared" | "catalog" }
 >({
+  // Playwright groups files with identical worker options. A suite that
+  // needs a pristine database must not inherit other files' seeded rows.
+  appScenario: ["shared", { scope: "worker", option: true }],
   legalSettingsUnavailable: [false, { scope: "worker", option: true }],
   legalApp: [
-    async ({ browserName, legalSettingsUnavailable }, use) => {
+    async ({ browserName, legalSettingsUnavailable, appScenario }, use) => {
       const root = process.cwd();
       const fixture = await createDisposableDatabase();
-      const directory = path.join(root, ".cache", `legal-app-${browserName}-${randomUUID()}`);
+      const directory = path.join(
+        root,
+        ".cache",
+        `legal-app-${appScenario}-${browserName}-${randomUUID()}`,
+      );
       const shared = postgres(migrationDatabaseUrl(), { max: 1, onnotice: () => {} });
       let server: ChildProcess | undefined;
       const sharedState = async () =>
