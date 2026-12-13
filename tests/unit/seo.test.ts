@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -34,6 +35,7 @@ import { absoluteUrl, siteUrl } from "@/modules/seo/site-url";
 import { buildPageMetadata, localePath } from "@/modules/seo/metadata";
 import { normalizeNewsletterEmail } from "@/modules/marketing/newsletter";
 import generateSitemap from "@/app/sitemap";
+import robots from "@/app/robots";
 
 const SCHEMA = "https://schema.org";
 
@@ -220,6 +222,9 @@ describe("Unit: page metadata (SEO-AC-03)", () => {
     const noImagesTw = noImages.twitter as { card?: string };
     expect(noImagesOg.type).toBe("website");
     expect(noImagesOg.locale).toBe("es_MX");
+    expect(
+      (noImagesOg as { alternateLocale?: string[] }).alternateLocale,
+    ).toEqual(["en_US"]);
     expect(noImagesOg.siteName).toBe("Commerce Starter");
     expect(noImagesTw.card).toBe("summary");
 
@@ -233,11 +238,36 @@ describe("Unit: page metadata (SEO-AC-03)", () => {
     expect(withImagesTw.card).toBe("summary_large_image");
     // Region-less "en" must not produce an invalid territory code ("en_EN").
     expect((withImages.openGraph as { locale?: string }).locale).toBe("en_US");
+    expect(
+      (withImages.openGraph as { alternateLocale?: string[] }).alternateLocale,
+    ).toEqual(["es_MX"]);
     const ogImages = withImages.openGraph?.images as Array<{ url: string }>;
     expect(ogImages.map((img) => img.url)).toEqual([
       "https://shop.test/images/hoodie.jpg",
       "https://cdn.test/hoodie-2.jpg",
     ]);
+  });
+});
+
+describe("Unit: robots policy (SEO-AC-04)", () => {
+  it("omits Host and keeps the sensitive-route disallow matrix", () => {
+    const result = robots();
+    expect(result).not.toHaveProperty("host");
+    const rules = Array.isArray(result.rules) ? result.rules[0] : result.rules;
+    const disallow = (rules?.disallow ?? []) as string[];
+    expect(disallow).toHaveLength(24);
+    for (const path of ["/en/admin", "/es-MX/admin", "/admin", "/api", "/cart"]) {
+      expect(disallow).toContain(path);
+    }
+  });
+});
+
+describe("Unit: PDP 404 boundary (ISS-219)", () => {
+  it("does not place a route-level loading boundary above the product guard", () => {
+    expect(fs.existsSync("src/app/[locale]/products/[slug]/loading.tsx")).toBe(false);
+    const page = fs.readFileSync("src/app/[locale]/products/[slug]/page.tsx", "utf8");
+    expect(page).toContain("loadProductExists(slug)");
+    expect(page.indexOf("notFound()")).toBeLessThan(page.indexOf("<Suspense"));
   });
 });
 

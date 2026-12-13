@@ -63,3 +63,16 @@ export async function loadProductPageData(slug: string) {
 
   return { product, enrichedVariants, images: product.images, customOptions };
 }
+
+/**
+ * Cheap pre-stream existence check. The full relational read stays inside the
+ * page's Suspense boundary so the 404 status can be committed before streaming.
+ */
+export async function loadProductExists(slug: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: products.id })
+    .from(products)
+    .where(and(eq(products.slug, slug), eq(products.isArchived, false)))
+    .limit(1);
+  return Boolean(row);
+}

@@ -17,9 +17,9 @@ transparent wrapper whose child/template owns the visual tokens.
 
 ## Summary
 
-- **Built entries:** 91 (23 atom, 25 molecule, 33 organism, 10 surface).
+- **Built entries:** 92 (23 atom, 25 molecule, 34 organism, 10 surface).
 - **Planned catalog entries:** 5 (4 standalone build candidates; 1 inline-only note).
-- **Token status:** 75 tokenized; 11 migration pending; 1 utility-only; 4 composition-only wrappers whose children/templates own styling.
+- **Token status:** 76 tokenized; 11 migration pending; 1 utility-only; 4 composition-only wrappers whose children/templates own styling.
 
 ## Atoms
 
@@ -107,6 +107,7 @@ transparent wrapper whose child/template owns the visual tokens.
 | **PdpBuyBox** | stable | Product identity, price, variant/customization controls, quantity, and add-to-cart action. | The primary purchase region on a product detail page. | Media, booking, or supplemental product facts; use the corresponding PDP region component. | pdp, cart | fg-default, fg-muted, fg-subtle, surface-card, border-default, border-subtle, brand-primary, status-error, status-error-bg, status-success, font-display, tracking-heading, radius-control, radius-card, space-card, focus-ring | variant choices expose pressed state; quantity and custom-option controls are labelled; unavailable add-to-cart states are disabled | `src/components/pdp/pdp-buy-box.tsx` |
 | **PdpDetails** | stable | Product specifications, trust content, and supplemental disclosure sections. | Product detail facts or the supplemental details region. | Price, variant selection, cart actions, or booking availability. | pdp | fg-default, fg-muted, border-subtle, space-6, space-8, text-xs, text-sm | specifications use a definition list; disclosures expose aria-expanded state; trust content remains visible text | `src/components/pdp/pdp-details.tsx` |
 | **PdpMediaGallery** | stable | Product media gallery resolved on the server. | Product detail media region. | Catalog card media. | pdp | radius-card, border-subtle, surface-muted, fg-subtle, status-success, status-error, fg-on-status, shadow-xs, radius-pill | image alt review pending | `src/components/pdp/pdp-media-gallery.tsx` |
+| **PdpSkeleton** | stable | Reserves the PDP gallery and buy-box layout while the suspendable product read completes. | The PDP route's Suspense fallback after existence is confirmed. | An unknown/archived product (the route 404s before rendering). | pdp | skeleton-base, skeleton-radius, radius-card, radius-control | aria-hidden placeholders; does not announce loading itself; the shell owns route status; non-essential pulse collapses under reduced motion | `src/components/pdp/pdp-skeleton.tsx` |
 | **PreferencesModal** | stable | Granular cookie preference modal. | Cookie banner preferences action. | Checkout consent. | global | migration pending | dialog focus trap review pending | `src/components/consent/preferences-modal.tsx` |
 | **ProductCard** | stable | Catalog product tile with media, title, price, and stock state. | Catalog and related-product grids. | Cart lines or order lines; those show variant/quantity. | catalog | migration pending | link semantics; image alt review pending | `src/components/catalog/product-card.tsx` |
 | **ProductCardSlot** | stable | Theme-aware catalog product card fallback. | Catalog grid slot fallback. | Admin product rows; use the admin data table. | catalog | migration pending | link semantics; image alt review pending | `src/components/catalog/product-card-slot.tsx` |

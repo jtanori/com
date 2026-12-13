@@ -81,6 +81,16 @@ export function buildPageMetadata(input: PageMetadataInput): Metadata {
       title: input.title,
       ...(description ? { description } : {}),
       locale: toOgLocale(locale),
+      // Advisory alternate-locale hints for OG consumers. Derived from routing
+      // so adding a locale updates this automatically; single-locale stores
+      // emit no field.
+      ...(routing.locales.some((other) => other !== locale)
+        ? {
+            alternateLocale: routing.locales
+              .filter((other) => other !== locale)
+              .map(toOgLocale),
+          }
+        : {}),
       ...(ogImages.length > 0
         ? {
             images: ogImages.map((url) => ({
