@@ -17,7 +17,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
  * connectivity check, and an unambiguous state for each environment shape.
  */
 
-vi.mock("@/infrastructure/db/urls", () => ({
+// Keep every real export and stub only the URL rewrite. A hand-written factory
+// listing one function broke when the route started resolving the runtime URL
+// through `explicitRuntimeDatabaseUrl()`; spreading the original module keeps
+// this test honest about the module it is replacing.
+vi.mock("@/infrastructure/db/urls", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/infrastructure/db/urls")>()),
   postgresJsConnectionString: (value: string) => value,
 }));
 

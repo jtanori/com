@@ -121,6 +121,16 @@ The application caps the runtime pool at one connection and disables prepared
 statements for pooled URLs. Migrations, Drizzle Kit, the legal seed, and admin
 scripts resolve the direct URL; never run migrations from a Vercel build.
 
+`/api/ready` keeps a throwaway probe client (never the warm application pool),
+also capped at one connection, with a 3s connect budget and a `statement_timeout`
+so PostgreSQL cancels a hung `select 1` instead of leaving the request open. The
+client is closed exactly once in a `finally` path, including after a failed or
+timed-out query. The probe resolves the same runtime names as the application
+(`DATABASE_URL`, then `POSTGRES_URL`); a blank configuration reports
+`not_configured` rather than probing the local default. The release audit
+accepts the canonical direct endpoint or its documented aliases and blocks a
+reversed pairing (direct Neon runtime URL, or a pooled direct endpoint).
+
 ## 3. Vercel
 
 1. Create/import the project and keep Git connected (the release workflow deploys

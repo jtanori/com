@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import postgres from "postgres";
-import { postgresJsConnectionString } from "@/infrastructure/db/urls";
+import { explicitRuntimeDatabaseUrl, postgresJsConnectionString } from "@/infrastructure/db/urls";
+import { resolveProbeClientOptions } from "@/infrastructure/db/client-options";
 import { resolveEmailTransport } from "@/modules/email/transport";
 import {
   describeLlmConfigForDiagnostics,
@@ -17,19 +18,34 @@ export async function GET() {
   const checks: Record<string, CheckState> = {};
   let ready = true;
 
-  const dbUrl = process.env.DATABASE_URL;
+  // Same explicit resolution as the application (`DATABASE_URL` → `POSTGRES_URL`)
+  // but with no localhost fallback: a blank configuration is `not_configured`,
+  // not a probe against a database the deployment never named (ISS-300).
+  const dbUrl = explicitRuntimeDatabaseUrl();
   if (!dbUrl) {
     checks.database = "not_configured";
     ready = false;
   } else {
+    let sql: ReturnType<typeof postgres> | undefined;
     try {
-      const sql = postgres(postgresJsConnectionString(dbUrl), { max: 1, connect_timeout: 3 });
+      sql = postgres(postgresJsConnectionString(dbUrl), resolveProbeClientOptions(dbUrl));
       await sql`select 1`;
-      await sql.end();
       checks.database = "ok";
     } catch {
       checks.database = "fail";
       ready = false;
+    } finally {
+      // Close every probe client that was actually constructed, exactly once,
+      // including after a failed or timed-out query. `end()` is bounded so a
+      // wedged socket cannot hold the response open; a close failure must not
+      // change the already-recorded probe result.
+      if (sql) {
+        try {
+          await sql.end({ timeout: 5 });
+        } catch {
+          // ignored: the probe result is authoritative
+        }
+      }
     }
   }
 

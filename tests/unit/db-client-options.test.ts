@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { resolveDatabaseClientOptions } from "@/infrastructure/db/client-options";
+import {
+  resolveDatabaseClientOptions,
+  resolveProbeClientOptions,
+} from "@/infrastructure/db/client-options";
 import { LOCAL_DATABASE_URL } from "@/infrastructure/db/urls";
 
 const POOLED =
@@ -23,5 +26,26 @@ describe("Unit: postgres client options (DBM-AC-03/04)", () => {
     const options = resolveDatabaseClientOptions(POOLED, {});
     expect(options.idle_timeout).toBe(20);
     expect(options.connect_timeout).toBe(10);
+  });
+});
+
+describe("Unit: readiness probe client options (ISS-300 API-DB-AC-01/04)", () => {
+  it("pins one connection and disables prepared statements for pooled URLs", () => {
+    const options = resolveProbeClientOptions(POOLED);
+    expect(options.max).toBe(1);
+    expect(options.prepare).toBe(false);
+    expect(options.prepare).toBe(resolveDatabaseClientOptions(POOLED, { VERCEL: "1" }).prepare);
+  });
+
+  it("keeps one connection on non-Vercel hosts too", () => {
+    expect(resolveProbeClientOptions(DIRECT).max).toBe(1);
+    expect(resolveProbeClientOptions(LOCAL_DATABASE_URL).max).toBe(1);
+    expect(resolveProbeClientOptions(DIRECT).prepare).toBe(true);
+  });
+
+  it("bounds connect and statement time so the finally cleanup is reachable", () => {
+    const options = resolveProbeClientOptions(DIRECT);
+    expect(options.connect_timeout).toBe(3);
+    expect(options.connection.statement_timeout).toBe(3_000);
   });
 });

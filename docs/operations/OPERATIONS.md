@@ -16,6 +16,12 @@ Ports are remapped deliberately; update compose, `.env.example`, `.env.local` an
 - Runtime traffic uses the pooled `DATABASE_URL` (`-pooler`); migrations, Drizzle Kit,
   and administrative scripts use the direct `DATABASE_URL_UNPOOLED`
   (`DIRECT_DATABASE_URL` / `POSTGRES_URL_NON_POOLING` are accepted aliases).
+  `POSTGRES_URL` is accepted as a runtime fallback name. The release audit resolves
+  the same names and blocks a reversed pairing: a direct Neon URL for runtime traffic,
+  or a pooled endpoint for migrations.
+- `/api/ready` probes with its own one-connection client, a bounded connect and
+  statement timeout, and closes it exactly once; a blank runtime configuration is
+  `not_configured`.
 - Migrations are journaled under `drizzle/` and applied exactly once.
 - Commands: `npm run db:generate` (from schema), `npm run db:migrate` (applies journal),
   `npm run db:studio`.

@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   describeDatabaseUrl,
+  explicitDirectDatabaseUrl,
+  explicitRuntimeDatabaseUrl,
   hasExplicitMigrationDatabaseUrl,
+  hasExplicitRuntimeDatabaseUrl,
   isNeonDatabaseUrl,
   isPooledDatabaseUrl,
   LOCAL_DATABASE_URL,
@@ -66,6 +69,38 @@ describe("Unit: database URL resolution (DBM-AC-01/02)", () => {
     expect(hasExplicitMigrationDatabaseUrl({ DATABASE_URL: "  " })).toBe(false);
     expect(hasExplicitMigrationDatabaseUrl({ DATABASE_URL: POOLED })).toBe(true);
     expect(hasExplicitMigrationDatabaseUrl({ DATABASE_URL_UNPOOLED: DIRECT })).toBe(true);
+  });
+});
+
+describe("Unit: explicit endpoint resolution for guards and readiness (ISS-300)", () => {
+  it("resolves runtime from DATABASE_URL then POSTGRES_URL, with no local fallback", () => {
+    expect(explicitRuntimeDatabaseUrl({ DATABASE_URL: POOLED, POSTGRES_URL: DIRECT })).toBe(POOLED);
+    expect(explicitRuntimeDatabaseUrl({ POSTGRES_URL: DIRECT })).toBe(DIRECT);
+    expect(explicitRuntimeDatabaseUrl({})).toBeUndefined();
+    expect(explicitRuntimeDatabaseUrl({ DATABASE_URL: "  ", POSTGRES_URL: "   " })).toBeUndefined();
+  });
+
+  it("reports whether the runtime endpoint is explicitly configured", () => {
+    expect(hasExplicitRuntimeDatabaseUrl({})).toBe(false);
+    expect(hasExplicitRuntimeDatabaseUrl({ POSTGRES_URL: DIRECT })).toBe(true);
+    expect(hasExplicitRuntimeDatabaseUrl({ DATABASE_URL: POOLED })).toBe(true);
+  });
+
+  it("resolves the direct endpoint from the documented aliases only", () => {
+    expect(explicitDirectDatabaseUrl({ DATABASE_URL_UNPOOLED: DIRECT })).toBe(DIRECT);
+    expect(
+      explicitDirectDatabaseUrl({
+        DATABASE_URL_UNPOOLED: "   ",
+        DIRECT_DATABASE_URL: "postgres://direct-alias/db",
+      }),
+    ).toBe("postgres://direct-alias/db");
+    expect(
+      explicitDirectDatabaseUrl({ POSTGRES_URL_NON_POOLING: "postgres://non-pooling/db" }),
+    ).toBe("postgres://non-pooling/db");
+    // The runtime URL is not a direct endpoint: falling back to it would make
+    // the role-separation check compare the runtime role with itself.
+    expect(explicitDirectDatabaseUrl({ DATABASE_URL: POOLED })).toBeUndefined();
+    expect(explicitDirectDatabaseUrl({})).toBeUndefined();
   });
 });
 

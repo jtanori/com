@@ -163,11 +163,14 @@ Full guide: [`docs/guides/HEADLESS-API.md`](docs/guides/HEADLESS-API.md); decisi
 ## 🌐 Production deployment (Vercel + Neon)
 
 - `DATABASE_URL` is the Neon **pooled** (`-pooler`) runtime endpoint.
+  `POSTGRES_URL` is accepted as a runtime fallback when `DATABASE_URL` is unset.
 - `DATABASE_URL_UNPOOLED` is the **direct** endpoint used by migrations, Drizzle Kit,
   and admin scripts. `DIRECT_DATABASE_URL` / `POSTGRES_URL_NON_POOLING` are accepted
   aliases.
 - On Vercel the runtime client caps the pool at 1 connection and disables prepared
   statements for pooled URLs; the client is cached across warm invocations.
+- `/api/ready` probes with its own one-connection client on the same URL and pooling
+  policy, a 3s connect budget plus a statement timeout, and always closes it.
 - `npm run db:migrate` resolves the direct URL; never run migrations from a Vercel build.
 - Migrations are expand/contract and phase-annotated. Destructive changes ship only in a
   contract migration after the previous code is gone and a backup exists.

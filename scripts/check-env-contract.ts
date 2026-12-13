@@ -1,5 +1,10 @@
 import { isIP } from "node:net";
-import { isPooledDatabaseUrl } from "../src/infrastructure/db/urls";
+import {
+  explicitDirectDatabaseUrl,
+  explicitRuntimeDatabaseUrl,
+  isPooledDatabaseUrl,
+} from "../src/infrastructure/db/urls";
+import { databaseEndpointProblems } from "../src/infrastructure/db/endpoint-policy";
 import { finishChecker, type AuditCheck } from "./release-audit/types";
 import { resolveEmailTransport } from "../src/modules/email/transport";
 import {
@@ -75,8 +80,12 @@ export function checkDatabaseSecurityContract(env: EnvMap): AuditCheck[] {
       return null;
     }
   };
-  const runtime = parse(value(env, "DATABASE_URL"));
-  const direct = parse(value(env, "DATABASE_URL_UNPOOLED"));
+  // Resolve the same names the deployment may use: the canonical pair first,
+  // then the provider-injected direct aliases. Without this, a direct URL
+  // configured only as DIRECT_DATABASE_URL / POSTGRES_URL_NON_POOLING looked
+  // "missing" to the audit even though migrations could reach it.
+  const runtime = parse(explicitRuntimeDatabaseUrl(env) ?? "");
+  const direct = parse(explicitDirectDatabaseUrl(env) ?? "");
   const tlsSafe = !!runtime && !!direct && env.NODE_TLS_REJECT_UNAUTHORIZED !== "0";
   let separate = false;
   try {
@@ -144,20 +153,40 @@ export function checkEnvContract(env: EnvMap = process.env): AuditCheck[] {
   }
 
   if (isPostgresUrl && !isLocal(databaseUrl)) {
+    // Reversed endpoints (ISS-300 API-DB-AC-03): a Neon runtime URL that is the
+    // direct endpoint bypasses the pooling serverless deployments depend on.
+    // `push-env.ts` already refuses to promote such a value; the release audit
+    // must not pass what promotion would reject.
+    const runtimeProblems = databaseEndpointProblems("runtime", databaseUrl);
+    checks.push(
+      runtimeProblems.length === 0
+        ? check(
+            "database-runtime-endpoint",
+            "block",
+            "pass",
+            "DATABASE_URL is the pooled Neon runtime endpoint, or a non-Neon endpoint",
+          )
+        : check(
+            "database-runtime-endpoint",
+            "block",
+            "fail",
+            `DATABASE_URL ${runtimeProblems.map((entry) => entry.message).join("; ")}`,
+          ),
+    );
     if (isPooledDatabaseUrl(databaseUrl)) {
       checks.push(
-        present(env, "DATABASE_URL_UNPOOLED")
+        explicitDirectDatabaseUrl(env)
           ? check(
               "database-url-pooled",
               "warn",
               "pass",
-              "DATABASE_URL is pooled and DATABASE_URL_UNPOOLED is set",
+              "DATABASE_URL is pooled and a direct migration URL is set",
             )
           : check(
               "database-url-pooled",
               "warn",
               "warn",
-              "DATABASE_URL is pooled but DATABASE_URL_UNPOOLED is missing; migrations/admin scripts will use the pooler",
+              "DATABASE_URL is pooled but no direct migration URL is set; migrations/admin scripts will use the pooler",
             ),
       );
     }
