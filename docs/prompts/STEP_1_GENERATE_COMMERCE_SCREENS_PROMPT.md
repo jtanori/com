@@ -153,6 +153,9 @@ active variant; retain the product-detail children for selection and feedback.
 
 Show the supplied provider name and reviewed policy links only when applicable. Plan for
 absent facts without replacing them with example shipping, payment or hours claims.
+Show how a drawer handles the inclusive minimum, free shipping with no minimum,
+unknown policy and a saved attempt with no new quote. On return distinguish
+purchased items in the order summary from later additions in the drawer.
 
 ## Storefront component checks
 

@@ -322,6 +322,18 @@ for (const [locale, messages] of [
             const link = main.locator(`a[href="${detail}"]`);
             await expect(link).toContainText(active ? inStock(6) : messages.Catalog.unavailable);
             if (!active) await expect(link.getByTestId("sale-badge")).toHaveCount(0);
+            await link.click();
+            await page.waitForURL(detail);
+            await waitForStreamedContent(page);
+            await expect(box).toContainText(active ? "Current-SKU" : "Retired-SKU");
+            if (active) {
+              await expect(main).toContainText(inStock(6));
+              await expect(buy).toBeEnabled();
+            } else await expect(buy).toBeDisabled();
+          } else {
+            // The sample slot and editorial screen display a price but
+            // intentionally make no card-level inventory claim.
+            await expect(main).not.toContainText(inStock(6));
           }
         }
         await visit(page, `${catalog}?inStock=1`);

@@ -45,6 +45,11 @@ and honours duration/buffer.
 - For a new order, `orderService.checkout` locks the cart before the booking and rechecks
   ownership, age, state and line linkage. A hold on another order is ineligible unless that
   order was cancelled. The order and order-item links commit with the new order.
+- [Deferred checkout cleanup](payments.md#consuming-a-checkout-snapshot-290)
+  matches the original cart and line UUID, not the variant. A purchased hold
+  loses only its cart link (`ON DELETE SET NULL`). A later hold keeps its own
+  quantity-one line, customer and pending state, even on repeated cleanup.
+  Do not cancel it or attach it to the earlier order.
 - A session or browser return is not confirmation. On payment settlement,
   `confirmPendingBookingsForOrder` confirms linked pending bookings and saves meeting links
   in the settlement transaction. Confirmation notices are best-effort after commit.

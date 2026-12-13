@@ -10,7 +10,8 @@ import { CartFeedback } from "./cart-feedback";
 
 export function CartDrawerItems({ locale }: { locale: string }) {
   const t = useTranslations("Cart");
-  const { items, isUpdating, updateItem, removeItem, closeCartDrawer, needsRefresh } = useCart();
+  const { items, isUpdating, updateItem, removeItem, closeCartDrawer, needsRefresh, replay } =
+    useCart();
   return (
     <div className="flex-1 overflow-y-auto px-6 py-4">
       <CartFeedback />
@@ -80,7 +81,7 @@ export function CartDrawerItems({ locale }: { locale: string }) {
                     ))}
                   </div>
                 )}
-                {!item.isActive && (
+                {!item.isActive && !replay && (
                   <p className="text-sm text-status-error">{t("variantInactive")}</p>
                 )}
                 <div className="mt-2 flex items-center justify-between text-xs">

@@ -237,6 +237,8 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             "A new attempt without a configured provider returns 402 payment_not_configured before creating an order or reserving inventory. " +
             "If configured providers cannot process the store currency, it returns 422 provider_currency_unsupported. " +
             "Successful responses use paymentStatus=session_created or already_settled. A session is not proof of payment. " +
+            "After session persistence checkout consumes at most the purchased quantities once, by original line ID. " +
+            "Later increments have a new line ID. Refetch the cart before editing it; do not clear it on return. " +
             "For 409 payment_pending keep the same buyer and cart unchanged. Reconcile before retrying; the same attempt reuses the bound provider and key.",
           security: cookieOrBearerSecurity,
           parameters: [cartHeader],

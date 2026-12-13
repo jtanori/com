@@ -52,9 +52,10 @@ installed.
 
 For storefront display, the [configured checkout identity](../domains/payments.md#public-checkout-identity-275-high-04)
 is a nullable **name**, not a list of badges or payment methods. Derive it from
-the same configured default as checkout, only with legal readiness and a
-matching currency/shipping policy. Rendering it never calls the provider;
-only an authorized sandbox can verify enabled methods and currencies.
+the same configured default as checkout, only with a live, ready legal bundle
+and a matching currency/shipping policy. Demo drafts do not qualify. Rendering
+it never calls the provider; use an authorized provider environment to verify
+enabled methods and currencies.
 
 At the adapter boundary, a missing or blank key returns `not_configured`
 before any network call. When configured, both adapters require a non-empty
@@ -89,6 +90,12 @@ claim across workers. The claim expires independently of the reservation and
 never replaces provider idempotency. Concurrent callers can receive
 `payment_pending`. A committed hosted session can be recovered after cleanup
 rollback without another POST. See [retry semantics](../domains/payments.md#retry-semantics).
+
+After persistence, [consume purchased quantities](../domains/payments.md#consuming-a-checkout-snapshot-290)
+by original cart and line ID. Increments get fresh IDs; replacements and
+later bookings stay linked to their own lines. Refetch on an authorized
+return, including `?placed=1` revisits. Do not send a cart DELETE or treat
+the return URL as proof of ownership or settlement.
 
 Checkout and webhooks lock the order and validate provider plus amount/currency against its immutable
 snapshot. `payments.external_id` is unique globally; historical orders may retain separate rows for

@@ -10,6 +10,7 @@ import {
   orders,
   products,
   productVariants,
+  storeCurrencySettings,
 } from "../../src/infrastructure/db/schema";
 import en from "../../messages/en.json";
 import es from "../../messages/es-MX.json";
@@ -97,8 +98,32 @@ for (const [locale, messages] of [
       { status: "pending_payment", totalInCents: 1660, payments: [] },
     ]);
     expect(await stock()).toMatchObject({ reservedStock: 1, availableStock: 3 });
-    await fill();
-    await submitAndReturn(page, submit, `/${locale}`);
+    // A new shipping policy cannot change the saved attempt. Just like the
+    // two receipt pages, the drawer must suppress a fresh quote for a retry.
+    const profile = await db.query.storeCurrencySettings.findFirst();
+    try {
+      await db
+        .update(storeCurrencySettings)
+        .set({ shippingPolicies: { USD: { freeThresholdInCents: 1000, standardInCents: 500 } } })
+        .where(eq(storeCurrencySettings.id, 1));
+      await page.goto(checkout);
+      await waitForStreamedContent(page);
+      await expect(page.getByTestId("cart-shipping")).toHaveCount(0);
+      await page.getByTestId("cart-drawer-trigger").click();
+      const drawer = page.getByTestId("cart-drawer");
+      await expect(drawer).toHaveAttribute("aria-busy", "false");
+      await expect(drawer.getByTestId("cart-subtotal")).toBeVisible();
+      await expect(drawer).not.toContainText(messages.Cart.unlockedFreeShipping);
+      await expect(drawer).not.toContainText(messages.Cart.freeShipping);
+      await drawer.locator("[data-cart-drawer-close]").click();
+      await fill();
+      await submitAndReturn(page, submit, `/${locale}`);
+    } finally {
+      await db
+        .update(storeCurrencySettings)
+        .set({ shippingPolicies: profile!.shippingPolicies })
+        .where(eq(storeCurrencySettings.id, 1));
+    }
     expect(await hasProof()).toBe(true);
     expect(await lines()).toEqual([]);
     expect(await saved()).toMatchObject([

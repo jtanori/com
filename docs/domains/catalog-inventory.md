@@ -303,6 +303,9 @@ add and a merge destination, takes transaction advisory locks on owner keys
 (`cart:guest:` + opaque session or `cart:user:` + canonical user UUID). For a
 merge take both keys in sorted order, then lock cart rows in UUID order. A
 single existing-cart mutation can go straight from profile to cart row.
+[Session cleanup](payments.md#consuming-a-checkout-snapshot-290) takes that same
+pair of locks. It does not reserve, release or reprice stock. Treat an increment
+left after cleanup as a new line; refresh before sending another edit.
 
 Validate both populated carts and every line against the store denomination
 before combining amounts. Do not convert, reinterpret or delete on mismatch.

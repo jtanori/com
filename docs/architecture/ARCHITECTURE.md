@@ -77,8 +77,9 @@ Details per domain: `docs/domains/*.md`; map in `DOMAIN-MAP.md`.
 - AI deliverables: job -> provider adapter or deterministic fallback -> PDF -> MinIO -> presigned URL.
 - Checkout: lock the store profile and cart, verify the attempt snapshot and any booking
   holds, then price and reserve the order. Persist the bound provider's session before
-  removing unchanged lines. Webhook settlement commits inventory and confirms linked
-  pending bookings. The [expiry sweep](../guides/BACKGROUND-JOBS.md) must not cancel
+  consuming purchased units by original cart and line ID. Give any increment a
+  fresh line ID so replay cannot consume it. Webhook settlement commits inventory
+  and confirms linked pending bookings. The [expiry sweep](../guides/BACKGROUND-JOBS.md) must not cancel
   a hold on a payable order. See [payment and retry limits](../domains/payments.md).
 
 ### Storefront browsing data access (ISS-190 / #176)

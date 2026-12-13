@@ -98,6 +98,77 @@ it("keeps a committed redirect even if releasing the dispatch lease fails", asyn
   expect(await shop.stock()).toMatchObject({ reservedStock: 2, availableStock: 2 });
 });
 
+it("rolls back line consumption if the increment cannot be saved after session persistence", async () => {
+  const shop = await fixture.basket("conekta");
+  const { cartId, lineId } = shop;
+  const db = fixture.client;
+  await fixture.cart.updateItemQuantity(cartId, lineId, 1);
+  // Abort only the reinsert, after the purchased row has been deleted.
+  await db`create function abort_remainder() returns trigger language plpgsql as $$
+    begin raise exception 'forced remainder rollback'; end $$`;
+  await db`create trigger fail_remainder after insert on cart_items for each row
+    execute function abort_remainder()`;
+  const requests = intercept("conekta", async () => {
+    await fixture.cart.updateItemQuantity(cartId, lineId, 2);
+    return Response.json({
+      id: randomUUID(),
+      amount: 6242,
+      currency: "MXN",
+      checkout: { url: hosted },
+    });
+  });
+  try {
+    expect(await shop.submit("api")).toEqual(pending);
+    expect(await shop.lines()).toMatchObject([{ id: lineId, quantity: 2 }]);
+    expect(await shop.saved()).toMatchObject([
+      { item: { quantity: 1 }, payment: { status: "pending", amountInCents: 6242 } },
+    ]);
+  } finally {
+    await db`drop trigger fail_remainder on cart_items`;
+    await db`drop function abort_remainder()`;
+  }
+  // Recover only the known snapshot. The changed basket is not a resubmit.
+  const cleanup = () => fixture.cart.clearCheckoutSnapshot(cartId, [{ id: lineId, quantity: 1 }]);
+  await cleanup();
+  const after = await shop.lines();
+  expect(after).toMatchObject([{ quantity: 1 }]);
+  expect(after[0]!.id === lineId).toBe(false);
+  await cleanup();
+  expect(await shop.lines()).toEqual(after);
+  expect(requests).toHaveLength(1);
+  expect(await shop.stock()).toMatchObject({ reservedStock: 1, availableStock: 3 });
+});
+
+it("projects only a replay hint for a pending web basket after retirement and policy removal", async () => {
+  const shop = await fixture.basket("stripe");
+  const requests = intercept("stripe", () => Response.json(null));
+  const { readCartAction } = await import("@/app/actions/commerce");
+  expect(await readCartAction()).toMatchObject({ ok: true, cart: { replay: false } });
+  expect(await shop.submit("web")).toEqual(pending);
+  await fixture.client`update product_variants set is_active=false where id=${shop.variantId}`;
+  await fixture.client`update store_currency_settings set shipping_policies='{}'::jsonb where id=1`;
+  const receipt = await readCartAction();
+  expect(receipt).toMatchObject({
+    ok: true,
+    cart: { replay: true, shippingPolicy: null, items: [{ isActive: false }] },
+  });
+  expect(Object.keys(receipt).sort()).toEqual(["cart", "ok"]);
+  if (!receipt.ok || !receipt.cart) throw Error("Missing checked receipt");
+  expect(Object.keys(receipt.cart).sort()).toEqual([
+    "currency",
+    "itemCount",
+    "items",
+    "replay",
+    "shippingPolicy",
+    "subtotalInCents",
+  ]);
+  expect(await shop.submit("web")).toEqual(created);
+  expect(requests).toHaveLength(2);
+  expect(requests[0]!.key === requests[1]!.key).toBe(true);
+  expect(await shop.saved()).toMatchObject([{ payment: { amountInCents: 11984 } }]);
+  expect(await readCartAction()).toMatchObject({ ok: true, cart: { replay: false, items: [] } });
+});
+
 it("does not append an unrelated pending session to an already settled intent", async () => {
   const shop = await fixture.basket("stripe");
   const { paymentService } = await import("@/modules/payments/service");

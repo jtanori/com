@@ -118,6 +118,9 @@ the in-stock filter and booking selection after deactivation, not just the produ
 
 Run `storefront-facts.spec.ts` with both packs. Match visible FAQ answers to JSON-LD,
 check provider and policy links, and verify unsupported claims disappear in both locales.
+Try a configured demo draft, Conekta with USD and MXN, and a missing shipping policy.
+Compare a zero fee with a missing fee. Revisit a confirmation after a new add and
+compare the drawer and full cart with the server, not the order summary.
 
 ## Storefront component checks
 

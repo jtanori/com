@@ -1121,3 +1121,17 @@ retains the existing exception for the percentage bar. Error-mode audit: 157
 palette utilities in 14 files, no new errors, two size warnings. See the
 [verification record](GH-275-BATCH-A.md#verification) and
 [remaining checkout risks](GH-275-BATCH-A.md#outside-batch-a).
+
+## 34. Shipping and confirmation (#287 / #290, sandbox 2026-12-13 UTC)
+
+`PromoBar` and `CartDrawer` use the same shipping rule. A zero standard
+charge shows the localized no-minimum message; a saved order gets no new
+progress bar. `CartDrawerItems` keeps a retired line removable without
+blocking recovery of a saved order. The server supplies only the default
+compatible provider name on a live, ready store, not supported methods.
+See [shopping information](../specs/PAGES_SPEC.md#public-shopping-information)
+and the [pack coverage boundary](../specs/THEMING_SPEC.md#11-what-is-shipped-measured-2026-12-09-iss-204-working-tree).
+
+Updated the [catalog](../specs/COMPONENT-CATALOG.md). No new component,
+slot, token or exception. Error-mode audit: zero new errors. Two existing
+size warnings remain (`account-sections.tsx`, `admin-nav.tsx`).

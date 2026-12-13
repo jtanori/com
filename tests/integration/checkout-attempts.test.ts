@@ -5,30 +5,7 @@ import { nextOrderAttemptKey, providerIdempotencyKey } from "@/modules/payments/
 import { hosted, intercept, checkoutFixture } from "../helpers/checkout-attempt";
 
 const fixture = checkoutFixture();
-const { basket, cookies } = fixture;
-
-// Pause between the service's first read and attempt lookup. Wait for real
-// blocked PostgreSQL backends; no application hooks or ordering by sleeps.
-async function atLookup<T>(count: number, start: () => Promise<T>, during?: () => Promise<void>) {
-  let result!: Promise<T>;
-  await fixture.client.begin(async (tx) => {
-    await tx`set local lock_timeout='4s'`;
-    await tx`lock table orders in access exclusive mode`;
-    result = start();
-    void result.catch(() => {});
-    await vi.waitFor(
-      async () => {
-        const [r] =
-          await tx`select count(distinct pid)::int n from pg_locks where relation='orders'::regclass
-        and database=(select oid from pg_database where datname=current_database()) and mode='AccessShareLock' and not granted`;
-        expect(r?.n).toBe(count);
-      },
-      { timeout: 4500 },
-    );
-    await during?.();
-  });
-  return { result };
-}
+const { basket, cookies, atLookup } = fixture;
 
 const lost = () => {
   throw new TypeError("Lost acknowledgement after serialization");

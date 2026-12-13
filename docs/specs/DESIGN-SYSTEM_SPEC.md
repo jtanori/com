@@ -806,7 +806,11 @@ error, `Alert` for checkout-wide consent or payment failures. Keep validation an
 navigation decisions on the server, not in the organism.
 A cart denial and a missing response need different localized `Alert` copy.
 Keep the last confirmed quantity while editing; withhold the drawer's threshold
-message until rechecked. A failed read is not an empty cart. Offer refresh
+message until rechecked. For `replay`, omit a new shipping quote and keep
+access to checkout even after retirement. For fresh, active lines, a zero
+standard fee or threshold means no minimum: use `Navigation.shippingFree`,
+not an amount-left bar. On confirmation, reload the current basket; a later
+increment can have a new line ID. A failed read is not an empty cart. Offer refresh
 instead of a blind write retry. Use `Money` for every amount and the server's
 extended total for the line. A booking remains one line per hold; do not render
 ordinary quantity controls or imply that a timeout released a slot.
@@ -1035,9 +1039,10 @@ statutory identity, and `CartDrawer`). It also wraps account/admin routes, so `S
 page-content surface and must not duplicate that global shell.
 
 For shopping claims, [route-provided facts](PAGES_SPEC.md#public-shopping-information)
-are the boundary. Render applicable policy links instead of free-text guarantees,
-a configured provider name instead of guessed payment methods, and `Money` only
-with an explicit currency and matching policy. Omit unknown promotions. FAQ
+are the boundary. Render applicable policy links instead of free-text guarantees.
+Use the supplied provider name instead of guessing payment methods. Demo
+drafts and key presence do not qualify. Use `Money` for shipping with an
+explicit currency and matching policy. Omit unknown promotions. FAQ
 answers, including structured data, come from a single localized list.
 
 Regions marked _(pack)_ are rendered only by a screen-pack implementation; the built-in default

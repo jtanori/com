@@ -3,7 +3,6 @@ import { getTranslations } from "next-intl/server";
 import { readWebCart } from "@/app/guest-cart";
 import { Money } from "@/components/ui/money";
 import { clearCartAction } from "@/app/actions/commerce";
-import { getCheckoutPageReadiness } from "@/modules/checkout/page-state";
 import { CartFeedback } from "@/components/cart/cart-feedback";
 import { CartReceipt } from "@/components/cart/cart-receipt";
 import { CartEmptyState } from "@/components/cart/cart-empty-state";
@@ -104,18 +103,7 @@ export default async function CartPage({
     );
   }
 
-  // Retirement and policy changes must not strand a payable order. The same
-  // server-side check as /checkout distinguishes a replay from a fresh quote.
-  const replay =
-    cart.currency &&
-    (
-      await getCheckoutPageReadiness({
-        cartId: result.cartId,
-        items: cart.items.map(({ id, quantity }) => ({ id, quantity })),
-        currency: cart.currency,
-        shippingPolicy: cart.shippingPolicy,
-      })
-    ).canReuseExistingOrder;
+  const { replay } = cart;
   const canCheckout =
     replay ||
     Boolean(cart.currency && cart.shippingPolicy && cart.items.every((line) => line.isActive));
@@ -133,7 +121,7 @@ export default async function CartPage({
         locale={locale}
         shippingPolicy={replay ? null : cart.shippingPolicy}
         editable
-        replay={Boolean(replay)}
+        replay={replay}
       />
       <div className="flex items-center justify-between rounded-card border border-border-subtle bg-surface-card p-card shadow-card">
         <div>

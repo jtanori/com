@@ -121,7 +121,10 @@ and moving to another control first.
 Use the two `tests/e2e/cart-sync-*.spec.ts` suites. Check a dropped successful
 write, another tab removing the line and a refused increase at the shipping
 threshold against the database, not the drawer's own subtotal. Never show an
-ordinary add for a slot that requires reservation.
+ordinary add for a slot that requires reservation. In `checkout-retry.spec.ts`,
+change the threshold after an ambiguous response: the drawer must not offer
+a fresh discount. In `checkout-confirmation.spec.ts`, preserve a later line
+on first return, reload and revisit; never clear from a URL flag.
 
 For checkout, reuse `CheckoutForm` rather than building a second address editor.
 Use `Field` for the associated hint and correction, not just a banner. Test both
@@ -213,9 +216,12 @@ booking with two active choices; the same catalog spec covers these cases.
 
 Use the existing `PromoBar`, `TrustStrip`, `Footer`, `PdpDetails`, `FaqPreview`
 and `ContactContent`. Do not recreate method badges, hours or policy promises
-in a pack. `tests/e2e/storefront-facts.spec.ts` exercises configured, disabled
-and unknown states including `FAQPage` parity; follow the policy links and
-preserve statutory identity and consent outside the optional regions.
+in a pack. `tests/e2e/storefront-facts.spec.ts` compares live, demo,
+unsupported and unknown states with `FAQPage`, policy destinations and
+checkout. Pair the currency with its own policy. Test below, at and above
+the minimum, a zero standard fee, then no policy. Keep statutory identity
+and consent outside optional regions. Verify real sections: the editorial
+landing omits the preview and trust strip.
 
 ### 5.5 Add or import a theme pack
 

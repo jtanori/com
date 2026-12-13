@@ -2,6 +2,7 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { Money } from "@/components/ui/money";
+import { shippingForSubtotal } from "@/config/policy";
 import { featureFlags } from "@/config/features";
 import { PRICE_CURRENCY_CODES } from "@/lib/money";
 import type { SlotPropsMap } from "@/themes/slot-contracts";
@@ -21,7 +22,7 @@ export function PromoBar({ currency, shippingPolicy }: SlotPropsMap["PromoBar"])
   return (
     <div className="bg-surface-inverse px-page-x py-2 text-center text-xs font-medium text-fg-inverse">
       <p>
-        {freeThresholdInCents === 0 || standardInCents === 0
+        {shippingForSubtotal(0, shippingPolicy) === 0
           ? t("shippingFree")
           : t.rich("promoBar", {
               currency: code,

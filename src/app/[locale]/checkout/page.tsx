@@ -5,7 +5,6 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { CartReceipt } from "@/components/cart/cart-receipt";
 import { DomainError } from "@/infrastructure/errors/domain-error";
 import { StoreCurrencySchema } from "@/modules/store-currency/types";
-import { getCheckoutPageReadiness } from "@/modules/checkout/page-state";
 import {
   CHECKOUT_DOMAIN_ERROR_CODES,
   CHECKOUT_DOMAIN_ERROR_TRANSLATION_KEYS,
@@ -41,12 +40,12 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
   const locale = await getLocale();
   const result = await readWebCart();
   if (!result.ok) redirect(localePath(locale, `/cart?error=${result.code}`));
-  const { cartId, cart } = result;
+  const { checkout, cart } = result;
   if (!cart || cart.items.length === 0) {
     redirect(localePath(locale, "/cart"));
   }
   const checkoutCurrency = StoreCurrencySchema.safeParse(cart.currency);
-  if (!checkoutCurrency.success) {
+  if (!checkoutCurrency.success || !checkout) {
     redirect(localePath(locale, "/cart?error=currency_unconfigured"));
   }
 
@@ -62,12 +61,7 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
     noConfiguredProviders,
     retryProviderUnavailable,
     checkoutBlocked,
-  } = await getCheckoutPageReadiness({
-    cartId,
-    items: cart.items.map(({ id, quantity }) => ({ id, quantity })),
-    currency,
-    shippingPolicy: cart.shippingPolicy,
-  });
+  } = checkout;
   const legal = await getLegalBundle(locale);
   const paymentError = PAYMENT_ERROR_CODES.includes(payment as CheckoutPaymentErrorCode)
     ? (payment as CheckoutPaymentErrorCode)

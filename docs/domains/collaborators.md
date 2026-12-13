@@ -39,7 +39,9 @@ Automatic and explicit slot assignment require an active user accepting bookings
 An available specialist does not make a retired variant bookable. The
 [provisional hold](booking.md#reservation-and-lifecycle) blocks overlapping sessions
 but does not establish payment or grant access to order totals. A cart rollback can
-release that exact unlinked hold, not the specialist's other appointments. Do not
+release that exact unlinked hold, not the specialist's other appointments.
+[Consuming a purchased cart line](payments.md#consuming-a-checkout-snapshot-290)
+does not cancel the appointment or assign a later hold to that order. Do not
 expose shopper cart receipts in the collaborator portal.
 
 ## Tests

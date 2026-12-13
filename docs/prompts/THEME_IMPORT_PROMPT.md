@@ -139,6 +139,9 @@ retired choices disabled and verify the booking slot is bound to the selected ac
 
 Use `FaqPreview` with the supplied Q&A and canonical destinations. Do not port vendor logos,
 return windows, hours or shipping copy from a reference into a live slot.
+Import presentation, not checkout rules. A demo key is not a public provider
+name. Keep `PromoBar` in sync with the drawer for a zero standard charge;
+never show amount-left progress for a saved attempt.
 
 ## Storefront component checks
 

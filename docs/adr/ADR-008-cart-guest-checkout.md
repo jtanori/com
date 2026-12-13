@@ -43,3 +43,8 @@ The order key describes a basket, not a buyer. Before returning an existing
 order or resuming a provider session, [match the buyer](../domains/identity-auth.md#checkout-replay-289).
 A change of account or transition between guest and account checkout does
 not transfer an order or confer a signed confirmation proof.
+
+After session persistence the server [consumes purchased units](../domains/payments.md#consuming-a-checkout-snapshot-290)
+by original line UUID. A positive remainder gets a fresh UUID even for identical
+options. On a confirmation or revisit, read the basket again. Never interpret
+`placed=1` as permission to clear it or a stale UUID as a replacement line.

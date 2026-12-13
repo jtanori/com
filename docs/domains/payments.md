@@ -59,8 +59,9 @@ The drawer and full cart use current cart data, not the payment amount. For a
 fresh, active basket the web receipt quotes standard shipping when the matching
 policy is configured.
 Neither a threshold message nor successful [booking attachment](booking.md#reservation-and-lifecycle)
-reserves inventory. For a matching reusable order the cart and checkout pages
-omit a fresh shipping quote. Stick to the stored attempt and provider.
+reserves inventory. For a matching reusable order the drawer, cart and
+checkout omit a fresh shipping quote. The stored attempt and provider govern
+payment even after a policy change or retirement.
 
 This check does not retroactively validate a saved order against today's
 catalog. An existing key reuses the original order; settled replay still needs
@@ -78,7 +79,10 @@ Do not switch providers after a failure on a bound order.
 
 `getShoppingInfo` shares the per-render profile read with the shell. It shows
 at most the default provider's name, only with a matching shipping policy and
-when legal evaluation permits checkout. No qualifying provider means **null**,
+a compatible adapter for that currency. The current locale's legal bundle
+must be **live** and pass every readiness check. Demo mode can permit test
+checkout with drafts, but does not authorize advertising an integration or
+presenting drafts as reviewed policies. No qualifying provider means **null**,
 not a Stripe badge. The [integration regression](../../tests/integration/storefront-facts.test.tsx)
 compares this name with the actual web action and serialized endpoint. It does
 not establish account capabilities, payment methods or settlement.
@@ -145,14 +149,30 @@ Checkout uses two different keys:
   fresh key. A pending order keeps the same provider; the key alone would not
   deduplicate requests sent to different providers.
 
-After a provider session is persisted, checkout removes only unchanged lines
-captured by its cart snapshot; later additions or edits remain available in the
-cart. Removal matches **both** the line ID and the entire quantity. For example,
-if one was ordered and the line became two, both remain, not just the increment.
-This differs from consuming the purchased quantity exactly once (#290). The
-internal `clearCart: true` path clears inside the order transaction; web/API use
-`clearCart: false` and deferred `clearCheckoutSnapshot`. Failure before a
-persisted session does not run that cleanup.
+## Consuming a checkout snapshot (#290)
+
+Web and API checkout use `clearCart: false`. After session persistence or
+recovery of a saved redirect, `clearCheckoutSnapshot` takes the store profile
+and cart locks again, **not** across provider HTTP. It consumes only the
+original cart's captured line UUIDs. In one transaction:
+
+1. Delete the matching rows, returning their current quantities and selections.
+   An absent UUID is a no-op, even if another line has identical options.
+2. For each match, keep `max(current − purchased, 0)` units. Insert any
+   positive remainder with its original variant, selections and creation time
+   but a **new UUID**. Buying one and increasing to two leaves one. Reducing
+   two to one before the reply leaves none, not a negative quantity.
+3. Repeated cleanup cannot match the increment or mistake it for the old
+   attempt. A later SKU, option sibling, replacement or unrelated booking
+   keeps its own identity. Removing a purchased booking line does not remove
+   its [order links](booking.md#reservation-and-lifecycle).
+
+This is idempotence for that snapshot, not a guarantee across deliberately
+changed baskets. An unconfigured attempt, a decline or an unknown provider
+reply does not consume the cart. A cleanup rollback leaves the prior lines
+intact; see [retry semantics](#retry-semantics) before resubmitting. The
+separate internal `clearCart: true` path still clears in the order transaction
+and rolls back with it. Explicit shopper clearing is independent of both.
 
 ## Persistence contract
 
@@ -251,8 +271,9 @@ After an order is reserved:
    not by session persistence.
 
 On authorized confirmation, `?placed=1` closes the drawer and requests the current
-server receipt. The URL does not authorize clearing lines. This does **not** fix
-server cleanup when a purchased line's quantity changes in flight (#290).
+server receipt, including on a revisit. The URL authorizes neither reading
+an order nor clearing lines. An already-settled replay does not initiate a
+second checkout or clear the current basket from the confirmation page.
 
 Checkout errors use stable message keys for the UI:
 
@@ -283,8 +304,8 @@ Known limitation: amounts are passed through as minor units and assume 2-decimal
 
 `POST /api/v1/checkout` delegates to `src/modules/checkout/service.ts`, which carries the same
 ISS-105 orchestration as the storefront action (order attempt/retry keys, provider-configuration
-preflight, definitive-failure compensation, ambiguous-pending retention, unchanged snapshot lines
-removed only after session persistence). With no credentials, a new attempt returns
+preflight, definitive-failure compensation, ambiguous-pending retention and
+[scoped cart consumption](#consuming-a-checkout-snapshot-290)). With no credentials, a new attempt returns
 `402 payment_not_configured` without creating an order or reserving inventory;
 configured but incompatible providers yield `422 provider_currency_unsupported`. Successful responses
 use `paymentStatus=session_created` or `already_settled`, and include only `orderNumber`,
@@ -304,6 +325,12 @@ to its confirmation. A `session_created` result without a `redirectUrl` is never
 placed order.
 
 ## Tests
+
+- `checkout-consumption.test.ts` covers delayed web/API replies, retries,
+  replacement lines, later bookings, other carts and immediate-clear rollback.
+  `checkout-confirmation.spec.ts` covers the guest and account return paths.
+- `checkout-shipping.test.ts` compares the alternate MXN fee schedule with
+  saved orders, payments and serialized lines for both providers.
 
 `tests/unit/payments-outbound.test.ts`, `tests/unit/payments.test.ts`,
 `tests/integration/payments.test.ts`, `tests/integration/webhooks.test.ts`,

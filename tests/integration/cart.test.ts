@@ -179,21 +179,28 @@ describe("Integration: Cart Management and Merging", () => {
     }
   });
 
-  it("leaves an edited cart line intact when clearing a completed checkout snapshot", async () => {
+  it("consumes the checked-out quantity once and gives the increment its own identity", async () => {
     const cartId = await cartService.getOrCreateGuestCart(`checkout-line-edit-${Date.now()}`);
     const original = await cartService.addItem(cartId, { variantId, quantity: 1 });
     const originalLine = original.items[0];
     if (!originalLine) throw new Error("Expected the original checkout cart line");
 
     await cartService.addItem(cartId, { variantId, quantity: 1 });
-    await cartService.clearCheckoutSnapshot(cartId, [
-      { id: originalLine.id, quantity: originalLine.quantity },
+    expect((await cartService.getCart(cartId))?.items).toMatchObject([
+      { id: originalLine.id, quantity: 2 },
     ]);
-
-    expect(await cartService.getCart(cartId)).toMatchObject({
-      items: [{ id: originalLine.id, quantity: 2 }],
-    });
+    const snapshot = [{ id: originalLine.id, quantity: originalLine.quantity }];
+    await Promise.all([
+      cartService.clearCheckoutSnapshot(cartId, snapshot),
+      cartService.clearCheckoutSnapshot(cartId, snapshot),
+    ]);
+    const after = await cartService.getCart(cartId);
+    expect(after?.items).toMatchObject([{ variantId, quantity: 1 }]);
+    expect(after?.items[0]?.id).not.toBe(originalLine.id);
+    await cartService.clearCheckoutSnapshot(cartId, snapshot);
+    expect(await cartService.getCart(cartId)).toEqual(after);
     await cartService.clearCart(cartId);
+    expect((await cartService.getCart(cartId))?.items).toEqual([]);
   });
 
   it("serializes a user-cart lookup with the first item add", async () => {

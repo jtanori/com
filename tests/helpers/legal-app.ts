@@ -1,7 +1,6 @@
 import { expect, test as base, type Locator, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import { promisify } from "node:util";
-import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import fs from "node:fs";
 import net from "node:net";
@@ -62,6 +61,9 @@ export const test = base.extend<
       | "cart-mxn"
       | "facts"
       | "configured-facts"
+      | "draft-facts"
+      | "mxn-facts"
+      | "unsupported-facts"
       | "checkout"
       | "checkout-retry"
       | "media"
@@ -106,29 +108,21 @@ export const test = base.extend<
           "cart-usd",
           "cart-mxn",
         ].includes(appScenario);
-        const reviewedStore = appScenario === "configured-facts" && !legalSettingsUnavailable;
-        if (captureCheckout || reviewedStore) {
-          await fixture.configureCheckout(appScenario === "cart-mxn" ? "MXN" : "USD");
-        }
-        await seedLegalDefaults(fixture.connection);
-        if (reviewedStore) {
-          await promisify(execFile)(
-            process.execPath,
-            [
-              "--conditions=react-server",
-              "--import",
-              "tsx",
-              "tests/helpers/seed-reviewed-storefront.ts",
-            ],
-            {
-              env: {
-                ...process.env,
-                DATABASE_URL: fixture.url,
-                DATABASE_URL_UNPOOLED: fixture.url,
-              },
-            },
+        const conektaOnly = appScenario === "mxn-facts" || appScenario === "unsupported-facts";
+        const reviewedStore =
+          (appScenario === "configured-facts" || conektaOnly) && !legalSettingsUnavailable;
+        if (captureCheckout || reviewedStore || appScenario === "draft-facts") {
+          const currency =
+            appScenario === "cart-mxn" || appScenario === "mxn-facts" ? "MXN" : "USD";
+          await fixture.configureCheckout(
+            currency,
+            appScenario === "mxn-facts"
+              ? { standardInCents: 875, freeThresholdInCents: 13457 }
+              : undefined,
           );
         }
+        await seedLegalDefaults(fixture.connection);
+        if (reviewedStore) await fixture.publishReviewedStorefront();
         if (legalSettingsUnavailable) {
           // Cold-start failure after MX was configured, only inside this test DB.
           await fixture.client`update legal_settings set jurisdiction_packs = '["mx"]'::jsonb`;
@@ -185,10 +179,10 @@ export const test = base.extend<
               TEST_PENDING_ONCE: appScenario === "checkout-retry" ? "true" : "false",
               STRIPE_SECRET_KEY: captureCheckout
                 ? "local-session-only"
-                : appScenario === "configured-facts"
+                : appScenario === "configured-facts" || appScenario === "draft-facts"
                   ? "render-fixture-only"
                   : "",
-              CONEKTA_PRIVATE_KEY: "",
+              CONEKTA_PRIVATE_KEY: conektaOnly ? "render-fixture-only" : "",
               // A consent journey may send notifications, but never to a live provider.
               ...(appScenario === "consent" || appScenario === "locales"
                 ? {
@@ -272,13 +266,19 @@ export { expect };
 
 /** Follow the app's actual serialized return URL in capture-checkout.cjs.
  * This is a local navigation check, NOT evidence of a provider or settlement. */
-export async function submitAndReturn(page: Page, submit: Locator, prefix: string) {
+export async function submitAndReturn(
+  page: Page,
+  submit: Locator,
+  prefix: string,
+  beforeReturn?: () => Promise<void>,
+) {
   const origin = new URL(page.url()).origin;
   const hosted = "https://checkout.example.test/**";
   await page.route(
     hosted,
     async (route) => {
       const { pathname, search } = new URL(route.request().url());
+      await beforeReturn?.();
       await route.fulfill({ status: 303, headers: { location: `${origin}${pathname}${search}` } });
     },
     { times: 1 },

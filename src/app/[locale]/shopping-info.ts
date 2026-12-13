@@ -32,20 +32,20 @@ export const getStorefrontCurrency = cache(async () => {
   return { currency, shippingPolicy: configuredShippingPolicy(profile, currency) };
 });
 
-/** Use the same readiness decision as checkout. Demo drafts can allow a test
- * checkout, but are never a source of promises. Don't parse prose for windows,
+/** Public claims require a reviewed store. Don't parse prose for windows,
  * guarantees or product eligibility: point to the reviewed policy itself. */
 export function shoppingInfo(bundle: LegalBundle, currency: StoreCurrency | null): ShoppingInfo {
-  const { ready, canRelease } = evaluateCompliance(bundle);
-  const provider = canRelease && currency ? configuredCheckoutProvider(currency) : null;
-  const policies =
-    bundle.mode === "live" && ready
-      ? (["shipping", "refunds"] as const).map((key) => ({
-          key,
-          title: interpolateLegalDocument(bundle.documents[key], bundle.identity).document.title,
-          href: localePath(bundle.locale, `/${key}`),
-        }))
-      : [];
+  // canRelease permits demo checkouts with drafts. It is not permission
+  // to advertise an integration or a return policy to shoppers.
+  const reviewed = bundle.mode === "live" && evaluateCompliance(bundle).ready;
+  const provider = reviewed && currency ? configuredCheckoutProvider(currency) : null;
+  const policies = reviewed
+    ? (["shipping", "refunds"] as const).map((key) => ({
+        key,
+        title: interpolateLegalDocument(bundle.documents[key], bundle.identity).document.title,
+        href: localePath(bundle.locale, `/${key}`),
+      }))
+    : [];
   return { checkoutProvider: provider ? providerNames[provider] : null, policies };
 }
 

@@ -140,6 +140,8 @@ means no availability claim, not permission to add the item.
 
 Consume public facts as props. Do not synthesize payment methods, shipping amounts,
 return guarantees or hours when a prop is missing. Keep FAQ and JSON-LD in sync.
+Use `Money` with the receipt currency. In the drawer omit progress while checking
+or replaying a saved attempt. Show no minimum if standard shipping costs zero.
 
 ## Storefront component checks
 

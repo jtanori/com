@@ -190,7 +190,7 @@ Checkout semantics (ISS-105 contract):
 - \`409 payment_pending\`: another submit is in flight or the outcome is unclear. This includes a provider 2xx with invalid JSON, JSON null, missing fields or an amount/currency mismatch. Session persistence or cleanup may also be unconfirmed. Do not assume success, cancel, clear the cart or automatically resubmit. Reconcile first. With the same buyer and cart unchanged, retrying reuses the bound provider and key. A different basket can start a different order. Resolve \`409 payment_snapshot_conflict\` with the operator before continuing.
 - \`402 payment_failed\`: definitive failure. The reservation is released; the next attempt requires a fresh check. A provider redirect is not evidence of settlement.
 
-After a provider session is persisted, checkout removes only unchanged lines captured by its snapshot; later additions or edits remain in the cart. Provider payloads (including client secrets) are never returned by this API.
+After session persistence checkout consumes at most the purchased quantities once, by original line ID. Later increments keep their options under a new line ID. New lines and remove/re-add replacements survive. Refetch the cart before editing it; do not clear it on return. Provider payloads (including client secrets) are never returned by this API.
 
 ## Recipes
 

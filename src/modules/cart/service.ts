@@ -810,9 +810,9 @@ export class CartService {
   }
 
   /**
-   * Removes only unchanged cart lines captured by a completed checkout. Lines
-   * added or edited while the provider request was in flight stay available;
-   * linked booking holds remain owned by their order.
+   * Consume at most the purchased units, only from this cart's original UUIDs.
+   * An increment is a new line: keeping the old UUID could consume it again
+   * on cleanup replay, or resume the old order for an identical quantity.
    */
   async clearCheckoutSnapshot(
     cartId: string,
@@ -823,21 +823,30 @@ export class CartService {
       const storeCurrency = await optionalStoreCurrency(tx);
       if (!(await lockCartRow(tx, cartId))) return;
 
-      const expectedQuantity = new Map(snapshot.map((line) => [line.id, line.quantity]));
-      const currentLines = await tx
-        .select({ id: cartItems.id, quantity: cartItems.quantity })
-        .from(cartItems)
-        .where(
-          and(eq(cartItems.cartId, cartId), inArray(cartItems.id, [...expectedQuantity.keys()])),
-        )
-        .for("update");
-      const unchangedIds = currentLines
-        .filter((line) => expectedQuantity.get(line.id) === line.quantity)
-        .map((line) => line.id);
-      if (unchangedIds.length > 0) {
-        await tx
-          .delete(cartItems)
-          .where(and(eq(cartItems.cartId, cartId), inArray(cartItems.id, unchangedIds)));
+      const purchased = new Map(snapshot.map(({ id, quantity }) => [id.toLowerCase(), quantity]));
+      // DELETE ... RETURNING gives us exactly the rows this transaction won.
+      // A replacement or a previously consumed line cannot match. Bookings
+      // are distinct quantity-one lines; their order links survive deletion.
+      const removed = await tx
+        .delete(cartItems)
+        .where(and(eq(cartItems.cartId, cartId), inArray(cartItems.id, [...purchased.keys()])))
+        .returning();
+      if (!removed.length) return;
+
+      const remainders = removed.flatMap(
+        ({ id, variantId, quantity, selectedOptions, createdAt }) => {
+          const bought = purchased.get(id);
+          if (bought === undefined || !Number.isSafeInteger(bought) || bought <= 0) {
+            throw new DomainError("cart_changed", "Invalid checkout snapshot quantity.");
+          }
+          return quantity > bought
+            ? [{ cartId, variantId, quantity: quantity - bought, selectedOptions, createdAt }]
+            : [];
+        },
+      );
+      if (remainders.length) {
+        await tx.insert(cartItems).values(remainders);
+        return;
       }
 
       const [remaining] = await tx

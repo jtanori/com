@@ -139,6 +139,9 @@ Pass `CartProvider` the explicit `storeCurrency` and `shippingPolicy`, the guest
 cookie's **presence** (`hasSession`), and `statusRoute` to skip reconciliation
 on the incident page. Do not pass the cookie value. Reuse the drawer and cart
 feedback with the [saved-line contract](../specs/PAGES_SPEC.md#33b-cart-localecart).
+Use the receipt's `replay` flag to omit a fresh shipping quote for an existing
+attempt. It does not authorize access to an order. After checkout, refetch
+rather than clearing on return: increments can have new line IDs.
 An API frontend must instead retain the ID from a successful guest GET and
 [resolve identity](HEADLESS-API.md#cart-x-cart-id-never-a-required-cookie) on every request.
 

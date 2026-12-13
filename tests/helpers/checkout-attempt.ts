@@ -74,12 +74,41 @@ export function checkoutFixture() {
     await fixture?.close();
   });
 
-  async function basket(provider: PaymentProviderName, currency: "MXN" | "USD" = "MXN") {
+  // Pause between the service's first read and attempt lookup. Wait for real
+  // blocked PostgreSQL backends; no application hooks or ordering by sleeps.
+  async function atLookup<T>(count: number, start: () => Promise<T>, during?: () => Promise<void>) {
+    let result!: Promise<T>;
+    await fixture.client.begin(async (tx) => {
+      await tx`set local lock_timeout='4s'`;
+      await tx`lock table orders in access exclusive mode`;
+      result = start();
+      void result.catch(() => {});
+      await vi.waitFor(
+        async () => {
+          const [r] =
+            await tx`select count(distinct pid)::int n from pg_locks where relation='orders'::regclass
+        and database=(select oid from pg_database where datname=current_database()) and mode='AccessShareLock' and not granted`;
+          expect(r?.n).toBe(count);
+        },
+        { timeout: 4500 },
+      );
+      await during?.();
+    });
+    return { result };
+  }
+
+  async function basket(
+    provider: PaymentProviderName,
+    currency: "MXN" | "USD" = "MXN",
+    apiBuyer?: { userId: string; token: string },
+  ) {
     await fixture.configureCheckout(currency);
     const db = fixture.connection;
     const session = randomUUID();
     cookies.set("commerce_guest_session", { value: session });
-    const cartId = await cart.getOrCreateGuestCart(session);
+    const cartId = apiBuyer
+      ? await cart.getOrCreateUserCart(apiBuyer.userId)
+      : await cart.getOrCreateGuestCart(session);
     const categoryId = await fixtureCategoryId(db);
     async function variant(priceInCents: number) {
       const productId = randomUUID(),
@@ -142,7 +171,10 @@ export function checkoutFixture() {
       if (transport === "api") {
         const request = new NextRequest("http://localhost:3000/api/v1/checkout", {
           method: "POST",
-          headers: { "content-type": "application/json", "X-Cart-Id": cartId },
+          headers: {
+            "content-type": "application/json",
+            ...(apiBuyer ? { authorization: `Bearer ${apiBuyer.token}` } : { "X-Cart-Id": cartId }),
+          },
           body: JSON.stringify({
             guestEmail: email,
             paymentProvider,
@@ -212,11 +244,13 @@ export function checkoutFixture() {
       key,
       saved,
       submit,
+      address,
     };
   }
 
   return {
     basket,
+    atLookup,
     cookies,
     get client() {
       return fixture.client;

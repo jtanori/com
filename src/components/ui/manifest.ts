@@ -89,7 +89,7 @@ export const componentManifest: ComponentManifestEntry[] = [
     layer: "organism",
     file: "src/components/cart/CartDrawer.tsx",
     purpose:
-      "Sliding cart with confirmed line totals, shipping progress, recovery and checkout CTA.",
+      "Confirmed cart totals, recovery and checkout. Quote shipping only for a fresh, eligible basket.",
     whenToUse:
       "Storefront shell cart overlay, rendered by the locale layout through the typed CartDrawer slot.",
     whenNotToUse:
@@ -123,7 +123,7 @@ export const componentManifest: ComponentManifestEntry[] = [
     name: "CartDrawerItems",
     layer: "molecule",
     file: "src/components/cart/cart-drawer-items.tsx",
-    purpose: "Cart drawer line items, booking quantity state, and mutation feedback.",
+    purpose: "Saved cart lines, fixed booking quantities, new-order eligibility and mutation feedback.",
     whenToUse: "Inside CartDrawer to render the current server receipt and line-level controls.",
     whenNotToUse: "The server-backed full cart page or an order summary.",
     status: "stable",
@@ -587,7 +587,7 @@ export const componentManifest: ComponentManifestEntry[] = [
     name: "PromoBar",
     layer: "organism",
     file: "src/components/layout/promo-bar.tsx",
-    purpose: "Inclusive shipping announcement for an explicit currency and matching policy.",
+    purpose: "Inclusive standard shipping offer in the configured currency; no minimum for a zero fee.",
     whenToUse:
       "Global storefront chrome rendered by the locale layout through the typed PromoBar slot.",
     whenNotToUse:

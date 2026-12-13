@@ -135,7 +135,9 @@ Preserve server variant ordering, active-only offers and the picker keyed to the
 booking variant. Never reselect the cheapest or next in-stock variant on refresh.
 
 Reuse the server FAQ list, provider name and policy links. Keep `/status` free of shell
-reads, and require a matched currency and shipping policy for a promo.
+reads, and require a matched currency and shipping policy for a promo. Respect
+`useCart().replay`: do not recalculate shipping or block a saved order on a
+retired line. Refetch after checkout and use the new receipt's IDs for edits.
 
 ## Storefront component checks
 

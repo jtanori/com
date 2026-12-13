@@ -82,10 +82,12 @@ Every public and customer-facing route is wrapped in the localized root shell:
 #### Public shopping information
 
 - `getShoppingInfo(locale)` provides the **name** of the configured checkout
-  integration if legal checks allow checkout **and** the store has a matching
-  currency, shipping policy and compatible provider. Otherwise show no badge. Do not infer card brands, cash vouchers or test
-  adapters. `/status` skips these shell reads. Keep permanent policy links and
-  the statutory identity region outside optional promotions as specified above.
+  integration only for a **live, ready** legal bundle and a store currency
+  with matching shipping policy and compatible provider. Demo checkout with
+  drafts is not sufficient. Otherwise show no provider. Do not infer card
+  brands, cash vouchers or test adapters. `/status` skips these shell reads.
+  Keep permanent policy links and the statutory identity region outside
+  optional promotions as specified above.
 - The landing preview, FAQ page and `FAQPage` JSON-LD use `getStorefrontFaq`.
   When policies are live and ready, link to the reviewed shipping and refund
   documents by localized title. Otherwise suggest contacting the store. No
@@ -104,7 +106,10 @@ Every public and customer-facing route is wrapped in the localized root shell:
   The root passes the validated pair from the store profile, not untagged cents
   or a locale default. `/status` skips the profile read. Drawer progress uses
   the last checked subtotal and corresponding policy, not a pending quantity.
-  Checkout revalidates them; this is not a guarantee of a shipping rate.
+  The fee schedule is independent of the payment provider name. With a zero
+  fee or threshold the drawer shows the same unconditional standard-shipping
+  message as the announcement. Omit progress on a saved attempt, even if a
+  policy change would now qualify it. Checkout revalidates a new order.
 
 ### 3.2 Filterable Catalog Page (`/[locale]/catalog`)
 
@@ -245,7 +250,9 @@ Every public and customer-facing route is wrapped in the localized root shell:
   Use line UUIDs for edits; never guess by variant. Count all customizations against stock.
   Render resolved labels/text, signed per-unit deltas, quantities, extended line totals
   and the server subtotal in its own currency. `CartReceipt` is editable on the cart
-  and read-only at checkout; don't quote new shipping for a reusable order there.
+  and read-only at checkout. All three surfaces use `readWebCart` to distinguish
+  a saved attempt from a new quote. Only the `replay` hint joins the public
+  receipt, not the order, its key, the buyer or the provider's credentials.
 - **Reconciliation:** re-read on open, initial load with a cookie, after every attempted
   mutation, and on focus, reconnect, page restoration or another tab's invalidation.
   Don't apply late mutation replies or superseded reads. Keep controls disabled while
@@ -328,12 +335,15 @@ Every public and customer-facing route is wrapped in the localized root shell:
   A `session_created` result without a `redirectUrl`
   routes to the order page _without_ `placed=1` — an order that could not be sent for payment is
   never presented as placed.
-- **Open cleanup risk (#275 R-03, TBD):** `?placed=1` mounts `ClearCartOnMount`
-  on an authorized confirmation page, including revisits. It closes the drawer
-  and re-reads server lines; the query is not proof that this basket was purchased.
-  After session persistence the server removes only unchanged snapshot lines.
-  A changed quantity stays in full, not just the increment. Keep the existing
-  ownership and order-proof checks. See [retry semantics](../domains/payments.md#retry-semantics).
+- **Confirmation and later items (#290):** the order page checks order access
+  or a valid signed proof for this order before showing its saved items.
+  The proof demonstrates possession, not the current account identity. Without
+  access or a matching proof, return the same not-found page as a missing order.
+  `?placed=1` is not proof of access or payment. On first visit and revisit,
+  `ClearCartOnMount` closes the drawer and requests the current server receipt.
+  It never deletes lines. The server [consumes purchased units](../domains/payments.md#consuming-a-checkout-snapshot-290)
+  after session persistence. Keep increments under new IDs, and keep other
+  SKUs, option siblings, replacements and later bookings in the basket.
 
 ### 3.5 Institutional & Legal Pages
 

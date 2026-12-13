@@ -38,6 +38,7 @@ interface CartContextType {
   subtotalInCents: number;
   currency: string | null;
   currencyMismatch: boolean;
+  replay: boolean;
   shippingPolicy: ShippingPolicy | null;
   cartErrorCode: string | null;
   clearCartError: () => void;
@@ -74,7 +75,7 @@ export function CartProvider({
   const refreshPage = useCallback(() => startRefresh(() => router.refresh()), [router]);
   const [isCartDrawerOpen, setIsCartDrawerOpen] = useState(false);
   const [cart, setCart] = useState<
-    (CartSnapshot & { shippingPolicy: ShippingPolicy | null }) | null
+    (CartSnapshot & Pick<CartContextType, "shippingPolicy" | "replay">) | null
   >(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
@@ -231,6 +232,7 @@ export function CartProvider({
         subtotalInCents: cart?.subtotalInCents ?? 0,
         currency: cart ? cart.currency : storeCurrency,
         currencyMismatch,
+        replay: cart?.replay ?? false,
         shippingPolicy: cart ? cart.shippingPolicy : shippingPolicy,
         cartErrorCode: readError ?? notice,
         clearCartError: () => setNotice(null),

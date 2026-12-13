@@ -1,3 +1,5 @@
+import { promisify } from "node:util";
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -67,8 +69,10 @@ export async function createDisposableDatabase() {
     },
     /** Only for suites exercising prices on this disposable, migrated store.
      * A real fresh store starts in MXN without a reviewed MXN shipping policy. */
-    async configureCheckout(currency: "USD" | "MXN") {
-      const policy = { freeThresholdInCents: 10_000, standardInCents: 500 };
+    async configureCheckout(
+      currency: "USD" | "MXN",
+      policy = { freeThresholdInCents: 10_000, standardInCents: 500 },
+    ) {
       const profile = schema.storeCurrencySettings;
       const rows = await connection
         .update(profile)
@@ -76,6 +80,20 @@ export async function createDisposableDatabase() {
         .where(eq(profile.id, 1))
         .returning({ id: profile.id });
       if (rows.length !== 1) throw new Error("Missing disposable store currency profile");
+    },
+    // The real owner publication path requires react-server conditions. The
+    // child also verifies the loopback URL and the generated database name.
+    async publishReviewedStorefront() {
+      await promisify(execFile)(
+        process.execPath,
+        [
+          "--conditions=react-server",
+          "--import",
+          "tsx",
+          "tests/helpers/seed-reviewed-storefront.ts",
+        ],
+        { env: { ...process.env, DATABASE_URL: url, DATABASE_URL_UNPOOLED: url } },
+      );
     },
     async close() {
       await client.end({ timeout: 2 });

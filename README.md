@@ -156,9 +156,16 @@ Use `src/config/brand.ts` → `contactHours` only for approved, localized hours
 The contact route uses the public identity, not a second list of starter addresses.
 Keep shipping and refund text in the legal editor. A template's return-window
 number or list of logos is not a merchant promise. See the [display rules](docs/specs/PAGES_SPEC.md#public-shopping-information).
-The checkout provider name is not a list of accepted methods. The shell reads the
-currency and matching shipping policy from `store_currency_settings`; `PromoBar`
-hides an unknown threshold. The drawer uses local display state, not a server quote.
+The storefront names the default checkout provider only for a **live, ready**
+legal bundle, a compatible configured adapter and a matching shipping policy.
+This does not verify enabled methods or a merchant account. Demo checkout can
+exercise an integration without advertising it.
+
+`PromoBar` reads the currency and policy from `store_currency_settings`. The
+minimum is inclusive; a zero fee or threshold means no minimum. The drawer
+uses the confirmed server subtotal and withholds progress during updates and
+order replay. On return, [refresh the basket](docs/domains/payments.md#consuming-a-checkout-snapshot-290):
+checkout consumes the purchased units, not the shopper's later additions.
 
 ### Storefront language and page URLs
 

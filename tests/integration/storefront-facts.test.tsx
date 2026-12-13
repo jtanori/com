@@ -4,6 +4,8 @@ import { NextIntlClientProvider } from "next-intl";
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { inventoryLevels, orders, products, productVariants } from "@/infrastructure/db/schema";
+import { readLegalBundle } from "@/modules/compliance/repository";
+import type { LegalBundle } from "@/modules/compliance/types";
 import { seedLegalDefaults } from "@/modules/compliance/seed";
 import { createDisposableDatabase } from "../helpers/disposable-database";
 import { fixtureCategoryId } from "../helpers/catalog-fixtures";
@@ -11,6 +13,7 @@ import en from "../../messages/en.json";
 import es from "../../messages/es-MX.json";
 
 let fixture: Awaited<ReturnType<typeof createDisposableDatabase>>;
+const drafts: LegalBundle[] = [];
 const variantId = randomUUID();
 const cookies = new Map<string, { value: string }>();
 
@@ -21,6 +24,8 @@ beforeAll(async () => {
   await fixture.configureCheckout("MXN");
   const db = fixture.connection;
   await seedLegalDefaults(db);
+  for (const locale of ["en", "es-MX"]) drafts.push(await readLegalBundle(locale, db));
+  await fixture.publishReviewedStorefront();
   const [product] = await db
     .insert(products)
     .values({ title: "Provider fixture", slug: "fixture", categoryId: await fixtureCategoryId(db) })
@@ -71,7 +76,6 @@ it.each([
   async (stripe, conekta, expected) => {
     vi.stubEnv("STRIPE_SECRET_KEY", stripe);
     vi.stubEnv("CONEKTA_PRIVATE_KEY", conekta);
-    const { readLegalBundle } = await import("@/modules/compliance/repository");
     const { shoppingInfo } = await import("@/app/[locale]/shopping-info");
     const { checkoutAction } = await import("@/app/actions/commerce");
     const { cartService } = await import("@/modules/cart/service");
@@ -97,18 +101,22 @@ it.each([
         });
       throw new Error("Unexpected outbound request");
     });
-    for (const language of ["en", "es-MX"]) {
-      const bundle = await readLegalBundle(language);
-      expect(bundle.mode).toBe("demo");
-      expect(shoppingInfo(bundle, "MXN")).toEqual({ checkoutProvider: expected, policies: [] });
+    for (const draft of drafts) {
+      expect(draft.mode).toBe("demo");
+      const bundle = await readLegalBundle(draft.locale, fixture.connection);
+      expect(bundle.mode).toBe("live");
+      const facts = shoppingInfo(bundle, "MXN");
+      expect(facts.policies.map((p) => p.key)).toEqual(["shipping", "refunds"]);
+      expect(facts.checkoutProvider).toBe(expected);
       expect(shoppingInfo(bundle, "USD").checkoutProvider).toBe(stripe.trim() ? "Stripe" : null);
       expect(shoppingInfo(bundle, null).checkoutProvider).toBeNull();
       for (const disabled of [
-        { mode: "live" as const },
-        { settingsAvailable: false },
-        { databaseAvailable: false },
+        draft,
+        { ...draft, mode: "live" as const },
+        { ...bundle, settingsAvailable: false },
+        { ...bundle, databaseAvailable: false },
       ]) {
-        expect(shoppingInfo({ ...bundle, ...disabled }, "MXN")).toEqual({
+        expect(shoppingInfo(disabled, "MXN")).toEqual({
           checkoutProvider: null,
           policies: [],
         });

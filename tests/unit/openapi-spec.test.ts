@@ -220,7 +220,11 @@ describe("Unit: OpenAPI 3.1 contract coverage", () => {
     expect(agentSpec).toContain("payment_not_configured");
     expect(agentSpec).toContain("before creating an order or reserving stock");
     expect(agentSpec).toContain("409 cart_changed");
-    expect(agentSpec).toContain("only unchanged lines captured by its snapshot");
+    for (const guide of [agentSpec, checkoutOperation.description]) {
+      expect(guide).toContain("at most the purchased quantities once, by original line ID");
+      expect(guide).toContain("new line ID");
+      expect(guide).toContain("Refetch the cart before editing it; do not clear it on return");
+    }
   });
 
   it("requires explicit consent and documents 422/503 without client version inputs (ISS-126)", () => {

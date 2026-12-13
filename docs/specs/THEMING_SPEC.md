@@ -61,6 +61,13 @@ registries for region/surface replacements.
 | Admin/account/auth surfaces       | `AdminShell` + `AdminTemplate` (22 admin TSX files), `AccountSurface`, `AuthTemplate`, `ErrorTemplate`                                                      |
 | Palette-class debt                | 157 palette utilities in 14 files (#285 / #286 audit)                                                                                                     |
 
+**Shipping and checkout update (#287 / #290).** The drawer reads `replay`
+from `useCart()`. A saved attempt gets no new shipping offer or retirement
+blocker. Do not interpret this hint as authorization. On confirmation refresh
+the receipt: an increment can return under a new line ID. Neither bundled
+pack owns cleanup. The editorial landing replaces the trust strip and FAQ
+preview; its absence of those sections is not evidence of their contents.
+
 **Cart and booking update (#285 / #286).** No new slot, screen or token. The
 built-in drawer renders a checked server receipt, not a session-storage copy.
 A `CartDrawer` replacement still takes no props. Use `useCart()` to edit a
@@ -341,9 +348,11 @@ not resolve i18n.
 The locale layout resolves `PromoBar` and `CartDrawer` through typed `<StoreSlot>` calls.
 `CartDrawer` takes no props and reads shared client context. `PromoBar` receives nullable
 `currency` and `shippingPolicy` from the store profile; without a matched pair the fallback
-returns nothing. `/status` deliberately skips the read.
-Never choose a currency from the locale or advertise untagged cents. `Footer` and `TrustStrip`
-get at most a configured `checkoutProvider` name, not a list of accepted payment methods.
+returns nothing. Include the threshold itself in the offer. A zero fee or zero
+threshold means free standard shipping with no minimum. `/status` skips the read.
+Never choose a currency from the locale or advertise untagged cents. `Footer` and
+`TrustStrip` get at most the compatible `checkoutProvider` name for a live, ready
+legal bundle and matching shipping policy, not a list of accepted methods.
 `TrustStrip` also gets reviewed policy destinations. `FaqPreview` gets the route's `faqs`
 (question `q`, answer `a`, optional canonical `href`); keep the visible answers consistent
 with `/faq` and `FAQPage`. See [shopping information](PAGES_SPEC.md#public-shopping-information).

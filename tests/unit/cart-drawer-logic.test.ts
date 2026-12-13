@@ -10,6 +10,8 @@ describe("cart drawer checkout eligibility", () => {
     hasCurrency: true,
     hasShippingPolicy: true,
     hasItems: true,
+    hasInactiveItems: false,
+    replay: false,
   };
 
   it("keeps checkout enabled for a configured, non-empty cart", () => {
@@ -21,8 +23,17 @@ describe("cart drawer checkout eligibility", () => {
     ["a missing currency", { hasCurrency: false }],
     ["a missing shipping policy", { hasShippingPolicy: false }],
     ["mixed currencies", { currencyMismatch: true }],
+    ["a retired line", { hasInactiveItems: true }],
   ] as const)("disables checkout for %s", (_description, override) => {
     expect(isCartCheckoutDisabled({ ...ready, ...override })).toBe(true);
+  });
+
+  it("allows a saved order after retirement or a policy change, never an invalid receipt", () => {
+    const retry = { ...ready, replay: true, hasShippingPolicy: false, hasInactiveItems: true };
+    expect(isCartCheckoutDisabled(retry)).toBe(false);
+    expect(isCartCheckoutDisabled({ ...retry, hasItems: false })).toBe(true);
+    expect(isCartCheckoutDisabled({ ...retry, hasCurrency: false })).toBe(true);
+    expect(isCartCheckoutDisabled({ ...retry, currencyMismatch: true })).toBe(true);
   });
 });
 

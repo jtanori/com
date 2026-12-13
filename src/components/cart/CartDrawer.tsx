@@ -15,6 +15,7 @@ import { CartDrawerItems } from "@/components/cart/cart-drawer-items";
 
 export function CartDrawer() {
   const t = useTranslations("Cart");
+  const navigation = useTranslations("Navigation");
   const locale = useLocale();
   const {
     isCartDrawerOpen,
@@ -24,6 +25,7 @@ export function CartDrawer() {
     currency,
     currencyMismatch,
     shippingPolicy,
+    replay,
     needsRefresh,
     isUpdating,
     drawerReturnFocusRef,
@@ -61,14 +63,14 @@ export function CartDrawer() {
   const progress = freeShippingProgress(subtotalInCents, shippingPolicy);
   const hasReceipt = items.length > 0 && !needsRefresh;
   const available = items.every((item) => item.isActive);
-  const checkoutDisabled =
-    !available ||
-    isCartCheckoutDisabled({
-      currencyMismatch,
-      hasCurrency: currency !== null,
-      hasShippingPolicy: shippingPolicy !== null,
-      hasItems: items.length > 0,
-    });
+  const checkoutDisabled = isCartCheckoutDisabled({
+    currencyMismatch,
+    hasCurrency: currency !== null,
+    hasShippingPolicy: shippingPolicy !== null,
+    hasItems: items.length > 0,
+    hasInactiveItems: !available,
+    replay,
+  });
 
   if (!isCartDrawerOpen) return null;
 
@@ -116,9 +118,15 @@ export function CartDrawer() {
             </IconButton>
           </div>
 
-          {hasReceipt && available && !isUpdating && (
+          {hasReceipt && available && !replay && !isUpdating && (
             <div className="border-b border-border-subtle bg-surface-muted px-6 py-3">
-              {progress && currency && !currencyMismatch ? (
+              {!progress || !currency || currencyMismatch ? (
+                <p className="text-xs text-fg-muted">
+                  {currencyMismatch ? t("currencyMismatch") : t("shippingPolicyUnavailable")}
+                </p>
+              ) : progress.thresholdInCents === 0 ? (
+                <p className="text-xs font-medium text-fg-default">{navigation("shippingFree")}</p>
+              ) : (
                 <>
                   <div className="flex justify-between text-xs font-medium text-fg-default">
                     <span>{t("freeShipping")}</span>
@@ -144,10 +152,6 @@ export function CartDrawer() {
                     />
                   </div>
                 </>
-              ) : (
-                <p className="text-xs text-fg-muted">
-                  {currencyMismatch ? t("currencyMismatch") : t("shippingPolicyUnavailable")}
-                </p>
               )}
             </div>
           )}

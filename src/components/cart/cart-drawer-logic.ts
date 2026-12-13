@@ -21,10 +21,13 @@ export function isCartCheckoutDisabled(input: {
   hasCurrency: boolean;
   hasShippingPolicy: boolean;
   hasItems: boolean;
+  hasInactiveItems: boolean;
+  replay: boolean;
 }): boolean {
-  return (
-    input.currencyMismatch || !input.hasCurrency || !input.hasShippingPolicy || !input.hasItems
-  );
+  if (input.currencyMismatch || !input.hasCurrency || !input.hasItems) return true;
+  // Only a new order requires today's policy and active selections. The
+  // checkout service still verifies the buyer and saved attempt on submit.
+  return !input.replay && (!input.hasShippingPolicy || input.hasInactiveItems);
 }
 
 export function cartErrorMessageKey(

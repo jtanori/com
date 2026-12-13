@@ -199,10 +199,17 @@ also returns `402 payment_not_configured` without switching providers.
 | `402 payment_failed` | Definitive failure: the reservation is released. The next attempt must qualify for a new order. |
 
 Concurrent submissions for the same attempt can recover the same session or
-return a conflict. A changed basket can open another order. After persistence
-checkout removes only unchanged lines captured by its snapshot; later additions
-or edits remain in the cart. If that cleanup rolls back, a retry can recover the
-saved redirect. A session is not proof of payment. Provider payloads/client
+return a conflict. A changed basket can open another order. After session
+persistence the server subtracts at most the purchased quantity **once**
+from each original line in that cart. For example, buying one and increasing
+to two during checkout leaves one under a **new line ID** with the same
+options. Removing and re-adding gives a different ID, so that replacement
+survives in full. Other SKUs, option siblings and later bookings survive too.
+
+On return, read `GET /api/v1/cart` with the same identity. Use the returned
+line IDs for edits. Never clear the cart based on a redirect or `placed=1`.
+If cleanup rolls back, the unchanged pending attempt can recover the saved
+redirect. A session is not proof of payment. Provider payloads/client
 secrets are never returned. See [retry semantics](../domains/payments.md#retry-semantics).
 
 ## Account and admin
