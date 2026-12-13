@@ -136,6 +136,13 @@ at 03:00 on the next order.
 `Reply-To` is sanitised separately and dropped when it cannot be repaired: a bad
 reply address must not block a message that is otherwise deliverable.
 
+Store-facing `From` headers are built with `formatSender(name, email)` from the
+same module. The display name comes from `src/config/brand.ts`, so it is
+sanitised rather than trusted: `<`, `>` and `"` are removed (a name containing
+angle brackets would otherwise produce a header with two addresses and be
+refused as malformed), and an empty result becomes `Store`. Renaming the store
+can never break delivery.
+
 ## Testing locally
 
 ```bash

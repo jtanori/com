@@ -21,6 +21,7 @@ import {
 import { renderContactAcknowledgmentEmail } from "@/modules/email/templates/contact-acknowledgment";
 import { renderContactReplyEmail } from "@/modules/email/templates/contact-reply";
 import { EmailDeliveryError } from "@/modules/email/errors";
+import { formatSender } from "@/modules/email/sender";
 import { brandConfig } from "@/config/brand";
 import { consumeRateLimit } from "@/modules/rate-limit/service";
 import { CONFIGURATION_KEY } from "@/modules/settings/registry";
@@ -130,10 +131,17 @@ export function consentAccepted(raw: unknown): boolean {
   return normalized === "on" || normalized === "true" || normalized === "1" || normalized === "yes";
 }
 
-/** Store identity used as `From` for every notification. Never the visitor. */
+/**
+ * Store identity used as `From` for every notification. Never the visitor.
+ *
+ * Built by `formatSender` (API-MAIL / GH-311) so the display name is sanitised
+ * by construction: a fork renamed to `A <B> Store` used to produce a
+ * two-address header that the sender policy refused as malformed, which failed
+ * every contact notification and staff reply.
+ */
 function storeSender(): string {
   const email = process.env.CONTACT_EMAIL || brandConfig.email;
-  return `"${brandConfig.name ?? "Store"}" <${email}>`;
+  return formatSender(brandConfig.name, email);
 }
 
 /**

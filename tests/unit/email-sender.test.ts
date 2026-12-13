@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   LOCAL_CAPTURE_SENDER,
+  formatSender,
   isCaptureOnlyDomain,
   parseMailbox,
   resolveSenderIdentity,
+  sanitizeDisplayName,
   sanitizeReplyTo,
   validateSender,
 } from "@/modules/email/sender";
@@ -270,5 +272,54 @@ describe("API-MAIL: staff reply / Reply-To escaping (GH-311 AC-03)", () => {
       email: "inbox@shop.test",
       name: "Store",
     });
+  });
+});
+
+describe("API-MAIL: store sender display names (GH-311)", () => {
+  // The regression: `"${brandConfig.name}" <addr>` with a name containing angle
+  // brackets produced a two-address header, which the policy refused as
+  // malformed — so renaming a fork silently stopped every contact notification.
+  const BRAND_NAMES = [
+    "Commerce Starter",
+    "A <B> Store",
+    'Quotes "R" Us',
+    'Both <b> & "q"',
+    "<script>alert(1)</script>",
+    "  spaced   out  ",
+    "",
+    "   ",
+  ];
+
+  it("always produces a header the sender policy accepts", () => {
+    for (const name of BRAND_NAMES) {
+      const header = formatSender(name, "support@shop.com");
+      expect(validateSender(header).ok, `${name} -> ${header}`).toBe(true);
+      // The address is never altered by the name sanitising.
+      expect(parseMailbox(header).email).toBe("support@shop.com");
+    }
+  });
+
+  it("strips only the characters that would split the mailbox", () => {
+    expect(formatSender("A <B> Store", "support@shop.com")).toBe("A B Store <support@shop.com>");
+    expect(formatSender('Quotes "R" Us', "support@shop.com")).toBe(
+      "Quotes R Us <support@shop.com>",
+    );
+    expect(formatSender("Commerce Starter", "support@shop.com")).toBe(
+      "Commerce Starter <support@shop.com>",
+    );
+  });
+
+  it("falls back to Store when nothing survives", () => {
+    expect(sanitizeDisplayName("")).toBe("Store");
+    expect(sanitizeDisplayName(null)).toBe("Store");
+    expect(sanitizeDisplayName("<>")).toBe("Store");
+    expect(formatSender("", "support@shop.com")).toBe("Store <support@shop.com>");
+  });
+
+  it("is accepted end-to-end by the Resend sender policy", () => {
+    const header = formatSender("A <B> Store", "support@shop.com");
+    expect(
+      resolveSenderIdentity({ transport: "resend", value: header, source: "explicit" }),
+    ).toEqual({ from: header });
   });
 });

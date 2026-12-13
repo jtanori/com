@@ -221,6 +221,14 @@ and is not widened here.
 `SendEmailOptions.replyTo` is header-sanitised and dropped when it cannot be
 repaired: unlike `From`, a bad `Reply-To` must not fail a deliverable message.
 
+`From` headers are built by `formatSender(name, email)`, beside the validator,
+rather than by interpolating a store name. The brand name is developer-supplied
+configuration (`src/config/brand.ts`), and a fork renamed to something containing
+`<`, `>` or `"` would otherwise produce a two-address header that the policy
+refuses — failing every contact notification and staff reply over a rename. The
+display name is stripped of those characters and falls back to `Store`; the
+address is never altered.
+
 **Consequences.**
 
 - A production deployment whose stored sender is `orders@commerce.local` now

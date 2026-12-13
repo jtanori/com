@@ -93,6 +93,49 @@ export const LOCAL_CAPTURE_SENDER = "orders@commerce.local";
 // eslint-disable-next-line no-control-regex
 const HEADER_UNSAFE = /[\u0000-\u0008\u000A-\u001F\u007F]/;
 
+/**
+ * Characters that cannot appear in a display name.
+ *
+ * Angle brackets delimit the address, so a name containing them produces a
+ * header with two addresses in it; `validateSender` rejects that as
+ * `malformed`. A double quote would close the quoted string the same way. The
+ * brand name is developer-supplied configuration (`src/config/brand.ts`), not
+ * visitor input — but "a fork renamed the store and its contact notifications
+ * stopped sending" is not an acceptable failure for a rename, so the name is
+ * made safe rather than used as a reason to refuse the message.
+ */
+// eslint-disable-next-line no-control-regex
+const DISPLAY_NAME_UNSAFE = /[<>"\u0000-\u001F\u007F]+/g;
+
+/**
+ * Makes a display name safe for a `From` header.
+ *
+ * Strips the characters that would terminate or split the mailbox, collapses
+ * the whitespace that removal leaves behind, and falls back to `Store` when
+ * nothing survives. The address is never altered.
+ */
+export function sanitizeDisplayName(name: string | null | undefined): string {
+  const cleaned = (name ?? "")
+    .replace(DISPLAY_NAME_UNSAFE, " ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return cleaned.length > 0 ? cleaned : "Store";
+}
+
+/**
+ * Builds a `Name <addr>` sender header from a store name and address.
+ *
+ * This is the shape every notification in the product uses for `From`. It is
+ * built here, next to the validator, so the name is sanitised by construction
+ * and the result is guaranteed to parse — the previous inline version in
+ * `modules/contact/service.ts` interpolated the raw brand name, so a fork named
+ * `A <B> Store` produced a two-address header that the sender policy (correctly)
+ * refused as malformed.
+ */
+export function formatSender(name: string | null | undefined, email: string): string {
+  return `${sanitizeDisplayName(name)} <${email.trim()}>`;
+}
+
 /** `Name <addr@host>` or a bare `addr@host`. Deliberately permissive on the name. */
 const FORMATTED_MAILBOX = /^(.*?)<([^<>]+)>\s*$/;
 /** One `@`, a non-empty local part, and a dotted host with no whitespace. */
