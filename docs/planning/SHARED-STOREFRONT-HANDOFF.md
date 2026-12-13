@@ -20,19 +20,23 @@ verifier output streams, build/start language drift and category pagination.
   profiles](../../reports/gh-275-recheck/fb3e086/GH-275-LOCAL-EVIDENCE.md#appended-2026-12-13t110517316z)
   passed 39/39 on the same runtime code. The rehearsal used local builds
   and a simulated control plane, not a release. [Evidence and limitations](GH-275-ACCEPTANCE-REVIEW.md#recheck-evidence).
-- **Six still failing**: HIGH-02 (including [F02](GH-275-ACCEPTANCE-REVIEW.md#current-cart-checks)),
-  HIGH-06 and HIGH-04 partially, R-01, R-02 and R-03. A 409 followed by retry
-  after an intervening cart edit produced two orders and two holds. The
-  payment requests and later-cart preservation checks remain red. The
-  standard suite does not cover those adverse cases.
-- **R-02 and R-03: TBD.** Wait for the final #276 / #280 ownership and W3–W6
-  evidence before overlapping changes. At the 11:28 UTC recheck, `f836d2e`
-  was still open with changes requested and failing verification. Re-read
-  both issues, the [handoff request](https://github.com/jtanori/com/pull/280#issuecomment-7661806467)
-  and [integration work](GH-275-ACCEPTANCE-REVIEW.md#what-this-branch-still-owns).
-  Use the PR's verified-in-isolation serializer math once, not a second set
-  of fees. Retest every boundary on the actual integrated revision before
-  accepting it. No hosted verification for this branch or live provider proof.
+- **Six criteria still fail in whole or in part.** The [adversarial checks](GH-275-ACCEPTANCE-REVIEW.md#six-open-criteria)
+  are separate from the standard suite. For example, a cart edit, lost payment
+  response and retry produced two orders and two inventory holds.
+- Wait for the final [#276](https://github.com/jtanori/com/issues/276) /
+  [#280 handoff](https://github.com/jtanori/com/pull/280#issuecomment-7661806467)
+  with the revision, ownership, lock order and W3–W6 evidence before overlapping
+  changes. Retest on the [integrated revision](GH-275-ACCEPTANCE-REVIEW.md#what-this-branch-still-owns).
+  Passing checks on separate branches do not establish integration or live provider behavior.
+
+| Criterion | Follow-up | What to verify |
+|---|---|---|
+| HIGH-02 / F02 | [#285](https://github.com/jtanori/com/issues/285) | All [seven cart checks](GH-275-ACCEPTANCE-REVIEW.md#current-cart-checks), including lost replies and reloads. |
+| HIGH-06 | [#286](https://github.com/jtanori/com/issues/286) | Retired variants in cart mutations, merges, booking holds and fresh checkout. |
+| HIGH-04 | [#287](https://github.com/jtanori/com/issues/287) | Storefront promises against checkout capabilities and currency-specific shipping. |
+| R-01 | [#288](https://github.com/jtanori/com/issues/288) | Serialized amounts against saved orders and ambiguous replies. Reuse #280's calculation; do not add fees twice. |
+| R-02 · **TBD** | [#289](https://github.com/jtanori/com/issues/289) | Verify before starting work: rerun the cart-edit and retry race against the final #280 revision. |
+| R-03 · **TBD** | [#290](https://github.com/jtanori/com/issues/290) | Verify before starting work: check that later cart additions and booking links survive payment and confirmation revisits. |
 
 ## Historical checkpoints
 
