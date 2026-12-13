@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-06
 - **Issue:** ISS-211 (audit finding G-S04)
-- **Amends:** ADR-035 §"Findings that are *not* part of this decision" item 1, which recorded the
+- **Amends:** ADR-035 §"Findings that are _not_ part of this decision" item 1, which recorded the
   `SMTP_HOST` gate mismatch and left it to its own issue.
 - **Related:** ADR-034 (the sender address is an admin setting, resolved by the caller)
 
@@ -60,15 +60,15 @@ resolveEmailTransport(env: TransportEnv): {
 
 ### The rule
 
-| Selection | Production | Non-production |
-|---|---|---|
-| `resend` + key | pass | pass |
-| `resend`, no key | **block** | block |
-| `mailpit` | **block** — this is the G-S04 defect | pass |
-| `smtp` | **block** — unimplemented, so `SMTP_HOST` is read by nothing | Mailpit |
-| unset + `RESEND_API_KEY` | pass (inferred) | pass (Mailpit) |
-| unset, no key | **block** | pass (Mailpit) |
-| unknown value | **block** | block |
+| Selection                | Production                                                   | Non-production |
+| ------------------------ | ------------------------------------------------------------ | -------------- |
+| `resend` + key           | pass                                                         | pass           |
+| `resend`, no key         | **block**                                                    | block          |
+| `mailpit`                | **block** — this is the G-S04 defect                         | pass           |
+| `smtp`                   | **block** — unimplemented, so `SMTP_HOST` is read by nothing | Mailpit        |
+| unset + `RESEND_API_KEY` | pass (inferred)                                              | pass (Mailpit) |
+| unset, no key            | **block**                                                    | pass (Mailpit) |
+| unknown value            | **block**                                                    | block          |
 
 ### `EMAIL_PROVIDER` becomes the selector
 
@@ -98,7 +98,7 @@ additions:
 **1. The staging escape hatch is explicit and loud.**
 
 `EMAIL_ALLOW_MAILPIT_IN_PRODUCTION` (`true` only — any other value keeps the
-block) lets a *staging* deployment run the production build with captured mail.
+block) lets a _staging_ deployment run the production build with captured mail.
 The release gate reports that configuration as a **WARN**, not a pass: mail is
 captured, nothing is delivered, so calling it clean would be the same lie G-S04
 was about. It is promotable in the manifest precisely so an operator can see it
@@ -154,7 +154,7 @@ contract block in `tests/unit/release-audit-checks.test.ts`, and
 - **There is still no SMTP transport.** The gate no longer pretends otherwise.
   Selecting `smtp` in production is a hard error that names Resend as the
   working option. Writing an SMTP client is a new dependency and a separate
-  decision; ADR-035's alternative ("implement a real SMTP transport *or* move
+  decision; ADR-035's alternative ("implement a real SMTP transport _or_ move
   the gate to the variables that actually send") is resolved by taking the
   second branch explicitly rather than by accident.
 - Operators who previously satisfied the gate with `SMTP_HOST` only will now
@@ -166,11 +166,11 @@ contract block in `tests/unit/release-audit-checks.test.ts`, and
 
 ## Alternatives rejected
 
-| Alternative | Why |
-|---|---|
-| Delete the `SMTP_*` gate and require nothing | Removes the only check that could notice undeliverable mail, and leaves the "production sends to Mailpit" path intact. Cheapest, wrong. |
-| Implement a real SMTP transport now | New dependency, new ADR, and no operator has asked for it — Resend already works over HTTPS. Recorded as out of scope so the choice is visible, not forgotten. |
-| Keep two code paths and add a test that they agree | The test would assert equality of two implementations forever; deleting one of them is strictly better than testing that they match. |
+| Alternative                                         | Why                                                                                                                                                                                                        |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Delete the `SMTP_*` gate and require nothing        | Removes the only check that could notice undeliverable mail, and leaves the "production sends to Mailpit" path intact. Cheapest, wrong.                                                                    |
+| Implement a real SMTP transport now                 | New dependency, new ADR, and no operator has asked for it — Resend already works over HTTPS. Recorded as out of scope so the choice is visible, not forgotten.                                             |
+| Keep two code paths and add a test that they agree  | The test would assert equality of two implementations forever; deleting one of them is strictly better than testing that they match.                                                                       |
 | Make the transport an admin setting (ADR-035 style) | A transport change is a deployment property: it alters which third party sees customer mail, and it cannot be validated without a key that an admin form must never render. Environment is the right home. |
 
 ## Verification
@@ -184,3 +184,66 @@ contract block in `tests/unit/release-audit-checks.test.ts`, and
   matches `.env.production.example` exactly.
 - `tests/integration/email.test.ts` — `EmailService.send()` delivers through a
   Mailpit-compatible endpoint and the message is readable afterwards.
+
+## Amendment: sender identity is part of the delivery decision (API-MAIL / GH-311)
+
+**Status:** implemented; the transport decision above is unchanged.
+
+Selecting a _delivering_ transport is only half of "this mail will arrive". The
+`From` address has to be deliverable too, and it was not checked:
+
+- `email.fromAddress` is an admin setting (ADR-034) whose **fallback** is the
+  capture-only `orders@commerce.local`, and `settings/service.ts` degrades a
+  failed read to `{}` — so an absent value, a stored local value and a database
+  outage all resolved to the same local address;
+- the Resend and Mailpit adapters each carried their own
+  `orders@commerce.local` default, so a caller that passed no sender still put
+  a capture-only address on a provider request;
+- the setting's schema was `z.string().trim().min(3).max(320)`, which accepted
+  `not-an-email`, `a b c` and a value containing `\r\n`.
+
+**Decision.** One pure function, `resolveSenderIdentity` in
+`src/modules/email/sender.ts`, decides the sender from the transport that was
+already selected:
+
+| Transport | Sender rule                                                                                                                                                                                                                                                                                                                     |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `resend`  | Must parse as one mailbox, contain no header-breaking characters, and not be on a reserved/capture-only domain (`.local`, `.localhost`, `.test`, `.invalid`, `.example`, or a dotless host). Anything else is a **controlled pre-send failure**: `EmailDeliveryError({ confirmed: true })`, raised before any provider request. |
+| `mailpit` | Capture cannot deliver, so the local default stays usable and a malformed setting does not block a development send.                                                                                                                                                                                                            |
+| `smtp`    | Refused earlier (no transport); the sender policy still treats it as delivering, not as capture.                                                                                                                                                                                                                                |
+
+The **setting** enforces the mailbox _shape_ (shared with `mailboxAddress` in
+`settings/registry.ts`), because a sender that cannot be addressed is not a
+business choice; **deliverability** is enforced at send time only, so local
+development with `.local` keeps working. The release gate stays presence-only
+and is not widened here.
+
+`SendEmailOptions.replyTo` is header-sanitised and dropped when it cannot be
+repaired: unlike `From`, a bad `Reply-To` must not fail a deliverable message.
+
+`From` headers are built by `formatSender(name, email)`, beside the validator,
+rather than by interpolating a store name. The brand name is developer-supplied
+configuration (`src/config/brand.ts`), and a fork renamed to something containing
+`<`, `>` or `"` would otherwise produce a two-address header that the policy
+refuses — failing every contact notification and staff reply over a rename. The
+display name is stripped of those characters and falls back to `Store`; the
+address is never altered.
+
+**Consequences.**
+
+- A production deployment whose stored sender is `orders@commerce.local` now
+  fails every send with a `confirmed` pre-send error instead of asking Resend to
+  deliver from an impossible domain. Contact delivery keeps its retryable
+  classification (`isConfirmedPreSend`), so no inquiry is lost or stuck.
+- There is no longer a sender default in either adapter; a transport called
+  without a resolved sender refuses instead of inventing one.
+- All transactional and contact HTML now renders through
+  `src/modules/email/templates/` (booking lifecycle, contact notification,
+  acknowledgment, staff reply), with one shared escaping module.
+- `.example.com` is documentation space but not a reserved TLD, so it is not
+  refused; a provider will reject it or the operator will notice the bounce.
+
+**Verification.** `tests/unit/email-sender.test.ts` (transport × sender matrix,
+schema parity, capture-only domains), `tests/unit/email-templates.test.ts`
+(subjects, escaping, CRLF, optional links), and the extended
+`tests/unit/email.test.ts` (capture on read failure, refusal on Resend).

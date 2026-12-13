@@ -1,5 +1,6 @@
 import { formatMoney } from "../../pricing/calculator";
 import { CurrencyCode } from "../../pricing/types";
+import { escapeHtml } from "./html";
 
 export interface OrderConfirmationData {
   orderNumber: string;
@@ -46,16 +47,16 @@ export function renderOrderConfirmationEmail(data: OrderConfirmationData): {
       const optionsHtml = (item.optionsSnapshot ?? [])
         .map(
           (option) =>
-            `<div style="font-size: 12px; color: #6b7280;">${option.optionName}: ${
-              option.text ?? option.valueLabel ?? ""
-            }${option.priceDeltaInCents > 0 ? ` (+${formatMoney(option.priceDeltaInCents, currency)})` : ""}</div>`
+            `<div style="font-size: 12px; color: #6b7280;">${escapeHtml(option.optionName)}: ${escapeHtml(
+              option.text ?? option.valueLabel ?? "",
+            )}${option.priceDeltaInCents > 0 ? ` (+${formatMoney(option.priceDeltaInCents, currency)})` : ""}</div>`,
         )
         .join("");
       return `
       <tr>
         <td style="padding: 12px 0; border-bottom: 1px solid #e5e7eb;">
-          <div style="font-weight: 600; color: #111827;">${item.productTitle}</div>
-          <div style="font-size: 13px; color: #6b7280;">${item.variantName} × ${item.quantity}</div>
+          <div style="font-weight: 600; color: #111827;">${escapeHtml(item.productTitle)}</div>
+          <div style="font-size: 13px; color: #6b7280;">${escapeHtml(item.variantName)} × ${item.quantity}</div>
           ${optionsHtml}
         </td>
         <td style="padding: 12px 0; border-bottom: 1px solid #e5e7eb; text-align: right; font-weight: 600; color: #111827;">
@@ -70,10 +71,10 @@ export function renderOrderConfirmationEmail(data: OrderConfirmationData): {
     <div style="margin-top: 24px; padding: 16px; background-color: #f9fafb; border-radius: 8px;">
       <h3 style="margin: 0 0 8px 0; font-size: 14px; text-transform: uppercase; letter-spacing: 0.05em; color: #6b7280;">Shipping To</h3>
       <p style="margin: 0; color: #111827; font-size: 14px; line-height: 1.5;">
-        ${data.shippingAddress.fullName}<br />
-        ${data.shippingAddress.line1}<br />
-        ${data.shippingAddress.city}, ${data.shippingAddress.state} ${data.shippingAddress.postalCode}<br />
-        ${data.shippingAddress.country}
+        ${escapeHtml(data.shippingAddress.fullName)}<br />
+        ${escapeHtml(data.shippingAddress.line1)}<br />
+        ${escapeHtml(data.shippingAddress.city)}, ${escapeHtml(data.shippingAddress.state)} ${escapeHtml(data.shippingAddress.postalCode)}<br />
+        ${escapeHtml(data.shippingAddress.country)}
       </p>
     </div>`
     : "";
@@ -84,13 +85,13 @@ export function renderOrderConfirmationEmail(data: OrderConfirmationData): {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>${subject}</title>
+    <title>${escapeHtml(subject)}</title>
   </head>
   <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f3f4f6; margin: 0; padding: 32px 16px;">
     <div style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 12px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
       <div style="padding: 32px; background-color: #0f172a; color: #ffffff;">
         <h1 style="margin: 0; font-size: 24px; font-weight: 700;">Commerce Starter</h1>
-        <p style="margin: 8px 0 0 0; color: #94a3b8; font-size: 14px;">Order confirmed: ${data.orderNumber}</p>
+        <p style="margin: 8px 0 0 0; color: #94a3b8; font-size: 14px;">Order confirmed: ${escapeHtml(data.orderNumber)}</p>
       </div>
 
       <div style="padding: 32px;">
@@ -144,7 +145,7 @@ export function renderOrderConfirmationEmail(data: OrderConfirmationData): {
               option.priceDeltaInCents > 0
                 ? ` (+${formatMoney(option.priceDeltaInCents, currency)})`
                 : ""
-            }`
+            }`,
         )
         .join("\n");
       return `- ${item.productTitle} (${item.variantName}) × ${item.quantity} = ${formatMoney(item.totalPriceInCents, currency)}${

@@ -12,11 +12,11 @@ and what it deliberately does not do.
 
 ## The short version
 
-| Where | `EMAIL_PROVIDER` | Deliveries go to |
-| --- | --- | --- |
-| Local development, sandbox, CI | `mailpit` (default) or `smtp` (legacy alias) | The Mailpit capture endpoint — nothing leaves the machine |
-| Staging | `mailpit` + `EMAIL_ALLOW_MAILPIT_IN_PRODUCTION=true` | Mailpit, and the release gate says so as a **warning** |
-| Production | `resend` + `RESEND_API_KEY` | Resend over HTTPS |
+| Where                          | `EMAIL_PROVIDER`                                     | Deliveries go to                                          |
+| ------------------------------ | ---------------------------------------------------- | --------------------------------------------------------- |
+| Local development, sandbox, CI | `mailpit` (default) or `smtp` (legacy alias)         | The Mailpit capture endpoint — nothing leaves the machine |
+| Staging                        | `mailpit` + `EMAIL_ALLOW_MAILPIT_IN_PRODUCTION=true` | Mailpit, and the release gate says so as a **warning**    |
+| Production                     | `resend` + `RESEND_API_KEY`                          | Resend over HTTPS                                         |
 
 There is **no SMTP transport**. `EMAIL_PROVIDER=smtp` is accepted as a legacy
 alias for Mailpit outside production and is refused in production with a message
@@ -45,17 +45,17 @@ there is only one implementation.
 
 ## Variables
 
-| Variable | Where | Required | Notes |
-| --- | --- | --- | --- |
-| `EMAIL_PROVIDER` | env | production | `resend` \| `mailpit` \| `smtp` (legacy). Unset in production infers Resend from the key; unset elsewhere means Mailpit. |
-| `RESEND_API_KEY` | secret | production | Resend fails closed without it: no silent Mailpit fallback. |
-| `EMAIL_FROM` | admin setting `email.fromAddress` | seeded | Verified sender on the provider. Resolved from the database (ADR-034) so an admin can edit it; `EMAIL_FROM` seeds that setting. |
-| `EMAIL_REPLY_TO` | env (CONFIG_VAR `email.replyToAddress`) | optional | Default `Reply-To` for transactional mail. A per-message `replyTo` always wins. |
-| `MAILPIT_URL` | env | optional | Default `http://localhost:8026`. |
-| `EMAIL_ALLOW_MAILPIT_IN_PRODUCTION` | env | optional | Staging escape hatch. **Only the literal `true`** counts. |
-| `CONTACT_EMAIL` | env (CONFIG_VAR `email.contactAddress`) | production | Destination for contact-form notifications, and the `Reply-To` on the visitor acknowledgment. |
-| `CONTACT_ACKNOWLEDGMENT` | env | optional | `disabled` turns the visitor "we received your message" email off without losing the stored row. |
-| `UNSUBSCRIBE_SECRET` | secret | production | Signs unsubscribe links. Required in production; ≥16 characters. |
+| Variable                            | Where                                   | Required   | Notes                                                                                                                                                                                                                            |
+| ----------------------------------- | --------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `EMAIL_PROVIDER`                    | env                                     | production | `resend` \| `mailpit` \| `smtp` (legacy). Unset in production infers Resend from the key; unset elsewhere means Mailpit.                                                                                                         |
+| `RESEND_API_KEY`                    | secret                                  | production | Resend fails closed without it: no silent Mailpit fallback.                                                                                                                                                                      |
+| `EMAIL_FROM`                        | admin setting `email.fromAddress`       | production | Verified sender on the provider. Resolved from the database (ADR-034) so an admin can edit it; `EMAIL_FROM` seeds that setting. Must be one mailbox (`addr@domain` or `Name <addr@domain>`) on a deliverable domain — see below. |
+| `EMAIL_REPLY_TO`                    | env (CONFIG_VAR `email.replyToAddress`) | optional   | Default `Reply-To` for transactional mail. A per-message `replyTo` always wins.                                                                                                                                                  |
+| `MAILPIT_URL`                       | env                                     | optional   | Default `http://localhost:8026`.                                                                                                                                                                                                 |
+| `EMAIL_ALLOW_MAILPIT_IN_PRODUCTION` | env                                     | optional   | Staging escape hatch. **Only the literal `true`** counts.                                                                                                                                                                        |
+| `CONTACT_EMAIL`                     | env (CONFIG_VAR `email.contactAddress`) | production | Destination for contact-form notifications, and the `Reply-To` on the visitor acknowledgment.                                                                                                                                    |
+| `CONTACT_ACKNOWLEDGMENT`            | env                                     | optional   | `disabled` turns the visitor "we received your message" email off without losing the stored row.                                                                                                                                 |
+| `UNSUBSCRIBE_SECRET`                | secret                                  | production | Signs unsubscribe links. Required in production; ≥16 characters.                                                                                                                                                                 |
 
 The release gate (`scripts/check-env-contract.ts`) blocks a production deploy
 without a delivering transport, a nonblank `EMAIL_FROM` (presence only, not
@@ -106,6 +106,43 @@ customer should be able to reply, their address goes in `Reply-To`:
 
 Resend receives `reply_to`; Mailpit receives a structured `ReplyTo`.
 
+## Sender identity: why a local default is refused in production
+
+`orders@commerce.local` is a development address. It is the registry default for
+`email.fromAddress`, and it used to be the built-in fallback in both transports,
+so three different situations produced it: no setting, a stored local value, and
+a settings read failure (`settings/service.ts` degrades to `{}` rather than
+throwing). Resend cannot deliver from `.local` — the domain is reserved by
+RFC 6761 — so the failure surfaced as a provider rejection at best.
+
+`src/modules/email/sender.ts` now decides the sender against the transport that
+was already selected:
+
+| Transport                          | Configured, deliverable sender | Missing, malformed, or capture-only                                                          |
+| ---------------------------------- | ------------------------------ | -------------------------------------------------------------------------------------------- |
+| Resend / production                | used verbatim                  | **refused before the provider request**, `EmailDeliveryError({ confirmed: true })`           |
+| Mailpit (local, CI, staging hatch) | used verbatim                  | falls back to the local capture sender; capture does not deliver, so the send is not blocked |
+
+A capture-only domain is `.local`, `.localhost`, `.test`, `.invalid`, `.example`,
+or a host with no dot. `example.com` is deliberately **not** refused: it is
+RFC 2606 documentation space rather than a reserved TLD, so the rule stays
+predictable and a provider rejection is not pre-empted.
+
+The admin setting validates the mailbox _shape_ at save time (one address, no
+control characters, optional `Name <>`), which is the same rule the runtime
+applies. "Malformed" is therefore rejected once, when it is typed, rather than
+at 03:00 on the next order.
+
+`Reply-To` is sanitised separately and dropped when it cannot be repaired: a bad
+reply address must not block a message that is otherwise deliverable.
+
+Store-facing `From` headers are built with `formatSender(name, email)` from the
+same module. The display name comes from `src/config/brand.ts`, so it is
+sanitised rather than trusted: `<`, `>` and `"` are removed (a name containing
+angle brackets would otherwise produce a header with two addresses and be
+refused as malformed), and an empty result becomes `Store`. Renaming the store
+can never break delivery.
+
 ## Testing locally
 
 ```bash
@@ -140,11 +177,11 @@ readable.
 
 The rule is enforced in three places:
 
-| Check | What it proves |
-| --- | --- |
-| `tests/unit/email-provider.test.ts` → "transports log nothing about the message" | Neither transport touches the console, for any message. |
-| `tests/unit/no-pii-logs.test.ts` | Subscribe and contact flows log nothing at all — including on their error paths — and the persisted limiter key contains no cleartext address. |
-| `scripts/check-security-smoke.ts` → `log-hygiene` | The repository-wide scan in the release audit: no console output referencing secrets. |
+| Check                                                                            | What it proves                                                                                                                                 |
+| -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tests/unit/email-provider.test.ts` → "transports log nothing about the message" | Neither transport touches the console, for any message.                                                                                        |
+| `tests/unit/no-pii-logs.test.ts`                                                 | Subscribe and contact flows log nothing at all — including on their error paths — and the persisted limiter key contains no cleartext address. |
+| `scripts/check-security-smoke.ts` → `log-hygiene`                                | The repository-wide scan in the release audit: no console output referencing secrets.                                                          |
 
 ## Deliberately out of scope
 

@@ -1253,7 +1253,7 @@
     "llmAuthSchemeLabel": "LLM auth scheme",
     "llmAuthSchemeHelp": "How the API key is presented: `bearer` (Authorization header), `api-key` (api-key header) or `none` for a local model.",
     "emailFromAddressLabel": "Sender address",
-    "emailFromAddressHelp": "From address on transactional email. A verified sender on the configured provider avoids spam filtering.",
+    "emailFromAddressHelp": "From address on transactional email. One mailbox only — `addr@domain` or `Name <addr@domain>`. A reserved or `.local` domain is refused in production, where the sender must be verified on the configured provider.",
     "legalSmokeRoutesEnabledLabel": "Smoke-test legal routes after deploy",
     "legalSmokeRoutesEnabledHelp": "When on, the post-deploy smoke check requests /privacy and /terms so a broken legal page fails the release instead of shipping."
   },

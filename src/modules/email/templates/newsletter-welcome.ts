@@ -1,3 +1,5 @@
+import { escapeHtml } from "./html";
+
 /**
  * Newsletter welcome / confirmation email (ISS-127 Phase B step 5).
  *
@@ -28,15 +30,6 @@ export interface RenderedEmail {
   text: string;
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
 export function renderNewsletterWelcomeEmail(data: NewsletterWelcomeData): RenderedEmail {
   const store = data.storeName?.trim() || "Commerce Starter";
   const isSpanish = data.locale.toLowerCase().startsWith("es");
@@ -55,7 +48,8 @@ export function renderNewsletterWelcomeEmail(data: NewsletterWelcomeData): Rende
         body: `Gracias por suscribirte a las novedades de ${store}. Recibirás lanzamientos de producto y actualizaciones de la tienda; nada de spam.`,
         outro: "Puedes darte de baja en cualquier momento con el enlace de abajo.",
         unsubscribe: "Darse de baja",
-        unsubscribeHint: "Este enlace es válido durante 180 días. Si expira, respóndenos y lo resolvemos.",
+        unsubscribeHint:
+          "Este enlace es válido durante 180 días. Si expira, respóndenos y lo resolvemos.",
         support: "¿Necesitas ayuda?",
       }
     : {
@@ -63,7 +57,8 @@ export function renderNewsletterWelcomeEmail(data: NewsletterWelcomeData): Rende
         body: `Thanks for subscribing to ${store} updates. You'll get product drops and store news — no spam.`,
         outro: "You can leave the list at any time with the link below.",
         unsubscribe: "Unsubscribe",
-        unsubscribeHint: "This link is valid for 180 days. If it has expired, reply and we'll sort it out.",
+        unsubscribeHint:
+          "This link is valid for 180 days. If it has expired, reply and we'll sort it out.",
         support: "Need help?",
       };
 
