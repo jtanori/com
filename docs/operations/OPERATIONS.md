@@ -454,6 +454,13 @@ and database outages. Auto-rollback in the release workflow is limited to schema
 (smoke-failed) releases; it promotes the previous READY deployment and re-runs smoke.
 Evidence records the rollback target and post-rollback smoke.
 
+Rollback reconciles the separate `contract-evidence-<tag>` artifact before opening the
+delivery fence. Matching evidence that says the contract is `applying` or `applied` blocks the
+rollback even if the manual `contract_applied` input is false. Missing contract evidence keeps
+a deferred release eligible only when the contract never started; expired, incomplete, or
+mismatched evidence fails closed. Recover a contract failure by restoring the recorded backup,
+not by rolling code back.
+
 ### Backup restore and drills (ISS-159)
 
 An untested backup is a hope. Run the restore and rollback rehearsals **quarterly** and

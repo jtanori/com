@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { getLocale, getTranslations } from "next-intl/server";
+import { getTranslations } from "next-intl/server";
 import { Link } from "@/i18n/navigation";
 import { cartService } from "@/modules/cart/service";
 import { formatMoney } from "@/modules/pricing/calculator";
@@ -15,17 +15,31 @@ import { DomainError } from "@/infrastructure/errors/domain-error";
 
 export const dynamic = "force-dynamic";
 
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}): Promise<{ title: string; robots: { index: false; follow: false } }> {
+  const { locale } = await params;
+  const t = await getTranslations({ locale, namespace: "Cart" });
+  return {
+    title: t("title"),
+    robots: { index: false, follow: false },
+  };
+}
+
 export default async function CartPage({
+  params,
   searchParams = Promise.resolve({}),
 }: {
+  params: Promise<{ locale: string }>;
   searchParams?: Promise<{ error?: string }>;
-} = {}) {
-  const { error } = await searchParams;
-  const t = await getTranslations("Cart");
+}) {
+  const [{ locale }, { error }] = await Promise.all([params, searchParams]);
+  const t = await getTranslations({ locale, namespace: "Cart" });
   // `CartEmptyState` renders plain `next/link` hrefs (it takes explicit
   // destinations so the drawer can stay locale-agnostic), so the locale has to
   // be part of them here: `/cart` must not send an es-MX shopper to English.
-  const locale = await getLocale();
   const cookieStore = await cookies();
   const sessionId = cookieStore.get("commerce_guest_session")?.value;
 
