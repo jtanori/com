@@ -16,6 +16,7 @@ import {
   type UpdateProductInput,
 } from "../types";
 import type { ImportIssue, ParsedCatalog, RawProduct, RawVariant } from "./types";
+import { resolveCategoryValue, type CategoryLike } from "../categories";
 import {
   hashPlan,
   type ClassifiedCatalog,
@@ -214,7 +215,14 @@ function existingVersion(
  */
 export async function classifyCatalog(
   parsed: ParsedCatalog,
-  options: { lock?: boolean; database?: CatalogDatabase } = {},
+  options: {
+    lock?: boolean;
+    database?: CatalogDatabase;
+    /** Explicit mapping for raw import values the resolver could not decide. */
+    categoryMap?: Record<string, string>;
+    /** Applied to rows with no category value (or an empty one). */
+    defaultCategoryId?: string;
+  } = {},
 ): Promise<ClassifiedCatalog> {
   const database = options.database ?? db;
   const issues: ImportIssue[] = [...parsed.issues];
@@ -269,6 +277,7 @@ export async function classifyCatalog(
       plan: { products: [], hasStockChanges: false, requiresInventoryCapability: false },
       issues,
       summary: { ...emptySummary(), errors: issues.length },
+      categorySelection: { requiresDefaultCategory: false, unresolved: [] },
     };
   }
 
@@ -307,13 +316,6 @@ export async function classifyCatalog(
 
   const slugs = [...slugRows.keys()];
   const skuKeys = [...skuRows.keys()];
-  const categorySlugs = Array.from(
-    new Set(
-      parsed.products
-        .map((product) => product.categorySlug?.trim())
-        .filter((slug): slug is string => Boolean(slug)),
-    ),
-  );
 
   const loadExistingProducts = async (): Promise<ExistingProduct[]> => {
     if (slugs.length === 0) return [];
@@ -366,16 +368,46 @@ export async function classifyCatalog(
           .from(productVariants)
           .where(inArray(sql`lower(${productVariants.sku})`, skuKeys))
       : Promise.resolve([] as ExistingVariant[]),
-    categorySlugs.length > 0
-      ? database
-          .select({ id: categories.id, slug: categories.slug })
-          .from(categories)
-          .where(inArray(categories.slug, categorySlugs))
-      : Promise.resolve([] as Array<{ id: string; slug: string }>),
+    database
+      .select({
+        id: categories.id,
+        name: categories.name,
+        slug: categories.slug,
+        translations: categories.translations,
+        isActive: categories.isActive,
+        parentId: categories.parentId,
+      })
+      .from(categories),
   ]);
 
   const productBySlug = new Map(existingProducts.map((product) => [product.slug, product]));
-  const categoryBySlug = new Map(categoryRows.map((row) => [row.slug, row.id]));
+  const activeCategories: CategoryLike[] = categoryRows.filter((row) => row.isActive);
+  const activeCategoryById = new Map(activeCategories.map((row) => [row.id, row]));
+  const unresolvedCategories: Array<{
+    value: string;
+    status: "unknown" | "ambiguous";
+    candidates: Array<{ id: string; slug: string; name: string }>;
+  }> = [];
+  let requiresDefaultCategory = false;
+
+  if (options.defaultCategoryId && !activeCategoryById.has(options.defaultCategoryId)) {
+    issues.push({
+      row: null,
+      field: "defaultCategoryId",
+      message: "The selected default category is missing or inactive",
+      code: "invalid_category",
+    });
+  }
+  for (const [value, categoryId] of Object.entries(options.categoryMap ?? {})) {
+    if (!activeCategoryById.has(categoryId)) {
+      issues.push({
+        row: null,
+        field: "categoryMap",
+        message: `The mapping for "${value}" points at a missing or inactive category`,
+        code: "invalid_category",
+      });
+    }
+  }
   const variantsBySkuMap = new Map<string, ExistingVariant[]>();
   for (const variant of variantsBySku) {
     const key = variant.sku.trim().toLowerCase();
@@ -506,26 +538,70 @@ export async function classifyCatalog(
     const existing = productBySlug.get(slug);
     const productIssuesBefore = issues.length;
 
-    let categoryId: string | null | undefined;
-    if (product.presence.categorySlug) {
-      if (product.categorySlug === null) {
-        categoryId = existing ? null : undefined;
-      } else {
-        const resolved = categoryBySlug.get((product.categorySlug ?? "").trim());
-        if (!resolved) {
+    let categoryId: string | null = null;
+    const rawCategory = product.categorySlug?.trim() ?? "";
+    if (product.presence.categorySlug && rawCategory) {
+      const mapped = options.categoryMap?.[rawCategory];
+      if (mapped) {
+        if (!activeCategoryById.has(mapped)) {
           pushIssue(
             issues,
             product.row,
-            "categorySlug",
-            `Unknown category slug "${product.categorySlug}"`,
-            "unknown_category",
+            "category",
+            `The mapped category for "${rawCategory}" is missing or inactive`,
+            "invalid_category",
           );
           continue;
         }
-        categoryId = resolved;
+        categoryId = mapped;
+      } else {
+        const resolution = resolveCategoryValue(rawCategory, activeCategories);
+        if (resolution.status === "resolved") {
+          categoryId = resolution.category.id;
+        } else {
+          const candidates = resolution.candidates.map((candidate) => ({
+            id: candidate.id,
+            slug: candidate.slug,
+            name: candidate.name,
+          }));
+          pushIssue(
+            issues,
+            product.row,
+            "category",
+            resolution.status === "ambiguous"
+              ? `Category "${rawCategory}" matches multiple categories; choose one explicitly`
+              : `Unknown category "${rawCategory}"; create it or correct the file`,
+            resolution.status === "ambiguous" ? "ambiguous_category" : "unknown_category",
+          );
+          if (!unresolvedCategories.some((entry) => entry.value === rawCategory)) {
+            unresolvedCategories.push({
+              value: rawCategory,
+              status: resolution.status,
+              candidates,
+            });
+          }
+          continue;
+        }
       }
-    } else {
-      categoryId = existing?.categoryId ?? undefined;
+    }
+
+    if (!categoryId) {
+      if (existing?.categoryId) {
+        // Updates preserve the stored category when the file says nothing.
+        categoryId = existing.categoryId;
+      } else if (options.defaultCategoryId && activeCategoryById.has(options.defaultCategoryId)) {
+        categoryId = options.defaultCategoryId;
+      } else {
+        requiresDefaultCategory = true;
+        pushIssue(
+          issues,
+          product.row,
+          "category",
+          "Category is required; add a category value or choose a default category",
+          "category_required",
+        );
+        continue;
+      }
     }
 
     const attributesResult = CreateProductSchema.shape.attributes.safeParse(
@@ -832,7 +908,7 @@ export async function classifyCatalog(
           : existing.productType) as ImportProductType,
         isArchived: existing.isArchived,
         attributes: attributesResult.data,
-        categoryId: categoryId ?? null,
+        categoryId,
         metadata: product.presence.metadata ? metadataResult.data : existing.metadata,
         ...(product.presence.images ? { images: imagesResult.data ?? [] } : {}),
         variants: updateVariants,
@@ -870,7 +946,7 @@ export async function classifyCatalog(
         title: product.title,
         slug,
         description: product.description ?? undefined,
-        categoryId: categoryId ?? undefined,
+        categoryId,
         productType: (product.productType ?? "physical") as ImportProductType,
         attributes: attributesResult.data,
         metadata: metadataResult.data,
@@ -910,7 +986,12 @@ export async function classifyCatalog(
     deactivate: planProducts.reduce((sum, product) => sum + product.deactivateVariantIds.length, 0),
   };
 
-  return { plan, issues, summary };
+  return {
+    plan,
+    issues,
+    summary,
+    categorySelection: { requiresDefaultCategory, unresolved: unresolvedCategories },
+  };
 }
 
 export function planHash(plan: ImportPlan): string {

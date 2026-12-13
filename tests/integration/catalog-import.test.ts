@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import { testCategoryId } from "./helpers/catalog-fixtures";
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "../../src/infrastructure/db/client";
 import {
@@ -237,6 +238,7 @@ describe("catalog import service (ISS-213)", () => {
     const skuC = `UPS-C-${stamp}`;
 
     const seed = await catalogService.createProduct({
+      categoryId: await testCategoryId(),
       title: `Upsert seed ${stamp}`,
       slug,
       description: "seed",
@@ -376,6 +378,7 @@ describe("catalog import service (ISS-213)", () => {
     const slug = `import-delta-${stamp}`;
     const sku = `DELTA-${stamp}`;
     await catalogService.createProduct({
+      categoryId: await testCategoryId(),
       title: `Delta ${stamp}`,
       slug,
       images: [{ url: "https://example.com/delta.png", altText: "Delta", sortOrder: 0 }],
@@ -446,6 +449,7 @@ describe("catalog import service (ISS-213)", () => {
     const newSlug = `import-new-${stamp}`;
     const sku = `OWNED-${stamp}`;
     await catalogService.createProduct({
+      categoryId: await testCategoryId(),
       title: `Owner ${stamp}`,
       slug: ownerSlug,
       variants: [
@@ -480,6 +484,7 @@ describe("catalog import service (ISS-213)", () => {
     const slug = `import-case-${stamp}`;
     const sku = `Case-SKU-${stamp}`;
     const seed = await catalogService.createProduct({
+      categoryId: await testCategoryId(),
       title: `Case seed ${stamp}`,
       slug,
       variants: [
@@ -523,6 +528,7 @@ describe("catalog import service (ISS-213)", () => {
     const slug = `import-reserved-${stamp}`;
     const sku = `RESERVED-${stamp}`;
     const seed = await catalogService.createProduct({
+      categoryId: await testCategoryId(),
       title: `Reserved ${stamp}`,
       slug,
       variants: [
@@ -561,6 +567,7 @@ describe("catalog import service (ISS-213)", () => {
     const stamp = Date.now();
     const results = await Promise.allSettled([
       catalogService.createProduct({
+        categoryId: await testCategoryId(),
         title: `Case A ${stamp}`,
         slug: `case-a-${stamp}`,
         variants: [
@@ -575,6 +582,7 @@ describe("catalog import service (ISS-213)", () => {
         ],
       }),
       catalogService.createProduct({
+        categoryId: await testCategoryId(),
         title: `Case B ${stamp}`,
         slug: `case-b-${stamp}`,
         variants: [
@@ -599,6 +607,7 @@ describe("catalog import service (ISS-213)", () => {
     const slug = `import-range-${stamp}`;
     const sku = `RANGE-${stamp}`;
     await catalogService.createProduct({
+      categoryId: await testCategoryId(),
       title: `Range ${stamp}`,
       slug,
       variants: [
@@ -660,6 +669,7 @@ describe("catalog import service (ISS-213)", () => {
     const slug = `import-stale-${stamp}`;
     const sku = `STALE-${stamp}`;
     await catalogService.createProduct({
+      categoryId: await testCategoryId(),
       title: `Stale seed ${stamp}`,
       slug,
       variants: [

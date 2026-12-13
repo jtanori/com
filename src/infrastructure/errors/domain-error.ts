@@ -2,6 +2,10 @@
 const CONTRACTS = {
   not_found: { status: 404, message: "Resource not found" },
   forbidden: { status: 403, message: "Forbidden" },
+  invalid_category: {
+    status: 422,
+    message: "Select an active category for this product.",
+  },
   booking_conflict: {
     status: 409,
     message: "The booking cannot be changed or the selected slot is unavailable.",

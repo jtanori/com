@@ -14,6 +14,7 @@ import type { HeroSlotProps, SlotPropsMap } from "@/themes/slot-contracts";
 import { CommerceScreen } from "@/themes/screen-registry";
 import { TrustStrip } from "@/components/sections/trust-strip";
 import { FeaturedCategories } from "@/components/sections/featured-categories";
+import { categoryName } from "@/modules/catalog/categories";
 import { BrandStory } from "@/components/sections/brand-story";
 import { FaqPreview } from "@/components/sections/faq-preview";
 import { NewsletterSection } from "@/components/sections/newsletter-section";
@@ -84,7 +85,7 @@ export default async function HomePage({ params }: HomePageProps) {
     categories: categoryRows.map((category) => ({
       id: category.id,
       slug: category.slug,
-      name: category.name,
+      name: categoryName(category, locale),
     })),
   };
 

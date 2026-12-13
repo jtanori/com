@@ -1,14 +1,15 @@
 import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { db } from "@/infrastructure/db/client";
-import { categories } from "@/infrastructure/db/schema";
 import { getCurrentUser } from "@/modules/auth/service";
 import { can } from "@/modules/auth/permissions";
 import { catalogService } from "@/modules/catalog/service";
+import { categoryName, listAssignableCategories } from "@/modules/catalog/categories";
 import { buildMarketingPrompts, type PromptLocale } from "@/modules/catalog/marketing-prompts";
 import { productImageUrl } from "@/modules/catalog/image-upload";
 import { AdminTemplate } from "@/components/surfaces/admin/admin-template";
 import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import Link from "next/link";
 import { ProductEditTabs } from "./product-edit-tabs";
 import { ProductDetailsForm } from "./product-details-form";
 import { PromptsPanel } from "./prompts-panel";
@@ -39,12 +40,27 @@ export default async function EditProductPage({ params, searchParams }: EditProd
   const product = await catalogService.getProductById(id);
   if (!product) notFound();
 
-  const categoryRows = await db
-    .select({ id: categories.id, name: categories.name })
-    .from(categories);
+  const categoryRows = (await listAssignableCategories()).map((category) => ({
+    id: category.id,
+    name: categoryName(category, locale),
+  }));
 
   const t = await getTranslations({ locale, namespace: "Admin" });
   const promptLocale: PromptLocale = locale === "es-MX" ? "es-MX" : "en";
+
+  if (categoryRows.length === 0) {
+    return (
+      <AdminTemplate title={`${t("editProduct")}: ${product.title}`} className="max-w-2xl">
+        <Alert tone="warning" className="mt-4">
+          <p className="font-medium">{t("categoryPrerequisiteTitle")}</p>
+          <p className="mt-1">{t("categoryPrerequisiteBody")}</p>
+        </Alert>
+        <Button asChild variant="primary" className="mt-4">
+          <Link href={`/${locale}/admin/categories/new`}>{t("addCategory")}</Link>
+        </Button>
+      </AdminTemplate>
+    );
+  }
 
   const drafts = buildMarketingPrompts(
     {
@@ -109,6 +125,7 @@ export default async function EditProductPage({ params, searchParams }: EditProd
     description: t("productDescription"),
     productType: t("productType"),
     category: t("category"),
+    selectCategory: t("selectCategory"),
     noCategory: t("noCategory"),
     attributesSection: t("attributesSection"),
     attributesHint: t("attributesHint"),
@@ -195,7 +212,11 @@ export default async function EditProductPage({ params, searchParams }: EditProd
       )}
       {error && (
         <Alert tone="danger" live="assertive" data-testid="product-save-error">
-          {error === "slug_taken" ? t("slugTakenError") : t("saveFailedError")}
+          {error === "slug_taken"
+            ? t("slugTakenError")
+            : error === "invalid_category"
+              ? t("invalidCategory")
+              : t("saveFailedError")}
         </Alert>
       )}
 

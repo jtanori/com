@@ -66,7 +66,7 @@ async function insertFixture(
       slug: `${FIXTURE_PREFIX}${fixture.slug}`,
       description: fixture.description ?? `Fixture ${fixture.slug}`,
       productType: fixture.productType ?? "physical",
-      categoryId: fixture.categorySlug ? (categoryIds.get(fixture.categorySlug) ?? null) : null,
+      categoryId: categoryIds.get(fixture.categorySlug ?? "apparel")!,
       attributes: fixture.attributes ?? {},
       isArchived: fixture.isArchived ?? false,
       createdAt,

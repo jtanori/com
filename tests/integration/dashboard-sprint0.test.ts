@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { testCategoryId } from "./helpers/catalog-fixtures";
 import { db } from "@/infrastructure/db/client";
 import {
   products,
@@ -72,7 +73,7 @@ const stamp = Date.now();
 beforeAll(async () => {
   const [product] = await db
     .insert(products)
-    .values({ title: "Sprint0 Stock Product", slug: `sprint0-stock-${stamp}` })
+    .values({ title: "Sprint0 Stock Product", slug: `sprint0-stock-${stamp}`, categoryId: await testCategoryId() })
     .returning({ id: products.id });
 
   const [variant] = await db

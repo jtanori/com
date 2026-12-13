@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { testCategoryId } from "./helpers/catalog-fixtures";
 import { db } from "@/infrastructure/db/client";
 import {
   products,
@@ -116,6 +117,7 @@ describe("Integration: product action RBAC + update flow (ISS-117 / ISS-116)", (
 
     try {
       const created = await catalogService.createProduct({
+        categoryId: await testCategoryId(),
         title: "Actions Update Fixture",
         slug,
         description: "Created by the consolidated admin-actions integration fixture",
@@ -151,7 +153,7 @@ describe("Integration: product action RBAC + update flow (ISS-117 / ISS-116)", (
         productType: "physical",
         isArchived: false,
         attributes: { Material: "Cotton" },
-        categoryId: null,
+        categoryId: await testCategoryId(),
         variants: [
           {
             id: before[0]!.id,

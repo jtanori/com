@@ -21,7 +21,37 @@ Sources: `modules/catalog/*`, `modules/inventory/*`, `modules/pricing/*`, table 
   deduped by a `lower(email)` unique index; the address is never logged. See
   `docs/specs/PAGES_SPEC.md` §6.4 for the capture contract.
 
-## JSON boundaries (authoritative 4-way distinction)
+## Categories (CAT-AC-01…09)
+
+Every product has exactly **one** category (`products.category_id`, `NOT NULL` after migration
+`0024`; `ON DELETE restrict`). This satisfies “at least one category” without a many-to-many
+join; a join table can be added later without changing the product surface.
+
+- **Admin CRUD** lives at `/admin/categories` (list/search, create, edit, deactivate) and
+  `/api/v1/admin/categories`; all reads and writes require `catalog:manage`. Deactivation is the
+  delete: products keep their reference, and new products cannot select an inactive category.
+- **Localization:** `categories.name` is the canonical (en) name and
+  `categories.translations` is a JSONB map of overrides, currently `{ "es-MX": { name?, description? } }`.
+  Storefront/catalog labels use the active locale with a canonical fallback; the admin form edits
+  both. `en` is not duplicated in `translations`.
+- **Token search:** `categories.search_tokens text[]` (GIN indexed) holds normalized,
+  accent-folded tokens from the canonical name, slug, description, and every translation. The
+  service recomputes it on every write; migration `0023` backfills legacy rows. Admin category
+  search requires every query token to prefix-match a stored token.
+- **Import resolution:** product import accepts `category`, `categorySlug`, `categoryName`, and
+  `category_name`. Values resolve in this order: exact slug/name (any locale, case/accent/space
+  insensitive) → slugified name → unique token containment. Ambiguous or unknown values block the
+  preview and name the value plus candidate slugs; nothing is auto-created. Rows with no category
+  value use the wizard’s explicit default category; updates otherwise preserve the stored category.
+  A product create/import with zero categories is blocked with a link to create one.
+- **Legacy data:** migration `0024` creates/uses an `uncategorized` category only when null
+  products exist, assigns them, then sets `NOT NULL`. New products must choose a category
+  explicitly; the empty-state gate never silently defaults them.
+- **Create/update contract:** `CreateProductSchema`/`UpdateProductSchema` require a category UUID;
+  the catalog service rejects missing/inactive ids with `invalid_category` (HTTP 422), and the
+  admin form has no “No category” option.
+
+## JSON boundaries (authoritative 5-way distinction)
 
 | Field / table                                         | Scope                        | Purpose                                                               | Examples                                        |
 | ----------------------------------------------------- | ---------------------------- | --------------------------------------------------------------------- | ----------------------------------------------- |
@@ -29,6 +59,7 @@ Sources: `modules/catalog/*`, `modules/inventory/*`, `modules/pricing/*`, table 
 | `products.attributes` (ISS-113)                       | Public product specs         | Customer-facing, filterable specifications                            | `{"material": "Merino Wool", "fit": "Regular"}` |
 | `product_variants.options` (existing)                 | SKU-defining axes            | Variant dimensions that map to a SKU and inventory row                | `{"size": "M", "color": "Black"}`               |
 | `product_options` + `product_option_values` (ISS-115) | Purchase-time customizations | Per-item personalization/add-ons, no separate inventory SKU           | "Engraving Text", "Gift Wrap (+$5.00)"          |
+| `categories.translations` (CAT-AC-02)                 | Localized category copy      | Per-locale name/description overrides; canonical `name` is en         | `{"es-MX": {"name": "Ropa"}}`                   |
 
 ISS-115 semantics (implemented):
 

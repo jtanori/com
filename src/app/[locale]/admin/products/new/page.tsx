@@ -1,9 +1,9 @@
 import React from "react";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/modules/auth/service";
 import { can } from "@/modules/auth/permissions";
-import { db } from "@/infrastructure/db/client";
-import { categories } from "@/infrastructure/db/schema";
+import { categoryName, listAssignableCategories } from "@/modules/catalog/categories";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -24,10 +24,24 @@ export default async function NewProductPage({ params, searchParams }: NewProduc
   const { error, success } = await searchParams;
   const user = await getCurrentUser();
   if (!user || !can(user.role, "catalog:manage")) redirect(`/${locale}/login`);
-  const categoryRows = await db
-    .select({ id: categories.id, name: categories.name })
-    .from(categories);
+  const categoryRows = await listAssignableCategories();
   const t = await getTranslations({ locale, namespace: "Admin" });
+
+  if (categoryRows.length === 0) {
+    return (
+      <AdminTemplate title={t("newProduct")} className="max-w-2xl">
+        <Alert tone="warning" className="mt-4">
+          <p className="font-medium">{t("categoryPrerequisiteTitle")}</p>
+          <p className="mt-1">{t("categoryPrerequisiteBody")}</p>
+        </Alert>
+        <Button asChild variant="primary" className="mt-4">
+          <Link href={`/${locale}/admin/categories/new`} data-testid="category-prerequisite-cta">
+            {t("addCategory")}
+          </Link>
+        </Button>
+      </AdminTemplate>
+    );
+  }
 
   return (
     <AdminTemplate title={t("newProduct")} className="max-w-2xl">
@@ -46,6 +60,12 @@ export default async function NewProductPage({ params, searchParams }: NewProduc
       {error === "duplicate_slug" && (
         <Alert tone="danger" live="assertive" className="mt-4">
           {t("createDuplicate")}
+        </Alert>
+      )}
+
+      {error === "invalid_category" && (
+        <Alert tone="danger" live="assertive" className="mt-4">
+          {t("invalidCategory")}
         </Alert>
       )}
 
@@ -74,12 +94,14 @@ export default async function NewProductPage({ params, searchParams }: NewProduc
               ))}
             </Select>
           </Field>
-          <Field htmlFor="categoryId" label={t("category")}>
-            <Select id="categoryId" name="categoryId" defaultValue="">
-              <option value="">{t("noCategory")}</option>
+          <Field htmlFor="categoryId" label={t("category")} required>
+            <Select id="categoryId" name="categoryId" defaultValue="" required>
+              <option value="" disabled>
+                {t("selectCategory")}
+              </option>
               {categoryRows.map((category) => (
                 <option key={category.id} value={category.id}>
-                  {category.name}
+                  {categoryName(category, locale)}
                 </option>
               ))}
             </Select>

@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll } from "vitest";
+import { testCategoryId } from "./helpers/catalog-fixtures";
 import { eq } from "drizzle-orm";
 import { db } from "../../src/infrastructure/db/client";
 import { orders, payments, processedWebhookEvents, inventoryLevels } from "../../src/infrastructure/db/schema";
@@ -15,6 +16,7 @@ describe("Integration: Payment Webhooks & Replay Protection Ledger", () => {
 
   beforeAll(async () => {
     const prod = await catalogService.createProduct({
+      categoryId: await testCategoryId(),
       title: `Payment Test Product ${Date.now()}`,
       slug: `pay-test-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
       variants: [

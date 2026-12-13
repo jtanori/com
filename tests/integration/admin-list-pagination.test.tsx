@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { renderToStaticMarkup } from "react-dom/server";
 import { inArray } from "drizzle-orm";
 import { db } from "@/infrastructure/db/client";
+import { testCategoryId } from "./helpers/catalog-fixtures";
 import {
   users,
   products,
@@ -113,6 +114,7 @@ beforeAll(async () => {
   userIds = [...fixtureUsers.map((u) => u.id), collaborator!.id];
   customerId = fixtureUsers[0]!.id;
   collaboratorId = collaborator!.id;
+  const categoryId = await testCategoryId();
   const catalog = await db
     .insert(products)
     .values(
@@ -120,6 +122,7 @@ beforeAll(async () => {
         title: `${prefix}-product-${n}`,
         slug: `${prefix}-${n}`,
         productType: "digital",
+        categoryId,
         createdAt: stamp(n),
       })),
     )
@@ -130,6 +133,7 @@ beforeAll(async () => {
       title: `${prefix}-archived-noise`,
       slug: `${prefix}-noise`,
       productType: "digital",
+      categoryId,
       isArchived: true,
       createdAt: stamp(99),
     })

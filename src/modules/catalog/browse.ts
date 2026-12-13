@@ -49,8 +49,13 @@ export interface CatalogRow {
 export interface CatalogPageResult {
   rows: CatalogRow[];
   totalCount: number;
-  /** Every category, deterministically ordered, for the filter select. */
-  categories: Array<{ id: string; slug: string; name: string }>;
+  /** Every active category, deterministically ordered, for the filter select. */
+  categories: Array<{
+    id: string;
+    slug: string;
+    name: string;
+    translations?: Record<string, { name?: string; description?: string }> | null;
+  }>;
   hasActiveFilters: boolean;
 }
 
@@ -171,8 +176,14 @@ export async function loadCatalogPage(
   const [totalCount, categoryRows] = await Promise.all([
     countCatalogProducts(db, filters),
     db
-      .select({ id: categories.id, slug: categories.slug, name: categories.name })
+      .select({
+        id: categories.id,
+        slug: categories.slug,
+        name: categories.name,
+        translations: categories.translations,
+      })
       .from(categories)
+      .where(eq(categories.isActive, true))
       .orderBy(asc(categories.sortOrder), asc(categories.name)),
   ]);
 

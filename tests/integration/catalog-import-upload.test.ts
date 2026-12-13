@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { testCategoryId } from "./helpers/catalog-fixtures";
 import { NextRequest } from "next/server";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/infrastructure/db/client";
@@ -409,6 +410,7 @@ describe("Integration: presigned catalog import upload transport (GH-213b)", () 
     const stamp = Date.now();
     const existingSku = `RETRY-CONFLICT-${stamp}`;
     await catalogService.createProduct({
+      categoryId: await testCategoryId(),
       title: `Retry conflict ${stamp}`,
       slug: `retry-conflict-seed-${stamp}`,
       images: [{ url: "https://example.com/retry.png", altText: "Retry", sortOrder: 0 }],

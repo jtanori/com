@@ -40,6 +40,11 @@ database. Regression guard: `tests/integration/admin-actions.test.ts`.
 - **Dashboard** (`/admin`): admin branch adds low-stock and failed-jobs KPIs and a
   today's-sessions counter; the inventory table highlights rows at or below
   `storeConfig.inventory.lowStockThreshold` (`src/config/store.config.ts`, default 5).
+- **Categories** (`/admin/categories`): `catalog:manage` list/search (token prefix
+  matching), create, edit, and deactivate. The form edits the canonical name/slug,
+  optional Spanish name/description, parent, sort order, and active state; deactivation
+  replaces deletion because products keep the reference. The same data is exposed at
+  `/api/v1/admin/categories`. Category names are localized with a canonical fallback.
 - **Products list** (`/admin/products`): search (title/slug), filter by productType
   and archive state, per-product stock badge with low-stock highlight, links to edit.
 - **Product import** (`/admin/products/import`): `catalog:manage` plus
@@ -49,11 +54,15 @@ database. Regression guard: `tests/integration/admin-actions.test.ts`.
   CSV/TSV/JSON/NDJSON preview and transactional create/update commit, falling
   back to `multipart/form-data` automatically only for files `<= 4 MB` when
   storage is unavailable. Existing slug/SKU rows update, omitted variants are
-  deactivated only after an explicit confirmation, and unknown categories, SKU
-  conflicts, invalid rows, and a stale plan hash block the commit; see
-  `docs/domains/catalog-inventory.md`.
+  deactivated only after an explicit confirmation, and unknown/ambiguous categories,
+  SKU conflicts, invalid rows, and a stale plan hash block the commit. Category values
+  may be a slug, canonical name, localized name, or slugified name; rows without one
+  use the wizard’s explicit default category. Zero categories blocks the wizard with
+  a create-category link. See `docs/domains/catalog-inventory.md`.
 - **Product create** (`/admin/products/new`): `catalog:manage` is checked before the
-  category query and again in the action. The form submits type and category, a single
+  category query and again in the action. A category is required and the form has no
+  empty option; with zero categories the page renders a create-category prerequisite
+  instead of the form. The form submits type and category, a single
   variant with initial stock, and optional JSON attributes, metadata, images and
   purchase-time options. Malformed JSON or schema-invalid content redirects with
   `invalid_input`; unique slug/SKU conflicts retain the `duplicate_slug` redirect.

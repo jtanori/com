@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Select } from "@/components/ui/select";
 import type { ImportCommitResult, ImportPreview } from "@/modules/catalog/import/contract";
 import {
   CatalogImportRequestError,
@@ -29,7 +30,11 @@ type Transport = "presigned" | "multipart";
  * and pass only `{ objectKey }` to preview/commit. When storage is unavailable,
  * files <= 4 MB fall back to the multipart endpoint automatically.
  */
-export function CatalogImportWizard() {
+export function CatalogImportWizard({
+  categories,
+}: {
+  categories: Array<{ id: string; name: string }>;
+}) {
   const t = useTranslations("Admin");
   const router = useRouter();
   const [file, setFile] = useState<File | null>(null);
@@ -38,6 +43,7 @@ export function CatalogImportWizard() {
   const [previewFile, setPreviewFile] = useState<File | null>(null);
   const [previewTransport, setPreviewTransport] = useState<Transport | null>(null);
   const [previewObjectKey, setPreviewObjectKey] = useState<string | null>(null);
+  const [defaultCategoryId, setDefaultCategoryId] = useState("");
   const [result, setResult] = useState<ImportCommitResult | null>(null);
   const [confirmDeactivations, setConfirmDeactivations] = useState(false);
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
@@ -46,6 +52,7 @@ export function CatalogImportWizard() {
   const [busy, setBusy] = useState(false);
   const requestIdRef = useRef(0);
   const selectedFileRef = useRef<File | null>(null);
+  const categorySelection = defaultCategoryId ? { defaultCategoryId } : {};
 
   function isStaleRequest(requestId: number, selected: File): boolean {
     return requestId !== requestIdRef.current || selectedFileRef.current !== selected;
@@ -104,7 +111,7 @@ export function CatalogImportWizard() {
         if (canFallbackToMultipart(selected, caught)) {
           setStorageWarning(t("importFallbackWarning"));
           setStatusMessage(t("importPreviewing"));
-          const fallbackPreview = await previewCatalogFile(selected);
+          const fallbackPreview = await previewCatalogFile(selected, categorySelection);
           if (isStaleRequest(requestId, selected)) return;
           setPreview(fallbackPreview);
           setPreviewFile(selected);
@@ -120,7 +127,7 @@ export function CatalogImportWizard() {
 
     setStatusMessage(t("importPreviewing"));
     try {
-      const nextPreview = await previewCatalogObject(objectKey);
+      const nextPreview = await previewCatalogObject(objectKey, categorySelection);
       if (isStaleRequest(requestId, selected)) return;
       setPreview(nextPreview);
       setPreviewFile(selected);
@@ -141,7 +148,7 @@ export function CatalogImportWizard() {
       if (canFallbackToMultipart(selected, caught)) {
         setUploadedObjectKey(null);
         setStorageWarning(t("importFallbackWarning"));
-        const fallbackPreview = await previewCatalogFile(selected);
+        const fallbackPreview = await previewCatalogFile(selected, categorySelection);
         if (isStaleRequest(requestId, selected)) return;
         setPreview(fallbackPreview);
         setPreviewFile(selected);
@@ -164,8 +171,8 @@ export function CatalogImportWizard() {
     setStatusMessage(t("importPreviewing"));
     const refreshed =
       transport === "presigned" && objectKey
-        ? await previewCatalogObject(objectKey)
-        : await previewCatalogFile(selected);
+        ? await previewCatalogObject(objectKey, categorySelection)
+        : await previewCatalogFile(selected, categorySelection);
     if (isStaleRequest(requestId, selected)) return;
     setPreview(refreshed);
     setPreviewFile(selected);
@@ -220,8 +227,14 @@ export function CatalogImportWizard() {
                 objectKey: activeObjectKey!,
                 previewToken: preview?.previewToken ?? "",
                 confirmDeactivations,
+                selection: categorySelection,
               })
-            : await commitCatalogFile(selected, preview?.previewToken ?? "", confirmDeactivations);
+            : await commitCatalogFile(
+                selected,
+                preview?.previewToken ?? "",
+                confirmDeactivations,
+                categorySelection,
+              );
       } catch (commitCaught) {
         if (isStaleRequest(requestId, selected)) return;
         if (
@@ -242,6 +255,7 @@ export function CatalogImportWizard() {
             selected,
             preview?.previewToken ?? "",
             confirmDeactivations,
+            categorySelection,
           );
         } else {
           throw commitCaught;
@@ -394,6 +408,61 @@ export function CatalogImportWizard() {
               deactivate: preview.summary.deactivate,
             })}
           </p>
+
+          {preview.categorySelection.requiresDefaultCategory ? (
+            <div
+              className="rounded-card border border-status-warning-border bg-status-warning-bg p-4"
+              data-testid="catalog-import-category-required"
+            >
+              <label
+                htmlFor="catalog-import-default-category"
+                className="text-sm font-semibold text-fg-default"
+              >
+                {t("importDefaultCategoryLabel")}
+              </label>
+              <Select
+                id="catalog-import-default-category"
+                className="mt-2"
+                value={defaultCategoryId}
+                disabled={busy}
+                onChange={(event) => setDefaultCategoryId(event.target.value)}
+              >
+                <option value="">{t("selectCategory")}</option>
+                {categories.map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                  </option>
+                ))}
+              </Select>
+              <p className="mt-2 text-sm text-fg-muted">{t("importDefaultCategoryHint")}</p>
+            </div>
+          ) : null}
+
+          {preview.categorySelection.unresolved.length > 0 ? (
+            <div
+              className="rounded-card border border-status-warning-border bg-status-warning-bg p-4"
+              data-testid="catalog-import-unresolved-categories"
+            >
+              <h3 className="text-sm font-semibold text-fg-default">
+                {t("importUnresolvedCategories")}
+              </h3>
+              <ul className="mt-2 flex flex-col gap-1 text-sm text-fg-muted">
+                {preview.categorySelection.unresolved.map((entry) => (
+                  <li key={entry.value}>
+                    <span className="font-medium text-fg-default">{entry.value}</span>
+                    {" — "}
+                    {entry.status === "ambiguous"
+                      ? t("importCategoryAmbiguous")
+                      : t("importCategoryUnknown")}
+                    {entry.candidates.length > 0
+                      ? ` (${entry.candidates.map((candidate) => candidate.slug).join(", ")})`
+                      : ""}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 text-sm text-fg-muted">{t("importUnresolvedCategoryHint")}</p>
+            </div>
+          ) : null}
 
           {preview.deactivations.length > 0 ? (
             <div
