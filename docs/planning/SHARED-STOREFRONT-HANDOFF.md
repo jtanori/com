@@ -5,10 +5,11 @@ including the seven F02 checks. This is an order of work, not another issue
 checklist. Re-read the issue and compare the working revision with the evidence
 before each batch. Keep partial PRs as **Refs #275**, not **Closes #275**.
 
-**Steps 1–6 are verified locally.** See the [country checks](#country-verification).
-Recheck #280 before step 7. While its lock, cart and currency contracts remain
-in review, continue independent work at step 11. No release decision, live
-provider evidence or issue closure is implied.
+**Steps 1–6 and 11–12 are verified locally.** See the [country checks](#country-verification)
+and [shared UI checks](#shared-ui-verification). Recheck #280 before step 7.
+While its lock, cart and currency contracts remain in review, continue the
+independent URL work at step 13. No release decision, live provider evidence
+or issue closure is implied.
 
 ## Start here
 
@@ -255,6 +256,41 @@ available, continue independent work rather than assuming the merge fixes #275.
     Retain 12 default legal URLs and both underlying compliance checks. The
     single-language proposal must exercise six canonical legal pages, legacy
     redirects, disabled locales and a real admin-to-login redirect.
+
+### Shared UI verification
+
+**Verified locally — HIGH-01, MED-02, MED-06 and MED-03 (`0470c59`).**
+See the [original failures](BASELINE.md#275-shared-ui-baseline-2026-12-13-utc)
+and [both runs, reports, three gallery checks and focused Chromium results](../../reports/GH-275-VERIFICATION.md).
+Only the old issue draft was untracked. With `--retries=0`, 24 focused browser
+cases passed, 3 pack-specific cases skipped (exit 0).
+
+- **HIGH-01:** the installed slot pack's preset survived a conflicting cookie,
+  hydration, a provider setter, navigation and reload. Mode and density still
+  changed. No pack and the screens-only pack continued to allow preset changes.
+- **MED-02:** featured, catalog and detail frames measured 4:3 at 375 and
+  1440px; stock badges stayed inside. The test substitutes a decoded portrait
+  for the initial in the actual frames; it does not implement image sourcing
+  (ISS-191).
+- **MED-06:** rendered default and inverse Card content, selected and
+  unselected, at rest, hover and keyboard focus, on all four bundled presets
+  in light and dark. Text ≥4.5:1; interactive borders and focus ≥3:1.
+- **MED-03:** both forms × both locales. Click and Enter opened the separate
+  notice without toggling; label and Space toggled. Native refusal sent no
+  POST; bypass sent one real refused action with accessible error, retained
+  fields and no write or limiter charge. Correction stored the displayed
+  version with demo prefix and timestamp. This does not prove mail locale.
+- The first full run stopped at integration (exit 1, 545/546). The mixed-case
+  upload vs import check reported a 20,000ms timeout with a 2,114ms duration;
+  log timestamps jump from 01:52:16 to 02:09:51 UTC. Cause **not established**.
+  The unchanged 14-case image suite passed three times; the race took
+  128/126/128ms. No timeouts, tests or code changed for the rerun.
+- Full rerun at 02:10 UTC, capture and wrapper exited 0. All nine stages ran
+  once with matching reports: 1,903 unit, 546 integration, production build,
+  132 Chromium passes / 3 pack skips, slot 6/2 skipped, screens 7/1 skipped.
+  No flaky passes. Every skip ran under its matching pack. Same two design
+  warnings, intentional negative UUID logs and local service limits as above.
+  #280 remained at `fd168b1`, changes requested; no new W3–W6 evidence.
 
 ## Evidence and next work outside #275
 
