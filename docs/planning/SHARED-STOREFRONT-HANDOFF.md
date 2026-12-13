@@ -5,7 +5,31 @@ including the seven F02 checks. This is an order of work, not another issue
 checklist. Re-read the issue and compare the working revision with the evidence
 before each batch. Keep partial PRs as **Refs #275**, not **Closes #275**.
 
-**Verified locally: 14 of 20 criteria.** Steps 1–6, the [display rule](#variant-display-verification)
+> **Later review:** [#275 acceptance review and PR #280 comparison](GH-275-ACCEPTANCE-REVIEW.md)
+> supersedes the tally and PR checkpoints below for planning. At `54a2bd4`,
+> 11 criteria have sufficient local evidence and nine remain open: follow-up
+> checks also failed HIGH-03, HIGH-07 and I18N-02. PR `f836d2e` passed the
+> R-01 amount matrix in isolation, not on this branch. Check the
+> [remaining work](GH-275-ACCEPTANCE-REVIEW.md#what-this-branch-still-owns)
+> and wait for the final W3–W6 handoff before overlapping edits.
+>
+> **R-02 and R-03: TBD by request**, pending a fresh #280 ownership check.
+> Do not infer a fix or closure. Preserve the retry and cleanup reproductions.
+
+### Review follow-up plan
+
+First address the independently reproduced settings refresh failure, gallery
+replacement positions, URL canonicalization and release smoke gaps. Reconcile
+main's promotion precautions, then check inventory lock order, detach rollback
+and separate verifier streams. Keep currency/booking work distinct from the
+checkout races. Use the [isolated stack](#evidence-and-next-work-outside-275)
+owned by this checkout: PostgreSQL 16.16 :5433 (23 migrations), capture-only
+Mailpit :8026/:1026, MinIO :9002, Chromium 158, production Next :3000 and
+packs :3100. Docker/doctor limitations still apply. Run focused regressions,
+all five builds for URL changes and the nine-stage verifier; repeat the
+acceptance review before any push. No deployment or live provider calls.
+
+**Original batch tally: 14 of 20 criteria verified locally.** Steps 1–6, the [display rule](#variant-display-verification)
 in step 7 and steps 11–13. This includes
 [approved release and rollback smoke](#release-and-rollback-verification),
 [locale URLs](#locale-verification), [checkout countries](#country-verification)
