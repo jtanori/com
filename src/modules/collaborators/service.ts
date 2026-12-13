@@ -118,7 +118,11 @@ async function readInChunks<T>(
 ): Promise<T[]> {
   const rows: T[] = [];
   for (let start = 0; start < ids.length; start += CHILD_READ_CHUNK_SIZE) {
-    rows.push(...(await read(ids.slice(start, start + CHILD_READ_CHUNK_SIZE))));
+    // Append one row at a time: `push(...rows)` passes every row as an argument
+    // and can overflow the call stack for a large result set.
+    for (const row of await read(ids.slice(start, start + CHILD_READ_CHUNK_SIZE))) {
+      rows.push(row);
+    }
   }
   return rows;
 }
