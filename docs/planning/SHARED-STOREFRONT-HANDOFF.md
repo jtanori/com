@@ -5,9 +5,10 @@ including the seven F02 checks. This is an order of work, not another issue
 checklist. Re-read the issue and compare the working revision with the evidence
 before each batch. Keep partial PRs as **Refs #275**, not **Closes #275**.
 
-**Resume at step 6 (HIGH-09).** Steps 1–5 are verified locally.
-No currency changes, provider calls, release decision or issue closure are
-implied. See the [latest verification](#catalog-verification) below.
+**Steps 1–6 are verified locally.** See the [country checks](#country-verification).
+Recheck #280 before step 7. While its lock, cart and currency contracts remain
+in review, continue independent work at step 11. No release decision, live
+provider evidence or issue closure is implied.
 
 ## Start here
 
@@ -166,6 +167,33 @@ untracked.
   Both pack runs passed with no retries (slot 5/2 skipped, screen 6/1 skipped);
   every skipped case ran under its matching pack. Same two audit warnings,
   negative UUID logs and local sandbox limits as above.
+
+### Country verification
+
+**Verified locally — HIGH-09 (`a0d50a5`).** [Before](BASELINE.md#275-checkout-country-baseline-2026-12-13-utc)
+→ [nine-stage run, report, verbose country/consent cases and Chromium results](../../reports/GH-275-VERIFICATION.md).
+The working tree contained only the untracked issue draft. No pricing, currency,
+shipping, provider or retry-key decisions changed.
+
+- 52/52 focused Vitest cases: all 676 pairs against the 249-code snapshot,
+  padding, case, Unicode, missing/invalid web and shipping/billing API values,
+  explicit acceptance, session boundary and paid replay. With PostgreSQL,
+  rejection preserved cart and inventory, created no order, never reached
+  reservation, payment configuration, creation or persistence. Correction
+  reserved once and wrote one order with both address snapshots. Consent still
+  ran first; invalid API country after consent returned `400 validation_error`.
+- Chromium 8/8 with `--retries=0`: native required, bypass, EN/ES focused
+  errors, no address canary in request URLs, rejected action responses, console
+  or bounded server output. The isolated app used no outbound keys. Confirmed
+  one corrected order in each language, not a provider charge.
+- Full verification, capture and wrapper exited 0; all nine gates once, matching
+  reports, 1,895 unit and 546 integration tests, production build, 117 Chromium
+  passes / 3 pack skips, slot 5/2 skipped and screens 6/1 skipped. No flaky
+  tests, including admin ops after `1ab7fca`. Two size warnings and expected
+  negative UUID traces as above. The same sandbox limits apply.
+- On recheck #275 was unchanged, #276 open and #280 still `fd168b1` with
+  changes requested. Its checkout guards, `Money` rendering and order pricing
+  must be reconciled with the route and action when a final revision exists.
 
 ## Commerce checkpoint and order of work
 
