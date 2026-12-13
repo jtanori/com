@@ -40,10 +40,16 @@ async function DashboardContent({ params }: { params: Promise<{ locale: string }
   if (user.role === "collaborator") {
     const profile = await collaboratorService.ensureCollaboratorProfile(user.id);
     const bookingEnabled = await isBookingEnabledForUser(user.id);
-    const assignedOrders = await collaboratorService.getAssignedOrdersForCollaborator(user.id);
-    const mySessions = bookingEnabled
-      ? await collaboratorService.getCollaboratorSessions(user.id)
-      : [];
+    // Count-only: no page rows, so a very large assignment set cannot hit the
+    // driver's bound-parameter limit just to render a stat card.
+    const countOptions = { limit: 0, includeTotal: true } as const;
+    const assignedOrderCount =
+      (
+        await collaboratorService.getAssignedOrdersForCollaborator(user.id, countOptions)
+      ).total ?? 0;
+    const mySessionCount = bookingEnabled
+      ? ((await collaboratorService.getCollaboratorSessions(user.id, countOptions)).total ?? 0)
+      : 0;
 
     return (
       <AdminTemplate
@@ -53,9 +59,9 @@ async function DashboardContent({ params }: { params: Promise<{ locale: string }
       >
         <AdminStatGrid className={bookingEnabled ? "sm:grid-cols-3" : "sm:grid-cols-1"}>
           {bookingEnabled ? (
-            <AdminStatCard label={tCollab("mySessions")} value={mySessions.length} />
+            <AdminStatCard label={tCollab("mySessions")} value={mySessionCount} />
           ) : null}
-          <AdminStatCard label={tCollab("myOrders")} value={assignedOrders.length} />
+          <AdminStatCard label={tCollab("myOrders")} value={assignedOrderCount} />
           {bookingEnabled ? (
             <AdminStatCard
               label={tCollab("acceptingBookings")}

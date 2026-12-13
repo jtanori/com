@@ -390,6 +390,55 @@ describe("Unit: release audit Neon URL diagnostics (DBM-AC-11)", () => {
     expect(checks.find((entry) => entry.check === "database-url-pooled")?.status).toBe("warn");
   });
 
+  it("accepts a direct endpoint configured only through a documented alias", () => {
+    const checks = checkEnvContract({
+      ...validEnv,
+      DATABASE_URL_UNPOOLED: undefined,
+      DIRECT_DATABASE_URL: validEnv.DATABASE_URL_UNPOOLED,
+    });
+    expect(blocking(checks, "database-direct-endpoint")?.status).toBe("pass");
+    expect(blocking(checks, "database-role-separation")?.status).toBe("pass");
+    expect(blocking(checks, "database-verified-tls")?.status).toBe("pass");
+    expect(checks.find((entry) => entry.check === "database-url-pooled")?.status).toBe("pass");
+  });
+
+  it("blocks reversed Neon endpoints and passes the correct pairing", () => {
+    const neonPooled =
+      "postgres://app:pass@ep-x-pooler.us-east-1.aws.neon.tech/commerce?sslmode=verify-full&sslrootcert=system";
+    const neonDirect =
+      "postgres://migrator:pass@ep-x.us-east-1.aws.neon.tech/commerce?sslmode=verify-full&sslrootcert=system";
+
+    const reversed = checkEnvContract({
+      ...validEnv,
+      DATABASE_URL: neonDirect,
+      DATABASE_URL_UNPOOLED: neonPooled,
+    });
+    expect(blocking(reversed, "database-runtime-endpoint")?.status).toBe("fail");
+    expect(blocking(reversed, "database-direct-endpoint")?.status).toBe("fail");
+
+    const correct = checkEnvContract({
+      ...validEnv,
+      DATABASE_URL: neonPooled,
+      DATABASE_URL_UNPOOLED: neonDirect,
+    });
+    expect(blocking(correct, "database-runtime-endpoint")?.status).toBe("pass");
+    expect(blocking(correct, "database-direct-endpoint")?.status).toBe("pass");
+  });
+
+  it("evaluates POSTGRES_URL as the runtime endpoint when DATABASE_URL is absent", () => {
+    const neonPooled =
+      "postgres://app:pass@ep-x-pooler.us-east-1.aws.neon.tech/commerce?sslmode=verify-full&sslrootcert=system";
+    const checks = checkEnvContract({
+      ...validEnv,
+      DATABASE_URL: "",
+      POSTGRES_URL: neonPooled,
+    });
+    // The canonical release contract still requires DATABASE_URL...
+    expect(blocking(checks, "database-url")?.status).toBe("fail");
+    // ...but the endpoint the deployment actually has is still audited for TLS.
+    expect(blocking(checks, "database-verified-tls")?.status).toBe("pass");
+  });
+
   it("passes when the runtime URL is pooled and the direct URL is set", () => {
     const checks = checkEnvContract({
       ...validEnv,

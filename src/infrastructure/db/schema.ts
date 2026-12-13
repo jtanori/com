@@ -531,6 +531,14 @@ export const orders = pgTable(
       "orders_payment_provider_check",
       sql`${table.paymentProvider} is null or ${table.paymentProvider} in ('stripe', 'conekta')`,
     ),
+    // Collaborator portal list: strictly assigned rows, newest first, with the
+    // id tie-break the query orders by (ISS-302). Without it every collaborator
+    // page scans the whole orders table.
+    index("idx_orders_assigned_created_id").on(
+      table.assignedToUserId,
+      table.createdAt,
+      table.id,
+    ),
   ],
 );
 

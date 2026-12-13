@@ -246,7 +246,9 @@ it in the upgrade PR.
 > `BETTER_AUTH_SECRET`, `ORDER_PROOF_SECRET`, `EMAIL_PROVIDER=mailpit`, and
 > `EMAIL_ALLOW_MAILPIT_IN_PRODUCTION=true` when merging upstream. They run the
 > production-build E2E only; the production release contract still uses the
-> real `PROD_*` values. A fork without them will hang or fail at Gate 6.
+> real `PROD_*` values. A fork without them will hang or fail at Gate 6. Gate 6
+> has a 20-minute step bound and the release job a 60-minute job bound, so a
+> hang fails instead of waiting for a manual cancel.
 
 Run the preflight first, then install, migrate, and run the full gate:
 

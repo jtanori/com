@@ -28,6 +28,12 @@ Registration, credential login, session cookie issuance/validation, MFA settings
   fields), `httpOnly`, `sameSite=lax`, 30-day expiry (`Secure` in production).
 - `getCurrentUser()` resolves the token through `sessions` + `users` and rejects inactive/missing
   users and expired rows.
+- Session issuance is one `INSERT … SELECT` gated on `users.is_active = true` (ISS-305).
+  A deactivation committed before issuance cannot be overtaken by a concurrent login, and an
+  inactive account never gets a row. Credential verification also rejects inactive accounts,
+  after the password check so the work is indistinguishable from a bad password; both login
+  surfaces answer with the generic `invalid_credentials` result. A deactivation committed
+  *after* issuance leaves a row that validation rejects immediately.
 - Administrators with `users:manage` can revoke a user's sessions or all sessions
   on the users page. Global revocation includes the acting administrator. Each
   deletion and `sessions` audit event (actor and deleted count) commit together.
@@ -47,7 +53,10 @@ Registration, credential login, session cookie issuance/validation, MFA settings
   re-verified in-process by the token check, but a request already admitted in an
   old process that still holds the old key is not fenced by the database lock;
   rotate through a DB-backed containment epoch if that guarantee is required.
-  The separate sign-in issuance race above remains.
+  Revocation still deletes rows only: a later successful sign-in can create a
+  new session. Deactivation is different — issuance is gated on
+  `users.is_active`, so an inactive account cannot obtain a session at all (see
+  above).
   See [ADR-038](../adr/ADR-038-auth-containment-linearization.md).
 - `inspectSessionToken` distinguishes a missing credential, `unknown` (no active
   matching row, including expired, inactive, or deleted sessions), and

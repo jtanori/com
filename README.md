@@ -22,7 +22,7 @@ catalog freshness is wired as Gate 2b/2c. Details:
 - **Concurrency-Safe Inventory & Booking Slots**: Pessimistic row locking (`SELECT FOR UPDATE`) for stock reservations; bookings require positive time windows and PostgreSQL prevents overlapping `pending` / `confirmed` sessions for the same collaborator (half-open intervals allow back-to-back sessions).
 - **Role-Based Access Control (RBAC)**:
   - `customer`: 5-tab self-service account portal (`overview`, `sessions`, `orders`, `deliverables`, `security`).
-  - `collaborator`: Operational-only specialist portal scoped strictly to assigned orders and consultation sessions with **zero revenue exposure**.
+  - `collaborator`: Operational-only specialist portal scoped strictly to assigned orders and consultation sessions with **zero revenue exposure**. Assigned-order and session lists are filtered, searched, paged, and counted in SQL (backed by `idx_orders_assigned_created_id`), so a portal page never loads the full table.
   - `admin`: Store backoffice, catalog, inventory, order, booking, and specialist management.
   - `owner`: All admin capabilities plus owner governance and legal/compliance management.
 - **Calendar & Consultation Booking Engine**:
@@ -163,11 +163,14 @@ Full guide: [`docs/guides/HEADLESS-API.md`](docs/guides/HEADLESS-API.md); decisi
 ## 🌐 Production deployment (Vercel + Neon)
 
 - `DATABASE_URL` is the Neon **pooled** (`-pooler`) runtime endpoint.
+  `POSTGRES_URL` is accepted as a runtime fallback when `DATABASE_URL` is unset.
 - `DATABASE_URL_UNPOOLED` is the **direct** endpoint used by migrations, Drizzle Kit,
   and admin scripts. `DIRECT_DATABASE_URL` / `POSTGRES_URL_NON_POOLING` are accepted
   aliases.
 - On Vercel the runtime client caps the pool at 1 connection and disables prepared
   statements for pooled URLs; the client is cached across warm invocations.
+- `/api/ready` probes with its own one-connection client on the same URL and pooling
+  policy, a 3s connect budget plus a client-side deadline, and always closes it.
 - `npm run db:migrate` resolves the direct URL; never run migrations from a Vercel build.
 - Migrations are expand/contract and phase-annotated. Destructive changes ship only in a
   contract migration after the previous code is gone and a backup exists.
@@ -507,7 +510,7 @@ _Never trust a claim without evidence._
 
 ## Sessions
 
-Authentication uses DB-backed session tokens stored in the `commerce_session_user` cookie (30-day TTL, rotated on login, inactive users rejected). Administrators with `users:manage` can revoke a user's sessions or all sessions from the users page; both operations are audited. Revocation is serialized against containment and revalidates the presented session, current role, active state, and expiry inside the transaction; stale actions fail closed without a success audit. Rejected credentials generate a bounded per-reason security signal, not a count of attempts. See `docs/security/SECURITY.md` for limits and `docs/specs/ADMIN_SPEC.md` for the admin access matrix.
+Authentication uses DB-backed session tokens stored in the `commerce_session_user` cookie (30-day TTL, rotated on login, inactive users rejected). Issuance is a single `INSERT … SELECT` gated on `users.is_active = true`, so a deactivated account cannot obtain a session even if the deactivation lands between the credential check and issuance; login surfaces report the same generic credentials error. Administrators with `users:manage` can revoke a user's sessions or all sessions from the users page; both operations are audited. Revocation is serialized against containment and revalidates the presented session, current role, active state, and expiry inside the transaction; stale actions fail closed without a success audit. Rejected credentials generate a bounded per-reason security signal, not a count of attempts. See `docs/security/SECURITY.md` for limits and `docs/specs/ADMIN_SPEC.md` for the admin access matrix.
 
 Database security: the read-only [runtime role inventory](docs/security/DATABASE-ROLE-INVENTORY.md) provides partial checks, not a production-security or TLS identity certification.
 

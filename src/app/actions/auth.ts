@@ -9,7 +9,11 @@ import { authenticateUserCredentials, registerCustomerAccount } from "@/modules/
 import { verifyTOTPCode } from "@/modules/identity/totp";
 import { SESSION_COOKIE_NAME } from "@/modules/auth/service";
 import { isStaff } from "@/modules/auth/permissions";
-import { createSessionToken, invalidateSession } from "@/modules/identity/service";
+import {
+  createSessionToken,
+  InactiveAccountError,
+  invalidateSession,
+} from "@/modules/identity/service";
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -41,7 +45,18 @@ export async function loginAction(formData: FormData): Promise<void> {
     }
   }
 
-  const sessionToken = await createSessionToken(user.id);
+  // A deactivation that committed between the credential check and this insert
+  // is rejected by the atomic issuance (ISS-305); answer like a bad password.
+  let sessionToken: string;
+  try {
+    sessionToken = await createSessionToken(user.id);
+  } catch (error) {
+    if (error instanceof InactiveAccountError) {
+      redirect(`/${locale}/login?error=invalid_credentials`);
+    }
+    throw error;
+  }
+
   const cookieStore = await cookies();
   cookieStore.set(SESSION_COOKIE_NAME, sessionToken, {
     httpOnly: true,

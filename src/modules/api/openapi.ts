@@ -770,6 +770,8 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
         get: {
           tags: ["Admin"],
           summary: "List orders (admin: all; collaborator: assigned only, no money)",
+          description:
+            "Collaborator rows are scoped to the caller and omit monetary fields. meta.count is the total matching the filters, not the page length.",
           security: bearerSecurity,
           parameters: [
             { name: "search", in: "query", schema: { type: "string" } },
@@ -1144,12 +1146,16 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
         get: {
           tags: ["Admin"],
           summary: "List booking sessions (collaborator: own only)",
+          description:
+            "Collaborators are scoped to their own sessions and cannot widen the scope with collaboratorId. meta.count is the total matching the filters, not the page length.",
           security: bearerSecurity,
           parameters: [
             { name: "status", in: "query", schema: { type: "string" } },
             { name: "collaboratorId", in: "query", schema: { type: "string", format: "uuid" } },
             { name: "from", in: "query", schema: { type: "string", format: "date-time" } },
             { name: "to", in: "query", schema: { type: "string", format: "date-time" } },
+            { name: "limit", in: "query", schema: { type: "integer" } },
+            { name: "offset", in: "query", schema: { type: "integer" } },
           ],
           responses: { 200: jsonResponse("SessionList"), ...authResponses },
         },

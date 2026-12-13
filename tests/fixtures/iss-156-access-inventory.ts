@@ -166,13 +166,13 @@ export const iss156QueryInventory = [
     file: "src/modules/api/admin-orders.ts",
     entrypoint: "listOrdersForAdmin",
     access: ["S"],
-    tables: ["orders"],
+    tables: ["orders", "orders"],
   },
   {
     file: "src/modules/api/admin-sessions.ts",
     entrypoint: "listSessionsForAdmin",
     access: ["S"],
-    tables: ["bookings"],
+    tables: ["bookings", "bookings"],
   },
   {
     file: "src/modules/api/admin-sessions.ts",
@@ -381,6 +381,18 @@ export const iss156QueryInventory = [
   },
   {
     file: "src/modules/collaborators/service.ts",
+    entrypoint: "readOrderPage",
+    access: ["C"],
+    tables: ["orders", "orders"],
+  },
+  {
+    file: "src/modules/collaborators/service.ts",
+    entrypoint: "CollaboratorService.getAssignedOrderForCollaborator",
+    access: ["C"],
+    tables: ["orders", "order_items"],
+  },
+  {
+    file: "src/modules/collaborators/service.ts",
     entrypoint: "CollaboratorService.assignOrder",
     access: ["S"],
     tables: ["orders"],
@@ -396,6 +408,12 @@ export const iss156QueryInventory = [
     entrypoint: "CollaboratorService.getCollaboratorSessions",
     access: ["C"],
     tables: ["bookings"],
+  },
+  {
+    file: "src/modules/collaborators/service.ts",
+    entrypoint: "readSessionPage",
+    access: ["C"],
+    tables: ["bookings", "bookings"],
   },
   {
     file: "src/modules/deliverables/download.ts",
@@ -432,12 +450,6 @@ export const iss156QueryInventory = [
     entrypoint: "EmailService.sendOrderConfirmation",
     access: ["S"],
     tables: ["orders", "order_items"],
-  },
-  {
-    file: "src/modules/identity/service.ts",
-    entrypoint: "authenticateUser",
-    access: ["A"],
-    tables: ["sessions"],
   },
   {
     file: "src/modules/identity/service.ts",

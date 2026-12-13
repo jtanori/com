@@ -83,11 +83,17 @@ See `docs/guides/BACKGROUND-JOBS.md`.
 `tests/integration/booking-email.test.ts` (2 — Mailpit delivery for confirm/reschedule/cancel +
 recipient precedence, ISS-103).
 
-## Admin query windows (ISS-203)
+## Query windows and counts (ISS-203, ISS-302)
 
-The collaborator service's `getCollaboratorSessions` optional window preserves
-existing callers: omitted `limit` is 2,147,483,647 and omitted `offset` is 0.
-It orders scheduledStartAt then ID descending and retains collaborator scope.
+The collaborator service's `getCollaboratorSessions` accepts optional `status`,
+`from`, `to`, `limit`, `offset`, and `includeTotal`. The window is a
+**containment** filter: `from` is an inclusive lower bound on `scheduledStartAt`,
+`to` an inclusive upper bound on `scheduledEndAt`. It orders `scheduledStartAt`
+then ID descending and retains collaborator scope. The headless route forwards
+the same parameters the admin route accepts, and `meta.count` is the filtered
+total read from the same repeatable-read snapshot as the page. Pages keep the
+count-free `PAGE_SIZE + 1` lookahead.
+
 The admin sessions route instead sorts scheduledStartAt ascending for upcoming
 and descending otherwise, with ID ascending as the unique tie-breaker. Admin browse routes request 26 rows (25 plus lookahead)
 and apply offsets server-side, preserving filters and deterministic ID tie-breakers.

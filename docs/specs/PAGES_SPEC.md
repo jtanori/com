@@ -344,7 +344,7 @@ owner editor/consent scope.
 - **i18n Namespaces:** `Admin`, `Collaborator`
 - **Role-Scoped Capabilities (`src/modules/auth/permissions.ts`):**
   - **Collaborator Views (`role === "collaborator"`):**
-    - `/admin/my-sessions`: Launch Jitsi video room, mark `completed`, mark `no_show` (after 10-min grace period), and record private specialist notes. Hidden/redirects when the per-user booking preference is off.
+    - `/admin/my-sessions`: Launch Jitsi video room, mark `completed`, mark `no_show` (after 10-min grace period), and record private specialist notes. Hidden/redirects when the per-user booking preference is off. The headless `/api/v1/admin/sessions` list accepts `status`, `from`, `to`, `limit`, and `offset`; `meta.count` is the filtered total, while the page keeps the count-free `PAGE_SIZE + 1` lookahead.
     - `/admin/my-orders`: Strictly operational view of assigned orders (**zero revenue or financial fields exposed**).
     - `/admin/my-calendar`: Weekly recurring availability editor (Mon–Sun) and vacation/date exception manager. Hidden/redirects when the per-user booking preference is off.
     - `/admin/my-profile`: Specialist display name, bio, and specialties editor; hosts the always-reachable booking-preference toggle.

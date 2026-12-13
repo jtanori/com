@@ -65,6 +65,39 @@ export function hasExplicitMigrationDatabaseUrl(
 }
 
 /**
+ * Explicit runtime endpoint: `DATABASE_URL` → `POSTGRES_URL`, with **no**
+ * localhost fallback. The readiness probe uses this so a blank configuration
+ * stays `not_configured` instead of probing an implicit local database.
+ */
+export function explicitRuntimeDatabaseUrl(
+  env: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env,
+): string | undefined {
+  return envValue(env, "DATABASE_URL") ?? envValue(env, "POSTGRES_URL");
+}
+
+/** True when the runtime endpoint is explicitly configured. */
+export function hasExplicitRuntimeDatabaseUrl(
+  env: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env,
+): boolean {
+  return explicitRuntimeDatabaseUrl(env) !== undefined;
+}
+
+/**
+ * Explicit direct/migration endpoint, without the `DATABASE_URL` or localhost
+ * fallback. Guards use it to require a distinct unpooled endpoint; the lenient
+ * `migrationDatabaseUrl()` remains the resolver for commands that must run.
+ */
+export function explicitDirectDatabaseUrl(
+  env: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env,
+): string | undefined {
+  return (
+    envValue(env, "DATABASE_URL_UNPOOLED") ??
+    envValue(env, "DIRECT_DATABASE_URL") ??
+    envValue(env, "POSTGRES_URL_NON_POOLING")
+  );
+}
+
+/**
  * True for a Neon/PgBouncer pooled endpoint: a `-pooler` hostname, port 6432,
  * or `pgbouncer=true`. Pure string/URL parsing — no network access.
  */
