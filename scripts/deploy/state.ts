@@ -23,7 +23,19 @@ export interface ReleaseState {
     id?: string;
     url?: string;
     previousId?: string | null;
+    previousAliases?: string[];
+    previousVerified?: boolean;
+    previousSha?: string;
     sha?: string;
+    projectSettings?: {
+      autoAssignCustomDomains?: boolean;
+      createDeployments?: string;
+    };
+    reconciliation?: {
+      attempted: boolean;
+      status: "none" | "compensated" | "quarantined";
+      detail?: string;
+    };
     status?:
       | "creating"
       | "creation-unknown"

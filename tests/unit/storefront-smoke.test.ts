@@ -200,6 +200,15 @@ describe("#275 deploy/rollback smoke decisions", () => {
           }
           throw new Error("Unexpected control-plane operation");
         }
+        if (pathname === "/v13/deployments/dpl_previous") {
+          return Response.json({
+            id: "dpl_previous",
+            projectId: project.id,
+            readyState: "READY",
+            target: "production",
+            gitSource: { sha: "c".repeat(40) },
+          });
+        }
         if (pathname === `/v13/deployments/${testedId}`) {
           const commerceStorefront = reads++ === 0 ? marker : (options.after ?? marker);
           return Response.json({
@@ -215,6 +224,8 @@ describe("#275 deploy/rollback smoke decisions", () => {
         if (pathname === `/v9/projects/${project.id}`)
           return Response.json({
             ...project,
+            autoAssignCustomDomains: true,
+            gitProviderOptions: { createDeployments: "disabled" },
             targets: {
               production: {
                 id: active,
@@ -281,6 +292,9 @@ describe("#275 deploy/rollback smoke decisions", () => {
         status: "verified",
         id: testedId,
         previousId: "dpl_previous",
+        previousVerified: true,
+        previousAliases: ["shop.example.com"],
+        previousSha: "c".repeat(40),
         storefrontProfile: marker,
       });
       await smoke();

@@ -8,7 +8,9 @@ import {
   VercelApiError,
   VercelRollbackNotAppliedError,
   promoteAndVerifyProductionTarget,
+  promotionAliasProblem,
   rollbackAndVerifyProductionTarget,
+  resolveKnownGoodRollbackTarget,
   verifyRollbackCurrentTarget,
   verifySmokeDeploymentTarget,
   main as runVercelDeployment,
@@ -143,7 +145,7 @@ describe("Unit: Vercel exact-SHA deploy requests (REL2-AC-07)", () => {
 const previousProject: VercelProject = {
   id: "prj_123",
   name: "commerce",
-  autoAssignCustomDomains: false,
+  autoAssignCustomDomains: true,
   targets: { production: { id: "dpl_previous", alias: ["old.example.com"] } },
 };
 const candidateProject: VercelProject = {
@@ -156,6 +158,7 @@ function apiClient(overrides: Partial<VercelApiClient> = {}): VercelApiClient {
     getProject: vi.fn(async () => previousProject),
     createDeployment: vi.fn(),
     getDeployment: vi.fn(),
+    listProductionDeployments: vi.fn(async () => []),
     promoteDeployment: vi.fn(async () => {}),
     rollbackDeployment: vi.fn(async () => {}),
     ...overrides,
@@ -683,5 +686,145 @@ describe("Unit: Vercel rollback target and alias verification (ISS-269)", () => 
       }),
     ).rejects.toThrow(/drifted before rollback/);
     expect(rollback).not.toHaveBeenCalled();
+  });
+});
+
+describe("Unit: known-good rollback target selection", () => {
+  const hosts = ["shop.example.com"];
+  const project = (targetId: string | null, aliases: string[] = []): VercelProject => ({
+    id: "prj_123",
+    name: "commerce",
+    autoAssignCustomDomains: true,
+    targets: targetId ? { production: { id: targetId, alias: aliases } } : undefined,
+  });
+  const deployment = (id: string, aliases: string[]) => ({
+    id,
+    url: `${id}.vercel.app`,
+    readyState: "READY",
+    target: "production",
+    projectId: "prj_123",
+    alias: aliases,
+    gitSource: { sha: "a".repeat(40) },
+  });
+
+  it("uses the active target when it owns every production host", async () => {
+    const list = vi.fn(async () => []);
+    const client = apiClient({
+      getDeployment: vi.fn(async () => deployment("dpl_active", hosts)),
+      listProductionDeployments: list,
+    });
+    const result = await resolveKnownGoodRollbackTarget({
+      client,
+      projectId: "prj_123",
+      project: project("dpl_active", hosts),
+      expectedHosts: hosts,
+    });
+    expect(result?.id).toBe("dpl_active");
+    expect(list).not.toHaveBeenCalled();
+  });
+
+  it("skips an unaliased active target and finds the last alias-owning deployment", async () => {
+    const details: Record<string, ReturnType<typeof deployment>> = {
+      dpl_active: deployment("dpl_active", []),
+      dpl_good: deployment("dpl_good", hosts),
+    };
+    const client = apiClient({
+      getDeployment: vi.fn(async (id: string) => {
+        const value = details[id];
+        if (!value) throw new Error(`missing deployment ${id}`);
+        return value;
+      }),
+      listProductionDeployments: vi.fn(async () => [
+        { id: "dpl_active" } as never,
+        { id: "dpl_good" } as never,
+      ]),
+    });
+    const result = await resolveKnownGoodRollbackTarget({
+      client,
+      projectId: "prj_123",
+      project: project("dpl_active", []),
+      expectedHosts: hosts,
+    });
+    expect(result?.id).toBe("dpl_good");
+    expect(result?.sha).toBe("a".repeat(40));
+  });
+
+  it("refuses to release when no alias-owning production deployment exists", async () => {
+    const client = apiClient({
+      getDeployment: vi.fn(async () => deployment("dpl_active", [])),
+      listProductionDeployments: vi.fn(async () => []),
+    });
+    await expect(
+      resolveKnownGoodRollbackTarget({
+        client,
+        projectId: "prj_123",
+        project: project("dpl_active", []),
+        expectedHosts: hosts,
+      }),
+    ).rejects.toThrow(/No verified alias-owning production deployment/);
+  });
+
+  it("returns null for a first release with no production target", async () => {
+    const client = apiClient();
+    await expect(
+      resolveKnownGoodRollbackTarget({
+        client,
+        projectId: "prj_123",
+        project: project(null),
+        expectedHosts: hosts,
+      }),
+    ).resolves.toBeNull();
+  });
+});
+
+describe("Unit: rollback alias precondition", () => {
+  it("refuses an unaliased rollback target before mutation when autoAssign is false", async () => {
+    const rollback = vi.fn(async () => {});
+    const client = apiClient({
+      getProject: vi.fn(async () => ({
+        ...previousProject,
+        autoAssignCustomDomains: false,
+        targets: { production: { id: "dpl_candidate", alias: ["shop.example.com"] } },
+      })),
+      getDeployment: vi.fn(async () => ({
+        id: "dpl_previous",
+        url: "dpl_previous.vercel.app",
+        readyState: "READY",
+        target: "production",
+        projectId: "prj_123",
+        alias: [],
+        gitSource: { sha: "b".repeat(40) },
+      })),
+      rollbackDeployment: rollback,
+    });
+
+    await expect(
+      rollbackAndVerifyProductionTarget({
+        client,
+        projectId: "prj_123",
+        targetId: "dpl_previous",
+        expectedCurrentId: "dpl_candidate",
+        expectedHosts: ["shop.example.com"],
+      }),
+    ).rejects.toBeInstanceOf(VercelRollbackNotAppliedError);
+    expect(rollback).not.toHaveBeenCalled();
+  });
+});
+
+describe("Unit: promotion alias precondition", () => {
+  const hosts = ["shop.example.com"];
+
+  it("refuses to promote an unaliased candidate when autoAssign is false", () => {
+    expect(promotionAliasProblem({ autoAssignCustomDomains: false }, [], hosts)).toMatch(
+      /refusing to promote an unaliased deployment/,
+    );
+  });
+
+  it("allows a candidate that already owns the hosts when autoAssign is false", () => {
+    expect(promotionAliasProblem({ autoAssignCustomDomains: false }, hosts, hosts)).toBeNull();
+  });
+
+  it("allows promotion when autoAssign can assign the hosts", () => {
+    expect(promotionAliasProblem({ autoAssignCustomDomains: true }, [], hosts)).toBeNull();
   });
 });

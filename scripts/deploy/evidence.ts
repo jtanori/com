@@ -67,6 +67,13 @@ function main(): void {
     `- **Deployment**: ${state.deployment ? `${state.deployment.id ?? "unknown"} ${state.deployment.url ?? ""}` : "not recorded"}`,
     `- **Deployment state**: ${state.deployment?.status ?? "not recorded"}`,
     `- **Previous active production target**: ${state.deployment?.previousId ?? "none"}`,
+    `- **Previous rollback target verified**: ${state.deployment?.previousVerified ? "yes" : "no"}${state.deployment?.previousAliases ? `; aliases ${state.deployment.previousAliases.join(", ")}` : ""}`,
+    `- **Production settings**: autoAssignCustomDomains=${state.deployment?.projectSettings?.autoAssignCustomDomains ?? "unknown"}; createDeployments=${state.deployment?.projectSettings?.createDeployments ?? "unknown"}`,
+    `- **Reconciliation**: ${
+      state.deployment?.reconciliation
+        ? `${state.deployment.reconciliation.status}${state.deployment.reconciliation.detail ? `; ${state.deployment.reconciliation.detail}` : ""}`
+        : "none"
+    }`,
     `- **Verified production target**: ${state.deployment?.activeTargetId ?? "not verified"}`,
     `- **Verified production aliases**: ${state.deployment?.verifiedAliases?.join(", ") ?? "not verified"}`,
     `- **Expected production hosts**: ${state.deployment?.expectedHosts?.join(", ") ?? "not recorded"}`,

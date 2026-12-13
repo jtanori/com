@@ -83,6 +83,7 @@ export function evaluateSmokeMigrationCount(
 }
 
 export {
+  findLocalhostLeak,
   LEGAL_SMOKE_PATHS,
   responseUsesConfiguredHost,
   redirectLocationUsesConfiguredHost,

@@ -19,6 +19,24 @@ export function legalSmokePaths(profile: LocaleProfile): string[] {
 /** Compatibility contract: always the twelve paths of the bilingual starter. */
 export const LEGAL_SMOKE_PATHS = legalSmokePaths(readLocaleProfile());
 
+/**
+ * Detect a localhost *URL*, not the word in operator copy. The old check
+ * matched bare `localhost` anywhere in the HTML, so help text such as
+ * "localhost endpoints are exempt" failed every page.
+ */
+export function findLocalhostLeak(html: string): string | null {
+  const patterns = [
+    /https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?/i,
+    /\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?/i,
+    /(?:^|[\s"'(=])(?:localhost|127\.0\.0\.1):\d+/i,
+  ];
+  for (const pattern of patterns) {
+    const match = html.match(pattern);
+    if (match) return match[0];
+  }
+  return null;
+}
+
 /** A followed redirect is acceptable only if its final host is an assigned host. */
 export function responseUsesConfiguredHost(responseUrl: string, allowedHosts: string[]): boolean {
   try {
@@ -110,7 +128,7 @@ export async function probeStorefront(options: {
     if (!onTarget(response, path)) problems.push("unexpected final URL");
     if (response.status !== expected || response.headers.has("location"))
       problems.push("not canonical");
-    if (/(?:localhost|127\.0\.0\.1)/i.test(html)) problems.push("localhost in HTML");
+    if (findLocalhostLeak(html)) problems.push("localhost in HTML");
     // The emergency 503 is one static document, independent of next-intl.
     if (expected === 200 && /<html\b[^>]*\slang=["']([^"']+)["']/i.exec(html)?.[1] !== locale) {
       problems.push("wrong or missing page language");
