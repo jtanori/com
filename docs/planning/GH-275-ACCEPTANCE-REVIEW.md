@@ -10,10 +10,19 @@ variants cannot receive a new hold, a new cart attachment or a new order.
 [Batch B](GH-275-BATCH-B.md) verified #288 and #289 locally on `f85847a`.
 Two concurrent submissions now yield one session plus a recoverable pending
 response. Both adapters retain the order and reservation on an uncertain 2xx.
-The [independent checks](../../reports/gh-275-recheck/f85847a/GH-275-REVIEW.md)
-still fail #290: checkout for one followed by an increase to two leaves **two**.
-#287 needs broader acceptance. No live provider test. The six findings below
-are the **pre-fix baseline**, not a new tally or reacceptance of the other 14.
+
+[Batch C](GH-275-BATCH-C.md) verified #290 and #287 locally on `c408cfc`.
+Ordering one and increasing to two now leaves **one**, including after
+repeated cleanup. The drawer withholds new shipping quotes on saved orders.
+Provider claims require a reviewed, compatible store. See the [combined
+verification](GH-275-BATCH-C.md#combined-verification) and
+[before/after evidence](GH-275-BATCH-C.md#before-the-change).
+
+**Why this is not approval:** the [independent checks on `c408cfc`](../../reports/gh-275-recheck/c408cfc/GH-275-REVIEW.md)
+now pass, but they target these six follow-ups. The six findings below are the
+**pre-fix baseline**. The other 14 criteria have not been independently
+reaccepted together on this tree. Local HTTP captures and signed fixtures
+are not authorized provider tests. No closure or deployment.
 
 ## Integration baseline (`32e0a91`)
 
@@ -24,7 +33,7 @@ Two earlier failures **did not recur** in the tested scenarios: all 12 payment t
 - **Tested code:** `32e0a914b96e3ad46e1b00f3540a10db3b173481` on `arena/e197e5a5-com`, merging `f7ae3b0` with `873d4fd` ([#280](https://github.com/jtanori/com/pull/280), final head `5afd0db`). The successful [main CI run](https://github.com/jtanori/com/actions/runs/49131553815) tested `873d4fd`, **not** the combined branch.
 - **Scope:** migrated PostgreSQL, the actual checkout service and API route handler, and production Next in Chromium. Payment requests were intercepted **after serialization**, with synthetic replies. No provider account, live payment, signed webhook delivery, settlement or deployment was verified by these probes.
 
-[Findings](#six-open-criteria) · [F02](#current-cart-checks) · [Totals](#integrated-payment-totals) · [Proposed batches](#what-this-branch-still-owns) · [Evidence and replay](#recheck-evidence) · [History](#pre-merge-recheck)
+[Findings](#six-open-criteria) · [F02](#current-cart-checks) · [Totals](#integrated-payment-totals) · [Batch responsibilities](#what-this-branch-still-owns) · [Evidence and replay](#recheck-evidence) · [History](#pre-merge-recheck)
 
 ### Six open criteria
 
@@ -70,13 +79,18 @@ Priorities are from the issues. Paths and lines in this section refer to `32e0a9
 
 ## What this branch still owns
 
-All six sub-issues were open and unassigned at review. A was verified locally; B and C remain proposed work, not assignments. Confirm ownership and lock order before implementation. Reuse [#276](https://github.com/jtanori/com/issues/276)'s currency profile, pricing, policy, provider binding and `Money` components.
+These are local verification boundaries, not issue assignments. Keep the
+[#276](https://github.com/jtanori/com/issues/276) currency profile, pricing,
+policy, provider binding and `Money` components.
 
 1. **A · Cart and booking — #285, #286 (W3/W6).** [Verified locally](GH-275-BATCH-A.md) on `afe4511`. [Identity-based adds](../../src/modules/cart/service.ts) now lock the profile, identity, existing cart and any owned provisional hold before variant and inventory. Preserve [checkout](../../src/modules/orders/service.ts)'s in-transaction guards and [ordered inventory locks](../../src/modules/inventory/service.ts). Coordinate further hold recovery with [#295](https://github.com/jtanori/com/issues/295).
-2. **B · Payment and retry — #288, #289 (W4/W5).** Keep snapshot validation and provider keys. Cover ambiguous vs definitive failure, pending and settled replay and cancelled retries via web and API. Check early settlement and signed webhook evidence separately. Never hold a database transaction open over a real provider call.
-3. **C · Cleanup and storefront claims — #290, #287 (W4/W6).** Use A's accepted cart and B's persisted result. Test increments, replacement UUIDs, booking links, repeated cleanup, authorization, confirmation revisits, A8 rollback and unavailable-provider replay. Verify shopper claims against accepted policy and checkout capability across surfaces. R-03 is not HIGH-09 / R03 country validation.
+2. **B · Payment and retry — #288, #289 (W4/W5).** [Verified locally](GH-275-BATCH-B.md) on `f85847a`. Keep snapshot and buyer validation, bound provider keys and recoverable in-flight conflicts. Do not hold a database transaction over payment HTTP. [Signed events and provider-test limits](GH-275-BATCH-B.md#r-014--settlement-is-a-separate-test) are separate from serialization.
+3. **C · Cleanup and storefront claims — #290, #287 (W4/W6).** [Verified locally](GH-275-BATCH-C.md) on `c408cfc`. Use the original cart and purchased UUIDs, not the next basket. Keep order proof separate from navigation. Compare accepted quantities, configured shipping and public claims with actual checkout capability. R-03 is not HIGH-09 / R03 country validation.
 
-For acceptance, turn the failures into regressions, attach before/after evidence by ID on the same final revision, and rerun the full gate, both packs, five language profiles and independent controls. Keep rollback compatibility and authorized provider tests separate from local serialization. Use **Refs #275**, not a closing reference.
+Before acceptance, recheck the complete parent scope on the exact proposed
+merge, including release and rollback compatibility. Preserve the failure
+histories and run the independent checks as well as the standard gate. Use
+**Refs #275**, not a closing reference.
 
 ## Recheck evidence
 

@@ -4,6 +4,18 @@ Purpose: distinguish pre-existing failures from failures introduced by later
 changes. Any new failure must be attributable; any failure recorded here must
 not be silently absorbed by later work.
 
+## #275 Batch C and combined checks
+
+On `97993f8` (Batch B plus evidence), [new regression checks](GH-275-BATCH-C.md#before-the-change)
+exited 1: 13/123 failed after correcting a test fixture. The five original
+setup errors are not five provider defects. The browser run failed 10/38:
+claiming a benefit on retry, demanding a minimum when the fee was zero and
+naming a provider on a demo store. [The same regressions](GH-275-BATCH-C.md#combined-verification)
+passed on `c408cfc`. The [nine stages](../../reports/gh-275-recheck/c408cfc/GH-275-VERIFICATION.md#command-2)
+and [independent checks](../../reports/gh-275-recheck/c408cfc/GH-275-REVIEW.md)
+now both exit 0. These results concern the six follow-ups, not new acceptance
+of the entire parent or a live gateway check.
+
 ## #275 Batch B and cleanup baseline
 
 [Integration `4fcffe0`](GH-275-BATCH-B.md#verification) passed all nine stages

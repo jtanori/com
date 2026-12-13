@@ -18,13 +18,28 @@ the same provider, key and order. A pending dispatch claim expires; a late
 caller cannot overwrite a successor or a signed settlement. No live provider
 test, push or issue edits in B.
 
-**Next: Batch C, not release approval.** [Three independent failures](GH-275-BATCH-B.md#remaining-work)
-remain for #290. Deduct purchased units once without targeting replacements,
-other buyers or later booking links. Recheck confirmation and revisit in both
-languages. For #287, compare actual shipping, legal and payment readiness with
-shopper copy in both currencies and packs, including free policies and retry
-baskets. Reuse the same isolated stack, profile lock, saved attempt checks and
-existing components; no second policy or clearing mechanism.
+**Verified locally — [Batch C evidence](GH-275-BATCH-C.md), `c408cfc`.**
+#290 now consumes the purchased unit once. A later increment has a fresh
+line ID. Replacing a line or linking another booking during checkout keeps
+that exact line. Confirmation refetches the current cart. #287 withholds new
+quotes on replay and provider names on demo or incompatible stores. The
+[combined checks](GH-275-BATCH-C.md#combined-verification) cover the final
+code, both packs, five locale profiles and the independent controls. No live
+provider test, push or issue edits in C.
+
+**Next: combined acceptance, not release approval.** Keep [#275 open](GH-275-ACCEPTANCE-REVIEW.md#current-acceptance).
+The earlier 14/20 does not combine with six local fixes into a current 20/20.
+Recheck the parent and any upstream changes on the proposed merge. Run the
+remaining acceptance and rollback checks there. Keep [authorized provider
+testing](GH-275-BATCH-B.md#r-014--settlement-is-a-separate-test) separate.
+
+**Coordination check, 22:13 UTC (runner clock).** `main` was still `bf97400`;
+#275 and all six children were open and unassigned. No new issue comments.
+The open email [PR #336](https://github.com/jtanori/com/pull/336) advanced
+from `04cfc6b` to `e8169a5`. Only `.env.example` overlaps this batch, in
+separate sections (upstream hunk at 106, C at 156). Eight paths overlap the
+whole branch; that is not a conflict count. Recheck before integration. No
+open PR was merged for C.
 
 **Batch B preflight.** The six children are open and unassigned at intake;
 no overlapping open PR. [#280](https://github.com/jtanori/com/pull/280)
@@ -76,7 +91,7 @@ is pre-merge only. Do not close #275 or infer release readiness from the verifie
 ### Combined checks: `f7ae3b0` + `873d4fd`
 
 These were the findings and proposed changes on `32e0a91`, **before** A.
-For current status see the [handoff](#current-handoff). For B and C, confirm
+For current status see the [handoff](#current-handoff). For further changes, confirm
 ownership and [lock order](GH-275-ACCEPTANCE-REVIEW.md#what-this-branch-still-owns)
 before editing. Reuse the locked currency profile, shipping calculation,
 provider binding, booking links and `Money` components. Do not rebuild pricing.
