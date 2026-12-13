@@ -5,11 +5,12 @@ including the seven F02 checks. This is an order of work, not another issue
 checklist. Re-read the issue and compare the working revision with the evidence
 before each batch. Keep partial PRs as **Refs #275**, not **Closes #275**.
 
-**Verified locally: steps 1–6 and 11–13 (13 of 20 criteria).** This includes
+**Verified locally: 14 of 20 criteria.** Steps 1–6, the [display rule](#variant-display-verification)
+in step 7 and steps 11–13. This includes
 [approved release and rollback smoke](#release-and-rollback-verification),
 [locale URLs](#locale-verification), [checkout countries](#country-verification)
-and [shared UI](#shared-ui-verification). **Failed: seven commerce criteria**
-on the pre-integration branch. See the [reproductions](BASELINE.md#275-commerce-baseline-2026-12-13-utc).
+and [shared UI](#shared-ui-verification). **Six criteria still open:** HIGH-06, HIGH-02/F02,
+R-02, R-01, R-03 and HIGH-04. See the [failing baseline](BASELINE.md#275-commerce-baseline-2026-12-13-utc).
 Recheck #280 and coordinate on the final currency revision before overlapping
 changes. No hosted CI, live provider, release or issue closure is implied.
 
@@ -243,6 +244,35 @@ seven criteria below. They are **not** results for the proposed currency code.
     configured, disabled and unknown facts across both locales and structured
     data. Reuse MED-04 destination fixtures. Omit unsupported claims without
     changing governed legal content or removing the tests.
+
+### Variant display verification
+
+**MED-05 verified locally**, `6c8d55f6ed0fe706ad50b103a95c2622fed62bb8`.
+[Before](BASELINE.md#275-display-variant-baseline-2026-12-13-utc) →
+[full run](../../reports/GH-275-VERIFICATION.md#appended-2026-12-13t034045644z),
+[nine rows](../../reports/GH-275-VERIFICATION.md#appended-2026-12-13t034046234z),
+[focused reruns](../../reports/GH-275-VERIFICATION.md#appended-2026-12-13t034113976z).
+Same local services, only the obsolete issue draft untracked. All times UTC.
+
+- 2026-12-13 03:34:38–03:40:45, `npm run verify` exit 0. Each gate ran once:
+  1,956 unit (155 files), 558 integration (75), production build, Chromium
+  144 passed / 3 conditional skips. `atelier-sample` 8 / 2 skipped and
+  `editorial-reference` 9 / 1 skipped exercised the pack-only cases. No flaky
+  passes. Two design warnings, negative UUID traces and capture-only email
+  degradation as above. Reports matched; existing release report restored.
+- Focused 38/38 followed by both language journeys twice without retries
+  (4/4). PostgreSQL reads agree on **222 USD / 6**, not 111 / 1. Equal dates
+  and reverse insertion choose **250 MXN / 0** by ID, not the stocked sibling.
+  Missing inventory is zero. The all-retired fixture keeps **333 USD / 2**
+  as raw data, not a sale, stock match or offer. Browser checks include real
+  booking lookup requests for two distinct active IDs and no picker after
+  retirement; no reservation. The two journeys also passed under each pack.
+- **HIGH-06 remains failed at the server boundary.** Presentation alone does
+  not cover stale tabs, direct requests, cart merge, orders or races. On the
+  03:36 UTC recheck, #275/#276 were unchanged, #280 still `fd168b1`, failing
+  full verification with changes requested. Recheck and coordinate before
+  overlapping edits. Retain both this order and the currency work's handling
+  of missing prices on integration. Do not infer currency from language.
 
 ## Shared UI and URL rollout
 
