@@ -2,7 +2,20 @@
 
 ## Current acceptance
 
-**REQUEST CHANGES.** Keep [#275](https://github.com/jtanori/com/issues/275) open. The [nine-stage verifier][combined-gate] passed, but [independent checks][combined-checks] reproduced defects in **all six follow-ups** on the same code. A shopper can still add an item twice after losing the reply, see free shipping for a rejected edit or get a 500 on a concurrent checkout. This is not release approval.
+**REQUEST CHANGES for [#275](https://github.com/jtanori/com/issues/275).**
+[Batch A](GH-275-BATCH-A.md) verified the local #285 and #286 fixes on
+`afe4511`. The drawer rechecks the server after an uncertain write. Retired
+variants cannot receive a new hold, a new cart attachment or a new order.
+
+[Independent checks](GH-275-BATCH-A.md#outside-batch-a) still found payment
+and concurrent checkout errors (#288, #289) and incorrect consumption of
+purchased units (#290). The two previous drawer failures no longer reproduce;
+#287 still needs broader acceptance. The six findings below are the **pre-fix
+baseline**, not a new tally or a claim that the other 14 criteria were reaccepted.
+
+## Integration baseline (`32e0a91`)
+
+**At integration, before Batch A**, the [nine-stage verifier][combined-gate] passed, but [independent checks][combined-checks] reproduced defects in **all six follow-ups** on the same code. A shopper could add an item twice after losing the reply, see free shipping for a rejected edit or get a 500 on a concurrent checkout.
 
 Two earlier failures **did not recur** in the tested scenarios: all 12 payment totals now matched, and the cart-edit/lost-reply retry used one order and one hold. The remaining R-02 and R-03 defects are confirmed, not speculative. The [14/20 tally](#pre-merge-recheck) predates integration; this review did not independently re-accept the other 14 criteria.
 
@@ -55,9 +68,9 @@ Priorities are from the issues. Paths and lines in this section refer to `32e0a9
 
 ## What this branch still owns
 
-All six sub-issues were open and unassigned at review. These are **proposed batches**, not assignments, new issues or permission to start overlapping writes. Confirm an owner and lock order before implementation. Reuse [#276](https://github.com/jtanori/com/issues/276)'s currency profile, pricing, policy, provider binding and `Money` components.
+All six sub-issues were open and unassigned at review. A was verified locally; B and C remain proposed work, not assignments. Confirm ownership and lock order before implementation. Reuse [#276](https://github.com/jtanori/com/issues/276)'s currency profile, pricing, policy, provider binding and `Money` components.
 
-1. **A · Cart and booking — #285, #286 (W3/W6).** Agree the authoritative snapshot and eligibility checks first. [Identity-based adds](../../src/modules/cart/service.ts) take profile, identity and variant locks before the cart, then the booking if needed. [Checkout](../../src/modules/orders/service.ts) takes profile, cart and applicable booking locks before [ordered variant and inventory locks](../../src/modules/inventory/service.ts). Exercise both retirement orders, merge and expiry with independent connections. Coordinate hold recovery with [#295](https://github.com/jtanori/com/issues/295); cancel only a definitely failed new hold.
+1. **A · Cart and booking — #285, #286 (W3/W6).** [Verified locally](GH-275-BATCH-A.md) on `afe4511`. [Identity-based adds](../../src/modules/cart/service.ts) now lock the profile, identity, existing cart and any owned provisional hold before variant and inventory. Preserve [checkout](../../src/modules/orders/service.ts)'s in-transaction guards and [ordered inventory locks](../../src/modules/inventory/service.ts). Coordinate further hold recovery with [#295](https://github.com/jtanori/com/issues/295).
 2. **B · Payment and retry — #288, #289 (W4/W5).** Keep snapshot validation and provider keys. Cover ambiguous vs definitive failure, pending and settled replay and cancelled retries via web and API. Check early settlement and signed webhook evidence separately. Never hold a database transaction open over a real provider call.
 3. **C · Cleanup and storefront claims — #290, #287 (W4/W6).** Use A's accepted cart and B's persisted result. Test increments, replacement UUIDs, booking links, repeated cleanup, authorization, confirmation revisits, A8 rollback and unavailable-provider replay. Verify shopper claims against accepted policy and checkout capability across surfaces. R-03 is not HIGH-09 / R03 country validation.
 

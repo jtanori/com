@@ -1119,6 +1119,5 @@ when confirmed. Neither the registered slot contracts nor the token set changed.
 Removed the cart page's obsolete palette and raw-element allowances. The drawer
 retains the existing exception for the percentage bar. Error-mode audit: 157
 palette utilities in 14 files, no new errors, two size warnings. See the
-[batch handoff](SHARED-STOREFRONT-HANDOFF.md)
-for the difference between design checks, cart synchronization and outstanding
-checkout work.
+[verification record](GH-275-BATCH-A.md#verification) and
+[remaining checkout risks](GH-275-BATCH-A.md#outside-batch-a).

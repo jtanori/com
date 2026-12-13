@@ -1,11 +1,28 @@
 # Shared storefront: execution order and handoff
 
 Use [#275](https://github.com/jtanori/com/issues/275) for the acceptance criteria,
-including the seven F02 checks. This is an order of work, not another issue
+including the seven parent F02 checks. [#285 adds F02.8](GH-275-BATCH-A.md#cart-checks). This is an order of work, not another issue
 checklist. Re-read the issue and compare the working revision with the evidence
 before each batch. Keep partial PRs as **Refs #275**, not **Closes #275**.
 
 ## Current handoff
+
+**Verified locally — [Batch A evidence](GH-275-BATCH-A.md), `afe4511`.** The
+drawer now uses server lines and totals. Retirement stops new holds and
+quantity increases without invalidating saved orders. See the [cart matrix](GH-275-BATCH-A.md#cart-checks)
+and [database outcomes](GH-275-BATCH-A.md#retirement-races). No push or issue edits in A.
+
+**Next: Batch B, not release approval.** Reproduce #288 (ambiguous provider
+responses) and #289 (concurrent submissions) using [the remaining failures](GH-275-BATCH-A.md#outside-batch-a).
+On an ambiguous result preserve the basket, order, reservation, provider and retry key. Then
+handle #290 (server-side consumption) and complete #287 (public claims) in C.
+Recheck ownership and the latest base before either batch. The tested base
+included `873d4fd`. [PR #335](https://github.com/jtanori/com/pull/335) merged
+into `main` as `bf97400` during A. It is **not** in this evidence. Reconcile
+its API and environment changes before B and include its new `0029` index in
+any fresh database checks.
+
+### Implementation boundaries
 
 **Batch A · local scope from `4608a4f`.** #285 (cart synchronization)
 and #286 (retirement and booking eligibility) share one implementation. Both issues were open,
@@ -33,7 +50,7 @@ and `npm run verify`. No live provider requests or deliveries.
 
 ### Baseline before Batch A
 
-**Request changes on `32e0a91`.** The [integrated review](GH-275-ACCEPTANCE-REVIEW.md#current-acceptance)
+**Request changes on `32e0a91`.** The [integrated review](GH-275-ACCEPTANCE-REVIEW.md#integration-baseline-32e0a91)
 covers `f7ae3b0` plus [#280](https://github.com/jtanori/com/pull/280) at `873d4fd`.
 The [standard verifier](../../reports/gh-275-recheck/32e0a91/GH-275-VERIFICATION.md#command-2)
 passed all nine stages. [Independent checks](../../reports/gh-275-recheck/32e0a91/GH-275-REVIEW.md)
@@ -43,8 +60,9 @@ is pre-merge only. Do not close #275 or infer release readiness from the verifie
 
 ### Combined checks: `f7ae3b0` + `873d4fd`
 
-Use the existing children. The batches below are proposed sequencing, not
-assignments. Agree ownership and [shared lock order](GH-275-ACCEPTANCE-REVIEW.md#what-this-branch-still-owns)
+These were the findings and proposed changes on `32e0a91`, **before** A.
+For current status see the [handoff](#current-handoff). For B and C, confirm
+ownership and [lock order](GH-275-ACCEPTANCE-REVIEW.md#what-this-branch-still-owns)
 before editing. Reuse the locked currency profile, shipping calculation,
 provider binding, booking links and `Money` components. Do not rebuild pricing.
 

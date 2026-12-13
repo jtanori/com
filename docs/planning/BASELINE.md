@@ -4,6 +4,20 @@ Purpose: distinguish pre-existing failures from failures introduced by later
 changes. Any new failure must be attributable; any failure recorded here must
 not be silently absorbed by later work.
 
+## #275 Batch A baseline (`4608a4f`)
+
+The parent changed evidence, not product code, relative to `32e0a91`.
+[New checks against its original implementation](../../reports/gh-275-recheck/4608a4f/GH-275-REVIEW.md)
+exited 1: 16 failures, two passing controls, 20 tests excluded by name. Keep
+these distinct from the [first verifier attempt](../../reports/gh-275-recheck/2e8dcee/first/GH-275-VERIFICATION.md#command-2)
+on the new implementation: four checkout tests failed because setup did not
+wait for the confirmed line. The [supplemental check](../../reports/gh-275-recheck/2e8dcee/GH-275-LOCAL-EVIDENCE.md#command-9)
+on `2e8dcee` also exposed an input timing issue on the Spanish cart. In the
+[quantity-test rerun](../../reports/gh-275-recheck/2e8dcee/quantity/GH-275-VERIFICATION.md#command-2)
+the original drawer test passed only on retry. [Holding a read during Escape](../../reports/gh-275-recheck/2e8dcee/focus/GH-275-REVIEW.md#command-2)
+reproduced the failure to return focus to the temporarily disabled opener. See
+[the reproductions and reruns](GH-275-BATCH-A.md#how-the-browser-checks-changed).
+
 ## #275 post-merge review baseline (`32e0a91`)
 
 On the same [integrated tree](GH-275-ACCEPTANCE-REVIEW.md#recheck-evidence),
