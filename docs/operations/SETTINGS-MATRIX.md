@@ -50,12 +50,12 @@ catalog keys on dots.
 
 ### Operations
 
-| Setting key                | Env default            | Default                 | What it decides                                                |
-| -------------------------- | ---------------------- | ----------------------- | -------------------------------------------------------------- |
-| `llm.costAlertPct`         | `LLM_COST_ALERT_PCT`   | `80`                    | Share of the daily budget that triggers one alert per day.     |
-| `llm.alertEmail`           | `LLM_ALERT_EMAIL`      | _(empty)_               | Destination for that alert. Empty keeps it in the audit trail. |
-| `email.fromAddress`        | `EMAIL_FROM`           | `orders@commerce.local` | From address on transactional mail.                            |
-| `legal.smokeRoutesEnabled` | `LEGAL_ROUTES_ENABLED` | `true`                  | Whether post-deploy smoke checks /privacy and /terms.          |
+| Setting key                | Env default            | Default                 | What it decides                                                                                                                                                |
+| -------------------------- | ---------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `llm.costAlertPct`         | `LLM_COST_ALERT_PCT`   | `80`                    | Share of the daily budget that triggers one alert per day.                                                                                                     |
+| `llm.alertEmail`           | `LLM_ALERT_EMAIL`      | _(empty)_               | Destination for that alert. Empty keeps it in the audit trail.                                                                                                 |
+| `email.fromAddress`        | `EMAIL_FROM`           | `orders@commerce.local` | From address on transactional mail. One mailbox (`addr@dom` or `Name <addr@dom>`); a reserved/`.local` domain is refused by the delivering transport (GH-311). |
+| `legal.smokeRoutesEnabled` | `LEGAL_ROUTES_ENABLED` | `true`                  | Whether post-deploy smoke checks /privacy and /terms.                                                                                                          |
 
 ### Developer
 
@@ -288,6 +288,17 @@ being deleted to make the report look clean.
 
 Consumed only as a GitHub repository variable in `contract-migration.yml`. It is
 now also an admin setting with the same meaning for the smoke check.
+
+### 6.13 A stored `email.fromAddress` outranks a corrected `EMAIL_FROM` — **Documented (GH-311)**
+
+The admin setting wins over its environment seed by design (ADR-035). The
+consequence is easy to get wrong during an incident: changing `EMAIL_FROM` in
+Vercel does nothing while `app_settings.configuration` still holds a value.
+The sender policy now refuses a capture-only stored value for the delivering
+transport, so the failure is loud (a controlled pre-send error) instead of a
+provider rejection; the operator fixes it in **Admin → Settings → Operations**,
+not in the environment. The setting also validates the mailbox shape, so a
+malformed value is rejected when saved rather than at send time.
 
 ### 6.8 `EMAIL_FROM` was read around the settings layer — **Fixed here (G-S08)**
 

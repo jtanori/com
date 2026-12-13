@@ -108,6 +108,46 @@ export type SettingDefinition =
  * turns something on; everything else is off. This is what keeps a typo'd
  * default from silently enabling a paid feature.
  */
+/**
+ * A single mail mailbox: `addr@domain` or `Name <addr@domain>` (API-MAIL
+ * / GH-311).
+ *
+ * The previous schema was `z.string().trim().min(3).max(320)`, which accepted
+ * `not-an-email`, `a b c` and `x\r\nBcc: victim@example.test` (verified against
+ * `resolveAdminSettings`). A sender that cannot be addressed is not a business
+ * choice an operator is allowed to save, so the shape is enforced at the
+ * setting. Domain *deliverability* is deliberately not enforced here: a
+ * capture-only domain is refused at send time for the delivering transport
+ * only (`modules/email/sender.ts`), so local development keeps working.
+ *
+ * The mailbox regex is duplicated here rather than imported because this
+ * module is the pure boundary — `server-only` must not enter it (the admin
+ * configuration page imports it) — and `settings/values.ts` uses it too.
+ */
+const MAILBOX_PATTERN = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
+const FORMATTED_MAILBOX_PATTERN = /^(.*?)<([^<>]+)>\s*$/;
+// eslint-disable-next-line no-control-regex
+const HEADER_CONTROL_CHARACTERS = /[\u0000-\u0008\u000A-\u001F\u007F]/;
+
+export const mailboxAddress = z
+  .string()
+  .trim()
+  .min(3)
+  .max(320)
+  .refine((value) => !HEADER_CONTROL_CHARACTERS.test(value), {
+    message: "must not contain control characters",
+  })
+  .refine(
+    (value) => {
+      const formatted = FORMATTED_MAILBOX_PATTERN.exec(value);
+      const address = formatted ? formatted[2]!.trim() : value;
+      // A display name may not smuggle a second angle-bracketed address.
+      const name = formatted?.[1]?.trim() ?? "";
+      return MAILBOX_PATTERN.test(address) && !/[<>]/.test(name);
+    },
+    { message: "must be a single mailbox (addr@domain or Name <addr@domain>)" },
+  );
+
 export const booleanFlag = z
   .union([z.boolean(), z.string()])
   .transform((value) =>
@@ -281,7 +321,7 @@ export const ADMIN_SETTINGS: readonly AdminSettingDefinition[] = [
     tier: "operations",
     labelKey: "Settings.emailFromAddressLabel",
     helpKey: "Settings.emailFromAddressHelp",
-    schema: z.string().trim().min(3).max(320),
+    schema: mailboxAddress,
     fallback: "orders@commerce.local",
   },
   {
