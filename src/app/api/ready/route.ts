@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import postgres from "postgres";
 import { explicitRuntimeDatabaseUrl, postgresJsConnectionString } from "@/infrastructure/db/urls";
-import { resolveProbeClientOptions } from "@/infrastructure/db/client-options";
+import {
+  PROBE_CLOSE_TIMEOUT_SECONDS,
+  PROBE_DEADLINE_MS,
+  resolveProbeClientOptions,
+} from "@/infrastructure/db/client-options";
 import { resolveEmailTransport } from "@/modules/email/transport";
 import {
   describeLlmConfigForDiagnostics,
@@ -27,21 +31,33 @@ export async function GET() {
     ready = false;
   } else {
     let sql: ReturnType<typeof postgres> | undefined;
+    let deadline: ReturnType<typeof setTimeout> | undefined;
     try {
       sql = postgres(postgresJsConnectionString(dbUrl), resolveProbeClientOptions(dbUrl));
-      await sql`select 1`;
+      // Client-side deadline, not a server startup parameter: the pooled Neon
+      // endpoint rejects `statement_timeout` in the startup packet. Racing the
+      // query lets an unresponsive server produce a controlled 503, and the
+      // `finally` path force-closes the throwaway client.
+      const timeout = new Promise<never>((_resolve, reject) => {
+        deadline = setTimeout(
+          () => reject(new Error("readiness probe deadline exceeded")),
+          PROBE_DEADLINE_MS,
+        );
+      });
+      await Promise.race([sql`select 1`, timeout]);
       checks.database = "ok";
     } catch {
       checks.database = "fail";
       ready = false;
     } finally {
+      if (deadline) clearTimeout(deadline);
       // Close every probe client that was actually constructed, exactly once,
-      // including after a failed or timed-out query. `end()` is bounded so a
-      // wedged socket cannot hold the response open; a close failure must not
-      // change the already-recorded probe result.
+      // including after a failed or timed-out query. The short close timeout
+      // force-closes a wedged socket; a close failure must not change the
+      // already-recorded probe result.
       if (sql) {
         try {
-          await sql.end({ timeout: 5 });
+          await sql.end({ timeout: PROBE_CLOSE_TIMEOUT_SECONDS });
         } catch {
           // ignored: the probe result is authoritative
         }

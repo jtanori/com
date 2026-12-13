@@ -19,9 +19,9 @@ Ports are remapped deliberately; update compose, `.env.example`, `.env.local` an
   `POSTGRES_URL` is accepted as a runtime fallback name. The release audit resolves
   the same names and blocks a reversed pairing: a direct Neon URL for runtime traffic,
   or a pooled endpoint for migrations.
-- `/api/ready` probes with its own one-connection client, a bounded connect and
-  statement timeout, and closes it exactly once; a blank runtime configuration is
-  `not_configured`.
+- `/api/ready` probes with its own one-connection client, a bounded connect budget
+  and a client-side deadline, and closes it exactly once; a blank runtime
+  configuration is `not_configured`.
 - Migrations are journaled under `drizzle/` and applied exactly once.
 - Commands: `npm run db:generate` (from schema), `npm run db:migrate` (applies journal),
   `npm run db:studio`.

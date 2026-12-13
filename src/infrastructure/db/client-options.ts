@@ -27,29 +27,30 @@ export function resolveDatabaseClientOptions(
   };
 }
 
-export interface DatabaseProbeClientOptions extends DatabaseClientOptions {
-  connection: { statement_timeout: number };
-}
-
 /**
  * Readiness probe budget (ISS-300 / ADR-044).
  *
  * The probe keeps its own throwaway client so it never reports ready off a warm
  * application pool, but it uses the same pooling/`prepare` policy as the app.
- * `connect_timeout` only bounds connection establishment; `statement_timeout`
- * travels in the startup packet and makes PostgreSQL cancel a hung `select 1`,
- * so the request's `finally` cleanup is actually reachable. The near-3s budget
- * is the contract, not a `Promise.race` that leaves the query running.
+ *
+ * The query is bounded **client-side**. A `statement_timeout` startup parameter
+ * is deliberately not sent: the documented runtime URL is the Neon pooled
+ * endpoint, and PgBouncer rejects unsupported startup parameters, so that
+ * parameter would turn a healthy database into a 503. `connect_timeout` bounds
+ * connection establishment; the deadline below bounds the whole attempt,
+ * including a server that stops responding after the connection opens. The
+ * `finally` path then force-closes the throwaway client with a short timeout, so
+ * the abandoned socket cannot outlive the response by more than that bound.
  */
 export const PROBE_CONNECT_TIMEOUT_SECONDS = 3;
-export const PROBE_STATEMENT_TIMEOUT_MS = 3_000;
+export const PROBE_DEADLINE_MS = 3_000;
+export const PROBE_CLOSE_TIMEOUT_SECONDS = 1;
 
-export function resolveProbeClientOptions(url: string): DatabaseProbeClientOptions {
+export function resolveProbeClientOptions(url: string): DatabaseClientOptions {
   return {
     max: 1,
     idle_timeout: 20,
     connect_timeout: PROBE_CONNECT_TIMEOUT_SECONDS,
     prepare: !isPooledDatabaseUrl(url),
-    connection: { statement_timeout: PROBE_STATEMENT_TIMEOUT_MS },
   };
 }

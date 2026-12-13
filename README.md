@@ -170,7 +170,7 @@ Full guide: [`docs/guides/HEADLESS-API.md`](docs/guides/HEADLESS-API.md); decisi
 - On Vercel the runtime client caps the pool at 1 connection and disables prepared
   statements for pooled URLs; the client is cached across warm invocations.
 - `/api/ready` probes with its own one-connection client on the same URL and pooling
-  policy, a 3s connect budget plus a statement timeout, and always closes it.
+  policy, a 3s connect budget plus a client-side deadline, and always closes it.
 - `npm run db:migrate` resolves the direct URL; never run migrations from a Vercel build.
 - Migrations are expand/contract and phase-annotated. Destructive changes ship only in a
   contract migration after the previous code is gone and a backup exists.

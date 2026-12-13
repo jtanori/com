@@ -17,15 +17,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
  * connectivity check, and an unambiguous state for each environment shape.
  */
 
-// Keep every real export and stub only the URL rewrite. A hand-written factory
-// listing one function broke when the route started resolving the runtime URL
-// through `explicitRuntimeDatabaseUrl()`; spreading the original module keeps
-// this test honest about the module it is replacing.
-vi.mock("@/infrastructure/db/urls", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/infrastructure/db/urls")>()),
-  postgresJsConnectionString: (value: string) => value,
-}));
-
 vi.mock("@/modules/email/transport", () => ({
   resolveEmailTransport: () => ({ transport: "resend", blocked: false }),
 }));
@@ -64,6 +55,9 @@ function clearLlmEnv() {
 }
 
 async function readiness() {
+  // The suite shares its worker with ready-db-probe (`isolate: false`); reset so
+  // this file never reuses a route bound to the sibling suite's driver mock.
+  vi.resetModules();
   const { GET } = await import("@/app/api/ready/route");
   const response = await GET();
   return (await response.json()) as {

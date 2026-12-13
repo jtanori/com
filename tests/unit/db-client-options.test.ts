@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  PROBE_CLOSE_TIMEOUT_SECONDS,
+  PROBE_DEADLINE_MS,
   resolveDatabaseClientOptions,
   resolveProbeClientOptions,
 } from "@/infrastructure/db/client-options";
@@ -43,9 +45,13 @@ describe("Unit: readiness probe client options (ISS-300 API-DB-AC-01/04)", () =>
     expect(resolveProbeClientOptions(DIRECT).prepare).toBe(true);
   });
 
-  it("bounds connect and statement time so the finally cleanup is reachable", () => {
+  it("bounds connect and the client-side deadline without startup parameters", () => {
     const options = resolveProbeClientOptions(DIRECT);
     expect(options.connect_timeout).toBe(3);
-    expect(options.connection.statement_timeout).toBe(3_000);
+    // Neon's pooled endpoint rejects unsupported startup parameters, so the
+    // probe must not carry `statement_timeout` (or any `connection` override).
+    expect(options).not.toHaveProperty("connection");
+    expect(PROBE_DEADLINE_MS).toBe(3_000);
+    expect(PROBE_CLOSE_TIMEOUT_SECONDS).toBe(1);
   });
 });

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PROBE_DEADLINE_MS } from "@/infrastructure/db/client-options";
 
 /**
  * `/api/ready` probe lifecycle (ISS-300 API-DB-AC-01/02).
@@ -65,6 +66,10 @@ afterEach(() => {
 });
 
 async function readiness() {
+  // This suite runs with `isolate: false`; the sibling ready-llm-config suite
+  // may have cached the route with its own driver mock. Reset so the route binds
+  // to this suite's mock regardless of file order.
+  vi.resetModules();
   const { GET } = await import("@/app/api/ready/route");
   const response = await GET();
   return {
@@ -77,7 +82,7 @@ async function readiness() {
 }
 
 describe("Unit: /api/ready closes its probe client exactly once (ISS-300)", () => {
-  it("probes DATABASE_URL with one connection and a bounded statement timeout", async () => {
+  it("probes DATABASE_URL with one connection and a client-side deadline", async () => {
     process.env.DATABASE_URL = POOLED;
 
     const { status, body } = await readiness();
@@ -85,14 +90,15 @@ describe("Unit: /api/ready closes its probe client exactly once (ISS-300)", () =
     expect(status).toBe(200);
     expect(body.checks.database).toBe("ok");
     expect(probe.end).toHaveBeenCalledTimes(1);
-    expect(probe.end).toHaveBeenCalledWith({ timeout: 5 });
+    expect(probe.end).toHaveBeenCalledWith({ timeout: 1 });
     expect(probe.construct).toHaveBeenCalledTimes(1);
     expect(probe.construct.mock.calls[0]?.[1]).toMatchObject({
       max: 1,
       prepare: false,
       connect_timeout: 3,
-      connection: { statement_timeout: 3_000 },
     });
+    // Startup parameters are rejected by the pooled Neon endpoint.
+    expect(probe.construct.mock.calls[0]?.[1]).not.toHaveProperty("connection");
   });
 
   it("closes the client once after a failed query and reports fail", async () => {
@@ -104,7 +110,29 @@ describe("Unit: /api/ready closes its probe client exactly once (ISS-300)", () =
     expect(status).toBe(503);
     expect(body.checks.database).toBe("fail");
     expect(probe.end).toHaveBeenCalledTimes(1);
-    expect(probe.end).toHaveBeenCalledWith({ timeout: 5 });
+    expect(probe.end).toHaveBeenCalledWith({ timeout: 1 });
+  });
+
+  it("fails and force-closes when the query never settles", async () => {
+    process.env.DATABASE_URL = POOLED;
+    vi.resetModules();
+    vi.useFakeTimers();
+    probe.query.mockReturnValue(new Promise(() => {}));
+    try {
+      const { GET } = await import("@/app/api/ready/route");
+      const pending = GET();
+      await vi.advanceTimersByTimeAsync(PROBE_DEADLINE_MS + 1);
+      const response = await pending;
+
+      expect(response.status).toBe(503);
+      const body = (await response.json()) as { checks: Record<string, string> };
+      expect(body.checks.database).toBe("fail");
+      expect(probe.end).toHaveBeenCalledTimes(1);
+      expect(probe.end).toHaveBeenCalledWith({ timeout: 1 });
+    } finally {
+      probe.query.mockResolvedValue([]);
+      vi.useRealTimers();
+    }
   });
 
   it("reports fail without closing a client that was never constructed", async () => {
