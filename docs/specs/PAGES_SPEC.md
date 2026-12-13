@@ -181,14 +181,15 @@ Every public and customer-facing route is wrapped in the localized root shell:
 
 ### 3.3 Interactive Product Detail Page (`/[locale]/products/[slug]`)
 
-- **File:** `src/app/[locale]/products/[slug]/page.tsx`
+- **Files:** `src/app/[locale]/products/[slug]/page.tsx`, `product-content.tsx`, `product-data.ts`
 - **Route data (ISS-190):** `product-data.ts` owns one relational read — product, **every** variant
   with its inventory level, images, and customization options with values — in a constant number of
   statements regardless of variant count. The route retains activity for each option. Only
   active variants reach the screen's `product.variants` list and JSON-LD offers. A product
   with no active variants has no `offers` property. No aggregate inventory or price range.
-  The page keeps metadata, JSON-LD, slot composition, and the `CommerceScreen` boundary, and exports
-  `dynamic = "force-dynamic"` (it reads the CSP nonce from headers). The client controller
+  The page keeps metadata and `dynamic = "force-dynamic"`. It checks for a visible product
+  before streaming `ProductPageContent` inside Suspense. That component runs the relational
+  read, reads the CSP nonce for JSON-LD, and composes the slots and `CommerceScreen`. The client controller
   delegates to `PdpMediaGallery`, `PdpBuyBox`, `PdpDetails`, and `PdpBooking`.
 - **i18n Namespaces:** `pdp`, `Catalog`, `Booking`
 - **Availability:** The default buy box shows inactive choices disabled and unpressed.
@@ -527,6 +528,13 @@ honors the canonical base URL from `siteUrl()` (`APP_URL` → `NEXT_PUBLIC_APP_U
 - **PDP** (`/[locale]/products/[slug]`): title = product title, description =
   product description, images = product image URLs. Archived/unknown slugs
   return empty metadata (the page 404s via `notFound()`).
+- **Legal** (`/terms`, `/privacy`, `/cookies`, `/shipping`, `/refunds`,
+  `/accessibility`): title and description come from the resolved
+  `legal_documents` bundle, never duplicated into `messages/*.json` (ADR-032).
+  Each page emits a canonical and one hreflang entry per enabled locale plus `x-default`.
+- **Cart/auth** (`/cart`, `/login`, `/register`): explicit
+  `robots: { index: false, follow: false }`; a shared URL must not be indexed even
+  though robots.txt also disallows it.
 - **Catalog** (`/[locale]/catalog`): title/description from the `Catalog`
   namespace; the canonical is the **unfiltered** `/[locale]/catalog` so faceted
   `?q=&category=&attr_*` URLs do not fragment indexability.
@@ -563,6 +571,12 @@ imports). All emit an explicit `@context: "https://schema.org"`.
   `/orders`, `/cart`, `/register`) expanded across every routed locale **and**
   an unprefixed fallback (deduplicated when `never`), and
   references the sitemap. Never exposes admin/API/order/booking internals.
+  `Host` is not emitted (Yandex-only; no target market needs it).
+- **`/spec` and `/spec/agent`** are public-but-not-indexed when
+  `runtime.specPublicEnabled` is true: both send `X-Robots-Tag: noindex` instead
+  of a robots `Disallow`, because blocking the crawl would prevent the header
+  from being read. When the setting is false the routes stay auth-gated
+  (401/403).
 
 ### 6.4 Newsletter lead capture
 
@@ -676,9 +690,14 @@ navigation reaches the route's loading boundary.
 
 List pages own Suspense boundaries; do not put inherited loading fallbacks above
 customer, order or product detail lookups. Authorization and existence checks must
-finish before streaming to preserve HTTP 404. Customer history streams only after
-the customer lookup. Generic translated error recovery refreshes server data and
-resets the boundary in a transition, without exposing SQL or private data.
+finish before streaming to preserve HTTP 404. The PDP has no route-level
+`loading.tsx`: the page performs a cheap existence check, calls `notFound()` for
+unknown/archived slugs, and only then renders the heavy read inside a
+`<Suspense>` with `PdpSkeleton`. Route-level streaming commits the status before
+guards run, so a loading boundary above the guard would turn a missing product
+into a 200. Customer history streams only after the customer lookup. Generic
+translated error recovery refreshes server data and resets the boundary in a
+transition, without exposing SQL or private data.
 
 The Users route likewise resolves `users:manage` before returning its list boundary;
 it has no inherited loading fallback, so collaborator denial retains HTTP 307.

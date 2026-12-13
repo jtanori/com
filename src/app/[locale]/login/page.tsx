@@ -1,5 +1,6 @@
 import { localePath } from "@/i18n/paths";
 import React from "react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { AuthTemplate } from "@/components/surfaces/auth-template";
 import { Button } from "@/components/ui/button";
@@ -10,6 +11,17 @@ import { loginAction } from "@/app/actions";
 
 interface LoginPageProps {
   params: Promise<{ locale: string }>;
+}
+
+export async function generateMetadata({
+  params,
+}: LoginPageProps): Promise<Metadata> {
+  const { locale } = await params;
+  const t = await getTranslations({ locale, namespace: "Auth" });
+  return {
+    title: t("signInTitle"),
+    robots: { index: false, follow: false },
+  };
 }
 
 export default async function LoginPage({ params }: LoginPageProps) {

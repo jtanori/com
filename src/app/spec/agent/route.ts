@@ -7,6 +7,13 @@ import { isStaff } from "@/modules/auth/permissions";
 
 export const dynamic = "force-dynamic";
 
+/**
+ * Public-but-not-indexed: /spec is crawlable so this header can be read, but
+ * it must not appear in search results. Do not replace with `Disallow: /spec`
+ * in robots.txt — that blocks the crawl and defeats the noindex signal.
+ */
+const NOINDEX_HEADERS = { "X-Robots-Tag": "noindex" };
+
 export async function GET(request: NextRequest) {
   if (!isSpecPublicEnabled()) {
     const user = await resolveApiUser(request);
@@ -26,6 +33,9 @@ export async function GET(request: NextRequest) {
 
   return new NextResponse(buildAgentSpec(getBaseUrl(request)), {
     status: 200,
-    headers: { "content-type": "text/markdown; charset=utf-8" },
+    headers: {
+      "content-type": "text/markdown; charset=utf-8",
+      ...(isSpecPublicEnabled() ? NOINDEX_HEADERS : {}),
+    },
   });
 }

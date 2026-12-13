@@ -1,6 +1,6 @@
 import { localePath } from "@/i18n/paths";
 import { cookies } from "next/headers";
-import { getLocale, getTranslations } from "next-intl/server";
+import { getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { cartService } from "@/modules/cart/service";
 import { formatMoney } from "@/modules/pricing/calculator";
@@ -10,10 +10,22 @@ import { CartEmptyState } from "@/components/cart/cart-empty-state";
 
 export const dynamic = "force-dynamic";
 
-export default async function CartPage() {
-  const t = await getTranslations("Cart");
-  // Resolve the drawer and full-page destinations from the same URL policy.
-  const locale = await getLocale();
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}): Promise<{ title: string; robots: { index: false; follow: false } }> {
+  const { locale } = await params;
+  const t = await getTranslations({ locale, namespace: "Cart" });
+  return {
+    title: t("title"),
+    robots: { index: false, follow: false },
+  };
+}
+
+export default async function CartPage({ params }: { params: Promise<{ locale: string }> }) {
+  const { locale } = await params;
+  const t = await getTranslations({ locale, namespace: "Cart" });
   const cookieStore = await cookies();
   const sessionId = cookieStore.get("commerce_guest_session")?.value;
 

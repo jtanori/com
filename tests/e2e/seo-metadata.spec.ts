@@ -1,5 +1,34 @@
 import { test, expect } from "@playwright/test";
+import postgres from "postgres";
 import { waitForStreamedContent } from "./helpers/streaming";
+
+const DB_URL = process.env.DATABASE_URL ?? "postgres://commerce:commerce@localhost:5433/commerce";
+const archivedSlug = `seo-archived-${Date.now()}`;
+
+test.beforeAll(async () => {
+  const sql = postgres(DB_URL, { max: 1, prepare: false, connect_timeout: 10 });
+  try {
+    await sql`
+      insert into products (title, slug, category_id, is_archived)
+      values (
+        'SEO Archived Fixture',
+        ${archivedSlug},
+        (select id from categories where slug = 'apparel'),
+        true
+      )`;
+  } finally {
+    await sql.end({ timeout: 2 });
+  }
+});
+
+test.afterAll(async () => {
+  const sql = postgres(DB_URL, { max: 1, prepare: false, connect_timeout: 10 });
+  try {
+    await sql`delete from products where slug = ${archivedSlug}`;
+  } finally {
+    await sql.end({ timeout: 2 });
+  }
+});
 
 /**
  * ISS-114 SEO E2E (SEO-AC-01/02/03/04): runtime sitemap + robots policy,
@@ -38,6 +67,42 @@ test.describe("SEO metadata, sitemap & robots (ISS-114)", () => {
     // Public sitemap is referenced.
     expect(body).toContain("Sitemap:");
     expect(body).toContain("/sitemap.xml");
+    // Host is a Yandex-only directive and must not be emitted.
+    expect(body).not.toContain("Host:");
+  });
+
+  test("marks the public API spec noindex without disallowing the crawl", async ({ page }) => {
+    for (const path of ["/spec", "/spec/agent"]) {
+      const response = await page.request.get(path);
+      expect(response.status()).toBe(200);
+      expect(response.headers()["x-robots-tag"]).toContain("noindex");
+    }
+  });
+
+  test("unknown and archived PDP slugs return 404 in both locales", async ({ page }) => {
+    for (const locale of ["en", "es-MX"]) {
+      const unknown = await page.request.get(`/${locale}/products/does-not-exist-${Date.now()}`);
+      expect(unknown.status()).toBe(404);
+      const archived = await page.request.get(`/${locale}/products/${archivedSlug}`);
+      expect(archived.status()).toBe(404);
+    }
+  });
+
+  test("legal pages have document metadata and auth/cart are noindex", async ({ page }) => {
+    for (const locale of ["en", "es-MX"]) {
+      const response = await page.goto(`/${locale}/terms`, { waitUntil: "domcontentloaded" });
+      expect(response?.status()).toBe(200);
+      const html = await response!.text();
+      expect(html).not.toContain("<title>Commerce Starter</title>");
+      expect(html).toContain(`/${locale}/terms`);
+      expect(html.match(/rel="alternate"/g) ?? []).toHaveLength(3);
+    }
+
+    for (const path of ["/en/cart", "/en/login", "/en/register"]) {
+      await page.goto(path, { waitUntil: "domcontentloaded" });
+      await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+      await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /nofollow/);
+    }
   });
 
   test("PDP renders Product+Breadcrumb JSON-LD and OG/Twitter/canonical metadata", async ({
@@ -61,6 +126,10 @@ test.describe("SEO metadata, sitemap & robots (ISS-114)", () => {
       /Minimalist Wool Hoodie/,
     );
     await expect(page.locator('meta[property="og:type"]')).toHaveAttribute("content", "website");
+    await expect(page.locator('meta[property="og:locale:alternate"]')).toHaveAttribute(
+      "content",
+      "es_MX",
+    );
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
       "href",
       /\/en\/products\/minimalist-wool-hoodie/,

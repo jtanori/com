@@ -492,6 +492,24 @@ export const componentManifest: ComponentManifestEntry[] = [
     since: "pre-ISS-200",
   },
   {
+    name: "PdpSkeleton",
+    layer: "organism",
+    file: "src/components/pdp/pdp-skeleton.tsx",
+    purpose:
+      "Reserves the PDP gallery and buy-box layout while the suspendable product read completes.",
+    whenToUse: "The PDP route's Suspense fallback after existence is confirmed.",
+    whenNotToUse: "An unknown/archived product (the route 404s before rendering).",
+    status: "stable",
+    ownerSurface: ["pdp"],
+    tokens: ["skeleton-base", "skeleton-radius", "radius-card", "radius-control"],
+    a11y: [
+      "aria-hidden placeholders",
+      "does not announce loading itself; the shell owns route status",
+      "non-essential pulse collapses under reduced motion",
+    ],
+    since: "ISS-219",
+  },
+  {
     name: "PdpMediaGallery",
     layer: "organism",
     file: "src/components/pdp/pdp-media-gallery.tsx",
