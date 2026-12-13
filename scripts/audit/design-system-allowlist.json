@@ -56,14 +56,6 @@
     "expires": "2027-03-31"
   },
   {
-    "file": "src/components/sections/faq-preview.tsx",
-    "rule": "palette",
-    "max": 9,
-    "reason": "Legacy surface palette migration; owned by ISS-204/205.",
-    "reviewedAt": "2026-12-09",
-    "expires": "2027-03-31"
-  },
-  {
     "file": "src/components/sections/legal-document-view.tsx",
     "rule": "palette",
     "max": 3,
@@ -99,14 +91,6 @@
     "file": "src/app/[locale]/catalog/loading.tsx",
     "rule": "palette",
     "max": 7,
-    "reason": "Legacy surface palette migration; owned by ISS-204/205.",
-    "reviewedAt": "2026-12-09",
-    "expires": "2027-03-31"
-  },
-  {
-    "file": "src/app/[locale]/faq/page.tsx",
-    "rule": "palette",
-    "max": 5,
     "reason": "Legacy surface palette migration; owned by ISS-204/205.",
     "reviewedAt": "2026-12-09",
     "expires": "2027-03-31"

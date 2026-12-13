@@ -293,6 +293,22 @@ status. Against the previous bilingual build, `npx playwright test tests/e2e/cat
 failed both locales (exit 1): the hidden variant ID on the PDP was the old
 row's UUID, not the active card's. See also the [independent probes](#275-commerce-baseline-2026-12-13-utc).
 
+## #275 public facts baseline (2026-12-13 UTC)
+
+`6b41f9c` plus the focused tests and fixture options, bilingual build from
+`6c8d55f`: `npx playwright test tests/e2e/storefront-facts.spec.ts --retries=0`
+exited 1 in all six cases. Both locales advertised instant delivery and an
+exclusive threshold in a demo without payments, with a reviewed fixture and
+with unavailable settings. `npx vitest run tests/unit/storefront-facts.test.tsx tests/unit/pdp-split.test.tsx --reporter verbose`
+exited 1 (14 failures). The promo ignored the absence of a currency/policy
+pair and the PDP showed unconditional assurances. See the [ten independent
+observations](#275-commerce-baseline-2026-12-13-utc) as well.
+
+After the first changes the browser suite failed 6/6 on the test's
+`hasText` filter: Playwright's text engine excludes scripts. Read the sole
+JSON-LD element with `textContent()` instead. Six passed on the same build,
+comparing the parsed questions and answers to the visible copy.
+
 ## ISS-190 current-branch baseline (`aed0b68`, 2026-12-09)
 
 - Active branch: `arena/aa07484b-com`, clean at issue start, based on

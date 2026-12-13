@@ -41,7 +41,7 @@ Every public and customer-facing route is wrapped in the localized root shell:
 | Generated theme CSS + `ThemeProvider` | `src/app/layout.tsx`, `src/themes/theme-provider.tsx` | Root layout loads the checked-in preset CSS; the locale layout server-renders allowlisted `data-theme`, `data-mode`, and `data-density`. Activated pack presets override cookie and client selection; screens alone do not. |
 | `CookieConsentProvider`               | `src/components/consent/*`                            | Manages GDPR/Privacy consent state (`commerce_cookie_consent`)                                                                                                                                                 |
 | `CartProvider`                        | `src/providers/cart-provider.tsx`                     | Manages client cart items, quantities, and slide-over drawer state                                                                                                                                             |
-| `PromoBar` (Slot)                     | `Header` top bar                                      | Announces store-wide promotions (e.g. free shipping threshold)                                                                                                                                                 |
+| `PromoBar` (Slot)                     | `src/components/layout/promo-bar.tsx`                   | Optional inclusive shipping announcement with explicit currency                                                                                                                                                 |
 | `Header` (Slot)                       | `src/components/layout/header.tsx`                    | `[BrandLogo] <-> [Nav Menu] <-> [Search, Locale, Cart, AccountPopover]`                                                                                                                                        |
 | `CartDrawer`                          | `src/components/cart/CartDrawer.tsx`                  | Slide-over cart with free-shipping progress bar & checkout trigger                                                                                                                                             |
 | `Footer` (Slot)                       | `src/components/layout/footer.tsx`                    | Shop, company, policy, identity and copyright. Static labels use `Navigation`; category links use live merchant names. On `/status` the shell skips catalog reads.                                   |
@@ -59,9 +59,9 @@ Every public and customer-facing route is wrapped in the localized root shell:
   1. `HeroSection`: Headline, badge, subtitle, primary CTA (`/catalog`), secondary CTA (`/about`).
   2. `FeaturedGrid`: Up to eight non-archived products with nonblank titles.
   3. `FeaturedCategories`: Up to two real category links; omit the section when none qualify.
-  4. `TrustStrip`: 3-column value propositions (Express Delivery, 30-Day Guarantee, End-to-End Security).
+  4. `TrustStrip`: Stock and contact guidance; configured checkout provider and reviewed policy links when known.
   5. `BrandStory`: Editorial narrative section with link to `/about`.
-  6. `FaqPreview`: Top common questions with link to `/faq`.
+  6. `FaqPreview`: Same answers as `/faq` and its `FAQPage` structured data; link to `/faq`.
   7. `NewsletterSection`: Email capture block.
 - **Required empty state:** With no eligible featured products the default `FeaturedGrid`
   region keeps its heading and renders `Home.featuredEmptyTitle` / `featuredEmptyHint` with a
@@ -76,6 +76,32 @@ Every public and customer-facing route is wrapped in the localized root shell:
   by `sort_order, name, id`. `getCategoryPromotions()` shares this window with the footer during
   the render; if unavailable, omit promotions and keep the full catalog link. The page exports
   `dynamic = "force-dynamic"` for the same measured reason as the catalog.
+
+#### Public shopping information
+
+- `getShoppingInfo(locale)` provides the **name** of the configured checkout
+  integration if legal checks allow checkout. No configured provider or unknown
+  legal state means no badge. Do not infer card brands, cash vouchers or test
+  adapters. `/status` skips these shell reads. Keep permanent policy links and
+  the statutory identity region outside optional promotions as specified above.
+- The landing preview, FAQ page and `FAQPage` JSON-LD use `getStorefrontFaq`.
+  When policies are live and ready, link to the reviewed shipping and refund
+  documents by localized title. Otherwise suggest contacting the store. No
+  fixed return window, refund amount, dispatch or instant delivery claim.
+- `PdpDetails` displays real attributes and description. Active selections may
+  show the configured provider name. Only physical products get the optional
+  policy links; none of these facts imply item eligibility. Never generate
+  substitute specifications. Product-inventory rules below still apply.
+- The contact route filters placeholder/invalid support channels. Optional
+  `brandConfig.contactHours` is a partial map keyed by `en` and `es-MX`;
+  omit unknown/blank hours rather than borrowing another language. Always
+  preserve the form, its consent checks and the stored vs sent distinction.
+- `PromoBar` is silent without both the explicit currency and its matching
+  policy. For an enabled, confirmed offer, show the threshold with `Money`,
+  including equality. No minimum if standard shipping or the threshold is zero.
+  The current root passes no policy: untagged cents do not establish a store
+  currency. The existing drawer progress is still client-derived and cannot
+  serve as proof of shipping eligibility (HIGH-02 / HIGH-04, #276).
 
 ### 3.2 Filterable Catalog Page (`/[locale]/catalog`)
 

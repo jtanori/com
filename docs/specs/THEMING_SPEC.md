@@ -324,8 +324,16 @@ remains available. The status route intentionally supplies no category promotion
 `Navigation` catalog (`footerLinks.*`); `label` remains the untranslated fallback for consumers that do
 not resolve i18n.
 
-The locale layout resolves `PromoBar` and `CartDrawer` through `<StoreSlot>` using their typed
-empty-props contracts. They are shared-shell slots, not regions inside `StorefrontTemplate`: the
+The locale layout resolves `PromoBar` and `CartDrawer` through typed `<StoreSlot>` calls.
+The drawer reads cart context. `PromoBar` accepts optional `currency` and `shippingPolicy`;
+without a matched pair the fallback returns nothing. The shell currently passes neither.
+Never choose a currency from the locale or advertise untagged cents. `Footer` and `TrustStrip`
+get at most a configured `checkoutProvider` name, not a list of accepted payment methods.
+`TrustStrip` also gets reviewed policy destinations. `FaqPreview` gets the route's `faqs`
+(question `q`, answer `a`, optional canonical `href`); keep the visible answers consistent
+with `/faq` and `FAQPage`. See [shopping information](PAGES_SPEC.md#public-shopping-information).
+
+These are shared-shell or landing slots, not regions inside `StorefrontTemplate`: the
 localized root layout also wraps account/admin routes and retains Header/Footer, statutory identity,
 consent, and overlays. This resolves DS-M02/DS-M03; the original audit evidence remains historical.
 

@@ -8,13 +8,13 @@ import type { FooterSlotProps } from "@/themes/slot-contracts";
 import type { LegalIdentity } from "@/modules/compliance/types";
 import { brandConfig } from "@/config/brand";
 import { navigationConfig } from "@/config/navigation";
-import { storePolicy } from "@/config/policy";
 import { useCookieConsent } from "@/providers/cookie-consent-provider";
 
 export function Footer({
   legalIdentity,
   categories = [],
-}: { legalIdentity: LegalIdentity } & Pick<FooterSlotProps, "categories">) {
+  checkoutProvider,
+}: { legalIdentity: LegalIdentity } & Pick<FooterSlotProps, "categories" | "checkoutProvider">) {
   const t = useTranslations("Navigation");
   const locale = useLocale();
   const { openPreferences } = useCookieConsent();
@@ -136,13 +136,11 @@ export function Footer({
               brand: brandConfig.name,
             })}
           </p>
-          <div className="mt-4 flex space-x-4 sm:mt-0">
-            {storePolicy.payments.supportedBadges.map((badge) => (
-              <span key={badge} className="text-xs font-medium text-fg-subtle">
-                {badge}
-              </span>
-            ))}
-          </div>
+          {checkoutProvider && (
+            <span className="mt-4 text-xs font-medium text-fg-muted sm:mt-0" data-testid="checkout-provider">
+              {t("checkoutProvider", { provider: checkoutProvider })}
+            </span>
+          )}
         </div>
       </div>
     </footer>

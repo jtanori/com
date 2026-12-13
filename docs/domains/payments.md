@@ -37,6 +37,25 @@ normal checkout rules apply. The web form retains editable fields in memory;
 its error result contains only the field name. See the
 [API error contract](../guides/HEADLESS-API.md#checkout).
 
+## Public checkout identity (#275 HIGH-04)
+
+The web form has no provider picker. The action forwards only a recognized
+explicit request. Without one, the web and API call the same
+`configuredCheckoutProvider()` in `modules/checkout/service.ts` (Stripe first,
+then Conekta, using each adapter's `isConfigured()` check). Whitespace-only
+keys do not count. Neither configured means **null**, not a public Stripe
+badge. The order path retains the internal `stripe` fallback for `not_configured`.
+Explicit selections never authorize switching to a different provider on failure.
+
+`shopping-info.ts` exposes only the configured default name when the current
+legal evaluation allows checkout. It does not inspect account methods, show
+card networks, promise acceptance, or infer settlement from a key. The
+[integration regression](../../tests/integration/storefront-facts.test.tsx)
+compares this name with actual web action selection and the outgoing endpoint
+using intercepted HTTP. It cannot establish live account capabilities or R-01.
+Intersect this default with the final currency/capability decision from #276
+when integrating that work. Do not copy a provider matrix into a component.
+
 ## Outbound payment sessions
 
 Success points to the canonical order path with `?placed=1`; cancel (Stripe)

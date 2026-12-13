@@ -55,6 +55,8 @@ export const test = base.extend<
     appScenario:
       | "shared"
       | "catalog"
+      | "facts"
+      | "configured-facts"
       | "checkout"
       | "media"
       | "consent"
@@ -135,7 +137,8 @@ export const test = base.extend<
             env: {
               ...process.env,
               // Local checkout journeys must never inherit an external payment account.
-              STRIPE_SECRET_KEY: "",
+              // A non-secret marker only for read-only storefront rendering.
+              STRIPE_SECRET_KEY: appScenario === "configured-facts" ? "render-fixture-only" : "",
               CONEKTA_PRIVATE_KEY: "",
               // A consent journey may send notifications, but never to a live provider.
               ...(appScenario === "consent" || appScenario === "locales"

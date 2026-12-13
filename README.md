@@ -123,6 +123,17 @@ npm run dev
 
 Visit [http://localhost:3000/en](http://localhost:3000/en) for the default storefront, [http://localhost:3000/en/account](http://localhost:3000/en/account) for the customer portal, or [http://localhost:3000/en/admin](http://localhost:3000/en/admin) for the admin/collaborator backoffice.
 
+### Public shopping information
+
+Use `src/config/brand.ts` → `contactHours` only for approved, localized hours
+(including time zone). Missing languages stay blank. No additional env setting.
+The contact route uses the public identity, not a second list of starter addresses.
+Keep shipping and refund text in the legal editor. A template's return-window
+number or list of logos is not a merchant promise. See the [display rules](docs/specs/PAGES_SPEC.md#public-shopping-information).
+The configured checkout provider name is not a list of accepted methods. The
+legacy shipping figures lack a currency: do not enable an amount announcement
+from those numbers. #275 still needs server cart and #276 currency integration.
+
 ### Storefront language and page URLs
 
 The two public build settings are optional. Leave **both unset** to keep the

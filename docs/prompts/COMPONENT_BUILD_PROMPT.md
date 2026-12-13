@@ -137,6 +137,9 @@ Keep a full catalog action in `EmptyState`; no eligible titles does not mean no 
 Keep disabled choices and the unavailable status in `PdpBuyBox`. Missing card stock
 means no availability claim, not permission to add the item.
 
+Consume public facts as props. Do not synthesize payment methods, shipping amounts,
+return guarantees or hours when a prop is missing. Keep FAQ and JSON-LD in sync.
+
 ## Storefront component checks
 
 Use `ConsentCheckbox` with separate label and link strings. Use `aspect-product`

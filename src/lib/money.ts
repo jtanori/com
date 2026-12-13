@@ -8,6 +8,10 @@
  * implementation and no value is ever formatted with floats or `toFixed`.
  */
 
+/** Existing price codes shared with the pricing schema. A recognized code
+ * alone is not approval for store shipping or a provider capability. */
+export const PRICE_CURRENCY_CODES = ["USD", "MXN", "EUR", "CAD"] as const;
+
 /**
  * Formats integer minor units to a localized currency string.
  *

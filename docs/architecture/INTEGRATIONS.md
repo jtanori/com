@@ -50,6 +50,12 @@ installed.
 | **Stripe**  | `POST https://api.stripe.com/v1/checkout/sessions` | `application/x-www-form-urlencoded` | `Authorization: Bearer <secret>`                                                     | `Idempotency-Key` | `STRIPE_SECRET_KEY`   |
 | **Conekta** | `POST https://api.conekta.io/orders`               | `application/json`                  | `Authorization: Bearer <private key>`, `Accept: application/vnd.conekta-v2.1.0+json` | `Idempotency-Key` | `CONEKTA_PRIVATE_KEY` |
 
+For storefront display, the [configured checkout identity](../domains/payments.md#public-checkout-identity-275-high-04)
+is a nullable **name**, not a list of badges or payment methods. Derive it from
+the same configured default as checkout. Do not advertise the internal
+`not_configured` fallback. Rendering it never calls the provider; only an
+authorized sandbox can verify enabled methods and currencies.
+
 Both adapters use a 30-second timeout and require a non-empty idempotency key. A missing key in
 `.env.local` returns `{ status: "not_configured" }` without making a request. A configured provider
 fails closed with a structured `PaymentProviderError`; it never falls back to the test provider.

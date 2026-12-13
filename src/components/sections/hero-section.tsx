@@ -42,25 +42,22 @@ export function HeroSection() {
             <div className="relative overflow-hidden rounded-2xl border border-border-inverse/20 bg-surface-inverse p-8 text-fg-inverse shadow-xl">
               <div className="flex items-center justify-between border-b border-border-inverse/20 pb-4">
                 <span className="text-xs font-mono uppercase tracking-wider text-fg-inverse/70">
-                  COMMERCE CORE v1.0
-                </span>
-                <span className="inline-flex items-center rounded-full bg-status-success-bg px-2.5 py-0.5 text-xs font-medium text-status-success-fg">
-                  Verified
+                  {t("heroGuide")}
                 </span>
               </div>
               <div className="mt-6 space-y-4">
-                <div className="rounded-lg bg-fg-inverse/10 p-4">
-                  <p className="text-xs font-mono text-fg-inverse/70">01 / INVENTORY</p>
-                  <p className="mt-1 text-sm font-semibold">SELECT FOR UPDATE Concurrency Safe</p>
-                </div>
-                <div className="rounded-lg bg-fg-inverse/10 p-4">
-                  <p className="text-xs font-mono text-fg-inverse/70">02 / PAYMENTS</p>
-                  <p className="mt-1 text-sm font-semibold">Stripe + Conekta + Replay Ledger</p>
-                </div>
-                <div className="rounded-lg bg-fg-inverse/10 p-4">
-                  <p className="text-xs font-mono text-fg-inverse/70">03 / DIGITAL GOODS</p>
-                  <p className="mt-1 text-sm font-semibold">Durable Async Queue + Presigned S3 PDFs</p>
-                </div>
+                {[
+                  [t("heroBrowse"), t("heroBrowseHint")],
+                  [t("heroOptions"), t("heroOptionsHint")],
+                  [t("heroHelp"), t("heroHelpHint")],
+                ].map(([label, hint], index) => (
+                  <div key={label} className="rounded-lg bg-fg-inverse/10 p-4">
+                    <p className="font-mono text-xs uppercase tracking-wider text-fg-inverse/70">
+                      0{index + 1} / {label}
+                    </p>
+                    <p className="mt-1 text-sm font-semibold">{hint}</p>
+                  </div>
+                ))}
               </div>
             </div>
           </div>

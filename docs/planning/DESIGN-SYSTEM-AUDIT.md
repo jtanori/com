@@ -1066,3 +1066,13 @@ Reuse the existing gallery, `Button` and `PdpBooking`. Extend `ProductCardSlot`,
 Check real fallback prices separately from positive inventory badges, disabled
 and unpressed choices, localized status and the matching booking request in
 `catalog-promotions.spec.ts`. Server mutation safety is not a UI audit result.
+
+## 29. Public shopping information — 2026-12-13 UTC (#275 HIGH-04, partial)
+
+Updated the existing shopping and support regions, not the list of slots or
+components. The hero, trust strip, footer, PDP and FAQs no longer infer methods
+or service levels from example copy. The FAQ preview and page migrated to
+tokens; removed both palette exceptions (9 + 5). Error mode: 181 occurrences
+in 16 files, zero new errors, two size warnings. Check the [public contract](../specs/PAGES_SPEC.md#public-shopping-information)
+with `storefront-facts.spec.ts`. The policy slot tests are not proof of a store
+currency, authoritative drawer progress or provider account capabilities.

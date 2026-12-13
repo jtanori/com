@@ -1,0 +1,86 @@
+import "server-only";
+import { cache } from "react";
+import { getTranslations } from "next-intl/server";
+import { brandConfig } from "@/config/brand";
+import { getLegalBundle } from "@/config/legal";
+import { localePath } from "@/i18n/paths";
+import { configuredCheckoutProvider } from "@/modules/checkout/service";
+import { isPlaceholder, statutoryIdentityState } from "@/modules/compliance/identity";
+import { interpolateLegalDocument } from "@/modules/compliance/interpolate";
+import { evaluateCompliance } from "@/modules/compliance/readiness";
+import type { LegalBundle } from "@/modules/compliance/types";
+import { invalidIdentityFields } from "@/modules/compliance/validation";
+import type { ShoppingInfo, StorefrontFaq } from "@/themes/slot-contracts";
+
+const providerNames = { stripe: "Stripe", conekta: "Conekta" } as const;
+
+/** Use the same readiness decision as checkout. Demo drafts can allow a test
+ * checkout, but are never a source of promises. Don't parse prose for windows,
+ * guarantees or product eligibility: point to the reviewed policy itself. */
+export function shoppingInfo(bundle: LegalBundle): ShoppingInfo {
+  const { ready, canRelease } = evaluateCompliance(bundle);
+  const provider = canRelease ? configuredCheckoutProvider() : null;
+  const policies =
+    bundle.mode === "live" && ready
+      ? (["shipping", "refunds"] as const).map((key) => ({
+          key,
+          title: interpolateLegalDocument(bundle.documents[key], bundle.identity).document.title,
+          href: localePath(bundle.locale, `/${key}`),
+        }))
+      : [];
+  return { checkoutProvider: provider ? providerNames[provider] : null, policies };
+}
+
+// Per-render memoization; the existing legal tag owns publication invalidation.
+export const getShoppingInfo = cache(async (locale: string) =>
+  shoppingInfo(await getLegalBundle(locale)),
+);
+
+/** Single list for the preview, FAQ page and its JSON-LD. */
+export async function getStorefrontFaq(locale: string): Promise<StorefrontFaq[]> {
+  const [t, { checkoutProvider, policies }] = await Promise.all([
+    getTranslations({ locale, namespace: "Home" }),
+    getShoppingInfo(locale),
+  ]);
+  const contact = localePath(locale, "/contact");
+  const items: StorefrontFaq[] = [
+    { q: t("faq1Q"), a: t("faq1A") },
+    checkoutProvider
+      ? { q: t("faq2Q"), a: t("faq2Provider", { provider: checkoutProvider }) }
+      : { q: t("faq2Q"), a: t("faq2A"), href: contact },
+  ];
+  for (const policy of policies) {
+    items.push({
+      q: policy.key === "shipping" ? t("faqShippingQ") : t("faqRefundsQ"),
+      a: t("faqReadPolicy", { title: policy.title }),
+      href: policy.href,
+    });
+  }
+  if (!policies.length) items.push({ q: t("faq3Q"), a: t("faq3A"), href: contact });
+  return items;
+}
+
+/** Do not substitute starter addresses, a different locale's hours or invalid
+ * contact details if the store's identity is incomplete. */
+export function publicContact(bundle: LegalBundle) {
+  const configured = brandConfig.contactHours?.[bundle.locale];
+  const hours = typeof configured === "string" ? configured.trim() : "";
+  const { identity } = statutoryIdentityState(bundle);
+  const invalid = invalidIdentityFields(identity, bundle.jurisdictionPacks);
+  return {
+    hours: hours && !isPlaceholder(hours) ? hours : undefined,
+    email:
+      identity.contactEmail && !invalid.includes("contactEmail")
+        ? identity.contactEmail
+        : undefined,
+    phone: identity.phone && !invalid.includes("phone") ? identity.phone : undefined,
+    address:
+      identity.addressLine1 &&
+      !isPlaceholder(identity.address) &&
+      !invalid.some((field) =>
+        ["addressLine1", "addressLine2", "city", "state", "postalCode", "country"].includes(field),
+      )
+        ? identity.address
+        : undefined,
+  };
+}

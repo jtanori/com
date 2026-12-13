@@ -3,6 +3,7 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import type { Metadata } from "next";
 import { buildPageMetadata } from "@/modules/seo/metadata";
+import { getShoppingInfo, getStorefrontFaq } from "./shopping-info";
 import { getCategoryPromotions } from "./category-promotions";
 import { toLandingScreenProps } from "@/themes/screen-props";
 import { loadFeaturedProducts } from "@/modules/catalog/browse";
@@ -22,9 +23,7 @@ import { Button } from "@/components/ui/button";
 
 const HeroFallback = (_props: HeroSlotProps) => <HeroSection />;
 
-const TrustStripFallback = (_props: Record<string, never>) => <TrustStrip />;
 const BrandStoryFallback = (_props: Record<string, never>) => <BrandStory />;
-const FaqPreviewFallback = (_props: Record<string, never>) => <FaqPreview />;
 const NewsletterFallback = (_props: Record<string, never>) => <NewsletterSection />;
 
 interface HomePageProps {
@@ -60,9 +59,11 @@ export default async function HomePage({ params }: HomePageProps) {
   // One relational read (ISS-190 / #176): products + display-ordered variants +
   // inventory in a constant number of statements. The previous 1 + 8x2 loop
   // grew with the catalog; this does not.
-  const [enrichedProducts, categories] = await Promise.all([
+  const [enrichedProducts, categories, shoppingInfo, faqs] = await Promise.all([
     loadFeaturedProducts(8),
     getCategoryPromotions(),
+    getShoppingInfo(locale),
+    getStorefrontFaq(locale),
   ]);
 
   const catalogLink = (
@@ -189,9 +190,9 @@ export default async function HomePage({ params }: HomePageProps) {
         fallback={FeaturedCategories}
         slotProps={{ locale, categories }}
       />
-      <StoreSlot name="TrustStrip" fallback={TrustStripFallback} slotProps={{}} />
+      <StoreSlot name="TrustStrip" fallback={TrustStrip} slotProps={shoppingInfo} />
       <StoreSlot name="BrandStory" fallback={BrandStoryFallback} slotProps={{}} />
-      <StoreSlot name="FaqPreview" fallback={FaqPreviewFallback} slotProps={{}} />
+      <StoreSlot name="FaqPreview" fallback={FaqPreview} slotProps={{ faqs }} />
       <StoreSlot name="NewsletterSection" fallback={NewsletterFallback} slotProps={{}} />
     </div>
   );

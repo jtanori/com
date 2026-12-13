@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { StorePolicy } from "@/config/policy";
 import type { StorefrontCategory } from "@/modules/catalog/browse";
 import type { LegalIdentity } from "@/modules/compliance/types";
 
@@ -39,7 +40,22 @@ export interface NavbarSlotProps {
   onOpenCart?: () => void;
 }
 
+/** Public projection only: no credentials, legal review records or draft copy. */
+export interface ShoppingInfo {
+  /** Name of the configured default checkout integration, never a list of methods. */
+  checkoutProvider: "Stripe" | "Conekta" | null;
+  /** Canonical links to reviewed documents; not per-item guarantees. */
+  policies: readonly { key: "shipping" | "refunds"; title: string; href: string }[];
+}
+
+export interface StorefrontFaq {
+  q: string;
+  a: string;
+  href?: string;
+}
+
 export interface FooterSlotProps {
+  checkoutProvider?: ShoppingInfo["checkoutProvider"];
   /** Server-resolved public identity; never read DB/env from a client slot.
    * The mandatory MX block (or unavailable-identity region on unknown settings)
    * is rendered outside the Footer override;
@@ -73,7 +89,8 @@ export interface PdpSlotProps {
 }
 
 export type SlotPropsMap = {
-  PromoBar: Record<string, never>;
+  /** An explicit, matched pair supplied by the server, never inferred from locale. */
+  PromoBar: { currency?: string | null; shippingPolicy?: StorePolicy["shipping"] | null };
   Header: NavbarSlotProps;
   Footer: FooterSlotProps;
   HeroSection: HeroSlotProps;
@@ -91,9 +108,9 @@ export type SlotPropsMap = {
     }>;
   };
   FeaturedCategories: { locale: string; categories?: StorefrontCategory[] };
-  TrustStrip: Record<string, never>;
+  TrustStrip: Partial<ShoppingInfo>;
   BrandStory: Record<string, never>;
-  FaqPreview: Record<string, never>;
+  FaqPreview: { faqs: readonly StorefrontFaq[] };
   NewsletterSection: Record<string, never>;
   ProductCard: ProductCardSlotProps;
   PdpMediaGallery: PdpSlotProps;

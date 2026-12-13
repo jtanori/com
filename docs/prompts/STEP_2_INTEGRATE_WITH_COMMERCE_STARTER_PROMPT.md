@@ -132,6 +132,9 @@ selection in the server loader and verify localized links through to actual resu
 Preserve server variant ordering, active-only offers and the picker keyed to the selected
 booking variant. Never reselect the cheapest or next in-stock variant on refresh.
 
+Reuse the server FAQ list, provider name and policy links. Keep `/status` free of shell
+reads, and require a matched currency and shipping policy for a promo.
+
 ## Storefront component checks
 
 Check that only a deployed preset pack locks theme selection. Verify both

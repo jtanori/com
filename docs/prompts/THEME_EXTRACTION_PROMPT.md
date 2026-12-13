@@ -163,6 +163,9 @@ and the typed footer categories; omit unavailable targets rather than inventing 
 Treat a stock badge in a reference as a layout example only. Specify separate states for
 active, sold-out and display-only products; never infer stock from a price.
 
+Catalog example badges, delivery claims and hours as visual references only. Specify how
+these regions collapse without approved facts; do not treat screenshots as policy.
+
 ## Storefront component checks
 
 Record media crops separately from image sourcing. Compare the default 4:3

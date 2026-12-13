@@ -41,9 +41,16 @@ before changing production configuration.
    - `JITSI_BASE_URL`: Defaults to `https://meet.jit.si` (or your self-hosted Jitsi domain).
 
 ### Step 2: Customize Brand, Policy, Features, Navigation & Theme
-Edit the focused config modules: `src/config/brand.ts`, `src/config/policy.ts` (free-shipping and
-returns policy), `src/config/features.ts`, `src/config/navigation.ts`, and `src/config/theme.ts`.
+Edit the focused config modules: `src/config/brand.ts`, `src/config/policy.ts` (legacy shipping
+figures and inventory thresholds), `src/config/features.ts`, `src/config/navigation.ts`, and `src/config/theme.ts`.
 `src/config/store.config.ts` remains a compatibility aggregate for downstream templates.
+
+Set optional `brandConfig.contactHours` only for languages with approved public
+copy, including the time zone. There is no default. Keep governed policy text
+in the legal editor; the starter's compatibility badges and return window are
+not approvals. Render only the configured checkout provider name. Supply a
+reviewed currency/policy pair before announcing a shipping threshold. See the
+[display contract](../specs/PAGES_SPEC.md#public-shopping-information).
 
 Keep the unfiltered catalog link in `footerShopLinks`. Category promotions are derived from
 active categories with named, non-archived products, not `navigation.ts`. Supply the typed

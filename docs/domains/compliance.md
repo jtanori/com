@@ -129,6 +129,22 @@ a successful complete read), not one warning per request. **Unknown mode is not 
 readiness/checkout closed. A null/unknown runtime value is not coerced to demo.
 Known demo settings with missing documents produce warnings.
 
+### Policy references outside legal routes (#275 HIGH-04)
+
+Marketing does not publish legal text. `app/[locale]/shopping-info.ts` uses
+`getLegalBundle` and `evaluateCompliance` for the requested language. Only a
+**live, ready** bundle supplies shipping/refund titles and links outside the
+permanent legal navigation. Use the resolved, interpolated title, not a draft
+row, copied paragraph, or a duration extracted from prose. A review mismatch,
+unknown settings or database failure suppresses these optional references.
+A known demo can allow checkout without approving any policy. This does not
+alter governed content, mandatory identity, checkout's uncached consent check,
+the two underlying release evaluations or the `/status` shell's DB bypass.
+
+Contact uses non-placeholder public details, not invalid starter channels or
+an invented reply deadline. Optional support hours come from the reviewed
+language entry on `brandConfig`, never from consent or legal text.
+
 ## Consent and version contract
 
 `getCurrentLegalVersions(bundle)` / server `getLegalVersions(locale)` dynamically

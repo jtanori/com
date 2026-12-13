@@ -12,7 +12,6 @@ import { getCurrentUser } from "@/modules/auth/service";
 import { can } from "@/modules/auth/permissions";
 import { inventoryService } from "@/modules/inventory/service";
 import { StockBelowReservedError, StockOutOfRangeError } from "@/modules/inventory/types";
-import { paymentService } from "@/modules/payments/service";
 import type { PaymentProviderName } from "@/modules/payments/types";
 import { siteUrl } from "@/modules/seo/site-url";
 import { CheckoutCountrySchema } from "@/modules/orders/types";
@@ -93,12 +92,11 @@ export async function removeCartItemAction(formData: FormData) {
   revalidatePath("/[locale]/cart", "page");
 }
 
-function resolveCheckoutProvider(formData: FormData): PaymentProviderName {
+function requestedProvider(formData: FormData): PaymentProviderName | undefined {
   const requested = String(formData.get("paymentProvider") || "").toLowerCase();
-  if (requested === "stripe" || requested === "conekta") return requested;
-  if (paymentService.isConfigured("stripe")) return "stripe";
-  if (paymentService.isConfigured("conekta")) return "conekta";
-  return "stripe";
+  // Only an explicit choice belongs to the request. Both transports share the
+  // checkout service's configured default and unconfigured completion path.
+  return requested === "stripe" || requested === "conekta" ? requested : undefined;
 }
 
 export type CheckoutPaymentStatus = "session_created" | "not_configured" | "already_settled";
@@ -166,7 +164,7 @@ export async function checkoutAction(
     shippingAddress: { fullName, line1, city, state, postalCode, country },
     billingAddress: { fullName, line1, city, state, postalCode, country },
     // Shipping/tax are server-side policy applied inside createCheckoutSession.
-    paymentProvider: resolveCheckoutProvider(formData),
+    paymentProvider: requestedProvider(formData),
     locale: await getLocale(),
     baseUrl: siteUrl(),
   });

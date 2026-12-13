@@ -150,6 +150,9 @@ only the supplied categories. Do not treat the featured list as the entire store
 Show display-only products without a buy, booking or sale action. A price is not an
 active variant; retain the product-detail children for selection and feedback.
 
+Show the supplied provider name and reviewed policy links only when applicable. Plan for
+absent facts without replacing them with example shipping, payment or hours claims.
+
 ## Storefront component checks
 
 Screens alone must not lock a preset. Preserve the default 4:3 product frame

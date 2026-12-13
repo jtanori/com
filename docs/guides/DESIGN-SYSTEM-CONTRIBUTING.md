@@ -193,6 +193,12 @@ instead of implementing a second selector. Compare the card, selected SKU, stock
 structured offers. Include a product whose retired choices still have inventory and a
 booking with two active choices; the same catalog spec covers these cases.
 
+Use the existing `PromoBar`, `TrustStrip`, `Footer`, `PdpDetails`, `FaqPreview`
+and `ContactContent`. Do not recreate method badges, hours or policy promises
+in a pack. `tests/e2e/storefront-facts.spec.ts` exercises configured, disabled
+and unknown states including `FAQPage` parity; follow the policy links and
+preserve statutory identity and consent outside the optional regions.
+
 ### 5.5 Add or import a theme pack
 
 **Reference-to-pack rule:** supplied pages are approved visual targets. Inventory every capture, group related pages into design families, and build a pack to recreate as much of their visual composition as current stack contracts allow. A filename is not an instruction to create a route or feature. Map all families to existing surfaces first; document unsupported regions and accepted deviations. Custom compositions (for example, an approved landing screen) may use supported slot/screen contracts. Bespoke flows such as onboarding are exceptions only when explicitly scoped by the product brief. The stack wins: keep route, domain behavior, authz, data boundaries and governed legal content stack-owned. Feature gaps are evaluation candidates; upstream decides shared support, and downstream-only work carries downstream risk.

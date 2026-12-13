@@ -1,0 +1,174 @@
+import { randomUUID } from "node:crypto";
+import { renderToStaticMarkup } from "react-dom/server";
+import { NextIntlClientProvider } from "next-intl";
+import { eq } from "drizzle-orm";
+import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
+import { carts, inventoryLevels, products, productVariants } from "@/infrastructure/db/schema";
+import { seedLegalDefaults } from "@/modules/compliance/seed";
+import { createDisposableDatabase } from "../helpers/disposable-database";
+import en from "../../messages/en.json";
+import es from "../../messages/es-MX.json";
+
+let fixture: Awaited<ReturnType<typeof createDisposableDatabase>>;
+const variantId = randomUUID();
+const cookies = new Map<string, { value: string }>();
+
+beforeAll(async () => {
+  vi.resetModules();
+  fixture = await createDisposableDatabase();
+  await fixture.migrateThrough();
+  const db = fixture.connection;
+  await seedLegalDefaults(db);
+  const [product] = await db
+    .insert(products)
+    .values({ title: "Provider fixture", slug: "fixture" })
+    .returning();
+  await db.insert(productVariants).values({
+    id: variantId,
+    productId: product!.id,
+    name: "Book",
+    sku: "Book",
+    priceInCents: 10000,
+    currency: "MXN",
+  });
+  await db.insert(inventoryLevels).values({ variantId, availableStock: 10, totalStock: 10 });
+  // Redirect the DB and replace Next request plumbing. Provider credentials
+  // are inert markers; selection, orders, inventory and serializers are real.
+  vi.doMock("@/infrastructure/db/client", () => ({ db, sql: fixture.client }));
+  vi.doMock("next/headers", () => ({
+    cookies: async () => ({
+      get: (key: string) => cookies.get(key),
+      set: (key: string, value: string) => cookies.set(key, { value }),
+    }),
+  }));
+  vi.doMock("next-intl/server", () => ({ getLocale: async () => "es-MX" }));
+});
+
+afterEach(() => {
+  cookies.clear();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+afterAll(async () => {
+  vi.doUnmock("@/infrastructure/db/client");
+  vi.doUnmock("next/headers");
+  vi.doUnmock("next-intl/server");
+  vi.resetModules();
+  await fixture?.close();
+});
+
+it.each([
+  ["", "", null],
+  ["  ", "\t", null],
+  ["local-only", "", "Stripe"],
+  ["", "local-only", "Conekta"],
+  ["local-only", "local-only", "Stripe"],
+] as const)(
+  "#275 default checkout and display agree: Stripe=%s Conekta=%s → %s",
+  async (stripe, conekta, expected) => {
+    vi.stubEnv("STRIPE_SECRET_KEY", stripe);
+    vi.stubEnv("CONEKTA_PRIVATE_KEY", conekta);
+    const { readLegalBundle } = await import("@/modules/compliance/repository");
+    const { shoppingInfo } = await import("@/app/[locale]/shopping-info");
+    const { checkoutAction } = await import("@/app/actions/commerce");
+    const { cartService } = await import("@/modules/cart/service");
+    const endpoints: string[] = [];
+    // No external contact. Verify which adapter serializes the implicit choice,
+    // not either account's methods, capabilities, charge or settlement.
+    vi.stubGlobal("fetch", async (url: string) => {
+      endpoints.push(url);
+      const hosted = "https://payment.example.test/checkout";
+      if (url === "https://api.stripe.com/v1/checkout/sessions")
+        return Response.json({ id: randomUUID(), url: hosted });
+      if (url === "https://api.conekta.io/orders")
+        return Response.json({ id: randomUUID(), checkout: { url: hosted } });
+      throw new Error("Unexpected outbound request");
+    });
+    for (const language of ["en", "es-MX"]) {
+      const bundle = await readLegalBundle(language);
+      expect(bundle.mode).toBe("demo");
+      expect(shoppingInfo(bundle)).toEqual({ checkoutProvider: expected, policies: [] });
+      for (const disabled of [
+        { mode: "live" as const },
+        { settingsAvailable: false },
+        { databaseAvailable: false },
+      ]) {
+        expect(shoppingInfo({ ...bundle, ...disabled })).toEqual({
+          checkoutProvider: null,
+          policies: [],
+        });
+      }
+    }
+    expect(endpoints).toEqual([]);
+    const session = randomUUID();
+    cookies.set("commerce_guest_session", { value: session });
+    const cartId = await cartService.getOrCreateGuestCart(session);
+    // Explicit fixture denomination. Do not rely on or change a store default.
+    await fixture.connection.update(carts).set({ currency: "MXN" }).where(eq(carts.id, cartId));
+    await cartService.addItem(cartId, { variantId, quantity: 1 });
+    const form = new FormData();
+    for (const [key, value] of Object.entries({
+      acceptPrivacy: "on",
+      acceptTerms: "on",
+      email: "fixture@merchant.test",
+      fullName: "Fixture",
+      line1: "Calle 1",
+      city: "Nogales",
+      state: "Sonora",
+      postalCode: "84000",
+      country: "MX",
+    }))
+      form.set(key, value);
+    expect(await checkoutAction(form)).toMatchObject({
+      provider: expected?.toLowerCase() ?? "stripe",
+      paymentStatus: expected ? "session_created" : "not_configured",
+    });
+    expect(endpoints).toEqual(
+      !expected
+        ? []
+        : [
+            expected === "Stripe"
+              ? "https://api.stripe.com/v1/checkout/sessions"
+              : "https://api.conekta.io/orders",
+          ],
+    );
+  },
+);
+
+it.each([
+  ["en", en],
+  ["es-MX", es],
+] as const)("#275 %s: show only configured, localized public hours", async (locale, messages) => {
+  const { readLegalBundle } = await import("@/modules/compliance/repository");
+  const { publicContact } = await import("@/app/[locale]/shopping-info");
+  const { brandConfig } = await import("@/config/brand");
+  const { ContactContent } = await import("@/components/sections/contact-content");
+  const bundle = await readLegalBundle(locale);
+  const original = brandConfig.contactHours;
+  const render = () =>
+    renderToStaticMarkup(
+      <NextIntlClientProvider messages={messages} locale={locale} timeZone="UTC">
+        <ContactContent contact={publicContact(bundle)} />
+      </NextIntlClientProvider>,
+    );
+  try {
+    const hours = locale === "en" ? "Mondays, 13:00–14:00 MST" : "Lunes de 13:00 a 14:00 MST";
+    brandConfig.contactHours = { [locale]: ` ${hours} ` };
+    const html = render();
+    expect(html).toContain('data-testid="contact-hours"');
+    expect(html).toContain(messages.Pages.contactHours.replace("{hours}", hours));
+    for (const value of [undefined, "", "   ", "TBD", "{{hours}}"]) {
+      brandConfig.contactHours = {
+        [locale]: value,
+        [locale === "en" ? "es-MX" : "en"]: "Other language",
+      };
+      expect(render()).not.toMatch(
+        /contact-hours|Other language|TBD|\(555\)|Architecture Ave|commerce-starter\.dev/,
+      );
+    }
+  } finally {
+    if (original === undefined) delete brandConfig.contactHours;
+    else brandConfig.contactHours = original;
+  }
+});

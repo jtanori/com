@@ -9,6 +9,7 @@ import { db } from "@/infrastructure/db/client";
 import { productImages, products } from "@/infrastructure/db/schema";
 import { and, eq } from "drizzle-orm";
 import { ProductDetailClient } from "@/components/pdp/product-detail-client";
+import { getShoppingInfo } from "../../shopping-info";
 import { BookingSlotPicker } from "@/components/pdp/booking-slot-picker";
 import { PdpMediaGalleryFallback } from "@/components/pdp/pdp-media-gallery";
 import { StoreSlot } from "@/themes/slot-registry";
@@ -164,9 +165,11 @@ export default async function ProductPage({ params }: ProductPageProps) {
           title: product.title,
           slug: product.slug,
           description: product.description ?? "",
+          productType: product.productType,
           // ISS-113: public, filterable product specs rendered as a spec list.
           attributes: product.attributes,
         }}
+        shoppingInfo={await getShoppingInfo(locale)}
         variants={enrichedVariants}
         customOptions={customOptions}
         mediaGallery={mediaGallery}

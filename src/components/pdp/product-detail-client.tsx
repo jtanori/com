@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { useTranslations } from "next-intl";
 import { useCart } from "@/providers/cart-provider";
 import type { SelectedOptionsInput } from "@/modules/catalog/types";
+import type { ShoppingInfo } from "@/themes/slot-contracts";
 import { PdpBooking } from "./pdp-booking";
 import { PdpBuyBox } from "./pdp-buy-box";
 import { PdpDetails } from "./pdp-details";
@@ -19,9 +20,11 @@ interface ProductDetailClientProps {
     title: string;
     slug: string;
     description: string;
+    productType?: string;
     /** Public, filterable product specs. */
     attributes?: Record<string, string>;
   };
+  shoppingInfo?: ShoppingInfo;
   variants: PdpVariant[];
   customOptions?: PdpCustomOption[];
   /** Server-rendered theme slot; keeps the stock badge in the client surface. */
@@ -39,6 +42,7 @@ export function ProductDetailClient({
   locale,
   product,
   variants,
+  shoppingInfo,
   customOptions,
   mediaGallery,
   bookingPickers,
@@ -145,7 +149,13 @@ export function ProductDetailClient({
             {selectedVariant?.isActive ? bookingPickers?.[selectedVariantId] : null}
           </PdpBooking>
         }
-        details={<PdpDetails product={product} region="supplemental" />}
+        details={
+          <PdpDetails
+            product={product}
+            region="supplemental"
+            shoppingInfo={selectedVariant?.isActive ? shoppingInfo : undefined}
+          />
+        }
       />
     </div>
   );

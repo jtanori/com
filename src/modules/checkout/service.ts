@@ -37,7 +37,7 @@ const MAX_CHECKOUT_ATTEMPTS = 3;
  * storefront action and the headless API). These values are never client input:
  * an API caller must not be able to zero out tax or shipping by omitting or
  * overriding them in the request body. Shipping is computed from the cart
- * subtotal by `shippingForSubtotal` so the promo, drawer, and checkout agree.
+ * subtotal by `shippingForSubtotal`. A display label is not a shipping quote.
  */
 export const CHECKOUT_TAX_RATE_BPS = 1600;
 
@@ -79,11 +79,12 @@ export interface CheckoutSessionResult {
   provider: PaymentProviderName;
 }
 
-function resolveProvider(requested?: PaymentProviderName): PaymentProviderName {
-  if (requested) return requested;
+/** The web form has no provider picker. A configured default identifies the
+ * integration it uses, not the individual methods an account will accept. */
+export function configuredCheckoutProvider(): PaymentProviderName | null {
   if (paymentService.isConfigured("stripe")) return "stripe";
   if (paymentService.isConfigured("conekta")) return "conekta";
-  return "stripe";
+  return null;
 }
 
 /** Shared by the web action and headless API: consent, server pricing,
@@ -107,7 +108,8 @@ export async function createCheckoutSession(
   }
 
   const shippingInCents = shippingForSubtotal(cart.subtotalInCents);
-  const provider = resolveProvider(input.paymentProvider);
+  // The final fallback preserves not_configured receipts, not availability.
+  const provider = input.paymentProvider ?? configuredCheckoutProvider() ?? "stripe";
   const providerConfigured = paymentService.isConfigured(provider);
   const baseKey = stableCheckoutIdempotencyKey(
     input.cartId,

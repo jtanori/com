@@ -1,20 +1,35 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
+import { Money } from "@/components/ui/money";
 import { featureFlags } from "@/config/features";
-import { storePolicy } from "@/config/policy";
-import { formatMoney } from "@/modules/pricing/calculator";
+import { PRICE_CURRENCY_CODES } from "@/lib/money";
+import type { SlotPropsMap } from "@/themes/slot-contracts";
 
-export function PromoBar() {
+export function PromoBar({ currency, shippingPolicy }: SlotPropsMap["PromoBar"]) {
   const t = useTranslations("Navigation");
   const locale = useLocale();
-  if (!featureFlags.enablePromoBar) return null;
-
-  const threshold = formatMoney(storePolicy.shipping.freeThresholdInCents, "USD", locale);
+  // The legacy untagged policy is not authority to promise a USD (or MXN)
+  // amount. Only the server can supply a reviewed, currency-specific pair.
+  const code = PRICE_CURRENCY_CODES.find((value) => value === currency);
+  if (!featureFlags.enablePromoBar || !code || !shippingPolicy) return null;
+  const { freeThresholdInCents, standardInCents } = shippingPolicy;
+  if (![freeThresholdInCents, standardInCents].every((v) => Number.isSafeInteger(v) && v >= 0)) {
+    return null;
+  }
 
   return (
     <div className="bg-surface-inverse px-page-x py-2 text-center text-xs font-medium text-fg-inverse">
-      <p>{t("promoBar", { threshold })}</p>
+      <p>
+        {freeThresholdInCents === 0 || standardInCents === 0
+          ? t("shippingFree")
+          : t.rich("promoBar", {
+              currency: code,
+              threshold: () => (
+                <Money amountInCents={freeThresholdInCents} currency={code} locale={locale} />
+              ),
+            })}
+      </p>
     </div>
   );
 }

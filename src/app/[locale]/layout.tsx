@@ -25,6 +25,7 @@ import { CartDrawer } from "@/components/cart/CartDrawer";
 import { CookieBanner } from "@/components/consent/cookie-banner";
 import { CookiePreferencesModal } from "@/components/consent/preferences-modal";
 import { getCurrentUser } from "@/modules/auth/service";
+import { getShoppingInfo } from "./shopping-info";
 import { getCategoryPromotions } from "./category-promotions";
 import { createLogger } from "@/infrastructure/logging/logger";
 
@@ -98,11 +99,16 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
     statutory = statutoryIdentityState(await getLegalBundle(locale));
   }
   const categories = statusRoute ? [] : await getCategoryPromotions();
+  const checkoutProvider = statusRoute ? null : (await getShoppingInfo(locale)).checkoutProvider;
   const tLegal = await getTranslations({ locale, namespace: "Legal" });
 
   const HeaderFallback = (_props: NavbarSlotProps) => <Header user={user} />;
   const FooterFallback = (props: FooterSlotProps) => (
-    <Footer legalIdentity={legalIdentity} categories={props.categories} />
+    <Footer
+      legalIdentity={legalIdentity}
+      categories={props.categories}
+      checkoutProvider={props.checkoutProvider}
+    />
   );
 
   return (
@@ -123,6 +129,8 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
           >
             <CookieConsentProvider>
               <CartProvider>
+                {/* Untagged cents are not a store currency. Only supply PromoBar
+                    props as a verified currency/policy pair. */}
                 <StoreSlot name="PromoBar" fallback={PromoBar} slotProps={{}} />
                 <StoreSlot
                   name="Header"
@@ -148,6 +156,7 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
                       href: localePath(locale, link.href),
                     })),
                     categories,
+                    checkoutProvider,
                     legalIdentity,
                   }}
                 />

@@ -627,3 +627,12 @@ active variant. The first inactive fallback remains visible but not selectable,
 bookable or in structured offers. See the [before cases](BASELINE.md#275-commerce-baseline-2026-12-13-utc).
 This does **not** close HIGH-06 or ISS-192: transaction-time eligibility is
 separate, as are ranges, aggregate stock and additional filters.
+
+### 2026-12-13 UTC addendum — #275 HIGH-04, non-transactional facts
+
+Supersedes the F-C03 claim of promo/drawer/checkout agreement: local client
+subtotal and untagged policy values are insufficient. The promo now waits for
+an explicit server currency and matching policy. The landing, FAQ and product
+surfaces no longer assert unconditional delivery, timing, returns or individual
+payment methods. Public support hours are opt-in by language. The drawer and
+cross-currency proof remain open. See [display rules](../specs/PAGES_SPEC.md#public-shopping-information).

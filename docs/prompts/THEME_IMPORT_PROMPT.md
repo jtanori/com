@@ -136,6 +136,9 @@ empty, all-ineligible and populated catalog journeys in `tests/e2e/catalog-promo
 A missing `availableStock` on `FeaturedGrid` or `ProductCard` is not positive stock. Keep
 retired choices disabled and verify the booking slot is bound to the selected active ID.
 
+Use `FaqPreview` with the supplied Q&A and canonical destinations. Do not port vendor logos,
+return windows, hours or shipping copy from a reference into a live slot.
+
 ## Storefront component checks
 
 Exercise `npm run test:e2e:theme:screens` with the conflicting cookie and

@@ -115,6 +115,9 @@ actual matching products, and verify no promotion remains after its category is 
 Compare initial price, currency and stock with the PDP. Check disabled choices, offers,
 the in-stock filter and booking selection after deactivation, not just the product URL.
 
+Run `storefront-facts.spec.ts` with both packs. Match visible FAQ answers to JSON-LD,
+check provider and policy links, and verify unsupported claims disappear in both locales.
+
 ## Storefront component checks
 
 Run `theme-override`, `product-media`, `card-contrast` and `privacy-consent`

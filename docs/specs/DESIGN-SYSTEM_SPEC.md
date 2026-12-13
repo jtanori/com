@@ -769,7 +769,7 @@ implementation makes a decision this section left open, it is recorded here:
 | --------------------------------------------- | ----------------------------------------------- |
 | `Header`                                      | brand, nav, locale, account, cart; reads no DB  |
 | `Footer`                                      | nav groups, legal identity, policy links        |
-| `PromoBar`                                    | message + CTA + dismiss                         |
+| `PromoBar`                                    | optional currency-aware shipping message       |
 | `ProductCard` / `ProductGrid`                 | catalog presentation; serializable product data |
 | `CartDrawer`                                  | lines, summary, checkout CTA, empty state       |
 | `PdpMediaGallery` / `PdpBuyBox`               | media and purchase controls, separate organisms |
@@ -1013,6 +1013,12 @@ export interface SurfaceContract<Data, Actions = Record<string, unknown>> {
 The localized root layout owns shared chrome and overlays (`PromoBar`, `Header`, `Footer`, cookie consent,
 statutory identity, and `CartDrawer`). It also wraps account/admin routes, so `StorefrontTemplate` is a
 page-content surface and must not duplicate that global shell.
+
+For shopping claims, [route-provided facts](PAGES_SPEC.md#public-shopping-information)
+are the boundary. Render applicable policy links instead of free-text guarantees,
+a configured provider name instead of guessed payment methods, and `Money` only
+with an explicit currency and matching policy. Omit unknown promotions. FAQ
+answers, including structured data, come from a single localized list.
 
 Regions marked _(pack)_ are rendered only by a screen-pack implementation; the built-in default
 template renders the route's own markup inside one page-content region. All ten keys have a built-in

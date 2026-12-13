@@ -94,6 +94,11 @@ else
   skip "install dependencies to validate the storefront locale profile"
 fi
 
+# Public support hours are reviewed brand copy, not secret/env settings. Do
+# not log public identity or payment keys, or claim a provider account is ready.
+echo "  Storefront: optional support hours are per language in src/config/brand.ts."
+echo "  Check payment methods with the provider; key presence is not capability verification."
+
 echo "== doctor: headless api =="
 if [ -f .env.local ]; then
   CORS_ALLOWED="$(grep -E '^CORS_ALLOWED_ORIGINS=' .env.local 2>/dev/null | head -n 1 | cut -d= -f2- | tr -d '\r' | sed 's/[[:space:]]*$//')"

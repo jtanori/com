@@ -5,7 +5,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("next-intl", () => ({
-  useTranslations: () => (key: string) => key,
+  useTranslations: () => (key: string, params?: { provider?: string }) =>
+    params?.provider ? `${key}:${params.provider}` : key,
 }));
 vi.mock("@/providers/cart-provider", () => ({
   useCart: () => ({ addItem: vi.fn(), isUpdating: false }),
@@ -143,11 +144,42 @@ describe("PDP split regression contract (ISS-204)", () => {
     expect(specs).toContain("Cotton");
 
     const supplemental = render(<PdpDetails product={product} region="supplemental" />);
-    expect(supplemental).toContain("trustFastShipping");
-    expect(supplemental).toContain("trustSecurePayment");
-    expect(supplemental).toContain("trustEasyReturns");
+    expect(supplemental).toContain("Warm");
+    expect(render(<PdpDetails product={{ description: "" }} region="supplemental" />)).toBe("");
+    expect(supplemental).not.toMatch(/trustFastShipping|trustSecurePayment|trustEasyReturns/);
+    expect(supplemental).not.toMatch(/specBody|shippingBody|checkoutProvider|href=/);
     expect(supplemental).not.toContain('data-testid="add-to-cart-button"');
   });
+
+  it.each(["physical", "digital", "service", "booking", undefined])(
+    "#275: eligibility and reviewed policy links for %s products",
+    (productType) => {
+      const product = { id: "p", title: "Book", slug: "book", description: "First edition", productType };
+      const info = {
+        checkoutProvider: "Conekta",
+        policies: [
+          { key: "shipping", title: "Approved shipping", href: "/es-MX/shipping" },
+          { key: "refunds", title: "Approved refunds", href: "/es-MX/refunds" },
+        ],
+      } as const;
+      const output = (isActive: boolean) => render(
+        <ProductDetailClient
+          locale="es-MX"
+          product={product}
+          variants={[{ ...variant, isActive }]}
+          shoppingInfo={info}
+        />,
+      );
+      const active = output(true);
+      expect(active).toContain("checkoutProvider:Conekta");
+      for (const { title, href } of info.policies) {
+        expect(active.includes(title)).toBe(productType === "physical");
+        expect(active.includes(`href="${href}"`)).toBe(productType === "physical");
+      }
+      expect(active).not.toMatch(/trustFastShipping|trustSecurePayment|trustEasyReturns|shippingBody/);
+      expect(output(false)).not.toMatch(/Conekta|Approved|trustFastShipping|shippingBody/);
+    },
+  );
 
   it("omits the booking region when no server-rendered picker is applicable", () => {
     expect(render(<PdpBooking />)).toBe("");
