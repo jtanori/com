@@ -864,6 +864,42 @@ describe("catalog import service (ISS-213)", () => {
     await db.delete(products).where(eq(products.id, product!.id));
   });
 
+  it("rejects an explicit category clear instead of silently preserving it", async () => {
+    const stamp = Date.now();
+    const slug = `import-clear-${stamp}`;
+    const sku = `IMP-CLEAR-${stamp}`;
+    const [category] = await db
+      .insert(categories)
+      .values({ name: `Clear ${stamp}`, slug: `clear-${stamp}` })
+      .returning({ id: categories.id });
+    const product = await catalogService.createProduct({
+      categoryId: category!.id,
+      title: `Clear seed ${stamp}`,
+      slug,
+      variants: [{ name: "One", sku, priceInCents: 1000, currency: "USD", initialStock: 1 }],
+    });
+
+    const text = JSON.stringify([
+      {
+        slug,
+        title: `Clear updated ${stamp}`,
+        category: null,
+        variants: [{ sku, name: "One", priceInCents: 1200, currency: "USD" }],
+      },
+    ]);
+    const preview = await previewCatalogImport({ text, filename: "catalog.json" });
+    expect(preview.ok).toBe(false);
+    expect(
+      preview.issues.some(
+        (issue) =>
+          issue.code === "category_required" && issue.message.includes("cannot be cleared"),
+      ),
+    ).toBe(true);
+
+    await db.delete(products).where(eq(products.id, product.id));
+    await db.delete(categories).where(eq(categories.id, category!.id));
+  });
+
   it("records transport and objectKeyHash on commitCatalogImport without leaking the raw key", async () => {
     const stamp = Date.now();
     const slug = `import-transport-${stamp}`;

@@ -543,6 +543,19 @@ export async function classifyCatalog(
 
     let categoryId: string | null = null;
     const rawCategory = product.categorySlug?.trim() ?? "";
+    if (product.presence.categorySlug && !rawCategory && existing?.categoryId) {
+      // A present-but-empty category is an explicit clear request, not an
+      // omission. Categories are required, so report it instead of silently
+      // preserving the stored value and telling the caller the update worked.
+      pushIssue(
+        issues,
+        product.row,
+        "category",
+        "Category cannot be cleared; choose an active category",
+        "category_required",
+      );
+      continue;
+    }
     if (product.presence.categorySlug && rawCategory) {
       const mapped = options.categoryMap?.[rawCategory];
       if (mapped) {

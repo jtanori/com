@@ -55,7 +55,9 @@ join; a join table can be added later without changing the product surface.
   category. Ambiguous values name the candidates; unknown values name the available category slugs;
   a value that matches an inactive category reports `inactive_category` (not “unknown”). Nothing
   is auto-created. Rows with no category value use the wizard’s explicit default category; updates
-  otherwise preserve the stored category only when it is active. The wizard offers a per-value
+  otherwise preserve the stored category only when it is active. A present-but-empty category is
+  an explicit clear request, which is rejected (`category_required`) rather than silently
+  preserving the old value; omitting the field is what preserves it. The wizard offers a per-value
   mapping select for unresolved values, and any category-selection change requires a fresh preview
   before the import button re-enables. The default and mappings reset on a new file and after a
   successful commit.
