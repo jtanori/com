@@ -1,4 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+// Forks share a module cache. The dashboard integration tests import the
+// same actions with a different session and a real catalog service.
+vi.hoisted(() => vi.resetModules());
+afterAll(() => {
+  vi.resetModules();
+});
 
 const mocks = vi.hoisted(() => ({
   user: vi.fn(),
