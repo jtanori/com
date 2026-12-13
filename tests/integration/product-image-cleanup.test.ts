@@ -4,6 +4,7 @@ import { NextRequest } from "next/server";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { jobs, productImages, products, users } from "@/infrastructure/db/schema";
 import { createDisposableDatabase } from "../helpers/disposable-database";
+import { fixtureCategoryId } from "../helpers/catalog-fixtures";
 
 // Real transactions, object bytes and workers. Run the deferred failure only
 // on a disposable database, never by altering the shared gallery or schema.
@@ -36,7 +37,14 @@ beforeEach(async () => {
   imageId = randomUUID();
   key = `products/${productId.toUpperCase()}/CoverPhoto.PNG`;
   const db = fixture.connection;
-  await db.insert(products).values({ id: productId, title: "Test", slug: productId });
+  await db
+    .insert(products)
+    .values({
+      id: productId,
+      title: "Test",
+      slug: productId,
+      categoryId: await fixtureCategoryId(db),
+    });
   await db.insert(productImages).values({ id: imageId, productId, url: key });
   await storage.uploadFile({ key, buffer: bytes, contentType: "image/png" });
 });

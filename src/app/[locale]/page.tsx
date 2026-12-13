@@ -61,7 +61,7 @@ export default async function HomePage({ params }: HomePageProps) {
   // grew with the catalog; this does not.
   const [enrichedProducts, categories, shoppingInfo, faqs] = await Promise.all([
     loadFeaturedProducts(8),
-    getCategoryPromotions(),
+    getCategoryPromotions(locale),
     getShoppingInfo(locale),
     getStorefrontFaq(locale),
   ]);

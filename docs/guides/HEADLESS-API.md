@@ -166,16 +166,21 @@ verify ownership and return `404` for non-owned identifiers.
 
 ## Product titles
 
-Both admin product `POST` and `PATCH` require `title`, `slug` and `variants`.
+Both admin product `POST` and `PATCH` require `title`, `slug`, `categoryId` and `variants`.
+Supply the UUID of an active category. An omitted, null or malformed `categoryId` returns
+**400** `validation_error`; a UUID for a nonexistent or inactive category returns
+**422** `invalid_category`.
+
 Leading and trailing whitespace is trimmed before enforcing 1–255 characters:
 `"  Árbol  de  紙  "` becomes `"Árbol  de  紙"`. Empty or whitespace-only input,
 including non-breaking spaces, returns **400** `validation_error` with a title
 field error, without changing the product, variants or stock. Import preview and
 commit reject the entire file if any title is invalid.
 
-The public product list and detail return `category: null` after category deactivation.
-The `category` filter no longer matches, but the product is still discoverable without
-that filter. The authorized admin endpoints still show the actual assignment.
+Reassign products before deactivating their category. If legacy data still references an
+inactive category, the public product list and detail return `category: null`. That category
+filter no longer matches, but the product is still discoverable without it. The authorized
+admin endpoints still show the actual assignment.
 
 ## Product images
 

@@ -53,18 +53,30 @@ export async function runSeeds(): Promise<void> {
 
     console.log("[db:seed] seeding categories...");
     await sql`
-      INSERT INTO categories (id, name, slug, description)
+      INSERT INTO categories (id, name, slug, description, translations, search_tokens)
       VALUES
-        (${IDS.catApparel}, 'Apparel', 'apparel', 'Clothing and fashion essentials'),
-        (${IDS.catDigital}, 'Digital Reports', 'digital-reports', 'In-depth digital analyses and assessments')
+        (
+          ${IDS.catApparel}, 'Apparel', 'apparel', 'Clothing and fashion essentials',
+          '{"es-MX":{"name":"Ropa","description":"Prendas y basicos de moda"}}'::jsonb,
+          ARRAY['apparel','clothing','and','fashion','essentials']
+        ),
+        (
+          ${IDS.catDigital}, 'Digital Reports', 'digital-reports',
+          'In-depth digital analyses and assessments',
+          '{"es-MX":{"name":"Informes digitales","description":"Analisis y evaluaciones digitales"}}'::jsonb,
+          ARRAY['digital','reports','in','depth','analyses','and','assessments']
+        )
       ON CONFLICT (slug) DO NOTHING;
     `;
 
     console.log("[db:seed] seeding products & variants...");
+    // Resolve the category by slug rather than trusting the fixed id: another
+    // seeder (scripts/seed.ts) may have created `apparel` first with a random id.
     await sql`
       INSERT INTO products (id, title, slug, description, category_id)
       VALUES
-        (${IDS.prodHoodie}, 'Classic Commerce Hoodie', 'classic-hoodie', 'Premium cotton fleece pullover hoodie.', ${IDS.catApparel})
+        (${IDS.prodHoodie}, 'Classic Commerce Hoodie', 'classic-hoodie', 'Premium cotton fleece pullover hoodie.',
+         (SELECT id FROM categories WHERE slug = 'apparel'))
       ON CONFLICT (slug) DO NOTHING;
     `;
 

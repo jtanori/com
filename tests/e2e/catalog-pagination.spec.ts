@@ -24,18 +24,26 @@ const sql = postgres(assertLocalTestDatabase("catalog-pagination.spec.ts"), {
 
 test.beforeAll(async () => {
   await cleanup();
+  const [category] = await sql`
+    insert into categories (name, slug)
+    values (${`${PREFIX}category`}, ${`${PREFIX}category`})
+    on conflict (slug) do update set name = excluded.name
+    returning id`;
   // The prefix lives in the TITLE because storefront search covers title and
   // description only (ISS-190 decision 4) — a slug-only prefix would not be
   // findable through `?q=`. Alternate two product types so the
   // filter-preservation assertions have something to preserve.
   for (let index = 0; index < PRODUCT_COUNT; index += 1) {
     const [product] = await sql`
-      insert into products (title, slug, description, product_type, created_at, updated_at)
+      insert into products (
+        title, slug, description, product_type, category_id, created_at, updated_at
+      )
       values (
         ${`${PREFIX}${String(index).padStart(2, "0")} Pagination Fixture`},
         ${`${PREFIX}${String(index).padStart(2, "0")}`},
         ${"Seeded by tests/e2e/catalog-pagination.spec.ts"},
         ${index % 3 === 0 ? "digital" : "physical"},
+        ${category!.id},
         ${sql`now() + (${index} || ' seconds')::interval`},
         now()
       )

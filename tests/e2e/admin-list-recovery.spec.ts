@@ -1,8 +1,10 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { test, expect } from "../helpers/legal-app";
-import { users, sessions, products, orders } from "../../src/infrastructure/db/schema";
+import { users, sessions, products, orders, categories } from "../../src/infrastructure/db/schema";
 import { waitForStreamedContent } from "./helpers/streaming";
+
+let categoryId = "";
 
 // Reuse the existing guarded, disposable database + isolated production app.
 // The reversible failure below must NEVER be applied to the shared E2E DB.
@@ -43,9 +45,18 @@ test("existing detail records still render after the pre-stream lookup", async (
     .insert(users)
     .values({ email: `customer-${randomUUID()}@example.test` })
     .returning();
+  const [category] = await legalApp.database
+    .insert(categories)
+    .values({ name: `Recovery category ${randomUUID()}`, slug: `recovery-category-${randomUUID()}` })
+    .returning({ id: categories.id });
+  categoryId = category!.id;
   const [product] = await legalApp.database
     .insert(products)
-    .values({ title: "Recovery fixture", slug: `recovery-${randomUUID()}` })
+    .values({
+      title: "Recovery fixture",
+      slug: `recovery-${randomUUID()}`,
+      categoryId,
+    })
     .returning();
   const [order] = await legalApp.database
     .insert(orders)
@@ -76,7 +87,7 @@ test("retry re-runs the real server query and recovers after the database fault 
 }) => {
   await legalApp.database
     .insert(products)
-    .values({ title: "Recovered product", slug: `recovered-${randomUUID()}` });
+    .values({ title: "Recovered product", slug: `recovered-${randomUUID()}`, categoryId });
   let unavailable = false;
   try {
     // Guarded fixture owns this migrated database and drops it at teardown.

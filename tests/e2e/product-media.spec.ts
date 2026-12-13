@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Locator } from "@playwright/test";
 import { expect, test } from "../helpers/legal-app";
+import { fixtureCategoryId } from "../helpers/catalog-fixtures";
 import { products, productVariants, inventoryLevels } from "../../src/infrastructure/db/schema";
 import { waitForStreamedContent } from "./helpers/streaming";
 import en from "../../messages/en.json";
@@ -78,8 +79,9 @@ for (const [width, locale, messages] of [
       stock,
       text: stock ? messages.inStock.replace("{count}", String(stock)) : messages.outOfStock,
     }));
+    const categoryId = await fixtureCategoryId(db);
     for (const { id, variantId, slug, stock } of fixtures) {
-      await db.insert(products).values({ id, slug, title: `Frame ${stock}` });
+      await db.insert(products).values({ id, slug, title: `Frame ${stock}`, categoryId });
       await db.insert(productVariants).values({
         id: variantId,
         productId: id,

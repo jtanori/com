@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { eq, inArray } from "drizzle-orm";
 import { test, expect } from "../helpers/legal-app";
+import { fixtureCategoryId } from "../helpers/catalog-fixtures";
 import {
   categories,
   inventoryLevels,
@@ -66,7 +67,10 @@ for (const [locale, messages] of [
         await waitForStreamedContent(page);
         await expect(page.locator("main").getByText(entry.title, { exact: true })).toBeVisible();
         await expect(page.getByTestId("catalog-no-results")).toHaveCount(0);
-        if (!screens) await expect(page.locator("select[name=category]")).toHaveValue(entry.slug);
+        if (!screens) {
+          await expect(page.locator("select[name=category]")).toHaveValue(entry.slug);
+          await expect(page.locator("select[name=category] option:checked")).toHaveText(entry.name);
+        }
       }
     }
   }
@@ -154,6 +158,7 @@ for (const [locale, messages] of [
         .insert(products)
         .values(
           blanks.map((title, i) => ({
+            categoryId: bookId,
             slug: `hidden-${i}`,
             title,
             createdAt: new Date("2099-01-01"),
@@ -167,8 +172,13 @@ for (const [locale, messages] of [
       await follow(page, [books]);
       await db.update(categories).set({ isActive: false }).where(eq(categories.id, bookId));
       const apparelId = await seed(apparel);
-      await seed(digital);
+      const digitalId = await seed(digital);
       await follow(page, [digital, apparel]);
+      // A referenced category is protected: reassign first, keeping the product visible.
+      await db
+        .update(products)
+        .set({ categoryId: digitalId })
+        .where(eq(products.categoryId, apparelId));
       await db.delete(categories).where(eq(categories.id, apparelId));
       await follow(page, [digital]);
       await visit(page, catalog);
@@ -195,7 +205,11 @@ for (const [locale, messages] of [
     const db = legalApp.database;
     const [category] = await db
       .insert(categories)
-      .values({ slug: books.slug, name: books.name })
+      .values({
+        slug: books.slug,
+        name: "Books and art",
+        translations: { "es-MX": { name: books.name } },
+      })
       .returning();
     const categoryId = category!.id;
     try {
@@ -222,7 +236,7 @@ for (const [locale, messages] of [
           categoryId,
         })),
       );
-      await follow(page, [books]);
+      await follow(page, [{ ...books, name: locale === "es-MX" ? books.name : "Books and art" }]);
     } finally {
       await db.delete(products).where(eq(products.categoryId, categoryId));
       await db.delete(categories).where(eq(categories.id, categoryId));
@@ -237,7 +251,10 @@ for (const [locale, messages] of [
     const slug = `variant-order-${locale}`,
       title = `Catalogue ${locale}`;
     const detail = `${home}/products/${slug}`;
-    const [product] = await db.insert(products).values({ slug, title }).returning();
+    const [product] = await db
+      .insert(products)
+      .values({ slug, title, categoryId: await fixtureCategoryId(db) })
+      .returning();
     const amount = (cents: number) =>
       new Intl.NumberFormat(locale, { style: "currency", currency: "USD" }).format(cents / 100);
     const inStock = (n: number) => messages.Catalog.inStock.replace("{count}", String(n));

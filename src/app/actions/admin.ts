@@ -7,6 +7,7 @@ import { getCurrentUser } from "@/modules/auth/service";
 import { can } from "@/modules/auth/permissions";
 import { catalogService } from "@/modules/catalog/service";
 import { isUniqueViolation } from "@/modules/catalog/errors";
+import { DomainError } from "@/infrastructure/errors/domain-error";
 import { CreateProductSchema, type UpdateProductInput } from "@/modules/catalog/types";
 
 /** Parse a JSON hidden field into an array, tolerating empty/invalid input. */
@@ -76,7 +77,7 @@ export async function createProductAction(formData: FormData): Promise<void> {
     slug: String(formData.get("productSlug") || "").trim(),
     description: String(formData.get("productDescription") || "").trim(),
     productType: String(formData.get("productType") || "physical"),
-    categoryId: String(formData.get("categoryId") || "").trim() || undefined,
+    categoryId: String(formData.get("categoryId") || "").trim(),
     attributes: parseOptionalCreateJson(
       formData.get("productAttributes") ?? formData.get("attributes"),
     ),
@@ -119,6 +120,9 @@ export async function createProductAction(formData: FormData): Promise<void> {
     if (isUniqueViolation(error)) {
       redirect(back("duplicate_slug"));
     }
+    if (error instanceof DomainError && error.code === "invalid_category") {
+      redirect(back("invalid_category"));
+    }
     throw error;
   }
 }
@@ -154,7 +158,7 @@ export async function updateProductAction(formData: FormData): Promise<void> {
       "physical") as UpdateProductInput["productType"],
     isArchived: formData.get("isArchived") === "on",
     attributes,
-    categoryId: categoryIdRaw === "" ? null : categoryIdRaw,
+    categoryId: categoryIdRaw,
     variants: variants.length > 0 ? variants : [],
     options,
   };
@@ -168,6 +172,9 @@ export async function updateProductAction(formData: FormData): Promise<void> {
     // DBSEC-03 requires us to avoid.
     if (isUniqueViolation(error)) {
       redirect(`${back}?error=slug_taken`);
+    }
+    if (error instanceof DomainError && error.code === "invalid_category") {
+      redirect(`${back}?error=invalid_category`);
     }
     redirect(`${back}?error=save_failed`);
   }

@@ -133,6 +133,7 @@ export default async function AdminLayout({ children, params }: AdminLayoutProps
       items: isAdmin
         ? [
             { href: href("/products"), label: tAdmin("products"), testId: "nav-products" },
+            { href: href("/categories"), label: tAdmin("categories"), testId: "nav-categories" },
             { href: href("/inventory"), label: tAdmin("inventory"), testId: "nav-inventory" },
             {
               href: href("/products/new"),

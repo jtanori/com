@@ -51,15 +51,28 @@ async function parseApiEnvelope<T>(response: Response): Promise<T> {
   return payload.data;
 }
 
+/** Category mapping/default chosen in the wizard; bound into the preview plan hash. */
+export interface ImportCategorySelection {
+  categoryMap?: Record<string, string>;
+  defaultCategoryId?: string;
+}
+
 /** Browser transport for the admin import route; the component owns no fetch. */
 async function sendMultipart<T>(
   file: File,
   mode: "preview" | "commit",
   previewToken?: string,
   confirmDeactivations = false,
+  selection: ImportCategorySelection = {},
 ): Promise<T> {
   const body = new FormData();
   body.set("file", file);
+  if (selection.defaultCategoryId) {
+    body.set("defaultCategoryId", selection.defaultCategoryId);
+  }
+  if (selection.categoryMap && Object.keys(selection.categoryMap).length > 0) {
+    body.set("categoryMap", JSON.stringify(selection.categoryMap));
+  }
   if (mode === "commit") {
     body.set("confirm", "1");
     body.set("previewToken", previewToken ?? "");
@@ -109,11 +122,14 @@ export async function uploadImportFile(intent: ImportUploadIntent, file: File): 
   }
 }
 
-export async function previewCatalogObject(objectKey: string): Promise<ImportPreview> {
+export async function previewCatalogObject(
+  objectKey: string,
+  selection: ImportCategorySelection = {},
+): Promise<ImportPreview> {
   const response = await fetch("/api/v1/admin/products/import?mode=preview", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ objectKey }),
+    body: JSON.stringify({ objectKey, ...selection }),
   });
   return parseApiEnvelope<ImportPreview>(response);
 }
@@ -122,6 +138,7 @@ export async function commitCatalogObject(input: {
   objectKey: string;
   previewToken: string;
   confirmDeactivations?: boolean;
+  selection?: ImportCategorySelection;
 }): Promise<ImportCommitResult> {
   const response = await fetch("/api/v1/admin/products/import?mode=commit", {
     method: "POST",
@@ -131,19 +148,30 @@ export async function commitCatalogObject(input: {
       previewToken: input.previewToken,
       confirm: true,
       confirmDeactivations: Boolean(input.confirmDeactivations),
+      ...input.selection,
     }),
   });
   return parseApiEnvelope<ImportCommitResult>(response);
 }
 
-export function previewCatalogFile(file: File): Promise<ImportPreview> {
-  return sendMultipart<ImportPreview>(file, "preview");
+export function previewCatalogFile(
+  file: File,
+  selection: ImportCategorySelection = {},
+): Promise<ImportPreview> {
+  return sendMultipart<ImportPreview>(file, "preview", undefined, false, selection);
 }
 
 export function commitCatalogFile(
   file: File,
   previewToken: string,
   confirmDeactivations = false,
+  selection: ImportCategorySelection = {},
 ): Promise<ImportCommitResult> {
-  return sendMultipart<ImportCommitResult>(file, "commit", previewToken, confirmDeactivations);
+  return sendMultipart<ImportCommitResult>(
+    file,
+    "commit",
+    previewToken,
+    confirmDeactivations,
+    selection,
+  );
 }

@@ -61,7 +61,7 @@ describe("Unit: OpenAPI 3.1 contract coverage", () => {
     expect(document.components.securitySchemes.cookieAuth).toBeDefined();
   });
 
-  it("requires the shared nonblank title on both admin product operations", () => {
+  it("requires the shared nonblank title and category UUID on both admin product operations", () => {
     const title = document.components.schemas.ProductTitleInput as { pattern: string };
     expect(title).toMatchObject({
       type: "string",
@@ -71,15 +71,18 @@ describe("Unit: OpenAPI 3.1 contract coverage", () => {
     expect(new RegExp(title.pattern).test("  Árbol  de  紙 ")).toBe(true);
     for (const key of ["CreateProductRequest", "UpdateProductRequest"]) {
       expect(document.components.schemas[key]).toMatchObject({
-        required: expect.arrayContaining(["title"]),
-        properties: { title: { $ref: "#/components/schemas/ProductTitleInput" } },
+        required: expect.arrayContaining(["title", "categoryId"]),
+        properties: {
+          title: { $ref: "#/components/schemas/ProductTitleInput" },
+          categoryId: { type: "string", format: "uuid" },
+        },
       });
     }
     expect(document.paths["/api/v1/admin/products"]!.post).toMatchObject({
-      responses: { 400: expect.anything() },
+      responses: { 400: expect.anything(), 422: expect.anything() },
     });
     expect(document.paths["/api/v1/admin/products/{id}"]!.patch).toMatchObject({
-      responses: { 400: expect.anything() },
+      responses: { 400: expect.anything(), 422: expect.anything() },
     });
   });
 

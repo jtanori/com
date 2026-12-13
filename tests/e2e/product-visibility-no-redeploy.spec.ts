@@ -61,6 +61,7 @@ test.describe("Admin-created products are visible without a redeploy", () => {
       await page.locator('[name="productSlug"]').fill(slug);
       await page.locator('[name="productSku"]').fill(`E2E-${suffix}`);
       await page.locator('[name="productType"]').selectOption("physical");
+      await page.locator('[name="categoryId"]').selectOption({ index: 1 });
       await page
         .locator("form")
         .filter({ has: page.locator('[name="productTitle"]') })

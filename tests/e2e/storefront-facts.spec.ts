@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { eq } from "drizzle-orm";
 import { expect, test as base } from "../helpers/legal-app";
+import { fixtureCategoryId } from "../helpers/catalog-fixtures";
 import { legalContentFixture, legalIdentityFixture } from "../helpers/legal-fixtures";
 import { waitForStreamedContent } from "./helpers/streaming";
 import {
@@ -72,10 +73,12 @@ for (const state of ["disabled", "reviewed", "unknown"] as const) {
           .where(eq(legalSettings.id, 1));
         expect((await readComplianceReport(db)).ready).toBe(true);
       }
+      const categoryId = await fixtureCategoryId(db);
       for (const productType of ["physical", "digital"] as const) {
         const [item] = await db
           .insert(products)
           .values({
+            categoryId,
             slug: productType,
             productType,
             title: `Fixture ${productType}`,

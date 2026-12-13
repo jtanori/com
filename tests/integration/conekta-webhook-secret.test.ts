@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
+import { testCategoryId } from "./helpers/catalog-fixtures";
 import { NextRequest } from "next/server";
 import { POST as conektaWebhookHandler } from "../../src/app/api/webhooks/conekta/route";
 import { ConektaAdapter } from "../../src/modules/payments/conekta";
@@ -35,6 +36,7 @@ describe("Integration: Conekta webhook secret resolution (ISS-122 production par
 
   beforeAll(async () => {
     const prod = await catalogService.createProduct({
+      categoryId: await testCategoryId(),
       title: `Conekta Parity Product ${Date.now()}`,
       slug: `conekta-parity-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
       variants: [

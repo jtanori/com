@@ -45,7 +45,8 @@ export const CreateProductSchema = z.object({
     .max(255)
     .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Slug must be kebab-case"),
   description: z.string().max(10000).optional(),
-  categoryId: z.string().uuid().optional(),
+  /** Required (CAT-AC-04): every product belongs to exactly one active category. */
+  categoryId: z.string().uuid("Select a category"),
   /** `physical` | `digital` | `booking` | `service` (ISS-113/117). */
   productType: z.enum(["physical", "digital", "booking", "service"]).default("physical"),
   /** Public, filterable product specs (ISS-113). */
@@ -140,7 +141,8 @@ export const UpdateProductSchema = z.object({
   /** Absent preserves the stored archive state. */
   isArchived: z.boolean().optional(),
   attributes: z.record(z.string(), z.string()).default({}),
-  categoryId: z.string().uuid().nullable().optional(),
+  /** Required (CAT-AC-04): reassignment is explicit, never an implicit clear. */
+  categoryId: z.string().uuid("Select a category"),
   images: ProductImagesSchema.optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
   variants: z

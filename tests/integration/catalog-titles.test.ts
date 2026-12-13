@@ -12,13 +12,16 @@ import { adminAuditLog, categories, products, users } from "@/infrastructure/db/
 import { commitCatalogImport, previewCatalogImport } from "@/modules/catalog/import/service";
 import { catalogService } from "@/modules/catalog/service";
 import { createSessionToken } from "@/modules/identity/service";
+import { testCategoryId } from "./helpers/catalog-fixtures";
 
 const invalid = ["", "    ", "\t", "\r\n", "\u00a0", " \n\t\u00a0\ufeff", "á".repeat(256)];
 const name = "Árbol  de  紙";
 const padded = `\u00a0\t${name} \n`;
 const slug = `titles-${randomUUID()}`;
 const other = `${slug}-other`;
+let categoryId: string;
 const input = (slug: string, title: string) => ({
+  categoryId,
   slug,
   title,
   variants: [{ name: "One", sku: slug, priceInCents: 500, initialStock: 3 }],
@@ -32,6 +35,7 @@ const snapshot = () =>
   });
 
 beforeAll(async () => {
+  categoryId = await testCategoryId();
   const [user] = await db
     .insert(users)
     .values({ role: "admin", email: `${slug}@example.test` })
@@ -77,8 +81,8 @@ describe("#275 HIGH-08 shared title writes", () => {
       if (edit) await catalogService.createProduct(input(slug, "Original"));
       const before = await snapshot();
       const id = before[0]?.id;
-      const send = (title: string) => {
-        const body = input(slug, title);
+      const send = (title: string, category: string | null = categoryId) => {
+        const body = { ...input(slug, title), categoryId: category };
         const request = new NextRequest(
           `http://localhost:3000/api/v1/admin/products${id ? `/${id}` : ""}`,
           {
@@ -112,6 +116,11 @@ describe("#275 HIGH-08 shared title writes", () => {
         });
         expect(await snapshot()).toEqual(before);
       }
+      expect((await send(padded, null)).status).toBe(400);
+      const missing = await send(padded, randomUUID());
+      expect(missing.status).toBe(422);
+      expect(await missing.json()).toMatchObject({ error: { code: "invalid_category" } });
+      expect(await snapshot()).toEqual(before);
       const response = await send(padded);
       expect(response.status).toBe(edit ? 200 : 201);
       expect((await response.json()).data.title).toBe(name);
@@ -131,7 +140,7 @@ describe("#275 HIGH-08 shared title writes", () => {
           format === "json"
             ? JSON.stringify([input(slug, existing), input(other, added)])
             : `slug,title,sku,variantName,priceInCents\n${slug},"${existing}",${slug},One,700\n${other},"${added}",${other},One,500`;
-        const file = { text, filename: `titles.${format}` };
+        const file = { text, filename: `titles.${format}`, defaultCategoryId: categoryId };
         const preview = await previewCatalogImport(file);
         const result = await commitCatalogImport({
           ...file,
@@ -204,6 +213,7 @@ it("#275 MED-04 keeps a named product but not its inactive category on public AP
     );
     expect((await admin.json()).data).toMatchObject({ id, title: name, category });
   } finally {
+    await db.delete(products).where(eq(products.categoryId, category!.id));
     await db.delete(categories).where(eq(categories.id, category!.id));
   }
 });

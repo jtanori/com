@@ -19,6 +19,11 @@ import {
   type ProductOptionType,
 } from "./types";
 import { productGalleryLock } from "./gallery";
+import {
+  assertAssignableCategory,
+  CategoryInactiveError,
+  CategoryNotFoundError,
+} from "./categories";
 
 type CatalogTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -178,6 +183,15 @@ export class CatalogService {
     input: ReturnType<typeof CreateProductSchema.parse>,
     tx: CatalogTransaction,
   ) {
+    try {
+      await assertAssignableCategory(input.categoryId, tx);
+    } catch (error) {
+      if (error instanceof CategoryNotFoundError || error instanceof CategoryInactiveError) {
+        throw new DomainError("invalid_category", error.message);
+      }
+      throw error;
+    }
+
     const [product] = await tx
       .insert(products)
       .values({
@@ -286,6 +300,15 @@ export class CatalogService {
         .limit(1);
       if (!existing) throw new DomainError("not_found", "Product not found");
 
+      try {
+        await assertAssignableCategory(input.categoryId, tx);
+      } catch (error) {
+        if (error instanceof CategoryNotFoundError || error instanceof CategoryInactiveError) {
+          throw new DomainError("invalid_category", error.message);
+        }
+        throw error;
+      }
+
       const [product] = await tx
         .update(products)
         .set({
@@ -298,7 +321,7 @@ export class CatalogService {
           isArchived: input.isArchived ?? existing.isArchived,
           attributes: input.attributes,
           metadata: input.metadata ?? existing.metadata,
-          categoryId: input.categoryId ?? null,
+          categoryId: input.categoryId,
           updatedAt: new Date(),
         })
         .where(eq(products.id, id))

@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { inventoryLevels, orders, products, productVariants } from "@/infrastructure/db/schema";
 import { seedLegalDefaults } from "@/modules/compliance/seed";
 import { createDisposableDatabase } from "../helpers/disposable-database";
+import { fixtureCategoryId } from "../helpers/catalog-fixtures";
 
 const origin = "https://shop.example.test";
 let fixture: Awaited<ReturnType<typeof createDisposableDatabase>>;
@@ -16,7 +17,14 @@ beforeAll(async () => {
   const db = fixture.connection;
   await seedLegalDefaults(db);
   const id = randomUUID();
-  await db.insert(products).values({ id, title: "Return URL fixture", slug: `return-${id}` });
+  await db
+    .insert(products)
+    .values({
+      id,
+      title: "Return URL fixture",
+      slug: `return-${id}`,
+      categoryId: await fixtureCategoryId(db),
+    });
   await db
     .insert(productVariants)
     .values({ id: variantId, productId: id, name: "Book", sku: id, priceInCents: 12000 });

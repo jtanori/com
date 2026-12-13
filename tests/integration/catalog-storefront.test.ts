@@ -73,7 +73,7 @@ async function insertFixture(
       slug: `${FIXTURE_PREFIX}${fixture.slug}`,
       description: fixture.description ?? `Fixture ${fixture.slug}`,
       productType: fixture.productType ?? "physical",
-      categoryId: fixture.categorySlug ? (categoryIds.get(fixture.categorySlug) ?? null) : null,
+      categoryId: categoryIds.get(fixture.categorySlug ?? "misc")!,
       attributes: fixture.attributes ?? {},
       isArchived: fixture.isArchived ?? false,
       createdAt,
@@ -126,6 +126,7 @@ beforeAll(async () => {
       { name: "Apparel", slug: "apparel", sortOrder: 1 },
       { name: "Digital", slug: "digital", sortOrder: 2 },
       { name: "Sessions", slug: "sessions", sortOrder: 3 },
+      { name: "Misc", slug: "misc", sortOrder: 4 },
     ])
     .returning({ id: categories.id, slug: categories.slug });
   categoryIds = new Map(cats.map((row) => [row.slug, row.id]));
@@ -685,26 +686,35 @@ describe("#275 storefront eligibility", () => {
         .filter((c) => !c.trim())
         .join(""),
     ];
+    const categoryId = categoryIds.get("misc")!;
     const added = await db
       .insert(products)
       .values([
         ...blanks.map((title, index) => ({
+          categoryId,
           slug: `${FIXTURE_PREFIX}blank-${index}`,
           title,
           createdAt: new Date("2099-02-01"),
         })),
         {
+          categoryId,
           slug: `${FIXTURE_PREFIX}hidden-newest`,
           title: "Archived",
           isArchived: true,
           createdAt: new Date("2099-03-01"),
         },
         {
+          categoryId,
           slug: `${FIXTURE_PREFIX}padded`,
           title: "Árbol  de  紙",
           createdAt: new Date("2099-01-01"),
         },
-        { slug: `${FIXTURE_PREFIX}letter`, title: "A", createdAt: new Date("2099-01-01") },
+        {
+          categoryId,
+          slug: `${FIXTURE_PREFIX}letter`,
+          title: "A",
+          createdAt: new Date("2099-01-01"),
+        },
       ])
       .returning();
     try {
@@ -752,13 +762,49 @@ describe("#275 storefront eligibility", () => {
       expect.soft(result.rows).toEqual([]);
       const direct = await loadCatalogPage(filters({ q: "Kept" }), db);
       expect(direct.rows).toMatchObject([{ id: product!.id, categorySlug: "" }]);
-      await db.delete(categories).where(eq(categories.id, category!.id));
+      // The contract migration now prevents the loss of a referenced category.
+      await expect(
+        db.delete(categories).where(eq(categories.id, category!.id)),
+      ).rejects.toMatchObject({
+        cause: { code: "23503" },
+      });
       expect((await loadCatalogPage(filters({ q: "Kept" }), db)).rows).toMatchObject([
         { id: product!.id, categorySlug: "" },
       ]);
     } finally {
       await db.delete(products).where(eq(products.id, product!.id));
       await db.delete(categories).where(eq(categories.id, category!.id));
+    }
+  });
+
+  it("keeps a product discoverable across category removal before the contract and backfill", async () => {
+    const legacy = await createDisposableDatabase();
+    try {
+      await legacy.migrateThrough("0023_categories_translations_tokens");
+      const db = legacy.connection;
+      const [category] = await db
+        .insert(categories)
+        .values({ name: "Old", slug: "old" })
+        .returning();
+      const [product] = await db
+        .insert(products)
+        .values({
+          categoryId: category!.id,
+          slug: "legacy",
+          title: "Kept",
+        })
+        .returning();
+      await db.delete(categories).where(eq(categories.id, category!.id));
+      const before = await loadCatalogPage(filters({}), db);
+      expect(before.categories).toEqual([]);
+      expect(before.rows).toMatchObject([{ id: product!.id, categorySlug: "" }]);
+
+      await legacy.migrateThrough("0024_require_product_category");
+      const after = await loadCatalogPage(filters({ category: "uncategorized" }), db);
+      expect(after.categories).toMatchObject([{ slug: "uncategorized" }]);
+      expect(after.rows).toMatchObject([{ id: product!.id, categorySlug: "uncategorized" }]);
+    } finally {
+      await legacy.close();
     }
   });
 

@@ -15,6 +15,7 @@ import {
 import { seedLegalDefaults } from "@/modules/compliance/seed";
 import { stableCheckoutIdempotencyKey } from "@/modules/payments/checkout";
 import { createDisposableDatabase } from "../helpers/disposable-database";
+import { fixtureCategoryId } from "../helpers/catalog-fixtures";
 
 // Real migrations, catalog writers, API handlers, cart, order and inventory services.
 // Only the connection target is redirected. No payment traffic leaves this process.
@@ -74,7 +75,11 @@ async function prepare(mixed = true) {
   const { POST } = await import("@/app/api/v1/checkout/route");
   const { orderService } = await import("@/modules/orders/service");
   const id = randomUUID();
-  const product = { title: "Original title", slug: `test-${id}` };
+  const product = {
+    title: "Original title",
+    slug: `test-${id}`,
+    categoryId: await fixtureCategoryId(db),
+  };
   await db.insert(products).values({ ...product, id });
   const variant = (name: string, variantId: string) => ({
     id: variantId,

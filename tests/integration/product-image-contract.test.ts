@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { testCategoryId } from "./helpers/catalog-fixtures";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { eq, inArray } from "drizzle-orm";
@@ -27,6 +28,7 @@ let adminId: string;
 let adminToken: string;
 let customerId: string;
 let customerToken: string;
+let categoryId: string;
 let productId: string;
 let otherProductId: string;
 let variantId: string;
@@ -102,6 +104,7 @@ async function seedGallery(count: number) {
 function replacement(count: number) {
   return {
     title: "Replacement",
+    categoryId,
     slug,
     variants: [{ id: variantId, name: "One", sku: slug, priceInCents: 200 }],
     images: externalImages(count),
@@ -119,6 +122,7 @@ function replace(id: string, input: ReturnType<typeof replacement>) {
 }
 
 beforeAll(async () => {
+  categoryId = await testCategoryId();
   const [admin, customer] = await db
     .insert(users)
     .values([
@@ -139,8 +143,8 @@ beforeEach(async () => {
   slug = `image-contract-${productId}`;
   variantId = randomUUID();
   await db.insert(products).values([
-    { id: productId, title: "Image contract", slug },
-    { id: otherProductId, title: "Other", slug: `other-${slug}` },
+    { id: productId, title: "Image contract", slug, categoryId },
+    { id: otherProductId, title: "Other", slug: `other-${slug}`, categoryId },
   ]);
   await db
     .insert(productVariants)
@@ -388,14 +392,18 @@ describe("#275 HIGH-07 independent gallery writers", () => {
         const response = await createProduct(
           request("/api/v1/admin/products", adminToken, {
             method: "POST",
-            body: JSON.stringify(input),
+            body: JSON.stringify({ ...input, categoryId }),
           }),
           params({}),
         );
         expect(response.status).toBe(201);
         expect((await response.json()).data.images).toMatchObject(externalImages(3));
       } else {
-        const file = { filename: "new.json", text: JSON.stringify([input]) };
+        const file = {
+          filename: "new.json",
+          text: JSON.stringify([input]),
+          defaultCategoryId: categoryId,
+        };
         const preview = await previewCatalogImport(file);
         expect(preview.ok).toBe(true);
         const commit = await commitCatalogImport({

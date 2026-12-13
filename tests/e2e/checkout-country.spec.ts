@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { expect, test } from "../helpers/legal-app";
+import { fixtureCategoryId } from "../helpers/catalog-fixtures";
 import {
   cartItems,
   carts,
@@ -32,7 +33,12 @@ for (const [locale, messages, corrected, expected] of [
     const variantId = randomUUID();
     await db
       .insert(products)
-      .values({ id, slug: `country-${id}`, title: "Country validation fixture" });
+      .values({
+        id,
+        slug: `country-${id}`,
+        title: "Country validation fixture",
+        categoryId: await fixtureCategoryId(db),
+      });
     await db
       .insert(productVariants)
       .values({ id: variantId, productId: id, name: "Standard", sku: id, priceInCents: 800 });

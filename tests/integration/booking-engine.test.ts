@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll } from "vitest";
+import { testCategoryId } from "./helpers/catalog-fixtures";
 import { and, eq, inArray } from "drizzle-orm";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -63,6 +64,7 @@ describe("Booking Engine Integration", () => {
         slug: `test-consult-${Date.now()}`,
         title: "Test Consultation",
         productType: "booking",
+        categoryId: await testCategoryId(),
       })
       .returning();
 

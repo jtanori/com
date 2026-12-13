@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import { expect, test } from "../helpers/legal-app";
+import { fixtureCategoryId } from "../helpers/catalog-fixtures";
 import { waitForStreamedContent } from "./helpers/streaming";
 import {
   carts,
@@ -34,7 +35,12 @@ for (const [locale, messages, notice, link] of [
     const sku = `Retired-${target.slice(0, 8)}`;
     await db
       .insert(products)
-      .values({ id: productId, title: "Two variants", slug: `test-${productId}` });
+      .values({
+        id: productId,
+        title: "Two variants",
+        slug: `test-${productId}`,
+        categoryId: await fixtureCategoryId(db),
+      });
     await db.insert(productVariants).values([
       { id: target, productId, name: "Former", sku, priceInCents: 1400, currency: "USD" },
       {

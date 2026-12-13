@@ -102,18 +102,21 @@ Seeded baseline accounts:
 - **Customer**: `customer@example.com` / `CustomerPassword123!`
 
 The integration seeder (`npm run db:seed`) creates `owner@commerce.local` /
-`OwnerPassword123!` alongside the admin and customer fixtures.
+`OwnerPassword123!` alongside the admin and customer fixtures. Both seeders resolve
+their demo categories by slug, so running them in either order cannot leave a product
+pointing at a missing category.
 
 Seeded baseline catalog:
 
 - **Physical Product**: `Minimalist Wool Hoodie` (`/en/products/minimalist-wool-hoodie`)
 - **Booking Product**: `1-on-1 Architecture Consultation` (`/en/products/1-on-1-architecture-consultation`)
 
-The seed is optional for merchandising. Admin create, edit, API and import require a
-nonblank title (1–255 after trimming). The home page skips legacy blank titles before
-selecting its newest eight. Category links use active catalog data with at least one
-named, non-archived product, not starter slugs. Deactivating a category does not
-archive its products. See [storefront eligibility](docs/domains/catalog-inventory.md#titles-and-storefront-eligibility).
+The seed is optional for merchandising. Products need an active category and a nonblank
+title (1–255 characters after trimming). Create a category before adding or importing your
+first product. To deactivate a category, first reassign its products, including archived ones.
+The home page skips legacy blank titles before selecting its newest eight. Category links
+use localized labels and lead to at least one named, non-archived product, without relying
+on starter slugs. See [storefront eligibility](docs/domains/catalog-inventory.md#titles-and-storefront-eligibility).
 
 ### 4. Start Development Server
 

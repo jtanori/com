@@ -65,7 +65,7 @@ export interface CatalogPageResult {
   rows: CatalogRow[];
   totalCount: number;
   /** Active categories with a usable destination, in stable display order. */
-  categories: StorefrontCategory[];
+  categories: StorefrontCategoryRow[];
   hasActiveFilters: boolean;
 }
 
@@ -88,20 +88,29 @@ const activeCategoryJoin = and(
   eq(categories.isActive, true),
 );
 
-export type StorefrontCategory = Pick<typeof categories.$inferSelect, "id" | "slug" | "name">;
+type StorefrontCategoryRow = Pick<
+  typeof categories.$inferSelect,
+  "id" | "slug" | "name" | "translations"
+>;
+export type StorefrontCategory = Omit<StorefrontCategoryRow, "translations">;
 
 /** Match the destination before taking a window. Do not derive categories
  * from the eight featured rows: a valid category may only have older titles. */
 export async function loadStorefrontCategories(
   limit?: number,
   db: Database = defaultDb,
-): Promise<StorefrontCategory[]> {
+): Promise<StorefrontCategoryRow[]> {
   const matches = db
     .select({ one: sql`1` })
     .from(products)
     .where(and(eq(products.categoryId, categories.id), featureableProduct));
   const query = db
-    .select({ id: categories.id, slug: categories.slug, name: categories.name })
+    .select({
+      id: categories.id,
+      slug: categories.slug,
+      name: categories.name,
+      translations: categories.translations,
+    })
     .from(categories)
     .where(
       and(

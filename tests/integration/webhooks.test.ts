@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
+import { testCategoryId } from "./helpers/catalog-fixtures";
 import { NextRequest } from "next/server";
 import { POST as stripeWebhookHandler } from "../../src/app/api/webhooks/stripe/route";
 import { POST as conektaWebhookHandler } from "../../src/app/api/webhooks/conekta/route";
@@ -37,6 +38,7 @@ describe("Integration: Live Webhook HTTP Route Handlers", () => {
 
   beforeAll(async () => {
     const prod = await catalogService.createProduct({
+      categoryId: await testCategoryId(),
       title: `Webhook Test Product ${Date.now()}`,
       slug: `wh-test-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
       variants: [

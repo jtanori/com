@@ -179,15 +179,23 @@ test.describe("Theming override (THEME_PACKS active)", () => {
 
     test.beforeAll(async () => {
       await cleanup();
+      const [category] = await sql`
+        insert into categories (name, slug)
+        values (${`${PREFIX}category`}, ${`${PREFIX}category`})
+        on conflict (slug) do update set name = excluded.name
+        returning id`;
       for (let index = 0; index < 30; index += 1) {
         const suffix = String(index).padStart(2, "0");
         const [product] = await sql`
-          insert into products (title, slug, description, product_type, created_at, updated_at)
+          insert into products (
+            title, slug, description, product_type, category_id, created_at, updated_at
+          )
           values (
             ${`${PREFIX}${suffix} Fixture`},
             ${`${PREFIX}${suffix}`},
             ${"Seeded by tests/e2e/theme-override.spec.ts"},
             ${"physical"},
+            ${category!.id},
             ${sql`now() + (${index} || ' seconds')::interval`},
             now()
           )

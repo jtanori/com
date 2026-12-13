@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { test as base, expect } from "../helpers/legal-app";
+import { fixtureCategoryId } from "../helpers/catalog-fixtures";
 import { waitForStreamedContent } from "./helpers/streaming";
 import {
   jobs,
@@ -27,7 +28,9 @@ const test = base.extend<{ gallery: { id: string; slug: string; token: string } 
     const db = legalApp.database;
     const id = `abc${randomUUID().slice(3)}`;
     const slug = `gallery-${id}`;
-    await db.insert(products).values({ id, slug, title: "Gallery fixture" });
+    await db
+      .insert(products)
+      .values({ id, slug, title: "Gallery fixture", categoryId: await fixtureCategoryId(db) });
     await db
       .insert(productVariants)
       .values({ productId: id, name: "One", sku: slug, priceInCents: 100 });

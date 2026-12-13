@@ -51,6 +51,7 @@ test("admin creates a product with extended fields", async ({ page }) => {
     await page.locator('[name="productSlug"]').fill(slug);
     await page.locator('[name="productSku"]').fill(`E2E-${suffix}`);
     await page.locator('[name="productType"]').selectOption("digital");
+    await page.locator('[name="categoryId"]').selectOption({ index: 1 });
     await page.locator('[name="productAttributes"]').fill('{"format":"pdf"}');
     await page.locator('[name="metadata"]').fill('{"featured":true}');
     await page.locator('[name="images"]').fill('[{"url":"https://example.com/e2e.jpg"}]');
@@ -97,6 +98,7 @@ test("admin create and edit reject blank titles and store trimmed Unicode", asyn
       await expect(page.locator("#productTitle")).toHaveValue(value.replace(/\n/g, ""));
       await page.locator("#productSlug").fill(slug);
       await page.locator("#productSku").fill(slug);
+      await page.locator("#categoryId").selectOption({ index: 1 });
       await page.locator("form:has(#productTitle) button[type=submit]").click();
     };
     const whitespace = ["   ", "\t", "\u00a0", " \t\u00a0 "];

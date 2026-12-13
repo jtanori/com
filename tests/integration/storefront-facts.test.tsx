@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { carts, inventoryLevels, products, productVariants } from "@/infrastructure/db/schema";
 import { seedLegalDefaults } from "@/modules/compliance/seed";
 import { createDisposableDatabase } from "../helpers/disposable-database";
+import { fixtureCategoryId } from "../helpers/catalog-fixtures";
 import en from "../../messages/en.json";
 import es from "../../messages/es-MX.json";
 
@@ -21,7 +22,7 @@ beforeAll(async () => {
   await seedLegalDefaults(db);
   const [product] = await db
     .insert(products)
-    .values({ title: "Provider fixture", slug: "fixture" })
+    .values({ title: "Provider fixture", slug: "fixture", categoryId: await fixtureCategoryId(db) })
     .returning();
   await db.insert(productVariants).values({
     id: variantId,

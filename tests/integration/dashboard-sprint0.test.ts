@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { testCategoryId } from "./helpers/catalog-fixtures";
 import { db } from "@/infrastructure/db/client";
 import {
   products,
@@ -67,12 +68,18 @@ const ADMIN = {
 
 let variantId: string;
 let productId: string;
+let categoryId: string;
 const stamp = Date.now();
 
 beforeAll(async () => {
+  categoryId = await testCategoryId();
   const [product] = await db
     .insert(products)
-    .values({ title: "Sprint0 Stock Product", slug: `sprint0-stock-${stamp}` })
+    .values({
+      title: "Sprint0 Stock Product",
+      slug: `sprint0-stock-${stamp}`,
+      categoryId,
+    })
     .returning({ id: products.id });
 
   const [variant] = await db
@@ -177,6 +184,7 @@ describe("ISS-170 C-02a: dashboard product creation produces sellable stock", ()
           productTitle: "Sprint0 Created",
           productSlug: slug,
           productDescription: "created through the dashboard action",
+          categoryId,
           productVariantName: "Default",
           productSku: sku,
           productPrice: "2500",
@@ -238,6 +246,7 @@ describe("ISS-170 C-02a: dashboard product creation produces sellable stock", ()
           locale: "en",
           productTitle: "Duplicate",
           productSlug: `sprint0-stock-${stamp}`, // already exists (beforeAll)
+          categoryId,
           productSku: `SKU-SPRINT0-DUP-${stamp}`,
           productPrice: "100",
           productInitialStock: "1",
@@ -258,6 +267,7 @@ describe("ISS-170 C-02a: dashboard product creation produces sellable stock", ()
           locale: "en",
           productTitle: "Bad Price",
           productSlug: `sprint0-badprice-${stamp}`,
+          categoryId,
           productSku: `SKU-SPRINT0-BAD-${stamp}`,
           productPrice: "not-a-number",
           productInitialStock: "1",

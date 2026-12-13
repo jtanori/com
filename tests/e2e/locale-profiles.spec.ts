@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import type { Page } from "@playwright/test";
 import { test, expect } from "../helpers/legal-app";
+import { fixtureCategoryId } from "../helpers/catalog-fixtures";
 import {
   inventoryLevels,
   newsletterSubscribers,
@@ -84,7 +85,10 @@ for (const [locale, other, messages] of [
     }) => {
       const id = randomUUID();
       const tag = `Árbol & ${id.slice(0, 8)}`;
+      const db = legalApp.database;
+      const categoryId = await fixtureCategoryId(db);
       const fixtures = Array.from({ length: 25 }, (_, i) => ({
+        categoryId,
         id: randomUUID(),
         title: `${tag} ${i}`,
         slug: `url-${id}-${i}`,
@@ -97,7 +101,6 @@ for (const [locale, other, messages] of [
         priceInCents: 12345,
         currency: "USD",
       }));
-      const db = legalApp.database;
       await db.insert(products).values(fixtures);
       await db.insert(productVariants).values(variants);
       await db
@@ -389,6 +392,12 @@ for (const [locale, other, messages] of [
           await waitForStreamedContent(page);
           await expect(link).toHaveAttribute("aria-current", "page");
           await checkLinks(page, prefix);
+          const categoryPath = `${prefix}/admin/categories`;
+          await page.locator(`#admin-sidebar a[href="${categoryPath}"]`).click();
+          await expect(page).toHaveURL(legalApp.url + categoryPath);
+          await waitForStreamedContent(page);
+          await checkLinks(page, prefix);
+          await expect(page.locator(`main a[href="${categoryPath}/new"]`).first()).toBeVisible();
         } else {
           const sent = await page.request.post("/api/v1/account/email-verification", {
             data: { locale },

@@ -803,6 +803,73 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
           responses: { 200: jsonResponse("OrderSummaryEnvelope"), ...authResponses },
         },
       },
+      "/api/v1/admin/categories": {
+        get: {
+          tags: ["Admin"],
+          summary: "List and search categories",
+          security: bearerSecurity,
+          parameters: [
+            { name: "q", in: "query", schema: { type: "string" } },
+            { name: "active", in: "query", schema: { type: "string", enum: ["0", "1"] } },
+            { name: "page", in: "query", schema: { type: "integer", minimum: 1 } },
+            { name: "pageSize", in: "query", schema: { type: "integer", minimum: 1, maximum: 100 } },
+          ],
+          responses: { 200: jsonResponse("CategoryList"), ...authResponses },
+        },
+        post: {
+          tags: ["Admin"],
+          summary: "Create a category",
+          security: bearerSecurity,
+          requestBody: { required: true, content: jsonSchema("CategoryInput") },
+          responses: {
+            201: jsonResponse("CategoryEnvelope"),
+            ...authResponses,
+            ...errorResponses(["409", "Category slug already exists"]),
+          },
+        },
+      },
+      "/api/v1/admin/categories/{id}": {
+        get: {
+          tags: ["Admin"],
+          summary: "Get one category",
+          security: bearerSecurity,
+          parameters: [pathParam("id", "Category id")],
+          responses: {
+            200: jsonResponse("CategoryEnvelope"),
+            ...authResponses,
+            ...errorResponses(["404", "Category not found"]),
+          },
+        },
+        patch: {
+          tags: ["Admin"],
+          summary: "Update a category (including active state)",
+          security: bearerSecurity,
+          parameters: [pathParam("id", "Category id")],
+          requestBody: { required: true, content: jsonSchema("CategoryInput") },
+          responses: {
+            200: jsonResponse("CategoryEnvelope"),
+            ...authResponses,
+            ...errorResponses(
+              ["404", "Category not found"],
+              ["409", "Category slug already exists or is in use"],
+            ),
+          },
+        },
+        delete: {
+          tags: ["Admin"],
+          summary: "Deactivate a category (never hard-deletes)",
+          security: bearerSecurity,
+          parameters: [pathParam("id", "Category id")],
+          responses: {
+            200: jsonResponse("CategoryEnvelope"),
+            ...authResponses,
+            ...errorResponses(
+              ["404", "Category not found"],
+              ["409", "Category still has products"],
+            ),
+          },
+        },
+      },
       "/api/v1/admin/products": {
         get: {
           tags: ["Admin"],
@@ -825,7 +892,10 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
           responses: {
             201: jsonResponse("ProductEnvelope"),
             ...authResponses,
-            ...errorResponses(["400", "Invalid product input"]),
+            ...errorResponses(
+              ["400", "Invalid product input"],
+              ["422", "invalid_category: category does not exist or is inactive"],
+            ),
           },
         },
       },
@@ -934,6 +1004,7 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             ...errorResponses(
               ["400", "Invalid UUID or product input"],
               ["404", "Product not found"],
+              ["422", "invalid_category: category does not exist or is inactive"],
             ),
           },
         },
@@ -1340,6 +1411,46 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
           type: "object",
           properties: {
             data: { type: "array", items: { $ref: "#/components/schemas/ProductSummary" } },
+            meta: { type: "object" },
+          },
+        },
+        Category: {
+          type: "object",
+          properties: {
+            id: { type: "string", format: "uuid" },
+            name: { type: "string" },
+            slug: { type: "string" },
+            description: { type: ["string", "null"] },
+            translations: { type: "object" },
+            parentId: { type: ["string", "null"], format: "uuid" },
+            isActive: { type: "boolean" },
+            sortOrder: { type: "integer" },
+            productCount: { type: "integer" },
+            createdAt: { type: "string", format: "date-time" },
+            updatedAt: { type: "string", format: "date-time" },
+          },
+        },
+        CategoryInput: {
+          type: "object",
+          required: ["name", "slug"],
+          properties: {
+            name: { type: "string" },
+            slug: { type: "string" },
+            description: { type: "string" },
+            translations: { type: "object" },
+            parentId: { type: ["string", "null"], format: "uuid" },
+            isActive: { type: "boolean", default: true },
+            sortOrder: { type: "integer", default: 0 },
+          },
+        },
+        CategoryEnvelope: {
+          type: "object",
+          properties: { data: { $ref: "#/components/schemas/Category" } },
+        },
+        CategoryList: {
+          type: "object",
+          properties: {
+            data: { type: "array", items: { $ref: "#/components/schemas/Category" } },
             meta: { type: "object" },
           },
         },
@@ -1784,7 +1895,7 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
         },
         CreateProductRequest: {
           type: "object",
-          required: ["title", "slug", "variants"],
+          required: ["title", "slug", "categoryId", "variants"],
           properties: {
             title: { $ref: "#/components/schemas/ProductTitleInput" },
             slug: { type: "string" },
@@ -1800,12 +1911,12 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
         },
         UpdateProductRequest: {
           type: "object",
-          required: ["title", "slug", "variants"],
+          required: ["title", "slug", "categoryId", "variants"],
           properties: {
             title: { $ref: "#/components/schemas/ProductTitleInput" },
             slug: { type: "string" },
             description: { type: ["string", "null"] },
-            categoryId: { type: ["string", "null"], format: "uuid" },
+            categoryId: { type: "string", format: "uuid" },
             productType: { type: "string", enum: ["physical", "digital", "booking"] },
             attributes: { type: "object", additionalProperties: { type: "string" } },
             isArchived: { type: "boolean" },

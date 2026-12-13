@@ -98,7 +98,7 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
     legalIdentity = await getLegalIdentity(locale);
     statutory = statutoryIdentityState(await getLegalBundle(locale));
   }
-  const categories = statusRoute ? [] : await getCategoryPromotions();
+  const categories = statusRoute ? [] : await getCategoryPromotions(locale);
   const checkoutProvider = statusRoute ? null : (await getShoppingInfo(locale)).checkoutProvider;
   const tLegal = await getTranslations({ locale, namespace: "Legal" });
 

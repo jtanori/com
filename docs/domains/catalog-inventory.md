@@ -35,14 +35,15 @@ Sources: `modules/catalog/*`, `modules/inventory/*`, `modules/pricing/*`, table 
   A category must be active, have a nonblank name and a nonempty slug that round-trips
   through the filter, and contain at least one non-archived product with a nonblank
   title. This is a navigation rule, not a stock or purchase guarantee. The filter list
-  uses the full result. The landing screen receives the first 12 by sort order, name,
-  then ID. The default tiles and footer each show up to two. When a shopper follows
+  uses the full result. The landing screen receives the first 12 by sort order, canonical
+  name, then ID. The default tiles and footer each show up to two. Labels use the
+  active locale; translation does not change the order or destination. When a shopper follows
   `?category=…`, `filterConditions` requires the same nonblank product title before
   counting and paging. A page of blank legacy rows cannot displace the named result.
-  Inactive and missing categories do not match. Without a category filter, both
-  untitled and uncategorized products remain visible if not archived.
-  Public API list and detail also omit inactive category data. No
-  admin assignment, import category or archive policy changes.
+  Inactive and missing categories do not match. Without a category filter, legacy
+  untitled products and products with an inactive category remain visible if not
+  archived. Public API list and detail also omit inactive category data. The write
+  and migration rules below prevent new unassigned products.
 - `displayVariantOrder` in `modules/catalog/browse.ts` is shared by catalog, featured
   products and product detail: active first, then creation time and UUID ascending.
   `displayVariantId` may identify a retired row. Keep its price, currency and inventory
@@ -54,7 +55,59 @@ Regression paths: `tests/integration/catalog-titles.test.ts`,
 `tests/integration/catalog-storefront.test.ts`, `tests/e2e/iss-202-forms.spec.ts` and
 `tests/e2e/catalog-promotions.spec.ts` (default, slot and screen packs).
 
-## JSON boundaries (authoritative 4-way distinction)
+## Categories (CAT-AC-01…09)
+
+Every product has exactly **one** category (`products.category_id`, `NOT NULL` after migration
+`0024`; `ON DELETE restrict`). This satisfies “at least one category” without a many-to-many
+join; a join table can be added later without changing the product surface.
+
+- **Admin CRUD** lives at `/admin/categories` (list/search, create, edit, deactivate) and
+  `/api/v1/admin/categories`; all reads and writes require `catalog:manage`. Deactivation is the
+  delete, but a category referenced by any product cannot be deactivated: the service and API
+  return `category_in_use` (HTTP 409) until those products are reassigned. Every referenced
+  category is therefore active, and new products cannot select an inactive one. The list’s
+  product count includes archived products so it explains the guard.
+- **Product edit recovery:** if legacy or out-of-band data leaves a product pointing at an
+  inactive category, the edit form still shows that category (marked inactive) so it can be
+  reassigned. Saving the inactive value unchanged is rejected with `invalid_category`; choosing
+  an active category succeeds. When categories exist but none are active, the create/edit/import
+  routes say “activate a category” and link to the inactive filter instead of claiming none exist.
+- **Localization:** `categories.name` is the canonical (en) name and
+  `categories.translations` is a JSONB map of overrides, currently `{ "es-MX": { name?, description? } }`.
+  Storefront/catalog labels use the active locale with a canonical fallback; the admin form edits
+  both. `en` is not duplicated in `translations`.
+- **Token search:** `categories.search_tokens text[]` (GIN indexed) holds normalized,
+  accent-folded tokens from the canonical name, slug, description, and every translation. The
+  service recomputes it on every write; migration `0023` backfills legacy rows, accent-folded and
+  including translations. Admin category search requires every query token to prefix-match a
+  stored token. The GIN index supports exact array containment; the prefix query itself scans,
+  which is acceptable at category scale.
+- **Import resolution:** product import accepts `category`, `categorySlug`, `categoryName`, and
+  `category_name`. Values resolve in this order: exact slug/name (any locale, case/accent/space
+  insensitive) → slugified name → unique token containment against name/slug/localized names only.
+  Descriptions feed admin search, never matching, so prose cannot silently pull products into a
+  category. Ambiguous values name the candidates; unknown values name the available category slugs;
+  a value that matches an inactive category reports `inactive_category` (not “unknown”). Nothing
+  is auto-created. Rows with no category value use the wizard’s explicit default category; updates
+  otherwise preserve the stored category only when it is active. A present-but-empty category is
+  an explicit clear request, which is rejected (`category_required`) rather than silently
+  preserving the old value; omitting the field is what preserves it. The wizard offers a per-value
+  mapping select for unresolved values, and any category-selection change requires a fresh preview
+  before the import button re-enables. The default and mappings reset on a new file and after a
+  successful commit.
+- **Empty state:** zero categories shows “create a category”; categories that all exist but are
+  inactive show “activate a category”. Product create, edit, and import share the distinction.
+- **Legacy data:** migration `0024` creates/uses an `uncategorized` category only when null
+  products exist, keeps it active, assigns legacy rows, reactivates any category still referenced
+  by a product, then sets `NOT NULL`. New products must choose a category explicitly; the
+  empty-state gate never silently defaults them. Both seeders resolve the demo category by slug so
+  either run order is safe.
+- **Create/update contract:** `CreateProductSchema` and `UpdateProductSchema` require a category
+  UUID. The admin API rejects missing, null or malformed values with `validation_error` (HTTP 400)
+  and nonexistent or inactive categories with `invalid_category` (HTTP 422). The admin form has no
+  “No category” option.
+
+## JSON boundaries (authoritative 5-way distinction)
 
 | Field / table                                         | Scope                        | Purpose                                                               | Examples                                        |
 | ----------------------------------------------------- | ---------------------------- | --------------------------------------------------------------------- | ----------------------------------------------- |
@@ -62,6 +115,7 @@ Regression paths: `tests/integration/catalog-titles.test.ts`,
 | `products.attributes` (ISS-113)                       | Public product specs         | Customer-facing, filterable specifications                            | `{"material": "Merino Wool", "fit": "Regular"}` |
 | `product_variants.options` (existing)                 | SKU-defining axes            | Variant dimensions that map to a SKU and inventory row                | `{"size": "M", "color": "Black"}`               |
 | `product_options` + `product_option_values` (ISS-115) | Purchase-time customizations | Per-item personalization/add-ons, no separate inventory SKU           | "Engraving Text", "Gift Wrap (+$5.00)"          |
+| `categories.translations` (CAT-AC-02)                 | Localized category copy      | Per-locale name/description overrides; canonical `name` is en         | `{"es-MX": {"name": "Ropa"}}`                   |
 
 ISS-115 semantics (implemented):
 

@@ -15,6 +15,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Button } from "@/components/ui/button";
 import { catalogPageHref, catalogResetHref } from "@/modules/catalog/browse-filters";
 import { loadCatalogData, type CatalogSearchParams } from "./catalog-data";
+import { categoryName } from "@/modules/catalog/categories";
 import { CatalogFilterBar } from "./catalog-filter-bar";
 import { CatalogPagination } from "./catalog-pagination";
 
@@ -88,7 +89,10 @@ export default async function CatalogPage({ params, searchParams }: CatalogPageP
 
       <CatalogFilterBar
         filters={filters}
-        categories={categories}
+        categories={categories.map((category) => ({
+          ...category,
+          name: categoryName(category, locale),
+        }))}
         labels={{
           searchPlaceholder: t("searchPlaceholder"),
           allCategories: t("allCategories"),

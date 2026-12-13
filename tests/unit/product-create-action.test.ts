@@ -28,6 +28,7 @@ function form(extra: Record<string, string> = {}) {
     locale: "en",
     productTitle: "A product",
     productSlug: "a-product",
+    categoryId: "11111111-1111-4111-8111-111111111111",
     productSku: "SKU-A",
     productPrice: "100",
     productInitialStock: "3",

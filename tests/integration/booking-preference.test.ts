@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { testCategoryId } from "./helpers/catalog-fixtures";
 import { eq } from "drizzle-orm";
 import { db } from "../../src/infrastructure/db/client";
 import {
@@ -46,6 +47,7 @@ async function createBookingVariant(suffix: string) {
       slug: `pref-product-${suffix}-${Date.now()}`,
       title: "Preference consultation",
       productType: "booking",
+      categoryId: await testCategoryId(),
     })
     .returning();
   const [variant] = await db

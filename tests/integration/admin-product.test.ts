@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { db } from "@/infrastructure/db/client";
 import { products, productVariants, inventoryLevels } from "@/infrastructure/db/schema";
 import { eq } from "drizzle-orm";
+import { testCategoryId } from "./helpers/catalog-fixtures";
 
 describe("Integration: Admin Product, Variant & Inventory Creation", () => {
   const uniqueSlug = `test-product-${Date.now()}`;
@@ -15,6 +16,7 @@ describe("Integration: Admin Product, Variant & Inventory Creation", () => {
         title: "Test Admin Product",
         slug: uniqueSlug,
         description: "Created via admin product CRUD integration test",
+        categoryId: await testCategoryId(),
       })
       .returning({ id: products.id, slug: products.slug });
 
