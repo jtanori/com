@@ -1,7 +1,12 @@
 import type { Page } from "@playwright/test";
 import { eq, inArray } from "drizzle-orm";
 import { test, expect } from "../helpers/legal-app";
-import { categories, products, productVariants } from "../../src/infrastructure/db/schema";
+import {
+  categories,
+  inventoryLevels,
+  products,
+  productVariants,
+} from "../../src/infrastructure/db/schema";
 import { waitForStreamedContent } from "./helpers/streaming";
 import en from "../../messages/en.json";
 import es from "../../messages/es-MX.json";
@@ -180,6 +185,162 @@ for (const [locale, messages] of [
     } finally {
       await db.delete(products).where(inArray(products.id, ids));
       await db.delete(categories).where(inArray(categories.id, categoryIds));
+    }
+  });
+
+  test(`${locale}: #275 display variant, real stock and display-only fallback`, async ({
+    page,
+    legalApp,
+  }) => {
+    const db = legalApp.database;
+    const slug = `variant-order-${locale}`,
+      title = `Catalogue ${locale}`;
+    const detail = `${home}/products/${slug}`;
+    const [product] = await db.insert(products).values({ slug, title }).returning();
+    const amount = (cents: number) =>
+      new Intl.NumberFormat(locale, { style: "currency", currency: "USD" }).format(cents / 100);
+    const inStock = (n: number) => messages.Catalog.inStock.replace("{count}", String(n));
+    const main = page.locator("main").first();
+    const box = page.locator('[data-surface="pdp-buy-box"]');
+    const buy = page.getByTestId("add-to-cart-button");
+    const selected = box.locator('input[name="variantId"]');
+    const graph = async () => {
+      const scripts = page.locator("#pdp-product-json-ld");
+      await expect(scripts).toHaveCount(1);
+      return JSON.parse((await scripts.textContent())!)["@graph"].find(
+        (n: Record<string, string>) => n["@type"] === "Product",
+      );
+    };
+    try {
+      const variants = await db
+        .insert(productVariants)
+        .values([
+          {
+            productId: product!.id,
+            sku: "Retired-SKU",
+            name: "Retired",
+            currency: "USD",
+            priceInCents: 111,
+            compareAtPriceInCents: 399,
+            isActive: false,
+            createdAt: new Date("2025-01-01"),
+          },
+          {
+            productId: product!.id,
+            sku: "Current-SKU",
+            name: "Current",
+            currency: "USD",
+            priceInCents: 222,
+            compareAtPriceInCents: 333,
+            isActive: true,
+            createdAt: new Date("2025-01-02"),
+          },
+          {
+            productId: product!.id,
+            sku: "Waiting-SKU",
+            name: "Waiting",
+            currency: "USD",
+            priceInCents: 444,
+            isActive: true,
+            createdAt: new Date("2025-01-03"),
+          },
+        ])
+        .returning();
+      const current = variants.find((row) => row.name === "Current")!;
+      await db.insert(inventoryLevels).values(
+        variants.map((v) => {
+          const stock = v.name === "Retired" ? 1 : v.name === "Current" ? 6 : 0;
+          return { variantId: v.id, availableStock: stock, totalStock: stock };
+        }),
+      );
+      async function cards(active: boolean) {
+        for (const path of [home, catalog]) {
+          await visit(page, path);
+          await expect(main.getByText(title, { exact: true })).toBeVisible();
+          await expect(main).toContainText(amount(active ? 222 : 111));
+          await expect(main).not.toContainText(amount(active ? 111 : 222));
+          await expect(main).not.toContainText(inStock(1));
+          if (!screens && !(slot && path === catalog)) {
+            const link = main.locator(`a[href="${detail}"]`);
+            await expect(link).toContainText(active ? inStock(6) : messages.Catalog.unavailable);
+            if (!active) await expect(link.getByTestId("sale-badge")).toHaveCount(0);
+          }
+        }
+        await visit(page, `${catalog}?inStock=1`);
+        await expect(main.getByText(title, { exact: true })).toHaveCount(active ? 1 : 0);
+      }
+      await cards(true);
+      await visit(page, detail);
+      const consent = page.getByTestId("cookie-accept-all");
+      if (await consent.isVisible()) await consent.click();
+      await expect(selected).toHaveValue(current.id);
+      await expect(box).toContainText("Current-SKU");
+      await expect(box.getByRole("button", { name: /Current/ })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      await expect(box.getByRole("button", { name: /Retired/ })).toBeDisabled();
+      await expect(box.getByTestId("sale-badge")).toBeVisible();
+      await expect(main).toContainText(inStock(6));
+      await expect(page.locator("#pdp-quantity")).toHaveAttribute("max", "6");
+      await expect(buy).toBeEnabled();
+      expect(await graph()).toMatchObject({
+        sku: "Current-SKU",
+        offers: [
+          { price: 2.22, priceCurrency: "USD", availability: "https://schema.org/InStock" },
+          { price: 4.44, priceCurrency: "USD", availability: "https://schema.org/OutOfStock" },
+        ],
+      });
+      await box.getByRole("button", { name: /Waiting/ }).click();
+      await expect(buy).toBeDisabled();
+      await expect(main).toContainText(messages.Catalog.outOfStock);
+      await page.reload();
+      await waitForStreamedContent(page);
+      await expect(selected).toHaveValue(current.id);
+      await expect(buy).toBeEnabled();
+
+      // Real slot lookups should follow the selected active ID, not the
+      // inactive oldest or an earlier selection. No booking is submitted.
+      await db.update(products).set({ productType: "booking" }).where(eq(products.id, product!.id));
+      const lookup = () =>
+        page.waitForRequest(
+          (req) =>
+            req.method() === "POST" &&
+            Boolean(req.headers()["next-action"]) &&
+            new URL(req.url()).pathname === detail,
+        );
+      const firstLookup = lookup();
+      await page.reload();
+      await waitForStreamedContent(page);
+      await expect(page.locator('[data-surface="pdp-booking"]')).toHaveCount(1);
+      expect((await firstLookup).postData()).toContain(current.id);
+      const changedLookup = lookup();
+      await box.getByRole("button", { name: /Waiting/ }).click();
+      const waiting = variants.find((v) => v.name === "Waiting")!;
+      expect((await changedLookup).postData()).toContain(waiting.id);
+      await expect(selected).toHaveValue(waiting.id);
+
+      await db
+        .update(productVariants)
+        .set({ isActive: false })
+        .where(eq(productVariants.productId, product!.id));
+      await cards(false);
+      await visit(page, detail);
+      await expect(box).toContainText("Retired-SKU");
+      await expect(box).toContainText(amount(111));
+      await expect(box.getByRole("status")).toContainText(messages.pdp.unavailableHint);
+      await expect(box.locator("button[aria-pressed]")).toHaveCount(3);
+      await expect(box.locator("button[aria-pressed]:enabled")).toHaveCount(0);
+      await expect(box.locator("button[aria-pressed=true]")).toHaveCount(0);
+      await expect(box.locator('input[name="variantId"][value]:not([value=""])')).toHaveCount(0);
+      await expect(page.getByTestId("sale-badge")).toHaveCount(0);
+      await expect(buy).toBeDisabled();
+      await expect(buy).toHaveText(messages.Catalog.unavailable);
+      await expect(main).not.toContainText(inStock(1));
+      await expect(page.locator('[data-surface="pdp-booking"]')).toHaveCount(0);
+      expect(await graph()).not.toHaveProperty("offers");
+    } finally {
+      await db.delete(products).where(eq(products.id, product!.id));
     }
   });
 }

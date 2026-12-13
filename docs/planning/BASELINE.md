@@ -282,6 +282,17 @@ product result. The initial browser probe searched checkout for an item name;
 the default template renders the subtotal, not the name. The capture uses the
 actual localized subtotal and reloads the cart before comparing it.
 
+## #275 display variant baseline (2026-12-13 UTC)
+
+`0764e77` plus the extended tests and a database argument on the otherwise
+unchanged PDP read: `npx vitest run tests/unit/pdp-split.test.tsx tests/integration/catalog-storefront.test.ts --reporter verbose`
+exited 1 (7 failures, 31 passes). The PDP returned Retired before Current and
+omitted activity in all four fixtures. The stock filter counted the retired
+fallback. Rendering still offered sale and booking controls with no unavailable
+status. Against the previous bilingual build, `npx playwright test tests/e2e/catalog-promotions.spec.ts -g '#275 display' --retries=0`
+failed both locales (exit 1): the hidden variant ID on the PDP was the old
+row's UUID, not the active card's. See also the [independent probes](#275-commerce-baseline-2026-12-13-utc).
+
 ## ISS-190 current-branch baseline (`aed0b68`, 2026-12-09)
 
 - Active branch: `arena/aa07484b-com`, clean at issue start, based on

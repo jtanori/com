@@ -332,11 +332,15 @@ consent, and overlays. This resolves DS-M02/DS-M03; the original audit evidence 
 Three integrations are worth calling out:
 
 - `ProductCard` is client-bound; its fallback lives in `src/components/catalog/product-card-slot.tsx`
-  and receives only serializable product fields.
+  and receives only serializable product fields. Both `ProductCard` and `FeaturedGrid`
+  omit `availableStock` for a display-only price. Zero means an active option with no
+  stock. Never infer availability from the presence of a price or a link.
 - `PdpMediaGallery` is resolved on the server and passed into the client PDP component as a React node.
   The fallback keeps the current letter placeholder; the stock badge stays client-side.
 - `BookingSlotPicker` renders on `productType === "booking"` and wraps the existing client picker
   (`src/components/pdp/booking-slot-picker.tsx`) with the `{ variantId, durationMinutes }` slot contract.
+  The route resolves slots for active variants only. The controller mounts the one matching
+  the selected ID. Do not keep the previous variant's time selection when IDs change.
 
 ### 5.2 Shipped screen wiring (ISS-204 defaults and slots)
 
@@ -352,6 +356,9 @@ confirmation, about, contact, FAQ, terms, privacy (terms and privacy render thro
   `children` unless the route supplied an explicit children value. Institutional prop builders
   populate that body, and `OrderConfirmationScreenProps` also carries public `deliverables`
   metadata while `children` retain authorized download actions.
+- **Product detail:** `product.variants` contains active choices in display order. An empty
+  list with a product price is a read-only fallback. Reuse the route's children to retain
+  disabled choices, availability feedback and selection-bound booking controls.
 - **Landing data:** `featuredProducts` and `categories` are eligible subsets, not publication or
   stock counts. `catalogLink` and `featuredEmpty` are optional route-authored nodes. The bundled
   editorial screen renders the localized action or the empty state and uses `FeaturedCategories`

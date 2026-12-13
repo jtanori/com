@@ -147,6 +147,9 @@ Then hand off to STEP_2 for wiring. Do not claim success without them.
 A replacement `LandingScreen` keeps the supplied `catalogLink` or `featuredEmpty` and uses
 only the supplied categories. Do not treat the featured list as the entire store.
 
+Show display-only products without a buy, booking or sale action. A price is not an
+active variant; retain the product-detail children for selection and feedback.
+
 ## Storefront component checks
 
 Screens alone must not lock a preset. Preserve the default 4:3 product frame

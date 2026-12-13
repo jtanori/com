@@ -92,6 +92,7 @@
     "title": "Catálogo de Productos",
     "subtitle": "Explora nuestra colección completa de productos físicos y entregables digitales.",
     "inStock": "{count} disponibles",
+    "unavailable": "No disponible",
     "outOfStock": "Agotado",
     "mediaGalleryLabel": "Imágenes del producto",
     "sale": "Rebaja",
@@ -799,6 +800,8 @@
   "pdp": {
     "description": "Descripción y Detalles",
     "addToCart": "Agregar al Carrito",
+    "unavailableHint": "Este producto no está disponible. Consulta otras opciones en el catálogo.",
+    "chooseAnother": "Esta opción no está disponible. Elige otra para continuar.",
     "outOfStockButton": "Actualmente Agotado",
     "selectVariant": "Seleccionar Opción",
     "quantity": "Cantidad",

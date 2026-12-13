@@ -40,6 +40,12 @@ Sources: `modules/catalog/*`, `modules/inventory/*`, `modules/pricing/*`, table 
   excludes inactive and missing categories; the left join keeps their products in
   unfiltered results. Public API list and detail also omit inactive category data. No
   admin assignment, import category or archive policy changes.
+- `displayVariantOrder` in `modules/catalog/browse.ts` is shared by catalog, featured
+  products and product detail: active first, then creation time and UUID ascending.
+  `displayVariantId` may identify a retired row. Keep its price, currency and inventory
+  together for display, but never use raw stock alone as eligibility. No active variant
+  means no positive stock badge, `inStock=1` result, booking picker or structured offer.
+  The product stays browsable. This read rule does not validate cart or checkout writes.
 
 Regression paths: `tests/integration/catalog-titles.test.ts`,
 `tests/integration/catalog-storefront.test.ts`, `tests/e2e/iss-202-forms.spec.ts` and

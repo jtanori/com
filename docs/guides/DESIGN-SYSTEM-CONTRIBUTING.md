@@ -188,6 +188,11 @@ names and slugs arrive in slot props. Verify links by following them in `en` and
 just checking for HTTP 200. `tests/e2e/catalog-promotions.spec.ts` also exercises the two packs
 via `npm run test:e2e:theme:screens`.
 
+For product availability, extend `ProductCardSlot`, `ProductDetailClient` and `PdpBuyBox`
+instead of implementing a second selector. Compare the card, selected SKU, stock and
+structured offers. Include a product whose retired choices still have inventory and a
+booking with two active choices; the same catalog spec covers these cases.
+
 ### 5.5 Add or import a theme pack
 
 **Reference-to-pack rule:** supplied pages are approved visual targets. Inventory every capture, group related pages into design families, and build a pack to recreate as much of their visual composition as current stack contracts allow. A filename is not an instruction to create a route or feature. Map all families to existing surfaces first; document unsupported regions and accepted deviations. Custom compositions (for example, an approved landing screen) may use supported slot/screen contracts. Bespoke flows such as onboarding are exceptions only when explicitly scoped by the product brief. The stack wins: keep route, domain behavior, authz, data boundaries and governed legal content stack-owned. Feature gaps are evaluation candidates; upstream decides shared support, and downstream-only work carries downstream risk.

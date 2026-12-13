@@ -104,7 +104,7 @@ export default async function HomePage({ params }: HomePageProps) {
     description: product.description,
     priceInCents: product.priceInCents,
     currency: product.currency,
-    availableStock: product.availableStock,
+    availableStock: product.hasActiveVariant ? product.availableStock : undefined,
   }));
 
   const FeaturedGridFallback = ({ products }: SlotPropsMap["FeaturedGrid"]) => (
@@ -151,7 +151,7 @@ export default async function HomePage({ params }: HomePageProps) {
                   </span>
                 ) : (
                   <span className="inline-flex items-center rounded-full bg-status-error-bg px-2.5 py-0.5 text-xs font-medium text-status-error-fg">
-                    {tCatalog("outOfStock")}
+                    {tCatalog(product.availableStock == null ? "unavailable" : "outOfStock")}
                   </span>
                 )}
               </div>

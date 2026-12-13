@@ -1058,3 +1058,11 @@ hrefs. Review `locale-profiles.spec.ts` against the [baseline](BASELINE.md#275-l
 The registry gained two **deployment** variables, not a UI setting or a new
 component. Locale work does not settle currency consistency or authorize a
 single-language production release.
+
+## 28. Product availability — 2026-12-13 UTC (#275 MED-05, HIGH-06 UI)
+
+Reuse the existing gallery, `Button` and `PdpBooking`. Extend `ProductCardSlot`,
+`ProductDetailClient` and `PdpBuyBox`; no new component or palette exception.
+Check real fallback prices separately from positive inventory badges, disabled
+and unpressed choices, localized status and the matching booking request in
+`catalog-promotions.spec.ts`. Server mutation safety is not a UI audit result.

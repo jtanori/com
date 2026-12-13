@@ -92,6 +92,7 @@
     "title": "Product Catalog",
     "subtitle": "Browse our complete collection of physical goods and digital deliverables.",
     "inStock": "{count} in stock",
+    "unavailable": "Unavailable",
     "outOfStock": "Out of stock",
     "mediaGalleryLabel": "Product media",
     "sale": "Sale",
@@ -799,6 +800,8 @@
   "pdp": {
     "description": "Description & Details",
     "addToCart": "Add to Cart",
+    "unavailableHint": "This item is unavailable. Browse the catalog for other products.",
+    "chooseAnother": "This option is unavailable. Choose another option to continue.",
     "outOfStockButton": "Currently Out of Stock",
     "selectVariant": "Select Option",
     "quantity": "Quantity",

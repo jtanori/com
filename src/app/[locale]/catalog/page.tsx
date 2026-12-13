@@ -156,9 +156,9 @@ export default async function CatalogPage({ params, searchParams }: CatalogPageP
                 description: product.description,
                 priceInCents: product.priceInCents,
                 currency: product.currency,
-                compareAtPriceInCents: product.compareAtPriceInCents,
+                compareAtPriceInCents: product.hasActiveVariant ? product.compareAtPriceInCents : null,
                 productType: product.productType as ProductCardSlotProps["productType"],
-                availableStock: product.availableStock,
+                availableStock: product.hasActiveVariant ? product.availableStock : undefined,
               }}
             />
           ))}

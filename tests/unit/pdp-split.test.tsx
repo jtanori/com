@@ -20,6 +20,7 @@ import type { PdpCustomOption, PdpVariant } from "@/components/pdp/pdp-types";
 
 const variant: PdpVariant = {
   id: "v1",
+  isActive: true,
   name: "Medium",
   sku: "SKU-1",
   priceInCents: 1999,
@@ -58,7 +59,7 @@ describe("PDP split regression contract (ISS-204)", () => {
         variants={[variant]}
         customOptions={[customOption]}
         mediaGallery={<span data-testid="server-gallery">Gallery</span>}
-        bookingPicker={<span data-testid="server-booking">Booking</span>}
+        bookingPickers={{ v1: <span data-testid="server-booking">Booking</span> }}
       />,
     );
 
@@ -68,6 +69,25 @@ describe("PDP split regression contract (ISS-204)", () => {
     expect(html).toContain('data-testid="server-gallery"');
     expect(html).toContain('data-testid="server-booking"');
     expect(html).toContain('data-testid="add-to-cart-button"');
+  });
+
+  it("#275: keeps the retired display price but no action, selected ID, booking or sale", () => {
+    const html = render(
+      <ProductDetailClient
+        locale="en"
+        product={{ id: "p1", title: "Hoodie", slug: "hoodie", description: "Warm" }}
+        variants={[{ ...variant, isActive: false }]}
+        customOptions={[customOption]}
+        bookingPickers={{ v1: <span>Retired booking</span> }}
+      />,
+    );
+    expect(html).toContain("$19.99");
+    expect(html).toContain("SKU-1");
+    expect(html).toContain("unavailable");
+    expect(html).not.toMatch(/inStock|sale-badge|compare-at-price|aria-pressed="true"|Retired booking/);
+    expect(html).not.toContain('name="variantId" value="v1"');
+    expect(html).not.toContain('data-testid="product-custom-options"');
+    expect(html).toMatch(/<button[^>]*data-testid="add-to-cart-button"[^>]*disabled/);
   });
 
   it("renders localized gallery semantics and stock state", () => {

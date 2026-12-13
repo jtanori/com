@@ -210,7 +210,7 @@ export const componentManifest: ComponentManifestEntry[] = [
     name: "ProductCardSlot",
     layer: "organism",
     file: "src/components/catalog/product-card-slot.tsx",
-    purpose: "Catalog card fallback with a reserved 4:3 frame, localized amount and canonical product link.",
+    purpose: "Catalog card fallback with a reserved 4:3 frame, localized amount, availability and canonical product link.",
     whenToUse: "Catalog grid slot fallback.",
     whenNotToUse: "Admin product rows; use the admin data table.",
     status: "stable",
@@ -539,9 +539,9 @@ export const componentManifest: ComponentManifestEntry[] = [
       "focus-ring",
     ],
     a11y: [
-      "variant choices expose pressed state",
+      "variant choices expose pressed state; retired choices are disabled, not selected",
       "quantity and custom-option controls are labelled",
-      "unavailable add-to-cart states are disabled",
+      "unavailable add-to-cart states are disabled; a status gives the next step for a retired option",
     ],
     since: "ISS-204",
   },
@@ -586,7 +586,7 @@ export const componentManifest: ComponentManifestEntry[] = [
     layer: "organism",
     file: "src/components/pdp/product-detail-client.tsx",
     purpose:
-      "Client-side PDP controller for variant/custom-option state and cart submission; composes the named presentation regions.",
+      "PDP controller for variant selection, matching booking slot, options and cart submission; retired variants are display only.",
     whenToUse:
       "Product detail routes that need client-side variant selection, custom-option validation, and add-to-cart.",
     whenNotToUse:

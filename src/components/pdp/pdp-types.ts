@@ -3,6 +3,7 @@ export interface PdpVariant {
   id: string;
   name: string;
   sku: string;
+  isActive: boolean;
   priceInCents: number;
   /** Display-only "was" price; never feeds the cart or payment providers. */
   compareAtPriceInCents?: number | null;

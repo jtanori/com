@@ -49,6 +49,10 @@ Keep the unfiltered catalog link in `footerShopLinks`. Category promotions are d
 active categories with named, non-archived products, not `navigation.ts`. Supply the typed
 category data to overrides; no demo slugs, availability promise or extra env setting is needed.
 
+Use the display order from the catalog loader, including active options with no stock.
+`ProductDetailScreen` gets active variants only. A price can remain when that list is
+empty: retain the product link but never create an add action, booking or offer from it.
+
 When mounting checkout, keep `CheckoutForm` and handle `{ fieldError: "country" }`
 before payment navigation. The [headless contract](HEADLESS-API.md#checkout)
 requires the same assigned two-letter country on shipping and supplied billing.

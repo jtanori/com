@@ -134,6 +134,9 @@ replay a failed payload. Preserve complete weekly editors and bounded previews.
 Reuse `FeaturedCategories` and `Footer` with their supplied categories and `catalogCategoryHref`.
 Keep a full catalog action in `EmptyState`; no eligible titles does not mean no published products.
 
+Keep disabled choices and the unavailable status in `PdpBuyBox`. Missing card stock
+means no availability claim, not permission to add the item.
+
 ## Storefront component checks
 
 Use `ConsentCheckbox` with separate label and link strings. Use `aspect-product`

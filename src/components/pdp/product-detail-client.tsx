@@ -26,8 +26,8 @@ interface ProductDetailClientProps {
   customOptions?: PdpCustomOption[];
   /** Server-rendered theme slot; keeps the stock badge in the client surface. */
   mediaGallery?: React.ReactNode;
-  /** Server-rendered booking slot. */
-  bookingPicker?: React.ReactNode;
+  /** Server-rendered slots by active booking variant. */
+  bookingPickers?: Readonly<Record<string, React.ReactNode>>;
 }
 
 /**
@@ -41,7 +41,7 @@ export function ProductDetailClient({
   variants,
   customOptions,
   mediaGallery,
-  bookingPicker,
+  bookingPickers,
 }: ProductDetailClientProps) {
   const tCatalog = useTranslations("Catalog");
   const { addItem, isUpdating } = useCart();
@@ -49,8 +49,10 @@ export function ProductDetailClient({
   const [quantity, setQuantity] = useState(1);
   const [selections, setSelections] = useState<Record<string, { valueId?: string; text?: string }>>({});
 
-  const selectedVariant = variants.find((variant) => variant.id === selectedVariantId) ?? variants[0];
-  const availableStock = selectedVariant?.availableStock ?? 0;
+  // A refresh may remove or retire the shopper's choice. Never submit a
+  // replacement just because it is now first in the server's list.
+  const selectedVariant = variants.find((variant) => variant.id === selectedVariantId);
+  const availableStock = selectedVariant?.isActive ? selectedVariant.availableStock : 0;
 
   const setSelection = (optionId: string, selection: { valueId?: string; text?: string } | null) => {
     setSelections((previous) => {
@@ -72,7 +74,7 @@ export function ProductDetailClient({
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!selectedVariant || availableStock <= 0) return;
+    if (!selectedVariant?.isActive || availableStock <= 0) return;
     if ((customOptions ?? []).some((option) => option.required && !isValidSelection(option))) return;
 
     // Submit only option references or text. The server revalidates and reprices
@@ -116,7 +118,7 @@ export function ProductDetailClient({
         title={product.title}
         availableStock={availableStock}
         inStockLabel={tCatalog("inStock", { count: availableStock })}
-        outOfStockLabel={tCatalog("outOfStock")}
+        outOfStockLabel={tCatalog(selectedVariant?.isActive ? "outOfStock" : "unavailable")}
         mediaLabel={tCatalog("mediaGalleryLabel")}
       >
         {mediaGallery}
@@ -125,7 +127,7 @@ export function ProductDetailClient({
         locale={locale}
         product={product}
         variants={variants}
-        selectedVariantId={selectedVariant?.id ?? selectedVariantId}
+        selectedVariantId={selectedVariantId}
         selectedVariant={selectedVariant}
         availableStock={availableStock}
         quantity={quantity}
@@ -138,7 +140,11 @@ export function ProductDetailClient({
         onSubmit={handleSubmit}
         isUpdating={isUpdating}
         specifications={<PdpDetails product={product} region="specifications" />}
-        booking={<PdpBooking>{bookingPicker}</PdpBooking>}
+        booking={
+          <PdpBooking key={selectedVariantId}>
+            {selectedVariant?.isActive ? bookingPickers?.[selectedVariantId] : null}
+          </PdpBooking>
+        }
         details={<PdpDetails product={product} region="supplemental" />}
       />
     </div>

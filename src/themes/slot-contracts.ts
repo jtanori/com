@@ -25,6 +25,7 @@ export interface ProductCardSlotProps {
   compareAtPriceInCents?: number | null;
   thumbnailUrl?: string | null;
   productType?: "physical" | "digital" | "service" | "booking";
+  /** Omitted for display-only fallback; zero is an active, sold-out choice. */
   availableStock?: number;
   badge?: string;
   onAddToCart?: () => void;
@@ -85,6 +86,7 @@ export type SlotPropsMap = {
       priceInCents: number;
       currency: string;
       thumbnailUrl?: string | null;
+      /** As on ProductCard, no inactive inventory is offered. */
       availableStock?: number;
     }>;
   };

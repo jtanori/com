@@ -76,6 +76,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
 
   const { product, enrichedVariants, images, customOptions } = data;
   const firstVariant = enrichedVariants[0];
+  const activeVariants = enrichedVariants.filter((variant) => variant.isActive);
   const slotProduct: PdpSlotProps["product"] = {
     id: product.id,
     slug: product.slug,
@@ -98,11 +99,13 @@ export default async function ProductPage({ params }: ProductPageProps) {
     />
   );
 
-  // The booking picker needs variant copy that the slot contract does not
-  // carry, so the fallback closes over the resolved variant.
+  // Mount only the selected booking slot. Never substitute the first
+  // variant when the shopper changes choices or a variant disappears.
+  const bookingVariants = new Map(
+    product.productType === "booking" ? activeVariants.map((v) => [v.id, v] as const) : [],
+  );
   const BookingSlotFallback = ({ variantId }: { variantId: string; durationMinutes: number }) => {
-    const variant =
-      enrichedVariants.find((candidate) => candidate.id === variantId) ?? firstVariant;
+    const variant = bookingVariants.get(variantId);
     if (!variant) return null;
     return (
       <BookingSlotPicker
@@ -115,15 +118,17 @@ export default async function ProductPage({ params }: ProductPageProps) {
     );
   };
 
-  const bookingPicker =
-    product.productType === "booking" && firstVariant ? (
-      // product_variants has no duration column; bookings default to 30 minutes.
+  const bookingPickers = Object.fromEntries(
+    Array.from(bookingVariants.keys(), (variantId) => [
+      variantId,
       <StoreSlot
+        key={variantId}
         name="BookingSlotPicker"
         fallback={BookingSlotFallback}
-        slotProps={{ variantId: firstVariant.id, durationMinutes: 30 }}
-      />
-    ) : null;
+        slotProps={{ variantId, durationMinutes: 30 }}
+      />,
+    ] as const),
+  );
 
   // SEO (ISS-114, SEO-AC-02): Product + Offer + BreadcrumbList structured data.
   // Offer prices come ONLY from variant priceInCents — the display-only sale
@@ -135,7 +140,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
       title: product.title,
       description: product.description,
       images: images.map((image) => absoluteUrl(productImageUrl(product.id, image.id, image.url))),
-      offers: enrichedVariants.map((variant) => ({
+      offers: activeVariants.map((variant) => ({
         priceInCents: variant.priceInCents,
         currency: variant.currency,
         availableStock: variant.availableStock,
@@ -165,7 +170,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
         variants={enrichedVariants}
         customOptions={customOptions}
         mediaGallery={mediaGallery}
-        bookingPicker={bookingPicker}
+        bookingPickers={bookingPickers}
       />
     </div>
   );
@@ -194,7 +199,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
             currency: firstVariant?.currency ?? "USD",
             productType: product.productType ?? undefined,
           },
-          variants: enrichedVariants.map((variant) => ({
+          variants: activeVariants.map((variant) => ({
             id: variant.id,
             sku: variant.sku,
             title: variant.name,

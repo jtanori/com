@@ -129,6 +129,9 @@ other capability denials: admin), data queries, scoped pagination and frozen pro
 Forward the route-owned `catalogLink` and `featuredEmpty` to `LandingScreen`. Keep category
 selection in the server loader and verify localized links through to actual results.
 
+Preserve server variant ordering, active-only offers and the picker keyed to the selected
+booking variant. Never reselect the cheapest or next in-stock variant on refresh.
+
 ## Storefront component checks
 
 Check that only a deployed preset pack locks theme selection. Verify both

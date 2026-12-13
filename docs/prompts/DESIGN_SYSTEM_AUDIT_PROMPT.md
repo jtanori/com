@@ -112,6 +112,9 @@ Do not mark remediation Done; this is an audit.
 Run `catalog-promotions.spec.ts` in both locales and pack modes. Follow the links, check the
 actual matching products, and verify no promotion remains after its category is deactivated.
 
+Compare initial price, currency and stock with the PDP. Check disabled choices, offers,
+the in-stock filter and booking selection after deactivation, not just the product URL.
+
 ## Storefront component checks
 
 Run `theme-override`, `product-media`, `card-contrast` and `privacy-consent`

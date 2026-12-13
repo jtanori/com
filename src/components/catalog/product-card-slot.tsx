@@ -56,7 +56,7 @@ export function ProductCardSlotFallback(props: ProductCardSlotProps) {
           </span>
         ) : (
           <span className="inline-flex items-center rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-medium text-red-700">
-            {t("outOfStock")}
+            {t(props.availableStock == null ? "unavailable" : "outOfStock")}
           </span>
         )}
       </div>

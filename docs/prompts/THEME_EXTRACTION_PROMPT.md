@@ -160,6 +160,9 @@ DO NOT
 Treat example categories as visual references, not merchant data. Map them to `FeaturedCategories`
 and the typed footer categories; omit unavailable targets rather than inventing products.
 
+Treat a stock badge in a reference as a layout example only. Specify separate states for
+active, sold-out and display-only products; never infer stock from a price.
+
 ## Storefront component checks
 
 Record media crops separately from image sourcing. Compare the default 4:3

@@ -618,3 +618,12 @@ restated (procedure §5).
   product schema has no `brand`/`gtin`/`mpn` (`F-SEO14`), sale price never
   reaches structured data (`F-SEO15`), slug renames have no redirect map
   (`F-SEO19`). Features and issue list: `SEO-AUDIT.md` §11–§12.
+
+### 2026-12-13 UTC addendum — #275 MED-05 and F-C02 presentation
+
+The catalog lateral, featured and PDP reads now share `displayVariantOrder`.
+This supersedes F-C04's first-in-stock suggestion: stock does not reorder an
+active variant. The first inactive fallback remains visible but not selectable,
+bookable or in structured offers. See the [before cases](BASELINE.md#275-commerce-baseline-2026-12-13-utc).
+This does **not** close HIGH-06 or ISS-192: transaction-time eligibility is
+separate, as are ranges, aggregate stock and additional filters.

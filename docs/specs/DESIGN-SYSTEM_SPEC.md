@@ -1037,6 +1037,11 @@ remaining region lists below are the **contracted target for pack authors**, not
 | Legal               | `toc`, `body`, `meta`, `warnings`                                       |
 | Error/NotFound      | `code`, `message`, `actions`                                            |
 
+Price and availability are separate states. `ProductCard` and `FeaturedGrid` must not
+label a display-only price as in stock. Keep retired options disabled and unpressed in
+`PdpBuyBox`, with a localized next step if no selection is available. `PdpBooking` must
+not offer a different variant from the one shown in the buy box.
+
 ### 5.4 States
 
 | State          | Required content                                           |

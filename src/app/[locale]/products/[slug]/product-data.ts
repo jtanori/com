@@ -1,6 +1,7 @@
-import { and, asc, desc, eq } from "drizzle-orm";
-import { db } from "@/infrastructure/db/client";
-import { products, productVariants } from "@/infrastructure/db/schema";
+import { and, eq } from "drizzle-orm";
+import { db as defaultDb, type Database } from "@/infrastructure/db/client";
+import { displayVariantOrder } from "@/modules/catalog/browse";
+import { products } from "@/infrastructure/db/schema";
 
 /**
  * Route-owned PDP reads (ISS-190 / #176).
@@ -10,11 +11,10 @@ import { products, productVariants } from "@/infrastructure/db/schema";
  * with values all come back in a constant number of statements, however many
  * variants the product has.
  *
- * Every variant is returned, inactive ones included: the PDP must still render
- * them, and inactive-variant correctness (price ranges, badges, disabling a
- * purchase) belongs to ISS-192, not here.
+ * Keep retired choices for read-only display. The first row is always the
+ * display variant, not necessarily a purchasable variant.
  */
-export async function loadProductPageData(slug: string) {
+export async function loadProductPageData(slug: string, db: Database = defaultDb) {
   // Archived products are invisible here (`notFound()`), so the visibility
   // predicate belongs in the statement: a request for a previously public slug
   // is rejected before PostgreSQL loads variants, inventory, images, and
@@ -23,7 +23,7 @@ export async function loadProductPageData(slug: string) {
     where: and(eq(products.slug, slug), eq(products.isArchived, false)),
     with: {
       variants: {
-        orderBy: [asc(productVariants.createdAt), asc(productVariants.id)],
+        orderBy: displayVariantOrder,
         with: { inventoryLevel: true },
       },
       images: { orderBy: (images, { asc }) => [asc(images.sortOrder)] },
@@ -39,6 +39,7 @@ export async function loadProductPageData(slug: string) {
     id: variant.id,
     name: variant.name,
     sku: variant.sku,
+    isActive: variant.isActive,
     priceInCents: variant.priceInCents,
     // ISS-113: display-only sale price; checkout always charges priceInCents.
     compareAtPriceInCents: variant.compareAtPriceInCents ?? null,

@@ -15,6 +15,7 @@ import {
   loadFeaturedProducts,
   loadStorefrontCategories,
 } from "../../src/modules/catalog/browse";
+import { loadProductPageData } from "../../src/app/[locale]/products/[slug]/product-data";
 import { parseCatalogFilters } from "../../src/modules/catalog/browse-filters";
 
 /**
@@ -33,6 +34,8 @@ import { parseCatalogFilters } from "../../src/modules/catalog/browse-filters";
 const FIXTURE_PREFIX = "iss190-";
 
 interface FixtureVariant {
+  id?: string;
+  currency?: "USD" | "MXN";
   name: string;
   sku: string;
   priceInCents: number;
@@ -82,11 +85,12 @@ async function insertFixture(
     const [row] = await db
       .insert(productVariants)
       .values({
+        id: variant.id,
         productId: product.id,
         name: variant.name,
         sku: `${FIXTURE_PREFIX}${variant.sku}`,
         priceInCents: variant.priceInCents,
-        currency: "USD",
+        currency: variant.currency ?? "USD",
         compareAtPriceInCents: variant.compareAtPriceInCents ?? null,
         isActive: variant.isActive ?? true,
         // Deterministic variant order for the display-variant rule.
@@ -168,6 +172,41 @@ beforeAll(async () => {
       variants: [
         { name: "Old", sku: "all-inactive-a", priceInCents: 333, isActive: false, stock: 2 },
         { name: "Older", sku: "all-inactive-b", priceInCents: 444, isActive: false, stock: 3 },
+      ],
+    },
+    // Reverse insertion order, same creation time. An active, empty variant
+    // still wins on ID; this is not first-in-stock, cheapest or aggregated stock.
+    {
+      slug: "variant-tie",
+      title: "Variant tie",
+      variants: [
+        {
+          id: "abc00000-0000-4000-8000-000000000002",
+          name: "Second",
+          sku: "tie-b",
+          priceInCents: 200,
+          currency: "MXN",
+          stock: 4,
+          createdAt: new Date("2025-01-01"),
+        },
+        {
+          id: "abc00000-0000-4000-8000-000000000001",
+          name: "First",
+          sku: "tie-a",
+          priceInCents: 250,
+          currency: "MXN",
+          stock: 0,
+          createdAt: new Date("2025-01-01"),
+        },
+        {
+          id: "abc00000-0000-4000-8000-000000000000",
+          name: "Latest",
+          sku: "tie-c",
+          priceInCents: 100,
+          currency: "MXN",
+          stock: 8,
+          createdAt: new Date("2025-01-02"),
+        },
       ],
     },
     // Display variant: no inventory row at all — stock is 0, not a crash.
@@ -422,6 +461,65 @@ describe("catalog browse: pagination (ISS-190 SR-AC-05)", () => {
 });
 
 describe("display variant rule (ISS-190 decision 5)", () => {
+  it.each([
+    ["inactive-first", "inactive-first-b", 222, "USD", 6, true],
+    ["all-inactive", "all-inactive-a", 333, "USD", 2, false],
+    ["variant-tie", "tie-a", 250, "MXN", 0, true],
+    ["no-inventory", "no-inventory-a", 555, "USD", 0, true],
+  ] as const)(
+    "#275 MED-05: one identity, price, currency and stock on all three surfaces: %s",
+    async (suffix, sku, priceInCents, currency, availableStock, isActive) => {
+      const db = database.connection;
+      const slug = FIXTURE_PREFIX + suffix;
+      const [expected] = await db
+        .select({ id: productVariants.id })
+        .from(productVariants)
+        .where(eq(productVariants.sku, FIXTURE_PREFIX + sku));
+      expect(expected).toBeDefined();
+      const id = expected!.id;
+      const moneyAndStock = { priceInCents, currency, availableStock };
+      const detail = await loadProductPageData(slug, db);
+      expect(detail?.enrichedVariants[0]).toMatchObject({ id, isActive, ...moneyAndStock });
+      expect(detail?.product.variants[0]?.id).toBe(id);
+      const catalog = await loadCatalogPage({ ...filters({}), pageSize: 100 }, db);
+      const featured = await loadFeaturedProducts(100, db);
+      for (const rows of [catalog.rows, featured]) {
+        expect(rows.find((row) => row.slug === slug)).toMatchObject({
+          displayVariantId: id,
+          hasActiveVariant: isActive,
+          ...moneyAndStock,
+        });
+      }
+    },
+  );
+
+  it("#275: never counts inactive stock or another variant's stock for inStock=1", async () => {
+    const db = database.connection;
+    for (const q of ["All Variants Inactive", "Variant tie"]) {
+      const page = await loadCatalogPage(filters({ inStock: "1", q }), db);
+      expect(page.totalCount).toBe(0);
+      expect(page.rows).toHaveLength(0);
+    }
+    const { rows, totalCount } = await loadCatalogPage(
+      { ...filters({ inStock: "1" }), pageSize: 100 },
+      db,
+    );
+    expect(rows).toHaveLength(totalCount);
+    const slugs = rows.map((row) => row.slug);
+    expect(slugs).toContain(FIXTURE_PREFIX + "inactive-first");
+    expect(slugs).not.toContain(FIXTURE_PREFIX + "all-inactive");
+    expect(slugs).not.toContain(FIXTURE_PREFIX + "variant-tie");
+  });
+
+  it("#275: keeps active and retired choices in one PDP read and archived products hidden", async () => {
+    const statements = await measure(async (db) => {
+      const detail = await loadProductPageData(FIXTURE_PREFIX + "inactive-first", db);
+      expect(detail?.enrichedVariants.map((v) => v.name)).toEqual(["Current", "Retired"]);
+    });
+    expect(statements).toHaveLength(1);
+    expect(await loadProductPageData(FIXTURE_PREFIX + "archived", database.connection)).toBeNull();
+  });
+
   it("prefers the active variant even when an inactive one was created first", async () => {
     const result = await loadCatalogPage(
       filters({ q: "Inactive First" }),

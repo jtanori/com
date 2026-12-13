@@ -52,6 +52,8 @@ export function PdpBuyBox({
 }: PdpBuyBoxProps) {
   const t = useTranslations("pdp");
   const tNavigation = useTranslations("Navigation");
+  const tCatalog = useTranslations("Catalog");
+  const active = selectedVariant?.isActive === true;
   const missingRequiredOptions = (customOptions ?? []).filter((option) => option.required && !isValidSelection(option));
 
   return (
@@ -72,7 +74,7 @@ export function PdpBuyBox({
             <p className="text-2xl font-bold text-fg-default">
               {formatMoney(selectedVariant.priceInCents, selectedVariant.currency as CurrencyCode, locale)}
             </p>
-            {isOnSale(selectedVariant.priceInCents, selectedVariant.compareAtPriceInCents) ? (
+            {active && isOnSale(selectedVariant.priceInCents, selectedVariant.compareAtPriceInCents) ? (
               <>
                 <span data-testid="sale-badge" className="inline-flex items-center rounded-pill bg-status-error-bg px-2 py-0.5 text-2xs font-bold uppercase tracking-wide text-status-error">
                   {t("sale")}
@@ -92,14 +94,14 @@ export function PdpBuyBox({
         {specifications}
 
         <form onSubmit={onSubmit} className="mt-8 space-y-6">
-          <input type="hidden" name="variantId" value={selectedVariant?.id ?? ""} />
+          {active ? <input type="hidden" name="variantId" value={selectedVariant.id} /> : null}
 
           {variants.length > 0 ? (
             <fieldset>
               <legend className="text-xs font-bold uppercase tracking-wider text-fg-default">{t("selectVariant")}</legend>
               <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {variants.map((variant) => {
-                  const selected = variant.id === selectedVariantId;
+                  const selected = variant.isActive && variant.id === selectedVariantId;
                   return (
                     <Button
                       key={variant.id}
@@ -107,11 +109,16 @@ export function PdpBuyBox({
                       variant={selected ? "primary" : "outline"}
                       size="sm"
                       aria-pressed={selected}
+                      disabled={!variant.isActive}
                       onClick={() => onSelectVariant(variant.id)}
                       className="h-auto justify-between whitespace-normal py-2.5 text-left text-xs"
                     >
                       <span>{variant.name}</span>
-                      <span>{formatMoney(variant.priceInCents, variant.currency as CurrencyCode, locale)}</span>
+                      <span>
+                        {variant.isActive
+                          ? formatMoney(variant.priceInCents, variant.currency as CurrencyCode, locale)
+                          : tCatalog("unavailable")}
+                      </span>
                     </Button>
                   );
                 })}
@@ -119,26 +126,32 @@ export function PdpBuyBox({
             </fieldset>
           ) : null}
 
-          <div>
-            <label htmlFor="pdp-quantity" className="text-xs font-bold uppercase tracking-wider text-fg-default">{t("quantity")}</label>
-            <div className="mt-2 inline-flex items-center rounded-control border border-border-default bg-surface-card">
-              <Button type="button" variant="ghost" size="sm" aria-label={t("decreaseQuantity")} onClick={() => onQuantityChange(Math.max(1, quantity - 1))}>−</Button>
-              <Input
-                id="pdp-quantity"
-                type="number"
-                name="quantity"
-                min={1}
-                max={Math.max(1, availableStock)}
-                value={quantity}
-                onChange={(event) => onQuantityChange(Math.max(1, Number(event.target.value) || 1))}
-                className="w-16 text-center"
-                aria-label={t("quantity")}
-              />
-              <Button type="button" variant="ghost" size="sm" aria-label={t("increaseQuantity")} onClick={() => onQuantityChange(Math.min(Math.max(1, availableStock), quantity + 1))}>+</Button>
+          {active ? (
+            <div>
+              <label htmlFor="pdp-quantity" className="text-xs font-bold uppercase tracking-wider text-fg-default">{t("quantity")}</label>
+              <div className="mt-2 inline-flex items-center rounded-control border border-border-default bg-surface-card">
+                <Button type="button" variant="ghost" size="sm" aria-label={t("decreaseQuantity")} onClick={() => onQuantityChange(Math.max(1, quantity - 1))}>−</Button>
+                <Input
+                  id="pdp-quantity"
+                  type="number"
+                  name="quantity"
+                  min={1}
+                  max={Math.max(1, availableStock)}
+                  value={quantity}
+                  onChange={(event) => onQuantityChange(Math.max(1, Number(event.target.value) || 1))}
+                  className="w-16 text-center"
+                  aria-label={t("quantity")}
+                />
+                <Button type="button" variant="ghost" size="sm" aria-label={t("increaseQuantity")} onClick={() => onQuantityChange(Math.min(Math.max(1, availableStock), quantity + 1))}>+</Button>
+              </div>
             </div>
-          </div>
+          ) : (
+            <p role="status" className="text-sm text-fg-muted">
+              {variants.some((variant) => variant.isActive) ? t("chooseAnother") : t("unavailableHint")}
+            </p>
+          )}
 
-          {customOptions && customOptions.length > 0 ? (
+          {active && customOptions && customOptions.length > 0 ? (
             <section className="space-y-3" data-testid="product-custom-options">
               <h2 className="text-xs font-bold uppercase tracking-wider text-fg-default">{t("customOptionsTitle")}</h2>
               {customOptions.map((option) => {
@@ -207,14 +220,16 @@ export function PdpBuyBox({
 
           <Button
             type="submit"
-            disabled={availableStock <= 0 || isUpdating || missingRequiredOptions.length > 0}
+            disabled={!active || availableStock <= 0 || isUpdating || missingRequiredOptions.length > 0}
             loading={isUpdating}
             data-testid="add-to-cart-button"
             className="w-full"
           >
-            {availableStock > 0 ? t("addToCart") : t("outOfStockButton")}
+            {!active
+              ? tCatalog("unavailable")
+              : availableStock > 0 ? t("addToCart") : t("outOfStockButton")}
           </Button>
-          {availableStock > 0 && missingRequiredOptions.length > 0 ? (
+          {active && availableStock > 0 && missingRequiredOptions.length > 0 ? (
             <p className="text-xs text-status-error" data-testid="missing-required-options">{t("missingRequiredOptions")}</p>
           ) : null}
         </form>

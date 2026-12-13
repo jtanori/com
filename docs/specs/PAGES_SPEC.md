@@ -100,7 +100,7 @@ Every public and customer-facing route is wrapped in the localized root shell:
     of the landing limit. Products remain discoverable without a category filter.
   - `?type=physical|digital|booking|service`: Filter by product type; any other value means no type
     filter. The select for it is ISS-192 — the value is preserved across GET submissions meanwhile.
-  - `?inStock=1`: Only products whose **display variant** has `available_stock > 0`. Any other value
+  - `?inStock=1`: Only products whose **active display variant** has `available_stock > 0`. Any other value
     (including `0`) disables the filter.
   - `?sort=featured|newest|price-asc|price-desc`: `featured` is **newest-first**
     (`created_at DESC, id DESC`) and `newest` is its explicit alias; the catalog has no
@@ -109,11 +109,11 @@ Every public and customer-facing route is wrapped in the localized root shell:
   - `?page=<n>`: 1-based. Absent, malformed, repeated or unsafe values fall back to 1; a valid page
     beyond `STOREFRONT_MAX_PAGE` (40,000) is clamped so the cap notice is visible instead of
     silently restarting at page 1.
-- **Display variant (decision 5):** cards show the first variant ordered by
-  `is_active DESC, created_at ASC, id ASC` — an active variant when one exists, otherwise the
-  product's first variant (so an all-inactive product still renders with its real price and stock
-  rather than disappearing or showing `0`). PDP keeps **every** variant; inactive-variant
-  correctness and price ranges belong to ISS-192.
+- **Display variant (decision 5, #275 MED-05):** catalog, featured and product detail share
+  `is_active DESC, created_at ASC, id ASC`. Neither lowest price nor positive stock overrides
+  that order. With no active choice the earliest variant is **display only**. Keep its real
+  price and currency; never turn its inventory into availability, a sale or an offer. The
+  stock filter applies the same active-row condition to counts and pages before the limit.
 - **Pagination:** 24 products per page (an even 3/4-column grid), constant two statements per page
   (count + page rows) plus the category filter list. The route-owned footer
   (`catalog-pagination.tsx`) renders Previous/Next and the current page; it preserves `q`,
@@ -153,26 +153,34 @@ Every public and customer-facing route is wrapped in the localized root shell:
 - **File:** `src/app/[locale]/products/[slug]/page.tsx`
 - **Route data (ISS-190):** `product-data.ts` owns one relational read — product, **every** variant
   with its inventory level, images, and customization options with values — in a constant number of
-  statements regardless of variant count. No `is_active` filter is applied here (ISS-192 owns that).
+  statements regardless of variant count. The route retains activity for each option. Only
+  active variants reach the screen's `product.variants` list and JSON-LD offers. A product
+  with no active variants has no `offers` property. No aggregate inventory or price range.
   The page keeps metadata, JSON-LD, slot composition, and the `CommerceScreen` boundary, and exports
   `dynamic = "force-dynamic"` (it reads the CSP nonce from headers). The client controller
   delegates to `PdpMediaGallery`, `PdpBuyBox`, `PdpDetails`, and `PdpBooking`.
-- **i18n Namespaces:** `pdp`, `Booking`
+- **i18n Namespaces:** `pdp`, `Catalog`, `Booking`
+- **Availability:** The default buy box shows inactive choices disabled and unpressed.
+  An inactive or removed selection has no submitted variant ID, quantity/customization
+  inputs or booking controls. The disabled add action and a localized status point to
+  another option or the catalog. Refreshing data must not substitute another choice.
+  This UI constraint does not replace transactional revalidation (HIGH-06).
 - **Behavior by `product.productType`:**
   - `physical`: Renders variant pills, stock status badge, quantity stepper, and Add to Cart button.
-  - `digital`: Renders variant pills, instant AI/PDF delivery notice, and Add to Cart button.
+  - `digital`: Uses the same variant controls and purchase eligibility as physical products.
   - `booking`: Renders session duration variant pills (e.g. 30-min vs 60-min) and mounts `<BookingSlotPicker />` (`src/components/pdp/booking-slot-picker.tsx`) to fetch live specialist availability via `getAvailableBookingSlotsAction`.
 - **Slots:** The media gallery resolves through `<StoreSlot name="PdpMediaGallery">` on the server and is passed into
   the client PDP component as a node; the stock badge stays client-side. The default gallery,
   featured grid and catalog fallback reserve a 4:3 `aspect-product` frame. They still use initials
   by default (image sourcing is ISS-191); a direct image child fills the frame without pushing
   out the stock badge. Overrides own their layout. Booking products render
-  `<StoreSlot name="BookingSlotPicker">` with `{ variantId, durationMinutes }`, falling back to the existing picker.
+  `<StoreSlot name="BookingSlotPicker">` with `{ variantId, durationMinutes }` per active
+  choice. Only the selected picker mounts; switching choices resets any slot selection.
 - **Component inventory:** The generated `docs/specs/COMPONENT-CATALOG.md` records shared component
   layer, ownership, and token consumption. For example, `ProductDetailClient`'s root `gap-12` maps to
   the `space-12` token; this is styling metadata, not a page-specific layout override.
 - **Sale pricing & specs (ISS-113):** The price block renders a `pdp.sale` badge and a strikethrough
-  compare-at price when the selected variant's `compare_at_price_in_cents` is strictly above its
+  compare-at price when the selected active variant's `compare_at_price_in_cents` is strictly above its
   price (display-only; the cart charges `priceInCents`). Public `products.attributes` render as a
   spec list under the `pdp.specTitle` heading when non-empty.
 - **Purchase-time customizations (ISS-115):** When the product has `product_options`, the PDP
