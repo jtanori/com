@@ -5,9 +5,9 @@ including the seven F02 checks. This is an order of work, not another issue
 checklist. Re-read the issue and compare the working revision with the evidence
 before each batch. Keep partial PRs as **Refs #275**, not **Closes #275**.
 
-**Resume at step 5 (HIGH-08 and MED-04).** Steps 1–4 are verified locally.
+**Resume at step 6 (HIGH-09).** Steps 1–5 are verified locally.
 No currency changes, provider calls, release decision or issue closure are
-implied. See the [latest verification](#gallery-verification) below.
+implied. See the [latest verification](#catalog-verification) below.
 
 ## Start here
 
@@ -133,6 +133,39 @@ Only the pre-existing untracked issue draft accounts for `+1 dirty`.
   integration passed; Chromium 110 passed/3 skipped, slot pack 1/2, screens
   pack 2/1. Each skipped case ran in its matching pack. No flaky passes;
   same audit warnings, negative-path logs and sandbox limitations as above.
+
+### Catalog verification
+
+**Verified locally — HIGH-08 and MED-04 (`261d0e8`, rerun `2ff22f5`).** See the
+[regressions](BASELINE.md#275-catalog-eligibility-baseline-2026-12-13-utc) and
+[appended runs and focused checks](../../reports/GH-275-VERIFICATION.md) starting
+at 01:18 UTC. The header is the earlier settings run; each appended command
+prints its own revision and records its own exit. Only the old issue draft was
+untracked.
+
+- HIGH-08: `npx vitest run tests/integration/catalog-titles.test.ts tests/integration/catalog-storefront.test.ts --reporter verbose`
+  passed 32/32 (exit 0). Blank and overlong titles left catalog/stock unchanged;
+  import rejected the file, not just one row. A padded 255-code-point title
+  passed. Eight newer whitespace rows and an archive did not consume the single
+  featured read's limit. `npx playwright test tests/e2e/iss-202-forms.spec.ts -g 'blank titles' --repeat-each=2 --retries=0`
+  passed twice after the browser input correction in the baseline.
+- MED-04: categories with valid destinations were selected before limits;
+  the unfiltered catalog still included the products after deactivation/deletion.
+  Verified the three-statement populated catalog loader, not a three-query page.
+  Both languages followed encoded home and footer links to actual rows on the
+  default, slot and full-screen storefronts. The isolated database also covered
+  empty and all-blank stores. Use that worker scenario for the HIGH-04 fixtures.
+- Both `npm run verify 2>&1` runs, capture and outer processes exited 0. Nine
+  gates once per run, matching reports, 1,864 unit and 541 integration tests,
+  114 default Chromium passes, **one retry-only pass** and 3 pack skips each.
+  First: the empty-store check inherited the admin fixtures. The no-retry
+  reproducer exited 1. With distinct worker fixtures, the three-case selection
+  passed twice (6/6); `npx playwright test tests/e2e/admin-list-recovery.spec.ts tests/e2e/catalog-promotions.spec.ts --retries=0`
+  passed 8/8. Rerun: all catalog cases passed first try; the retry was a separate
+  `admin-ops.spec.ts:29` strict-locator failure on two `admin-sessions` sections.
+  Both pack runs passed with no retries (slot 5/2 skipped, screen 6/1 skipped);
+  every skipped case ran under its matching pack. Same two audit warnings,
+  negative UUID logs and local sandbox limits as above.
 
 ## Commerce checkpoint and order of work
 
