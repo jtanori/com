@@ -161,7 +161,9 @@ starter. For Spanish without a prefix, for example, set
 - Run `npm run test:e2e:locales` separately on the isolated starter stack
   (PostgreSQL, Mailpit, production Next and Chromium). It rebuilds each profile,
   runs the locale journeys plus normal and maintenance storefront probes with
-  zero retries, and finishes on the bilingual build. Do not share `.next` or
+  zero retries, and finishes on the bilingual build. An extra server starts
+  each build with the opposite language count and checks the compiled header
+  and exact GET/HEAD redirect queries, as during rollback. Do not share `.next` or
   the browser ports with another run.
 - [Release and rollback smoke](docs/operations/DEPLOYMENT.md#storefront-language-rollout-275)
   follow the verified deployment, not today's configuration. The starter keeps

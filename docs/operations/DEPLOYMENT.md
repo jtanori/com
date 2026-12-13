@@ -227,6 +227,11 @@ are skipped, not removed remotely. An explicit blank at build time is invalid.
 Rebuild on changes. Keep `NEXT_PUBLIC_STOREFRONT_LOCALES` and
 `NEXT_PUBLIC_LOCALE_PREFIX` in sync with their protected `PROD_` copies;
 preflight validates the supplied pair, **not** the remote project settings.
+`npm run test:e2e:locales` also starts each build under a different valid
+language count. Keep raw URL handling independent of runtime settings in
+`next.config.ts`: a correct compiled header alone cannot detect regrouped
+query keys. Check the `Location` without following it, including GET and HEAD
+with interleaved keys and, for bare pages, the old prefix with a final slash.
 
 1. Release and contract workflows reject tags without the corresponding v2
    verification tools **before backup/migration**. This is a guard on the

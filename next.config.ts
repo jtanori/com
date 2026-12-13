@@ -16,9 +16,10 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_STOREFRONT_LOCALES: profile.locales.join(","),
     NEXT_PUBLIC_LOCALE_PREFIX: profile.localePrefix,
   },
-  // Next normally groups duplicate search parameters before middleware. A
-  // single-language redirect must retain the original query, including order.
-  skipProxyUrlNormalize: profile.locales.length === 1,
+  // `next start` reads this switch again. Keep it independent of the runtime
+  // profile or a rollback can regroup interleaved query keys before the
+  // compiled middleware receives the URL. Page redirects need the raw query.
+  skipProxyUrlNormalize: true,
   // The built-in slash redirect runs *before* middleware. In bare mode the
   // middleware must remove a page prefix and slash together, with the raw
   // query intact. Keep the old 308 for non-pages (including static files).

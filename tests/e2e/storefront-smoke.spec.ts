@@ -2,6 +2,45 @@ import { readLocaleProfile } from "../../src/i18n/profile";
 import { probeStorefront } from "../../scripts/deploy/storefront-smoke";
 import { expect, SMOKE_ORIGIN, test as base } from "../helpers/legal-app";
 
+const drift = base.extend({ appScenario: "profile-drift" });
+
+drift(
+  "keeps the built redirect and raw query when next start sees a different locale count",
+  async ({ legalApp }) => {
+    const profile = readLocaleProfile(
+      process.env.NEXT_PUBLIC_STOREFRONT_LOCALES,
+      process.env.NEXT_PUBLIC_LOCALE_PREFIX,
+    );
+    const { url } = legalApp;
+    const health = await fetch(url + "/api/health", { redirect: "manual" });
+    expect(health.status).toBe(200);
+    expect(health.headers.get("x-commerce-storefront")).toBe(
+      `${profile.locales.join(",")}:${profile.localePrefix}`,
+    );
+    const bare = profile.localePrefix === "never";
+    const query = "?q=tv%2Bhd&sort=newest&q=ni%C3%B1o&blank=&plus=1+2";
+    for (const locale of profile.locales) {
+      const target = (bare ? "/catalog" : `/${locale}/catalog`) + query;
+      const aliases = bare ? [`/${locale}/catalog`, `/${locale}/catalog/`] : ["/catalog"];
+      const preference = profile.locales.length > 1 ? locale : locale === "en" ? "es-MX" : "en";
+      for (const alias of aliases) {
+        for (const method of ["GET", "HEAD"]) {
+          const response = await fetch(url + alias + query, {
+            method,
+            redirect: "manual",
+            headers: { "Accept-Language": preference },
+          });
+          const label = `${method} ${alias}`;
+          expect(response.status, label).toBe(bare ? 308 : 307);
+          expect
+            .soft(new URL(response.headers.get("location")!, url).href, label)
+            .toBe(url + target);
+        }
+      }
+    }
+  },
+);
+
 // Exercise the release runner against the real production build. Only the
 // transport maps the reserved HTTPS origin onto this worker's HTTP listener.
 // Don't follow or rewrite Location, response bodies, statuses or headers.

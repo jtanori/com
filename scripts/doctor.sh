@@ -86,7 +86,7 @@ if [ -x node_modules/.bin/tsx ]; then
   [ ! -f .env.local ] || env_args+=(--env-file=.env.local)
   if node_modules/.bin/tsx "${env_args[@]}" -e 'import { storefront } from "./src/i18n/paths"; console.log("  languages:", storefront.locales.join(","), "prefix:", storefront.localePrefix)' 2>/dev/null; then
     pass "storefront locale profile (configured; check x-commerce-storefront on /api/health after building)"
-    echo "  Local build settings only. Match both PROD_ copies before release; rollback checks the previous deployment."
+    echo "  Local settings only. Match build, start and PROD_ copies; test:e2e:locales also checks rollback URL drift."
   else
     fail "check NEXT_PUBLIC_STOREFRONT_LOCALES and NEXT_PUBLIC_LOCALE_PREFIX (never requires one language)"
   fi

@@ -63,6 +63,7 @@ export const test = base.extend<
       | "media"
       | "consent"
       | "locales"
+      | "profile-drift"
       | "release-smoke"
       | "contract-smoke";
   }
@@ -123,6 +124,9 @@ export const test = base.extend<
         const port = await freePort();
         const url = `http://localhost:${port}`;
         const smoke = appScenario === "release-smoke" || appScenario === "contract-smoke";
+        const bilingualBuild = (process.env.NEXT_PUBLIC_STOREFRONT_LOCALES ?? "en,es-MX").includes(
+          ",",
+        );
         server = spawn(
           process.execPath,
           [
@@ -161,6 +165,14 @@ export const test = base.extend<
               DATABASE_URL_UNPOOLED: fixture.url,
               APP_URL: smoke ? SMOKE_ORIGIN : url,
               NEXT_PUBLIC_APP_URL: smoke ? SMOKE_ORIGIN : url,
+              // A rollback can start a single-language build under the new bilingual
+              // environment or vice versa. Reproduce both, not just a locale swap.
+              ...(appScenario === "profile-drift"
+                ? {
+                    NEXT_PUBLIC_STOREFRONT_LOCALES: bilingualBuild ? "es-MX" : "en,es-MX",
+                    NEXT_PUBLIC_LOCALE_PREFIX: bilingualBuild ? "never" : "always",
+                  }
+                : {}),
               ...(smoke
                 ? {
                     MAINTENANCE_MODE: String(appScenario === "contract-smoke"),
