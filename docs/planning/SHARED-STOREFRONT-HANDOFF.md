@@ -10,7 +10,8 @@ in step 7 and steps 11–13. This includes
 [approved release and rollback smoke](#release-and-rollback-verification),
 [locale URLs](#locale-verification), [checkout countries](#country-verification)
 and [shared UI](#shared-ui-verification). **Six criteria still open:** HIGH-06, HIGH-02/F02,
-R-02, R-01, R-03 and HIGH-04. See the [failing baseline](BASELINE.md#275-commerce-baseline-2026-12-13-utc).
+R-02, R-01, R-03 and [HIGH-04 (partial)](#public-shopping-information).
+See the [failing baseline](BASELINE.md#275-commerce-baseline-2026-12-13-utc).
 Recheck #280 and coordinate on the final currency revision before overlapping
 changes. No hosted CI, live provider, release or issue closure is implied.
 
@@ -273,6 +274,51 @@ Same local services, only the obsolete issue draft untracked. All times UTC.
   full verification with changes requested. Recheck and coordinate before
   overlapping edits. Retain both this order and the currency work's handling
   of missing prices on integration. Do not infer currency from language.
+
+### Public shopping information
+
+**HIGH-04 remains open.** Verified locally at `3282872f35b4241c7b4d489209f962e78b3d6d35`:
+[before](BASELINE.md#275-public-facts-baseline-2026-12-13-utc),
+[failed verification](../../reports/GH-275-VERIFICATION.md#appended-2026-12-13t042032004z),
+[failed report](../../reports/GH-275-VERIFICATION.md#appended-2026-12-13t042057836z),
+[three release checks](../../reports/GH-275-VERIFICATION.md#appended-2026-12-13t042131204z),
+[unchanged rerun](../../reports/GH-275-VERIFICATION.md#appended-2026-12-13t042851975z),
+[nine rows](../../reports/GH-275-VERIFICATION.md#appended-2026-12-13t042852502z),
+[focused reruns](../../reports/GH-275-VERIFICATION.md#appended-2026-12-13t042946300z).
+Only the old issue draft was untracked. Same sandbox services and limits as above.
+
+- On 2026-12-13 UTC, verification starting 03:55:53 exited 1 at gate 4:
+  `legal-release.test.ts:222` timed out (564/565). Vitest reported 7,513 ms
+  for a 90,000 ms timeout; the integration run started at 03:56:16, logged
+  the next suite at 04:20:06 and reported 37.74 s overall. Vitest 3.2.7 uses
+  `Date.now()` for the deadline and `performance.now()` for duration. The
+  discrepancy is consistent with a clock jump; cause unconfirmed. No timeout
+  or assertion changed. Three independent runs passed 7/7 each (the case
+  took 5.520, 6.180 and 6.132 s).
+- 04:21:31–04:28:51, `npm run verify`, capture and wrapper exited 0. Each
+  gate ran once: 1,970 unit (156 files), 565 integration (76), build,
+  Chromium 150 passed / 3 conditional skips, `atelier-sample` 14 / 2 skipped,
+  `editorial-reference` 15 / 1 skipped. Both packs ran the six new cases.
+  No flaky passes. Two design warnings, intentional UUID errors and Mailpit
+  degradation as above. Both gate reports matched their respective `latest.md`;
+  the original release report was restored.
+- 30/30 focused Vitest cases; six journeys twice with zero retries (12/12).
+  English and Spanish: disabled, reviewed live fixture and unavailable
+  settings. Compared the FAQ preview, page and JSON-LD, policy destinations,
+  checkout disclosure, product types, stock, metadata, contact and status.
+  Adapter selection agreed with the web default for no keys, whitespace,
+  Stripe, Conekta and both. HTTP was intercepted; no account capabilities,
+  payment methods or charges verified. Standalone USD/MXN announcements
+  used explicit inputs and inclusive wording. The fixture fee was 500/0/0
+  at 9,999/10,000/10,001. Without an approved currency and policy the global
+  banner stays hidden. Drawer progress, cart agreement and currency-specific
+  shipping and provider support still require HIGH-02 and #276.
+- At 04:20 UTC #275/#276 and #280 were unchanged (`fd168b1`, changes
+  requested, full verification failing). Next independent HIGH-06 check:
+  exercise the existing inventory reservation boundary on disposable
+  PostgreSQL, including actual admin edit and import transactions in both
+  commit orders. Verify a stale checkout and removal in both languages.
+  Keep profile, cart, pricing, retry and provider changes out of that batch.
 
 ## Shared UI and URL rollout
 

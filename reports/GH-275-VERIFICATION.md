@@ -10365,3 +10365,1542 @@ Running 4 tests using 1 worker
 
   4 passed (20.6s)
 ```
+
+## Appended 2026-12-13T04:20:32.004Z
+
+- **command**: `git rev-parse HEAD && git status --porcelain && npm run verify 2>&1`
+- **exit**: 1
+
+```text
+3282872f35b4241c7b4d489209f962e78b3d6d35
+?? docs/planning/issues/GH-275-shared-storefront.md
+
+> commerce-starter@0.1.0 verify
+> bash scripts/verify.sh
+
+Commerce Starter verification — 2026-12-13 03:55:53 UTC
+--> Running Gate 1: Static Typing...
+
+> commerce-starter@0.1.0 typecheck
+> tsc --noEmit
+
+    Static Typing passed
+--> Running Gate 2: Code Quality...
+
+> commerce-starter@0.1.0 lint
+> bash scripts/lint.sh
+
+    Code Quality passed
+--> Running Gate 2b: Component Catalog...
+
+> commerce-starter@0.1.0 catalog:check
+> tsx scripts/generate-component-catalog.ts --check
+
+[catalog] OK
+    Component Catalog passed
+--> Running Gate 2c: Design System...
+
+> commerce-starter@0.1.0 audit:design-system
+> tsx scripts/audit/design-system.ts --error
+
+[design-system] palette: 16 finding(s)
+[design-system] inline-style: 3 finding(s)
+[design-system] raw-element: 23 finding(s)
+[design-system] surface-size: 3 finding(s)
+[design-system] mode=error newErrors=0 warnings=2 report=reports/design-system-audit.md
+
+> commerce-starter@0.1.0 theme:check
+> tsx scripts/generate-theme-css.ts --check
+
+Theme CSS is current (75439 bytes; 8106 bytes gzip).
+    Design System passed
+--> Running Gate 3: Unit Tests...
+
+> commerce-starter@0.1.0 test:unit
+> vitest run tests/unit
+
+
+ RUN  v3.2.7 /home/user/com
+
+ ✓ tests/unit/iss-156-access-inventory.test.ts (5 tests) 1088ms
+   ✓ ISS-156 protected-table access inventory > classifies each direct protected-table query site by access class  1055ms
+ ✓ tests/unit/register-role-guard.test.ts (9 tests) 568ms
+   ✓ registerUser role guard > exposes an explicit allowlist that excludes owner and collaborator  480ms
+ ✓ tests/unit/verify.test.ts (14 tests) 332ms
+ ✓ tests/unit/locale-profiles.test.ts (25 tests) 328ms
+ ✓ tests/unit/design-tokens.test.ts (276 tests) 253ms
+ ✓ tests/unit/other-boundary-security.test.ts (4 tests) 212ms
+ ✓ tests/unit/deliverable-download-boundaries.test.ts (4 tests) 225ms
+ ✓ tests/unit/settings-audit.test.ts (9 tests) 96ms
+stderr | tests/unit/admin-list-pagination.test.tsx > admin list routes execute SQL windows (real Drizzle query builder) > sessions requests 25 rows + lookahead, with offset and deterministic order
+Received `false` for a non-boolean attribute `invalid`.
+
+If you want to write it to the DOM, pass a string instead: invalid="false" or invalid={value.toString()}.
+
+If you used to conditionally omit it with invalid={condition && value}, pass invalid={condition ? value : undefined} instead.
+
+ ✓ tests/unit/admin-list-pagination.test.tsx (48 tests) 95ms
+ ✓ tests/unit/storefront-smoke.test.ts (23 tests) 81ms
+ ✓ tests/unit/newsletter-welcome-fail-closed.test.ts (4 tests) 28ms
+ ✓ tests/unit/surfaces/admin-contract.test.tsx (65 tests) 77ms
+ ✓ tests/unit/email-scope-guards.test.ts (6 tests) 64ms
+ ✓ tests/unit/email.test.ts (6 tests) 67ms
+ ✓ tests/unit/i18n.test.ts (4 tests) 45ms
+ ✓ tests/unit/catalog-import-parser.test.ts (14 tests) 40ms
+ ✓ tests/unit/surfaces/palette-gate.test.ts (18 tests) 36ms
+ ✓ tests/unit/role-source-static.test.ts (6 tests) 42ms
+ ✓ tests/unit/pdp-split.test.tsx (11 tests) 37ms
+ ✓ tests/unit/legal-compliance.test.tsx (30 tests) 37ms
+ ✓ tests/unit/component-catalog.test.ts (9 tests) 34ms
+ ✓ tests/unit/components/form-controls.test.tsx (52 tests) 23ms
+ ✓ tests/unit/settings-registry.test.ts (16 tests) 26ms
+ ✓ tests/unit/storefront-facts.test.tsx (9 tests) 34ms
+ ✓ tests/unit/platform-status.test.ts (11 tests) 23ms
+ ✓ tests/unit/empty-states/states.test.tsx (40 tests) 23ms
+ ✓ tests/unit/storefront-slot-usage.test.ts (14 tests) 23ms
+ ✓ tests/unit/availability-time.test.ts (15 tests) 17ms
+stderr | tests/unit/components/button.test.tsx > Button > forwards rest props and refs to the native button
+A button can only specify a formAction along with type="submit" or no type.
+
+ ✓ tests/unit/components/button.test.tsx (33 tests) 14ms
+ ✓ tests/unit/components/display.test.tsx (43 tests) 15ms
+ ✓ tests/unit/ready-llm-config.test.ts (5 tests) 23ms
+ ✓ tests/unit/legal-review.test.tsx (9 tests) 11ms
+{"level":"warn","time":"2026-12-13T03:56:13.074Z","scope":"ai.openai","msg":"LLM fallback to deterministic adapter","provider":"openai","model":"gpt-4o-mini","reason":"LLM endpoint returned HTTP 500"}
+{"level":"warn","time":"2026-12-13T03:56:13.075Z","scope":"ai.openai","msg":"LLM fallback to deterministic adapter","provider":"ollama","model":"gpt-4o-mini","reason":"provider not configured"}
+{"level":"warn","time":"2026-12-13T03:56:13.076Z","scope":"ai.openai","msg":"LLM fallback to deterministic adapter","provider":"openai","model":"gpt-4o-mini","reason":"provider not configured"}
+{"level":"warn","time":"2026-12-13T03:56:13.077Z","scope":"ai.openai","msg":"LLM fallback to deterministic adapter","provider":"openai","model":"gpt-4o-mini","reason":"provider refused: cleartext_credential"}
+{"level":"warn","time":"2026-12-13T03:56:13.078Z","scope":"ai.openai","msg":"LLM fallback to deterministic adapter","provider":"openai","model":"gpt-4o-mini","reason":"provider request or response failed"}
+ ✓ tests/unit/ai-deliverables-adapter-costs.test.ts (9 tests) 16ms
+ ✓ tests/unit/push-env.test.ts (42 tests) 15ms
+ ✓ tests/unit/iss-202-form-rendering.test.tsx (5 tests) 14ms
+ ✓ tests/unit/compliance-rendering.test.tsx (5 tests) 10ms
+ ✓ tests/unit/release-audit-checks.test.ts (38 tests) 13ms
+ ✓ tests/unit/components/atom-contract.test.ts (16 tests) 13ms
+ ✓ tests/unit/deploy-vercel.test.ts (26 tests) 12ms
+ ✓ tests/unit/empty-states/image-upload.test.ts (33 tests) 12ms
+ ✓ tests/unit/llm-config.test.ts (22 tests) 32ms
+ ✓ tests/unit/product-create-action.test.ts (16 tests) 10ms
+ ✓ tests/unit/booking-action-error-security.test.ts (1 test) 8ms
+ ✓ tests/unit/checkout-country.test.ts (30 tests) 7ms
+ ✓ tests/unit/storage-presign.test.ts (3 tests) 10ms
+ ✓ tests/unit/headless-cors.test.ts (9 tests) 9ms
+ ✓ tests/unit/checkout-navigation.test.ts (8 tests) 1ms
+ ✓ tests/unit/surfaces/admin-nav.test.tsx (7 tests) 11ms
+ ✓ tests/unit/components/structure.test.tsx (19 tests) 8ms
+ ✓ tests/unit/ai-deliverables-handler.test.ts (4 tests) 8ms
+ ✓ tests/unit/csp-middleware.test.ts (9 tests) 8ms
+ ✓ tests/unit/compliance-registry.test.ts (14 tests) 7ms
+ ✓ tests/unit/compliance-readiness.test.ts (25 tests) 9ms
+ ✓ tests/unit/backup-security.test.ts (5 tests) 8ms
+ ✓ tests/unit/commerce-screen-defaults.test.tsx (19 tests) 9ms
+ ✓ tests/unit/deploy-iss159.test.ts (22 tests) 8ms
+ ✓ tests/unit/contact-newsletter-actions.test.ts (5 tests) 7ms
+ ✓ tests/unit/payments-outbound.test.ts (19 tests) 7ms
+ ✓ tests/unit/seo.test.ts (18 tests) 5ms
+ ✓ tests/unit/ai-deliverables.test.ts (3 tests) 8ms
+ ✓ tests/unit/product-create-page.test.ts (2 tests) 6ms
+ ✓ tests/unit/upgrade-cache-invalidation.test.ts (9 tests) 6ms
+ ✓ tests/unit/marketing-prompts.test.ts (10 tests) 5ms
+ ✓ tests/unit/rls-migration-safety.test.ts (8 tests) 6ms
+ ✓ tests/unit/theme-activation.test.ts (9 tests) 7ms
+ ✓ tests/unit/rejection-limiter.test.ts (3 tests) 5ms
+ ✓ tests/unit/smoke.test.ts (17 tests) 2ms
+ ✓ tests/unit/email-provider.test.ts (22 tests) 5ms
+ ✓ tests/unit/theming.test.ts (4 tests) 5ms
+ ✓ tests/unit/unsubscribe-token.test.ts (19 tests) 5ms
+ ✓ tests/unit/evidence-hygiene.test.ts (11 tests) 4ms
+ ✓ tests/unit/openapi-spec.test.ts (11 tests) 5ms
+ ✓ tests/unit/catalog-browse-filters.test.ts (23 tests) 5ms
+ ✓ tests/unit/zod4-compat.test.ts (4 tests) 4ms
+ ✓ tests/unit/local-provider.test.ts (53 tests) 4ms
+ ✓ tests/unit/compliance-source-static.test.ts (9 tests) 4ms
+ ✓ tests/unit/no-pii-logs.test.ts (7 tests) 4ms
+ ✓ tests/unit/incident-drill.test.ts (14 tests) 4ms
+ ✓ tests/unit/ai-deliverables-cost-controls.test.ts (23 tests) 4ms
+ ✓ tests/unit/pg-error-unwrap.test.ts (7 tests) 4ms
+ ✓ tests/unit/logger.test.ts (3 tests) 3ms
+ ✓ tests/unit/migration-safety.test.ts (15 tests) 3ms
+ ✓ tests/unit/email-transport.test.ts (10 tests) 4ms
+ ✓ tests/unit/newsletter-csv.test.ts (9 tests) 4ms
+ ✓ tests/unit/payments.test.ts (9 tests) 3ms
+ ✓ tests/unit/product-customizations.test.ts (10 tests) 3ms
+ ✓ tests/unit/order-proof.test.ts (12 tests) 3ms
+ ✓ tests/unit/contact-inbox.test.ts (11 tests) 3ms
+ ✓ tests/unit/catalog-import-object-key.test.ts (5 tests) 3ms
+ ✓ tests/unit/rate-limit-buckets.test.ts (11 tests) 2ms
+ ✓ tests/unit/settings-values.test.ts (13 tests) 3ms
+ ✓ tests/unit/deploy-preflight.test.ts (18 tests) 3ms
+ ✓ tests/unit/env-template-docs.test.ts (12 tests) 2ms
+ ✓ tests/unit/session-token.test.ts (10 tests) 2ms
+ ✓ tests/unit/deploy-rollback-policy.test.ts (12 tests) 2ms
+ ✓ tests/unit/privacy-export.test.ts (4 tests) 2ms
+ ✓ tests/unit/api-error-security.test.ts (6 tests) 2ms
+ ✓ tests/unit/theme-pack.test.ts (3 tests) 2ms
+ ✓ tests/unit/design-system-gate.test.ts (6 tests) 2ms
+ ✓ tests/unit/components/cn.test.ts (8 tests) 2ms
+ ✓ tests/unit/csp.test.ts (8 tests) 2ms
+ ✓ tests/unit/pricing.test.ts (7 tests) 2ms
+ ✓ tests/unit/contact-reconcile-args.test.ts (8 tests) 2ms
+ ✓ tests/unit/i18n-scanner.test.ts (6 tests) 2ms
+ ✓ tests/unit/migrate-contract-guard.test.ts (3 tests) 2ms
+ ✓ tests/unit/production-guard.test.ts (7 tests) 2ms
+ ✓ tests/unit/totp.test.ts (4 tests) 2ms
+ ✓ tests/unit/availability-windows.test.ts (10 tests) 2ms
+ ✓ tests/unit/order-authorization.test.ts (14 tests) 2ms
+ ✓ tests/unit/worker-route.test.ts (3 tests) 4ms
+ ✓ tests/unit/order-proof-env-guard.test.ts (6 tests) 1ms
+ ✓ tests/unit/owner-claim.test.ts (6 tests) 1ms
+ ✓ tests/unit/setup-wizard.test.ts (7 tests) 1ms
+ ✓ tests/unit/db-urls.test.ts (8 tests) 1ms
+ ✓ tests/unit/privacy-response-templates.test.ts (3 tests) 1ms
+ ✓ tests/unit/deploy-ci-assert.test.ts (6 tests) 1ms
+ ✓ tests/unit/catalog-import-token.test.ts (3 tests) 1ms
+ ✓ tests/unit/csp-report.test.ts (4 tests) 1ms
+ ✓ tests/unit/session-revocation-form.test.tsx (1 test) 1ms
+ ✓ tests/unit/checkout-identity-source.test.ts (6 tests) 1ms
+ ✓ tests/unit/screen-props.test.ts (4 tests) 1ms
+ ✓ tests/unit/e2e-db-target.test.ts (6 tests) 1ms
+ ✓ tests/unit/permissions.test.ts (5 tests) 1ms
+ ✓ tests/unit/migration-phase.test.ts (5 tests) 1ms
+ ✓ tests/unit/direct-database-url.test.ts (4 tests) 1ms
+ ✓ tests/unit/owner-governance.test.ts (7 tests) 1ms
+ ✓ tests/unit/contact-delivery-freeze.test.ts (5 tests) 1ms
+ ✓ tests/unit/privacy-deletion.test.ts (5 tests) 1ms
+ ✓ tests/unit/settings-form-labels.test.tsx (5 tests) 1ms
+ ✓ tests/unit/deliverable-authorization.test.ts (4 tests) 1ms
+ ✓ tests/unit/booking-slots.test.ts (2 tests) 1ms
+ ✓ tests/unit/jitsi.test.ts (3 tests) 1ms
+ ✓ tests/unit/screen-registry.test.ts (4 tests) 1ms
+ ✓ tests/unit/deploy-state.test.ts (4 tests) 1ms
+ ✓ tests/unit/db-url-usage.test.ts (8 tests) 1ms
+ ✓ tests/unit/booking-0021-cutover.test.ts (2 tests) 1ms
+ ✓ tests/unit/status-database-free-path.test.ts (4 tests) 1ms
+ ✓ tests/unit/privacy-requests.test.ts (3 tests) 1ms
+ ✓ tests/unit/surfaces/setup-nav-badge.test.ts (5 tests) 1ms
+ ✓ tests/unit/privacy-business-days.test.ts (5 tests) 1ms
+ ✓ tests/unit/db-client-options.test.ts (3 tests) 1ms
+ ✓ tests/unit/booking-migration-phase.test.ts (1 test) 1ms
+ ✓ tests/unit/privacy-retention-policy.test.ts (3 tests) 1ms
+ ✓ tests/unit/store-policy.test.ts (3 tests) 1ms
+ ✓ tests/unit/booking-errors.test.ts (3 tests) 1ms
+ ✓ tests/unit/legal-disclaimer.test.ts (3 tests) 0ms
+ ✓ tests/unit/booking-state-machine.test.ts (3 tests) 1ms
+ ✓ tests/unit/n1-contract-check.test.ts (3 tests) 1ms
+ ✓ tests/unit/deploy-evidence.test.ts (4 tests) 3ms
+ ✓ tests/unit/postgres-js-url.test.ts (3 tests) 0ms
+ ✓ tests/unit/privacy-rectification.test.ts (2 tests) 0ms
+ ✓ tests/unit/pagination-policy.test.ts (2 tests) 0ms
+ ✓ tests/unit/drill-cli.test.ts (2 tests) 0ms
+ ✓ tests/unit/booking-preference.test.ts (2 tests) 0ms
+ ✓ tests/unit/storage.test.ts (1 test) 0ms
+ ✓ tests/unit/jobs.test.ts (1 test) 0ms
+
+ Test Files  156 passed (156)
+      Tests  1970 passed (1970)
+   Start at  03:56:06
+   Duration  10.39s (transform 2.42s, setup 158ms, collect 4.27s, tests 4.51s, environment 4ms, prepare 94ms)
+
+    Unit Tests passed
+--> Running Gate 4: Integration Tests...
+
+> commerce-starter@0.1.0 test:integration
+> vitest run tests/integration
+
+
+ RUN  v3.2.7 /home/user/com
+
+ ❯ tests/integration/legal-release.test.ts (7 tests | 1 failed) 10317ms
+   ✓ ISS-126 real PostgreSQL optimistic concurrency > allows exactly one of two simultaneous identity writes and one of two document writes 26ms
+   ✓ CAS permits exactly one concurrent archived-to-draft recovery, with one audit and an immutable boundary 22ms
+   ✓ ISS-126 real CLI mode fixtures and release propagation > exits zero for demo drafts and one for the same live fixture, with a report  835ms
+   ✓ ISS-126 real CLI mode fixtures and release propagation > blocks missing MX fields, placeholders and unreviewed publications, then passes complete reviewed live data  1060ms
+   ✓ ISS-126 real CLI mode fixtures and release propagation > returns BLOCK for unreachable DB or missing settings instead of inventing demo mode  744ms
+   × ISS-126 real CLI mode fixtures and release propagation > release-audit writes the legal BLOCK section and exits nonzero; existing gates still execute 7513ms
+     → Test timed out in 90000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+   ✓ preflight legal reads still work on schema 0007 before the additive revision migration 43ms
+{"level":"warn","time":"2026-12-13T04:20:06.760Z","scope":"legal","msg":"Database content unavailable; rendering draft defaults"}
+{"level":"warn","time":"2026-12-13T04:20:07.147Z","scope":"legal","msg":"Database content unavailable; rendering draft defaults"}
+{"level":"warn","time":"2026-12-13T04:20:08.117Z","scope":"legal","msg":"Database content unavailable; rendering draft defaults"}
+ ✓ tests/integration/legal-bootstrap.test.ts (4 tests) 2817ms
+   ✓ ISS-126 review: real 0006 bootstrap before backup/migration > blocks the pending audit contract while recording the legal bootstrap deferral  873ms
+   ✓ ISS-126 review: real 0006 bootstrap before backup/migration > makes the mandatory post-migration gate decisive: missing settings BLOCK, seeded demo WARN, live drafts BLOCK, reviewed live PASS  1568ms
+ ✓ tests/integration/release-audit.test.ts (4 tests) 1521ms
+   ✓ Integration: release audit negative paths (REL-AC-01..04) > env-contract exits 0 on a valid production env and 1 on a missing BLOCK var  451ms
+   ✓ Integration: release audit negative paths (REL-AC-01..04) > security-smoke exits 1 on a seeded secret log and 0 on a clean tree  383ms
+   ✓ Integration: release audit negative paths (REL-AC-01..04) > migration-safety fixture exits 1 without an allow-destructive comment and 0 with it  340ms
+   ✓ Integration: release audit negative paths (REL-AC-01..04) > verification-debt exits 1 with an open row and 0 when empty  345ms
+ ✓ tests/integration/locale-payment-urls.test.ts (6 tests) 1440ms
+   ✓ en,es-MX/always, API en: checkout redirects, verification mail and both compliance checks  429ms
+ ✓ tests/integration/storefront-facts.test.tsx (7 tests) 827ms
+ ✓ tests/integration/booking-engine.test.ts (7 tests) 1235ms
+   ✓ Booking Engine Integration > enforces active-slot overlap exclusion at the database under concurrent inserts  1044ms
+ ✓ tests/integration/headless-api.test.ts (12 tests) 1094ms
+ ✓ tests/integration/fresh-database.test.ts (4 tests) 1113ms
+   ✓ fresh-database detection (release bootstrap) > accepts a pending contract migration in preflight only before the first migration  934ms
+ ✓ tests/integration/product-image-contract.test.ts (14 tests) 969ms
+ ✓ tests/integration/catalog-storefront.test.ts (32 tests) 876ms
+ ✓ tests/integration/checkout-consent.test.ts (22 tests) 862ms
+stderr | tests/integration/admin-list-pagination.test.tsx > AC-02 actual route pagination on PostgreSQL > session browse moves from first 25 to remaining records
+Received `false` for a non-boolean attribute `invalid`.
+
+If you want to write it to the DOM, pass a string instead: invalid="false" or invalid={value.toString()}.
+
+If you used to conditionally omit it with invalid={condition && value}, pass invalid={condition ? value : undefined} instead.
+
+ ✓ tests/integration/admin-list-pagination.test.tsx (17 tests) 637ms
+ ✓ tests/integration/settings-configuration.test.ts (31 tests) 546ms
+ ✓ tests/integration/catalog-import-upload.test.ts (7 tests) 626ms
+ ✓ tests/integration/auth-mfa.test.ts (5 tests) 456ms
+ ✓ tests/integration/catalog-titles.test.ts (6 tests) 433ms
+ ✓ tests/integration/rls-policy-enforcement.test.ts (44 tests) 461ms
+stdout | tests/integration/contact-inbox.test.ts > Integration: contact inbox persistence (ISS-167) > returns uncertain when retry finalization fails after the provider accepts
+{
+  severity_local: 'NOTICE',
+  severity: 'NOTICE',
+  code: '00000',
+  message: 'trigger "test_fail_retry_audit" for relation "admin_audit_log" does not exist, skipping',
+  file: 'dropcmds.c',
+  line: '528',
+  routine: 'does_not_exist_skipping'
+}
+
+stdout | tests/integration/contact-inbox.test.ts > Integration: contact inbox persistence (ISS-167) > returns uncertain when retry finalization fails after the provider accepts
+{
+  severity_local: 'NOTICE',
+  severity: 'NOTICE',
+  code: '00000',
+  message: 'function test_fail_retry_audit() does not exist, skipping',
+  file: 'dropcmds.c',
+  line: '528',
+  routine: 'does_not_exist_skipping'
+}
+
+ ✓ tests/integration/contact-inbox.test.ts (19 tests) 407ms
+ ✓ tests/integration/session-revocation.test.ts (9 tests) 406ms
+ ✓ tests/integration/session-revocation-race.test.ts (7 tests) 377ms
+ ✓ tests/integration/rls-context.test.ts (7 tests) 382ms
+ ✓ tests/integration/audit-immutability.test.ts (4 tests) 342ms
+ ✓ tests/integration/rls-context-bridge.test.ts (4 tests) 325ms
+ ✓ tests/integration/legal-documents.test.ts (8 tests) 371ms
+ ✓ tests/integration/database-runtime-check.test.ts (2 tests) 323ms
+ ✓ tests/integration/seeded-users.test.ts (5 tests) 315ms
+stdout | tests/integration/booking-email.test.ts
+[db:migrate] connecting to database...
+
+stdout | tests/integration/booking-email.test.ts
+[db:migrate] advisory lock acquired
+
+stdout | tests/integration/booking-email.test.ts
+[db:migrate] applying pending drizzle migrations...
+
+stdout | tests/integration/booking-email.test.ts
+[db:migrate] migrations applied successfully
+
+stdout | tests/integration/booking-email.test.ts
+[db:seed] connecting to database...
+[db:seed] seeding initial users...
+
+stdout | tests/integration/booking-email.test.ts
+[db:seed] seeding categories...
+
+stdout | tests/integration/booking-email.test.ts
+[db:seed] seeding products & variants...
+
+stdout | tests/integration/booking-email.test.ts
+[db:seed] seeding inventory levels...
+
+stdout | tests/integration/booking-email.test.ts
+[db:seed] database seeded successfully
+
+ ✓ tests/integration/booking-email.test.ts (6 tests) 280ms
+ ✓ tests/integration/catalog-import.test.ts (16 tests) 245ms
+ ✓ tests/integration/account-deletion.test.ts (7 tests) 234ms
+ ✓ tests/integration/auth.test.ts (5 tests) 221ms
+ ✓ tests/integration/contact-helpdesk.test.ts (7 tests) 142ms
+stdout | tests/integration/catalog.test.ts > Integration: Catalog Module
+[db:migrate] connecting to database...
+
+stdout | tests/integration/catalog.test.ts > Integration: Catalog Module
+[db:migrate] advisory lock acquired
+
+stdout | tests/integration/catalog.test.ts > Integration: Catalog Module
+[db:migrate] applying pending drizzle migrations...
+
+stdout | tests/integration/catalog.test.ts > Integration: Catalog Module
+[db:migrate] migrations applied successfully
+
+stdout | tests/integration/catalog.test.ts > Integration: Catalog Module
+[db:seed] connecting to database...
+[db:seed] seeding initial users...
+
+stdout | tests/integration/catalog.test.ts > Integration: Catalog Module
+[db:seed] seeding categories...
+
+stdout | tests/integration/catalog.test.ts > Integration: Catalog Module
+[db:seed] seeding products & variants...
+
+stdout | tests/integration/catalog.test.ts > Integration: Catalog Module
+[db:seed] seeding inventory levels...
+
+stdout | tests/integration/catalog.test.ts > Integration: Catalog Module
+[db:seed] database seeded successfully
+
+ ✓ tests/integration/catalog.test.ts (6 tests) 186ms
+ ✓ tests/integration/auth-session.test.ts (3 tests) 171ms
+stdout | tests/integration/inventory-stock-safety.test.ts > Integration: inventory stock safety (ISS-213a)
+[db:migrate] connecting to database...
+
+stdout | tests/integration/inventory-stock-safety.test.ts > Integration: inventory stock safety (ISS-213a)
+[db:migrate] advisory lock acquired
+
+stdout | tests/integration/inventory-stock-safety.test.ts > Integration: inventory stock safety (ISS-213a)
+[db:migrate] applying pending drizzle migrations...
+
+stdout | tests/integration/inventory-stock-safety.test.ts > Integration: inventory stock safety (ISS-213a)
+[db:migrate] migrations applied successfully
+
+stdout | tests/integration/inventory-stock-safety.test.ts > Integration: inventory stock safety (ISS-213a)
+[db:seed] connecting to database...
+[db:seed] seeding initial users...
+
+stdout | tests/integration/inventory-stock-safety.test.ts > Integration: inventory stock safety (ISS-213a)
+[db:seed] seeding categories...
+
+stdout | tests/integration/inventory-stock-safety.test.ts > Integration: inventory stock safety (ISS-213a)
+[db:seed] seeding products & variants...
+
+stdout | tests/integration/inventory-stock-safety.test.ts > Integration: inventory stock safety (ISS-213a)
+[db:seed] seeding inventory levels...
+
+stdout | tests/integration/inventory-stock-safety.test.ts > Integration: inventory stock safety (ISS-213a)
+[db:seed] database seeded successfully
+
+ ✓ tests/integration/inventory-stock-safety.test.ts (1 test) 164ms
+ ✓ tests/integration/legal-admin.test.ts (9 tests) 163ms
+ ✓ tests/integration/newsletter-lifecycle.test.ts (16 tests) 159ms
+ ✓ tests/integration/privacy-retention.test.ts (4 tests) 98ms
+ ✓ tests/integration/admin-actions.test.ts (24 tests) 87ms
+{"level":"warn","time":"2026-12-13T04:20:29.575Z","scope":"ai.deliverables","msg":"Generation skipped for budget","orderNumber":"ORD-ISS157-BUDGET-1797135629527-6de38b-1797135629527-6de38b","reason":"order_budget","limit":1,"used":0,"requested":281,"dailyTokensUsed":"[redacted]"}
+{"level":"warn","time":"2026-12-13T04:20:29.581Z","scope":"ai.deliverables","msg":"Generation skipped for budget","orderNumber":"ORD-ISS157-ORDER_CAP-1797135629527-6de38b-1797135629527-6de38b","reason":"order_budget","limit":8000,"used":8000,"requested":2271,"dailyTokensUsed":"[redacted]"}
+ ✓ tests/integration/ai-deliverables-cost-controls.test.ts (6 tests) 80ms
+ ✓ tests/integration/cart.test.ts (2 tests) 74ms
+ ✓ tests/integration/rls-defense-prototype.test.ts (3 tests) 73ms
+ ✓ tests/integration/newsletter.test.ts (8 tests) 68ms
+ ✓ tests/integration/payments-checkout.test.ts (2 tests) 65ms
+ ✓ tests/integration/booking-preference.test.ts (4 tests) 70ms
+ ✓ tests/integration/payments.test.ts (2 tests) 56ms
+ ✓ tests/integration/product-customizations.test.ts (5 tests) 64ms
+ ✓ tests/integration/session-signing.test.ts (6 tests) 60ms
+ ✓ tests/integration/privacy-rectification.test.ts (6 tests) 52ms
+ ✓ tests/integration/webhooks.test.ts (2 tests) 48ms
+ ✓ tests/integration/dashboard-sprint0.test.ts (8 tests) 45ms
+ ✓ tests/integration/admin-rbac.test.ts (1 test) 50ms
+{"level":"warn","time":"2026-12-13T04:20:30.712Z","scope":"ai.openai","msg":"LLM fallback to deterministic adapter","provider":"ollama","model":"gpt-4o-mini","reason":"provider request or response failed"}
+{"level":"warn","time":"2026-12-13T04:20:30.727Z","scope":"ai.openai","msg":"LLM fallback to deterministic adapter","provider":"ollama","model":"gpt-4o-mini","reason":"provider request or response failed"}
+ ✓ tests/integration/worker-route.test.ts (1 test) 55ms
+ ✓ tests/integration/conekta-webhook-secret.test.ts (2 tests) 44ms
+ ✓ tests/integration/privacy-requests.test.ts (7 tests) 41ms
+ ✓ tests/integration/account-export.test.ts (4 tests) 36ms
+ ✓ tests/integration/owner-governance.test.ts (6 tests) 38ms
+ ✓ tests/integration/email-verification.test.ts (7 tests) 35ms
+ ✓ tests/integration/deliverables.test.ts (1 test) 32ms
+{"level":"warn","time":"2026-12-13T04:20:31.132Z","scope":"ai.openai","msg":"LLM fallback to deterministic adapter","provider":"ollama","model":"gpt-4o-mini","reason":"provider request or response failed"}
+ ✓ tests/integration/ai-deliverables.test.ts (1 test) 31ms
+ ✓ tests/integration/contact-rate-limit.test.ts (9 tests) 28ms
+ ✓ tests/integration/storage.test.ts (2 tests) 27ms
+ ✓ tests/integration/checkout.test.ts (1 test) 29ms
+ ✓ tests/integration/collaborators.test.ts (2 tests) 42ms
+ ✓ tests/integration/booking-reminders.test.ts (1 test) 22ms
+ ✓ tests/integration/deliverable-download-security.test.ts (3 tests) 18ms
+ ✓ tests/integration/surfaces/storefront-contract.test.tsx (36 tests) 18ms
+ ✓ tests/integration/owner-bootstrap.test.ts (5 tests) 20ms
+ ✓ tests/integration/inventory.test.ts (3 tests) 15ms
+ ✓ tests/integration/maintenance-mode.test.ts (8 tests) 13ms
+ ✓ tests/integration/jobs.test.ts (2 tests) 15ms
+ ✓ tests/integration/checkout-identity.test.ts (3 tests) 21ms
+ ✓ tests/integration/email.test.ts (1 test) 11ms
+ ✓ tests/integration/post-payment-jobs.test.ts (1 test) 8ms
+ ✓ tests/integration/booking-expiry.test.ts (1 test) 6ms
+ ✓ tests/integration/db.test.ts (4 tests) 5ms
+ ✓ tests/integration/admin-product.test.ts (1 test) 4ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/integration/legal-release.test.ts > ISS-126 real CLI mode fixtures and release propagation > release-audit writes the legal BLOCK section and exits nonzero; existing gates still execute
+Error: Test timed out in 90000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/integration/legal-release.test.ts:222:3
+    220|   });
+    221|
+    222|   it("release-audit writes the legal BLOCK section and exits nonzero; …
+       |   ^
+    223|     // No external requests or real secrets. The local DB deliberately…
+    224|     // new production TLS contract while still exercising the legal ga…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 75 passed (76)
+      Tests  1 failed | 564 passed (565)
+   Start at  03:56:16
+   Duration  37.74s (transform 2.28s, setup 91ms, collect 3.72s, tests 33.05s, environment 2ms, prepare 179ms)
+
+Gate 4: Integration Tests — FAIL (exit 1)
+```
+
+## Appended 2026-12-13T04:20:57.836Z
+
+- **command**: `cat reports/latest.md`
+- **exit**: 0
+
+```text
+# Milestone Release & Verification Report
+
+Started: 2026-12-13 03:55:53 UTC
+
+Results reflect command exits. See the run log for skipped tests and service coverage.
+
+| Gate | Verification Level | Command | Result |
+|---|---|---|---|
+| 1. Static Typing | Static | `npm run typecheck` | PASS |
+| 2. Code Quality | Static | `npm run lint` | PASS |
+| 2b. Component Catalog | Static | `npm run catalog:check` | PASS |
+| 2c. Design System | Static | `npm run audit:design-system -- --error` + `npm run theme:check` | PASS |
+| 3. Unit Tests | Unit | `npm run test:unit` | PASS |
+| 4. Integration Tests | Integration | `npm run test:integration` | FAIL (exit 1) |
+```
+
+## Appended 2026-12-13T04:21:31.204Z
+
+- **command**: `for i in 1 2 3; do npx vitest run tests/integration/legal-release.test.ts --reporter verbose || exit $?; done`
+- **exit**: 0
+
+```text
+
+ RUN  v3.2.7 /home/user/com
+
+ ✓ tests/integration/legal-release.test.ts > ISS-126 real PostgreSQL optimistic concurrency > allows exactly one of two simultaneous identity writes and one of two document writes 28ms
+ ✓ tests/integration/legal-release.test.ts > CAS permits exactly one concurrent archived-to-draft recovery, with one audit and an immutable boundary 24ms
+ ✓ tests/integration/legal-release.test.ts > ISS-126 real CLI mode fixtures and release propagation > exits zero for demo drafts and one for the same live fixture, with a report 857ms
+ ✓ tests/integration/legal-release.test.ts > ISS-126 real CLI mode fixtures and release propagation > blocks missing MX fields, placeholders and unreviewed publications, then passes complete reviewed live data 1001ms
+ ✓ tests/integration/legal-release.test.ts > ISS-126 real CLI mode fixtures and release propagation > returns BLOCK for unreachable DB or missing settings instead of inventing demo mode 783ms
+ ✓ tests/integration/legal-release.test.ts > ISS-126 real CLI mode fixtures and release propagation > release-audit writes the legal BLOCK section and exits nonzero; existing gates still execute 5520ms
+ ✓ tests/integration/legal-release.test.ts > preflight legal reads still work on schema 0007 before the additive revision migration 24ms
+
+ Test Files  1 passed (1)
+      Tests  7 passed (7)
+   Start at  04:20:58
+   Duration  9.48s (transform 254ms, setup 23ms, collect 782ms, tests 8.30s, environment 0ms, prepare 147ms)
+
+
+ RUN  v3.2.7 /home/user/com
+
+ ✓ tests/integration/legal-release.test.ts > ISS-126 real PostgreSQL optimistic concurrency > allows exactly one of two simultaneous identity writes and one of two document writes 26ms
+ ✓ tests/integration/legal-release.test.ts > CAS permits exactly one concurrent archived-to-draft recovery, with one audit and an immutable boundary 16ms
+ ✓ tests/integration/legal-release.test.ts > ISS-126 real CLI mode fixtures and release propagation > exits zero for demo drafts and one for the same live fixture, with a report 842ms
+ ✓ tests/integration/legal-release.test.ts > ISS-126 real CLI mode fixtures and release propagation > blocks missing MX fields, placeholders and unreviewed publications, then passes complete reviewed live data 1015ms
+ ✓ tests/integration/legal-release.test.ts > ISS-126 real CLI mode fixtures and release propagation > returns BLOCK for unreachable DB or missing settings instead of inventing demo mode 815ms
+ ✓ tests/integration/legal-release.test.ts > ISS-126 real CLI mode fixtures and release propagation > release-audit writes the legal BLOCK section and exits nonzero; existing gates still execute 6180ms
+ ✓ tests/integration/legal-release.test.ts > preflight legal reads still work on schema 0007 before the additive revision migration 29ms
+
+ Test Files  1 passed (1)
+      Tests  7 passed (7)
+   Start at  04:21:09
+   Duration  10.21s (transform 291ms, setup 22ms, collect 805ms, tests 8.99s, environment 0ms, prepare 161ms)
+
+
+ RUN  v3.2.7 /home/user/com
+
+ ✓ tests/integration/legal-release.test.ts > ISS-126 real PostgreSQL optimistic concurrency > allows exactly one of two simultaneous identity writes and one of two document writes 35ms
+ ✓ tests/integration/legal-release.test.ts > CAS permits exactly one concurrent archived-to-draft recovery, with one audit and an immutable boundary 29ms
+ ✓ tests/integration/legal-release.test.ts > ISS-126 real CLI mode fixtures and release propagation > exits zero for demo drafts and one for the same live fixture, with a report 984ms
+ ✓ tests/integration/legal-release.test.ts > ISS-126 real CLI mode fixtures and release propagation > blocks missing MX fields, placeholders and unreviewed publications, then passes complete reviewed live data 1176ms
+ ✓ tests/integration/legal-release.test.ts > ISS-126 real CLI mode fixtures and release propagation > returns BLOCK for unreachable DB or missing settings instead of inventing demo mode 888ms
+ ✓ tests/integration/legal-release.test.ts > ISS-126 real CLI mode fixtures and release propagation > release-audit writes the legal BLOCK section and exits nonzero; existing gates still execute 6132ms
+ ✓ tests/integration/legal-release.test.ts > preflight legal reads still work on schema 0007 before the additive revision migration 25ms
+
+ Test Files  1 passed (1)
+      Tests  7 passed (7)
+   Start at  04:21:20
+   Duration  10.77s (transform 334ms, setup 29ms, collect 988ms, tests 9.34s, environment 0ms, prepare 144ms)
+```
+
+## Appended 2026-12-13T04:28:51.975Z
+
+- **command**: `git rev-parse HEAD && git status --porcelain && npm run verify 2>&1`
+- **exit**: 0
+
+```text
+3282872f35b4241c7b4d489209f962e78b3d6d35
+?? docs/planning/issues/GH-275-shared-storefront.md
+
+> commerce-starter@0.1.0 verify
+> bash scripts/verify.sh
+
+Commerce Starter verification — 2026-12-13 04:21:31 UTC
+--> Running Gate 1: Static Typing...
+
+> commerce-starter@0.1.0 typecheck
+> tsc --noEmit
+
+    Static Typing passed
+--> Running Gate 2: Code Quality...
+
+> commerce-starter@0.1.0 lint
+> bash scripts/lint.sh
+
+    Code Quality passed
+--> Running Gate 2b: Component Catalog...
+
+> commerce-starter@0.1.0 catalog:check
+> tsx scripts/generate-component-catalog.ts --check
+
+[catalog] OK
+    Component Catalog passed
+--> Running Gate 2c: Design System...
+
+> commerce-starter@0.1.0 audit:design-system
+> tsx scripts/audit/design-system.ts --error
+
+[design-system] palette: 16 finding(s)
+[design-system] inline-style: 3 finding(s)
+[design-system] raw-element: 23 finding(s)
+[design-system] surface-size: 3 finding(s)
+[design-system] mode=error newErrors=0 warnings=2 report=reports/design-system-audit.md
+
+> commerce-starter@0.1.0 theme:check
+> tsx scripts/generate-theme-css.ts --check
+
+Theme CSS is current (75439 bytes; 8106 bytes gzip).
+    Design System passed
+--> Running Gate 3: Unit Tests...
+
+> commerce-starter@0.1.0 test:unit
+> vitest run tests/unit
+
+
+ RUN  v3.2.7 /home/user/com
+
+ ✓ tests/unit/iss-156-access-inventory.test.ts (5 tests) 1108ms
+   ✓ ISS-156 protected-table access inventory > classifies each direct protected-table query site by access class  1082ms
+ ✓ tests/unit/register-role-guard.test.ts (9 tests) 581ms
+   ✓ registerUser role guard > exposes an explicit allowlist that excludes owner and collaborator  490ms
+ ✓ tests/unit/verify.test.ts (14 tests) 355ms
+ ✓ tests/unit/locale-profiles.test.ts (25 tests) 357ms
+ ✓ tests/unit/design-tokens.test.ts (276 tests) 249ms
+ ✓ tests/unit/deliverable-download-boundaries.test.ts (4 tests) 214ms
+ ✓ tests/unit/other-boundary-security.test.ts (4 tests) 218ms
+ ✓ tests/unit/settings-audit.test.ts (9 tests) 105ms
+stderr | tests/unit/admin-list-pagination.test.tsx > admin list routes execute SQL windows (real Drizzle query builder) > sessions requests 25 rows + lookahead, with offset and deterministic order
+Received `false` for a non-boolean attribute `invalid`.
+
+If you want to write it to the DOM, pass a string instead: invalid="false" or invalid={value.toString()}.
+
+If you used to conditionally omit it with invalid={condition && value}, pass invalid={condition ? value : undefined} instead.
+
+ ✓ tests/unit/admin-list-pagination.test.tsx (48 tests) 98ms
+ ✓ tests/unit/storefront-smoke.test.ts (23 tests) 82ms
+ ✓ tests/unit/surfaces/admin-contract.test.tsx (65 tests) 82ms
+ ✓ tests/unit/email.test.ts (6 tests) 79ms
+ ✓ tests/unit/email-scope-guards.test.ts (6 tests) 69ms
+ ✓ tests/unit/i18n.test.ts (4 tests) 46ms
+ ✓ tests/unit/role-source-static.test.ts (6 tests) 39ms
+ ✓ tests/unit/catalog-import-parser.test.ts (14 tests) 45ms
+ ✓ tests/unit/pdp-split.test.tsx (11 tests) 35ms
+ ✓ tests/unit/legal-compliance.test.tsx (30 tests) 41ms
+ ✓ tests/unit/surfaces/palette-gate.test.ts (18 tests) 38ms
+ ✓ tests/unit/storefront-facts.test.tsx (9 tests) 37ms
+ ✓ tests/unit/component-catalog.test.ts (9 tests) 43ms
+ ✓ tests/unit/llm-config.test.ts (22 tests) 85ms
+ ✓ tests/unit/newsletter-welcome-fail-closed.test.ts (4 tests) 32ms
+ ✓ tests/unit/settings-registry.test.ts (16 tests) 27ms
+ ✓ tests/unit/ready-llm-config.test.ts (5 tests) 12ms
+ ✓ tests/unit/empty-states/states.test.tsx (40 tests) 25ms
+ ✓ tests/unit/platform-status.test.ts (11 tests) 24ms
+ ✓ tests/unit/components/form-controls.test.tsx (52 tests) 24ms
+ ✓ tests/unit/storefront-slot-usage.test.ts (14 tests) 23ms
+ ✓ tests/unit/availability-time.test.ts (15 tests) 18ms
+{"level":"warn","time":"2026-12-13T04:21:52.468Z","scope":"ai.openai","msg":"LLM fallback to deterministic adapter","provider":"openai","model":"gpt-4o-mini","reason":"LLM endpoint returned HTTP 500"}
+{"level":"warn","time":"2026-12-13T04:21:52.472Z","scope":"ai.openai","msg":"LLM fallback to deterministic adapter","provider":"ollama","model":"gpt-4o-mini","reason":"provider not configured"}
+{"level":"warn","time":"2026-12-13T04:21:52.473Z","scope":"ai.openai","msg":"LLM fallback to deterministic adapter","provider":"openai","model":"gpt-4o-mini","reason":"provider not configured"}
+{"level":"warn","time":"2026-12-13T04:21:52.473Z","scope":"ai.openai","msg":"LLM fallback to deterministic adapter","provider":"openai","model":"gpt-4o-mini","reason":"provider refused: cleartext_credential"}
+{"level":"warn","time":"2026-12-13T04:21:52.474Z","scope":"ai.openai","msg":"LLM fallback to deterministic adapter","provider":"openai","model":"gpt-4o-mini","reason":"provider request or response failed"}
+ ✓ tests/unit/ai-deliverables-adapter-costs.test.ts (9 tests) 22ms
+ ✓ tests/unit/push-env.test.ts (42 tests) 19ms
+ ✓ tests/unit/components/display.test.tsx (43 tests) 18ms
+stderr | tests/unit/components/button.test.tsx > Button > forwards rest props and refs to the native button
+A button can only specify a formAction along with type="submit" or no type.
+
+ ✓ tests/unit/components/button.test.tsx (33 tests) 17ms
+ ✓ tests/unit/iss-202-form-rendering.test.tsx (5 tests) 17ms
+ ✓ tests/unit/release-audit-checks.test.ts (38 tests) 16ms
+ ✓ tests/unit/components/atom-contract.test.ts (16 tests) 14ms
+ ✓ tests/unit/deploy-vercel.test.ts (26 tests) 13ms
+ ✓ tests/unit/empty-states/image-upload.test.ts (33 tests) 13ms
+ ✓ tests/unit/surfaces/admin-nav.test.tsx (7 tests) 9ms
+ ✓ tests/unit/legal-review.test.tsx (9 tests) 15ms
+ ✓ tests/unit/compliance-rendering.test.tsx (5 tests) 10ms
+ ✓ tests/unit/product-create-action.test.ts (16 tests) 11ms
+ ✓ tests/unit/storage-presign.test.ts (3 tests) 9ms
+ ✓ tests/unit/commerce-screen-defaults.test.tsx (19 tests) 10ms
+ ✓ tests/unit/headless-cors.test.ts (9 tests) 10ms
+ ✓ tests/unit/compliance-readiness.test.ts (25 tests) 11ms
+ ✓ tests/unit/components/structure.test.tsx (19 tests) 11ms
+ ✓ tests/unit/csp-middleware.test.ts (9 tests) 9ms
+ ✓ tests/unit/ai-deliverables-handler.test.ts (4 tests) 9ms
+ ✓ tests/unit/booking-action-error-security.test.ts (1 test) 7ms
+ ✓ tests/unit/deploy-iss159.test.ts (22 tests) 9ms
+ ✓ tests/unit/ai-deliverables.test.ts (3 tests) 8ms
+ ✓ tests/unit/backup-security.test.ts (5 tests) 9ms
+ ✓ tests/unit/compliance-registry.test.ts (14 tests) 8ms
+ ✓ tests/unit/checkout-country.test.ts (30 tests) 7ms
+ ✓ tests/unit/contact-newsletter-actions.test.ts (5 tests) 8ms
+ ✓ tests/unit/payments-outbound.test.ts (19 tests) 7ms
+ ✓ tests/unit/theme-activation.test.ts (9 tests) 8ms
+ ✓ tests/unit/product-create-page.test.ts (2 tests) 7ms
+ ✓ tests/unit/upgrade-cache-invalidation.test.ts (9 tests) 8ms
+ ✓ tests/unit/rls-migration-safety.test.ts (8 tests) 6ms
+ ✓ tests/unit/marketing-prompts.test.ts (10 tests) 6ms
+ ✓ tests/unit/rejection-limiter.test.ts (3 tests) 6ms
+ ✓ tests/unit/theming.test.ts (4 tests) 5ms
+ ✓ tests/unit/email-provider.test.ts (22 tests) 5ms
+ ✓ tests/unit/unsubscribe-token.test.ts (19 tests) 8ms
+ ✓ tests/unit/openapi-spec.test.ts (11 tests) 5ms
+ ✓ tests/unit/seo.test.ts (18 tests) 8ms
+ ✓ tests/unit/catalog-browse-filters.test.ts (23 tests) 5ms
+ ✓ tests/unit/evidence-hygiene.test.ts (11 tests) 5ms
+ ✓ tests/unit/zod4-compat.test.ts (4 tests) 6ms
+ ✓ tests/unit/local-provider.test.ts (53 tests) 6ms
+ ✓ tests/unit/email-transport.test.ts (10 tests) 4ms
+ ✓ tests/unit/no-pii-logs.test.ts (7 tests) 4ms
+ ✓ tests/unit/incident-drill.test.ts (14 tests) 4ms
+ ✓ tests/unit/compliance-source-static.test.ts (9 tests) 4ms
+ ✓ tests/unit/ai-deliverables-cost-controls.test.ts (23 tests) 4ms
+ ✓ tests/unit/pg-error-unwrap.test.ts (7 tests) 6ms
+ ✓ tests/unit/worker-route.test.ts (3 tests) 2ms
+ ✓ tests/unit/newsletter-csv.test.ts (9 tests) 4ms
+ ✓ tests/unit/order-proof.test.ts (12 tests) 3ms
+ ✓ tests/unit/logger.test.ts (3 tests) 4ms
+ ✓ tests/unit/migration-safety.test.ts (15 tests) 3ms
+ ✓ tests/unit/deploy-preflight.test.ts (18 tests) 4ms
+ ✓ tests/unit/deploy-evidence.test.ts (4 tests) 1ms
+ ✓ tests/unit/catalog-import-object-key.test.ts (5 tests) 4ms
+ ✓ tests/unit/payments.test.ts (9 tests) 3ms
+ ✓ tests/unit/product-customizations.test.ts (10 tests) 3ms
+ ✓ tests/unit/contact-inbox.test.ts (11 tests) 3ms
+ ✓ tests/unit/settings-values.test.ts (13 tests) 3ms
+ ✓ tests/unit/env-template-docs.test.ts (12 tests) 5ms
+ ✓ tests/unit/api-error-security.test.ts (6 tests) 2ms
+ ✓ tests/unit/rate-limit-buckets.test.ts (11 tests) 3ms
+ ✓ tests/unit/session-token.test.ts (10 tests) 3ms
+ ✓ tests/unit/smoke.test.ts (17 tests) 3ms
+ ✓ tests/unit/deploy-rollback-policy.test.ts (12 tests) 3ms
+ ✓ tests/unit/theme-pack.test.ts (3 tests) 2ms
+ ✓ tests/unit/privacy-export.test.ts (4 tests) 2ms
+ ✓ tests/unit/design-system-gate.test.ts (6 tests) 3ms
+ ✓ tests/unit/components/cn.test.ts (8 tests) 2ms
+ ✓ tests/unit/csp.test.ts (8 tests) 2ms
+ ✓ tests/unit/availability-windows.test.ts (10 tests) 2ms
+ ✓ tests/unit/totp.test.ts (4 tests) 2ms
+ ✓ tests/unit/contact-reconcile-args.test.ts (8 tests) 2ms
+ ✓ tests/unit/migrate-contract-guard.test.ts (3 tests) 3ms
+ ✓ tests/unit/i18n-scanner.test.ts (6 tests) 2ms
+ ✓ tests/unit/production-guard.test.ts (7 tests) 2ms
+ ✓ tests/unit/order-authorization.test.ts (14 tests) 2ms
+ ✓ tests/unit/pricing.test.ts (7 tests) 2ms
+ ✓ tests/unit/privacy-response-templates.test.ts (3 tests) 7ms
+ ✓ tests/unit/order-proof-env-guard.test.ts (6 tests) 2ms
+ ✓ tests/unit/db-urls.test.ts (8 tests) 1ms
+ ✓ tests/unit/owner-claim.test.ts (6 tests) 2ms
+ ✓ tests/unit/screen-props.test.ts (4 tests) 1ms
+ ✓ tests/unit/deploy-ci-assert.test.ts (6 tests) 1ms
+ ✓ tests/unit/owner-governance.test.ts (7 tests) 1ms
+ ✓ tests/unit/catalog-import-token.test.ts (3 tests) 1ms
+ ✓ tests/unit/migration-phase.test.ts (5 tests) 1ms
+ ✓ tests/unit/checkout-navigation.test.ts (8 tests) 2ms
+ ✓ tests/unit/csp-report.test.ts (4 tests) 2ms
+ ✓ tests/unit/setup-wizard.test.ts (7 tests) 1ms
+ ✓ tests/unit/permissions.test.ts (5 tests) 1ms
+ ✓ tests/unit/direct-database-url.test.ts (4 tests) 1ms
+ ✓ tests/unit/e2e-db-target.test.ts (6 tests) 1ms
+ ✓ tests/unit/session-revocation-form.test.tsx (1 test) 1ms
+ ✓ tests/unit/contact-delivery-freeze.test.ts (5 tests) 1ms
+ ✓ tests/unit/deploy-state.test.ts (4 tests) 1ms
+ ✓ tests/unit/deliverable-authorization.test.ts (4 tests) 1ms
+ ✓ tests/unit/db-url-usage.test.ts (8 tests) 1ms
+ ✓ tests/unit/settings-form-labels.test.tsx (5 tests) 1ms
+ ✓ tests/unit/checkout-identity-source.test.ts (6 tests) 1ms
+ ✓ tests/unit/privacy-deletion.test.ts (5 tests) 1ms
+ ✓ tests/unit/booking-slots.test.ts (2 tests) 1ms
+ ✓ tests/unit/jitsi.test.ts (3 tests) 3ms
+ ✓ tests/unit/privacy-business-days.test.ts (5 tests) 1ms
+ ✓ tests/unit/screen-registry.test.ts (4 tests) 1ms
+ ✓ tests/unit/status-database-free-path.test.ts (4 tests) 1ms
+ ✓ tests/unit/surfaces/setup-nav-badge.test.ts (5 tests) 1ms
+ ✓ tests/unit/booking-errors.test.ts (3 tests) 1ms
+ ✓ tests/unit/booking-0021-cutover.test.ts (2 tests) 1ms
+ ✓ tests/unit/n1-contract-check.test.ts (3 tests) 1ms
+ ✓ tests/unit/booking-migration-phase.test.ts (1 test) 1ms
+ ✓ tests/unit/booking-state-machine.test.ts (3 tests) 1ms
+ ✓ tests/unit/db-client-options.test.ts (3 tests) 1ms
+ ✓ tests/unit/privacy-requests.test.ts (3 tests) 1ms
+ ✓ tests/unit/privacy-retention-policy.test.ts (3 tests) 1ms
+ ✓ tests/unit/store-policy.test.ts (3 tests) 1ms
+ ✓ tests/unit/privacy-rectification.test.ts (2 tests) 1ms
+ ✓ tests/unit/legal-disclaimer.test.ts (3 tests) 1ms
+ ✓ tests/unit/postgres-js-url.test.ts (3 tests) 1ms
+ ✓ tests/unit/pagination-policy.test.ts (2 tests) 0ms
+ ✓ tests/unit/drill-cli.test.ts (2 tests) 1ms
+ ✓ tests/unit/booking-preference.test.ts (2 tests) 0ms
+ ✓ tests/unit/storage.test.ts (1 test) 0ms
+ ✓ tests/unit/jobs.test.ts (1 test) 0ms
+
+ Test Files  156 passed (156)
+      Tests  1970 passed (1970)
+   Start at  04:21:45
+   Duration  11.50s (transform 2.84s, setup 191ms, collect 4.95s, tests 4.77s, environment 4ms, prepare 117ms)
+
+    Unit Tests passed
+--> Running Gate 4: Integration Tests...
+
+> commerce-starter@0.1.0 test:integration
+> vitest run tests/integration
+
+
+ RUN  v3.2.7 /home/user/com
+
+ ✓ tests/integration/legal-release.test.ts (7 tests) 8559ms
+   ✓ ISS-126 real CLI mode fixtures and release propagation > exits zero for demo drafts and one for the same live fixture, with a report  885ms
+   ✓ ISS-126 real CLI mode fixtures and release propagation > blocks missing MX fields, placeholders and unreviewed publications, then passes complete reviewed live data  971ms
+   ✓ ISS-126 real CLI mode fixtures and release propagation > returns BLOCK for unreachable DB or missing settings instead of inventing demo mode  821ms
+   ✓ ISS-126 real CLI mode fixtures and release propagation > release-audit writes the legal BLOCK section and exits nonzero; existing gates still execute  5745ms
+{"level":"warn","time":"2026-12-13T04:22:08.023Z","scope":"legal","msg":"Database content unavailable; rendering draft defaults"}
+{"level":"warn","time":"2026-12-13T04:22:08.365Z","scope":"legal","msg":"Database content unavailable; rendering draft defaults"}
+{"level":"warn","time":"2026-12-13T04:22:09.385Z","scope":"legal","msg":"Database content unavailable; rendering draft defaults"}
+ ✓ tests/integration/legal-bootstrap.test.ts (4 tests) 2841ms
+   ✓ ISS-126 review: real 0006 bootstrap before backup/migration > blocks the pending audit contract while recording the legal bootstrap deferral  896ms
+   ✓ ISS-126 review: real 0006 bootstrap before backup/migration > makes the mandatory post-migration gate decisive: missing settings BLOCK, seeded demo WARN, live drafts BLOCK, reviewed live PASS  1602ms
+ ✓ tests/integration/release-audit.test.ts (4 tests) 1584ms
+   ✓ Integration: release audit negative paths (REL-AC-01..04) > env-contract exits 0 on a valid production env and 1 on a missing BLOCK var  459ms
+   ✓ Integration: release audit negative paths (REL-AC-01..04) > security-smoke exits 1 on a seeded secret log and 0 on a clean tree  399ms
+   ✓ Integration: release audit negative paths (REL-AC-01..04) > migration-safety fixture exits 1 without an allow-destructive comment and 0 with it  345ms
+   ✓ Integration: release audit negative paths (REL-AC-01..04) > verification-debt exits 1 with an open row and 0 when empty  378ms
+ ✓ tests/integration/locale-payment-urls.test.ts (6 tests) 1534ms
+   ✓ en,es-MX/always, API en: checkout redirects, verification mail and both compliance checks  441ms
+ ✓ tests/integration/booking-engine.test.ts (7 tests) 247ms
+ ✓ tests/integration/fresh-database.test.ts (4 tests) 989ms
+   ✓ fresh-database detection (release bootstrap) > accepts a pending contract migration in preflight only before the first migration  823ms
+ ✓ tests/integration/headless-api.test.ts (12 tests) 1078ms
+ ✓ tests/integration/product-image-contract.test.ts (14 tests) 987ms
+ ✓ tests/integration/catalog-storefront.test.ts (32 tests) 856ms
+ ✓ tests/integration/checkout-consent.test.ts (22 tests) 907ms
+ ✓ tests/integration/storefront-facts.test.tsx (7 tests) 712ms
+stderr | tests/integration/admin-list-pagination.test.tsx > AC-02 actual route pagination on PostgreSQL > session browse moves from first 25 to remaining records
+Received `false` for a non-boolean attribute `invalid`.
+
+If you want to write it to the DOM, pass a string instead: invalid="false" or invalid={value.toString()}.
+
+If you used to conditionally omit it with invalid={condition && value}, pass invalid={condition ? value : undefined} instead.
+
+ ✓ tests/integration/admin-list-pagination.test.tsx (17 tests) 755ms
+ ✓ tests/integration/catalog-import-upload.test.ts (7 tests) 488ms
+ ✓ tests/integration/settings-configuration.test.ts (31 tests) 527ms
+ ✓ tests/integration/rls-policy-enforcement.test.ts (44 tests) 442ms
+ ✓ tests/integration/auth-mfa.test.ts (5 tests) 436ms
+ ✓ tests/integration/catalog-titles.test.ts (6 tests) 410ms
+stdout | tests/integration/contact-inbox.test.ts > Integration: contact inbox persistence (ISS-167) > returns uncertain when retry finalization fails after the provider accepts
+{
+  severity_local: 'NOTICE',
+  severity: 'NOTICE',
+  code: '00000',
+  message: 'trigger "test_fail_retry_audit" for relation "admin_audit_log" does not exist, skipping',
+  file: 'dropcmds.c',
+  line: '528',
+  routine: 'does_not_exist_skipping'
+}
+
+stdout | tests/integration/contact-inbox.test.ts > Integration: contact inbox persistence (ISS-167) > returns uncertain when retry finalization fails after the provider accepts
+{
+  severity_local: 'NOTICE',
+  severity: 'NOTICE',
+  code: '00000',
+  message: 'function test_fail_retry_audit() does not exist, skipping',
+  file: 'dropcmds.c',
+  line: '528',
+  routine: 'does_not_exist_skipping'
+}
+
+ ✓ tests/integration/contact-inbox.test.ts (19 tests) 393ms
+ ✓ tests/integration/session-revocation.test.ts (9 tests) 376ms
+ ✓ tests/integration/rls-context.test.ts (7 tests) 365ms
+ ✓ tests/integration/session-revocation-race.test.ts (7 tests) 388ms
+ ✓ tests/integration/legal-documents.test.ts (8 tests) 415ms
+   ✓ Integration: legal documents (LEG-AC-01/07/08/09) > falls back on a real unavailable database without presenting it as release-ready  320ms
+ ✓ tests/integration/audit-immutability.test.ts (4 tests) 350ms
+ ✓ tests/integration/rls-context-bridge.test.ts (4 tests) 333ms
+ ✓ tests/integration/database-runtime-check.test.ts (2 tests) 323ms
+ ✓ tests/integration/seeded-users.test.ts (5 tests) 327ms
+stdout | tests/integration/booking-email.test.ts
+[db:migrate] connecting to database...
+
+stdout | tests/integration/booking-email.test.ts
+[db:migrate] advisory lock acquired
+
+stdout | tests/integration/booking-email.test.ts
+[db:migrate] applying pending drizzle migrations...
+
+stdout | tests/integration/booking-email.test.ts
+[db:migrate] migrations applied successfully
+
+stdout | tests/integration/booking-email.test.ts
+[db:seed] connecting to database...
+[db:seed] seeding initial users...
+
+stdout | tests/integration/booking-email.test.ts
+[db:seed] seeding categories...
+
+stdout | tests/integration/booking-email.test.ts
+[db:seed] seeding products & variants...
+
+stdout | tests/integration/booking-email.test.ts
+[db:seed] seeding inventory levels...
+
+stdout | tests/integration/booking-email.test.ts
+[db:seed] database seeded successfully
+
+ ✓ tests/integration/booking-email.test.ts (6 tests) 264ms
+ ✓ tests/integration/catalog-import.test.ts (16 tests) 249ms
+ ✓ tests/integration/account-deletion.test.ts (7 tests) 240ms
+ ✓ tests/integration/auth.test.ts (5 tests) 234ms
+stdout | tests/integration/catalog.test.ts > Integration: Catalog Module
+[db:migrate] connecting to database...
+
+stdout | tests/integration/catalog.test.ts > Integration: Catalog Module
+[db:migrate] advisory lock acquired
+
+stdout | tests/integration/catalog.test.ts > Integration: Catalog Module
+[db:migrate] applying pending drizzle migrations...
+
+stdout | tests/integration/catalog.test.ts > Integration: Catalog Module
+[db:migrate] migrations applied successfully
+
+stdout | tests/integration/catalog.test.ts > Integration: Catalog Module
+[db:seed] connecting to database...
+[db:seed] seeding initial users...
+
+stdout | tests/integration/catalog.test.ts > Integration: Catalog Module
+[db:seed] seeding categories...
+
+stdout | tests/integration/catalog.test.ts > Integration: Catalog Module
+[db:seed] seeding products & variants...
+
+stdout | tests/integration/catalog.test.ts > Integration: Catalog Module
+[db:seed] seeding inventory levels...
+
+stdout | tests/integration/catalog.test.ts > Integration: Catalog Module
+[db:seed] database seeded successfully
+
+ ✓ tests/integration/catalog.test.ts (6 tests) 213ms
+ ✓ tests/integration/auth-session.test.ts (3 tests) 172ms
+stdout | tests/integration/inventory-stock-safety.test.ts > Integration: inventory stock safety (ISS-213a)
+[db:migrate] connecting to database...
+
+stdout | tests/integration/inventory-stock-safety.test.ts > Integration: inventory stock safety (ISS-213a)
+[db:migrate] advisory lock acquired
+
+stdout | tests/integration/inventory-stock-safety.test.ts > Integration: inventory stock safety (ISS-213a)
+[db:migrate] applying pending drizzle migrations...
+
+stdout | tests/integration/inventory-stock-safety.test.ts > Integration: inventory stock safety (ISS-213a)
+[db:migrate] migrations applied successfully
+
+stdout | tests/integration/inventory-stock-safety.test.ts > Integration: inventory stock safety (ISS-213a)
+[db:seed] connecting to database...
+[db:seed] seeding initial users...
+
+stdout | tests/integration/inventory-stock-safety.test.ts > Integration: inventory stock safety (ISS-213a)
+[db:seed] seeding categories...
+
+stdout | tests/integration/inventory-stock-safety.test.ts > Integration: inventory stock safety (ISS-213a)
+[db:seed] seeding products & variants...
+
+stdout | tests/integration/inventory-stock-safety.test.ts > Integration: inventory stock safety (ISS-213a)
+[db:seed] seeding inventory levels...
+
+stdout | tests/integration/inventory-stock-safety.test.ts > Integration: inventory stock safety (ISS-213a)
+[db:seed] database seeded successfully
+
+ ✓ tests/integration/inventory-stock-safety.test.ts (1 test) 159ms
+ ✓ tests/integration/legal-admin.test.ts (9 tests) 148ms
+ ✓ tests/integration/newsletter-lifecycle.test.ts (16 tests) 156ms
+ ✓ tests/integration/contact-helpdesk.test.ts (7 tests) 152ms
+ ✓ tests/integration/privacy-retention.test.ts (4 tests) 103ms
+ ✓ tests/integration/admin-actions.test.ts (24 tests) 86ms
+{"level":"warn","time":"2026-12-13T04:22:29.683Z","scope":"ai.deliverables","msg":"Generation skipped for budget","orderNumber":"ORD-ISS157-BUDGET-1797135749637-63d0b8-1797135749637-63d0b8","reason":"order_budget","limit":1,"used":0,"requested":281,"dailyTokensUsed":"[redacted]"}
+{"level":"warn","time":"2026-12-13T04:22:29.689Z","scope":"ai.deliverables","msg":"Generation skipped for budget","orderNumber":"ORD-ISS157-ORDER_CAP-1797135749637-63d0b8-1797135749637-63d0b8","reason":"order_budget","limit":8000,"used":8000,"requested":2271,"dailyTokensUsed":"[redacted]"}
+ ✓ tests/integration/ai-deliverables-cost-controls.test.ts (6 tests) 78ms
+ ✓ tests/integration/cart.test.ts (2 tests) 73ms
+ ✓ tests/integration/rls-defense-prototype.test.ts (3 tests) 77ms
+ ✓ tests/integration/booking-preference.test.ts (4 tests) 71ms
+ ✓ tests/integration/newsletter.test.ts (8 tests) 117ms
+ ✓ tests/integration/payments-checkout.test.ts (2 tests) 65ms
+ ✓ tests/integration/product-customizations.test.ts (5 tests) 60ms
+ ✓ tests/integration/session-signing.test.ts (6 tests) 62ms
+ ✓ tests/integration/payments.test.ts (2 tests) 53ms
+{"level":"warn","time":"2026-12-13T04:22:30.484Z","scope":"ai.openai","msg":"LLM fallback to deterministic adapter","provider":"ollama","model":"gpt-4o-mini","reason":"provider request or response failed"}
+{"level":"warn","time":"2026-12-13T04:22:30.497Z","scope":"ai.openai","msg":"LLM fallback to deterministic adapter","provider":"ollama","model":"gpt-4o-mini","reason":"provider request or response failed"}
+ ✓ tests/integration/worker-route.test.ts (1 test) 46ms
+ ✓ tests/integration/privacy-rectification.test.ts (6 tests) 47ms
+ ✓ tests/integration/admin-rbac.test.ts (1 test) 47ms
+ ✓ tests/integration/webhooks.test.ts (2 tests) 46ms
+ ✓ tests/integration/dashboard-sprint0.test.ts (8 tests) 54ms
+ ✓ tests/integration/conekta-webhook-secret.test.ts (2 tests) 58ms
+ ✓ tests/integration/collaborators.test.ts (2 tests) 22ms
+ ✓ tests/integration/privacy-requests.test.ts (7 tests) 44ms
+ ✓ tests/integration/owner-governance.test.ts (6 tests) 34ms
+ ✓ tests/integration/account-export.test.ts (4 tests) 34ms
+ ✓ tests/integration/email-verification.test.ts (7 tests) 35ms
+ ✓ tests/integration/deliverables.test.ts (1 test) 32ms
+{"level":"warn","time":"2026-12-13T04:22:31.322Z","scope":"ai.openai","msg":"LLM fallback to deterministic adapter","provider":"ollama","model":"gpt-4o-mini","reason":"provider request or response failed"}
+ ✓ tests/integration/ai-deliverables.test.ts (1 test) 30ms
+ ✓ tests/integration/checkout.test.ts (1 test) 27ms
+ ✓ tests/integration/contact-rate-limit.test.ts (9 tests) 30ms
+ ✓ tests/integration/storage.test.ts (2 tests) 32ms
+ ✓ tests/integration/booking-reminders.test.ts (1 test) 21ms
+ ✓ tests/integration/checkout-identity.test.ts (3 tests) 10ms
+ ✓ tests/integration/owner-bootstrap.test.ts (5 tests) 18ms
+ ✓ tests/integration/surfaces/storefront-contract.test.tsx (36 tests) 17ms
+ ✓ tests/integration/deliverable-download-security.test.ts (3 tests) 18ms
+ ✓ tests/integration/inventory.test.ts (3 tests) 13ms
+ ✓ tests/integration/jobs.test.ts (2 tests) 13ms
+ ✓ tests/integration/maintenance-mode.test.ts (8 tests) 13ms
+ ✓ tests/integration/email.test.ts (1 test) 11ms
+ ✓ tests/integration/post-payment-jobs.test.ts (1 test) 7ms
+ ✓ tests/integration/booking-expiry.test.ts (1 test) 6ms
+ ✓ tests/integration/db.test.ts (4 tests) 5ms
+ ✓ tests/integration/admin-product.test.ts (1 test) 4ms
+
+ Test Files  76 passed (76)
+      Tests  565 passed (565)
+   Start at  04:21:57
+   Duration  34.87s (transform 2.20s, setup 93ms, collect 3.63s, tests 30.23s, environment 2ms, prepare 97ms)
+
+    Integration Tests passed
+--> Running Gate 5: Next.js App Router Build...
+
+> commerce-starter@0.1.0 build
+> next build
+
+▲ Next.js 16.5.1 (Turbopack)
+✓ Running next.config.ts took 56ms
+
+⚠ The "middleware" file convention is deprecated. Please use "proxy" instead.
+
+  To migrate automatically, run:
+  npx @next/codemod@canary middleware-to-proxy .
+
+  Learn more: https://nextjs.org/docs/messages/middleware-to-proxy
+  Creating an optimized production build ...
+✓ Compiled successfully in 304ms
+  Running TypeScript ...
+  Finished TypeScript in 4.5s ...
+  Collecting page data using 1 worker ...
+  Generating static pages using 1 worker (0/24) ...
+  Generating static pages using 1 worker (6/24)
+  Generating static pages using 1 worker (12/24)
+  Generating static pages using 1 worker (18/24)
+✓ Generating static pages using 1 worker (24/24) in 134ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ƒ /_not-found
+├ ƒ /[locale]
+├ ƒ /[locale]/about
+├ ƒ /[locale]/accessibility
+├ ƒ /[locale]/account
+├ ƒ /[locale]/account/verify-email
+├ ƒ /[locale]/admin
+├ ƒ /[locale]/admin/arco
+├ ƒ /[locale]/admin/arco/[id]/rectify
+├ ƒ /[locale]/admin/arco/templates
+├ ƒ /[locale]/admin/bookings
+├ ƒ /[locale]/admin/compliance
+├ ƒ /[locale]/admin/contact
+├ ƒ /[locale]/admin/contact/[id]
+├ ƒ /[locale]/admin/contact/export
+├ ƒ /[locale]/admin/customers
+├ ƒ /[locale]/admin/customers/[id]
+├ ƒ /[locale]/admin/deliverables
+├ ƒ /[locale]/admin/inventory
+├ ƒ /[locale]/admin/jobs
+├ ƒ /[locale]/admin/llm-costs
+├ ƒ /[locale]/admin/my-calendar
+├ ƒ /[locale]/admin/my-orders
+├ ƒ /[locale]/admin/my-profile
+├ ƒ /[locale]/admin/my-sessions
+├ ƒ /[locale]/admin/newsletter
+├ ƒ /[locale]/admin/newsletter/export
+├ ƒ /[locale]/admin/orders
+├ ƒ /[locale]/admin/orders/[orderNumber]
+├ ƒ /[locale]/admin/products
+├ ƒ /[locale]/admin/products/[id]/edit
+├ ƒ /[locale]/admin/products/import
+├ ƒ /[locale]/admin/products/new
+├ ƒ /[locale]/admin/sessions
+├ ƒ /[locale]/admin/settings/configuration
+├ ƒ /[locale]/admin/settings/legal
+├ ƒ /[locale]/admin/setup
+├ ƒ /[locale]/admin/users
+├ ƒ /[locale]/cart
+├ ƒ /[locale]/catalog
+├ ƒ /[locale]/checkout
+├ ƒ /[locale]/contact
+├ ƒ /[locale]/cookies
+├ ƒ /[locale]/faq
+├ ƒ /[locale]/login
+├ ƒ /[locale]/orders/[orderNumber]
+├ ƒ /[locale]/owner-setup
+├ ƒ /[locale]/privacy
+├ ƒ /[locale]/products/[slug]
+├ ƒ /[locale]/refunds
+├ ƒ /[locale]/register
+├ ƒ /[locale]/shipping
+├ ƒ /[locale]/status
+├ ƒ /[locale]/terms
+├ ƒ /[locale]/unsubscribe
+├ ƒ /api/csp-report
+├ ƒ /api/health
+├ ƒ /api/jobs/process
+├ ƒ /api/ready
+├ ƒ /api/v1/account/bookings
+├ ƒ /api/v1/account/bookings/[bookingNumber]/cancel
+├ ƒ /api/v1/account/bookings/[bookingNumber]/reschedule
+├ ƒ /api/v1/account/deletion
+├ ƒ /api/v1/account/deliverables/[id]/download
+├ ƒ /api/v1/account/email
+├ ƒ /api/v1/account/email-verification
+├ ƒ /api/v1/account/email-verification/confirm
+├ ƒ /api/v1/account/export
+├ ƒ /api/v1/account/orders
+├ ƒ /api/v1/account/orders/[orderNumber]
+├ ƒ /api/v1/account/privacy-requests
+├ ƒ /api/v1/admin/inventory/[variantId]/adjust
+├ ƒ /api/v1/admin/orders
+├ ƒ /api/v1/admin/orders/[orderNumber]
+├ ƒ /api/v1/admin/orders/[orderNumber]/cancel
+├ ƒ /api/v1/admin/orders/[orderNumber]/fulfill
+├ ƒ /api/v1/admin/products
+├ ƒ /api/v1/admin/products/[id]
+├ ƒ /api/v1/admin/products/[id]/images
+├ ƒ /api/v1/admin/products/[id]/images/[imageId]
+├ ƒ /api/v1/admin/products/[id]/prompts
+├ ƒ /api/v1/admin/products/import
+├ ƒ /api/v1/admin/products/import/upload
+├ ƒ /api/v1/admin/sessions
+├ ƒ /api/v1/admin/sessions/[bookingNumber]
+├ ƒ /api/v1/admin/sessions/[bookingNumber]/reassign
+├ ƒ /api/v1/auth/login
+├ ƒ /api/v1/auth/logout
+├ ƒ /api/v1/auth/me
+├ ƒ /api/v1/auth/register
+├ ƒ /api/v1/booking/reserve
+├ ƒ /api/v1/booking/slots
+├ ƒ /api/v1/cart
+├ ƒ /api/v1/catalog/products
+├ ƒ /api/v1/catalog/products/[slug]
+├ ƒ /api/v1/checkout
+├ ƒ /api/v1/contact
+├ ƒ /api/v1/newsletter
+├ ƒ /api/v1/newsletter/unsubscribe
+├ ƒ /api/v1/products/[id]/images/[imageId]
+├ ƒ /api/webhooks/conekta
+├ ƒ /api/webhooks/stripe
+├ ○ /robots.txt
+├ ƒ /sitemap.xml
+├ ƒ /spec
+└ ƒ /spec/agent
+
+
+ƒ Proxy (Middleware)
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+    Next.js App Router Build passed
+--> Running Gate 6: End-to-End Browser Journeys...
+
+Running 153 tests using 1 worker
+
+  ✓    1 [chromium] › tests/e2e/admin-arco.spec.ts:72:1 › records a rectification request and corrects an open order (2.3s)
+  ✓    2 [chromium] › tests/e2e/admin-booking-preference.spec.ts:61:3 › per-user booking preference (ISS-216) › collaborator off hides My Sessions/My Calendar and the dashboard cards (2.9s)
+  ✓    3 [chromium] › tests/e2e/admin-booking-preference.spec.ts:90:3 › per-user booking preference (ISS-216) › admin off hides only the personal surfaces, not admin Sessions or KPIs (2.1s)
+  ✓    4 [chromium] › tests/e2e/admin-configuration.spec.ts:20:3 › Admin configuration E2E (ISS-182) › renders the three tiers and shows where each value comes from (1.1s)
+  ✓    5 [chromium] › tests/e2e/admin-configuration.spec.ts:44:3 › Admin configuration E2E (ISS-182) › saves a budget change and applies it on the next request (2.1s)
+  ✓    6 [chromium] › tests/e2e/admin-configuration.spec.ts:75:3 › Admin configuration E2E (ISS-182) › the module switch follows the stored value, not the environment (2.2s)
+  ✓    7 [chromium] › tests/e2e/admin-configuration.spec.ts:111:3 › Admin configuration E2E (ISS-182) › rejects an out-of-range value and does not persist it (1.0s)
+  ✓    8 [chromium] › tests/e2e/admin-configuration.spec.ts:123:3 › Admin configuration E2E (ISS-182) › the setup wizard surfaces the seeded configuration for review (1.4s)
+  ✓    9 [chromium] › tests/e2e/admin-inventory.spec.ts:4:3 › Admin Backoffice Inventory Adjustment E2E › authenticates as admin, navigates to inventory, and updates stock level (875ms)
+  ✓   10 [chromium] › tests/e2e/admin-list-pagination.spec.ts:51:1 › products and orders page real filtered rows; a changed filter resets the page (2.9s)
+  ✓   11 [chromium] › tests/e2e/admin-list-pagination.spec.ts:84:1 › pending list query streams the loading contract on page/filter navigation (2.2s)
+[WebServer] ⨯ a [Error]: Failed query: select "bookings"."id", "bookings"."booking_number", "bookings"."order_id", "bookings"."order_item_id", "bookings"."variant_id", "bookings"."user_id", "bookings"."customer_email", "bookings"."customer_name", "bookings"."collaborator_id", "bookings"."scheduled_start_at", "bookings"."scheduled_end_at", "bookings"."duration_minutes", "bookings"."status", "bookings"."meeting_provider", "bookings"."meeting_room_name", "bookings"."meeting_url", "bookings"."voice_only_url", "bookings"."customer_notes", "bookings"."collaborator_notes", "bookings"."cancelled_by", "bookings"."cancel_reason", "bookings"."rescheduled_from_id", "bookings"."reminder_24h_sent_at", "bookings"."reminder_1h_sent_at", "bookings"."created_at", "bookings"."updated_at", "users"."email" from "bookings" left join "users" on "bookings"."collaborator_id" = "users"."id" where "bookings"."collaborator_id" = $1 order by "bookings"."scheduled_start_at" desc, "bookings"."id" asc limit $2
+[WebServer] params: not-a-uuid,26
+[WebServer]     at ao.queryWithCache (/home/user/com/.next/server/chunks/ssr/_0o63yby7siyy2._.js:8:33434)
+[WebServer]     at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+[WebServer]     at async /home/user/com/.next/server/chunks/ssr/_0o63yby7siyy2._.js:8:35967
+[WebServer]     at async /home/user/com/.next/server/chunks/ssr/src_app_[locale]_admin_sessions_18n_ljnc82w7w._.js:1:4920 {
+[WebServer]   query: 'select "bookings"."id", "bookings"."booking_number", "bookings"."order_id", "bookings"."order_item_id", "bookings"."variant_id", "bookings"."user_id", "bookings"."customer_email", "bookings"."customer_name", "bookings"."collaborator_id", "bookings"."scheduled_start_at", "bookings"."scheduled_end_at", "bookings"."duration_minutes", "bookings"."status", "bookings"."meeting_provider", "bookings"."meeting_room_name", "bookings"."meeting_url", "bookings"."voice_only_url", "bookings"."customer_notes", "bookings"."collaborator_notes", "bookings"."cancelled_by", "bookings"."cancel_reason", "bookings"."rescheduled_from_id", "bookings"."reminder_24h_sent_at", "bookings"."reminder_1h_sent_at", "bookings"."created_at", "bookings"."updated_at", "users"."email" from "bookings" left join "users" on "bookings"."collaborator_id" = "users"."id" where "bookings"."collaborator_id" = $1 order by "bookings"."scheduled_start_at" desc, "bookings"."id" asc limit $2',
+[WebServer]   params: [ 'not-a-uuid', 26 ],
+[WebServer]   cause: i: invalid input syntax for type uuid: "not-a-uuid"
+[WebServer]       at ad (/home/user/com/.next/server/chunks/ssr/_0o63yby7siyy2._.js:18:3998)
+[WebServer]       at /home/user/com/.next/server/chunks/ssr/_0o63yby7siyy2._.js:18:5180
+[WebServer]       at Socket.aQ (/home/user/com/.next/server/chunks/ssr/_0o63yby7siyy2._.js:18:5184)
+[WebServer]       at Socket.emit (node:events:519:28)
+[WebServer]       at addChunk (node:internal/streams/readable:561:12)
+[WebServer]       at readableAddChunkPushByteMode (node:internal/streams/readable:512:3)
+[WebServer]       at Readable.push (node:internal/streams/readable:392:5)
+[WebServer]       at TCP.onStreamRead (node:internal/stream_base_commons:189:23)
+[WebServer]       at TCP.callbackTrampoline (node:internal/async_hooks:130:17) {
+[WebServer]     severity_local: 'ERROR',
+[WebServer]     severity: 'ERROR',
+[WebServer]     code: '22P02',
+[WebServer]     where: "unnamed portal parameter $1 = '...'",
+[WebServer]     file: 'uuid.c',
+[WebServer]     line: '136',
+[WebServer]     routine: 'string_to_uuid'
+[WebServer]   },
+[WebServer]   digest: '3584889911'
+[WebServer] }
+[WebServer] ⨯ a [Error]: Failed query: select "bookings"."id", "bookings"."booking_number", "bookings"."order_id", "bookings"."order_item_id", "bookings"."variant_id", "bookings"."user_id", "bookings"."customer_email", "bookings"."customer_name", "bookings"."collaborator_id", "bookings"."scheduled_start_at", "bookings"."scheduled_end_at", "bookings"."duration_minutes", "bookings"."status", "bookings"."meeting_provider", "bookings"."meeting_room_name", "bookings"."meeting_url", "bookings"."voice_only_url", "bookings"."customer_notes", "bookings"."collaborator_notes", "bookings"."cancelled_by", "bookings"."cancel_reason", "bookings"."rescheduled_from_id", "bookings"."reminder_24h_sent_at", "bookings"."reminder_1h_sent_at", "bookings"."created_at", "bookings"."updated_at", "users"."email" from "bookings" left join "users" on "bookings"."collaborator_id" = "users"."id" where "bookings"."collaborator_id" = $1 order by "bookings"."scheduled_start_at" desc, "bookings"."id" asc limit $2
+[WebServer] params: not-a-uuid,26
+[WebServer]     at ao.queryWithCache (/home/user/com/.next/server/chunks/ssr/_0o63yby7siyy2._.js:8:33434)
+[WebServer]     at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+[WebServer]     at async /home/user/com/.next/server/chunks/ssr/_0o63yby7siyy2._.js:8:35967
+[WebServer]     at async /home/user/com/.next/server/chunks/ssr/src_app_[locale]_admin_sessions_18n_ljnc82w7w._.js:1:4920 {
+[WebServer]   query: 'select "bookings"."id", "bookings"."booking_number", "bookings"."order_id", "bookings"."order_item_id", "bookings"."variant_id", "bookings"."user_id", "bookings"."customer_email", "bookings"."customer_name", "bookings"."collaborator_id", "bookings"."scheduled_start_at", "bookings"."scheduled_end_at", "bookings"."duration_minutes", "bookings"."status", "bookings"."meeting_provider", "bookings"."meeting_room_name", "bookings"."meeting_url", "bookings"."voice_only_url", "bookings"."customer_notes", "bookings"."collaborator_notes", "bookings"."cancelled_by", "bookings"."cancel_reason", "bookings"."rescheduled_from_id", "bookings"."reminder_24h_sent_at", "bookings"."reminder_1h_sent_at", "bookings"."created_at", "bookings"."updated_at", "users"."email" from "bookings" left join "users" on "bookings"."collaborator_id" = "users"."id" where "bookings"."collaborator_id" = $1 order by "bookings"."scheduled_start_at" desc, "bookings"."id" asc limit $2',
+[WebServer]   params: [ 'not-a-uuid', 26 ],
+[WebServer]   cause: i: invalid input syntax for type uuid: "not-a-uuid"
+[WebServer]       at ad (/home/user/com/.next/server/chunks/ssr/_0o63yby7siyy2._.js:18:3998)
+[WebServer]       at /home/user/com/.next/server/chunks/ssr/_0o63yby7siyy2._.js:18:5180
+[WebServer]       at Socket.aQ (/home/user/com/.next/server/chunks/ssr/_0o63yby7siyy2._.js:18:5184)
+[WebServer]       at Socket.emit (node:events:519:28)
+[WebServer]       at addChunk (node:internal/streams/readable:561:12)
+[WebServer]       at readableAddChunkPushByteMode (node:internal/streams/readable:512:3)
+[WebServer]       at Readable.push (node:internal/streams/readable:392:5)
+[WebServer]       at TCP.onStreamRead (node:internal/stream_base_commons:189:23)
+[WebServer]       at TCP.callbackTrampoline (node:internal/async_hooks:130:17) {
+[WebServer]     severity_local: 'ERROR',
+[WebServer]     severity: 'ERROR',
+[WebServer]     code: '22P02',
+[WebServer]     where: "unnamed portal parameter $1 = '...'",
+[WebServer]     file: 'uuid.c',
+[WebServer]     line: '136',
+[WebServer]     routine: 'string_to_uuid'
+[WebServer]   },
+[WebServer]   digest: '3584889911'
+[WebServer] }
+  ✓   12 [chromium] › tests/e2e/admin-list-pagination.spec.ts:120:1 › query failure renders a recoverable list error, not empty or SQL details (1.8s)
+  ✓   13 [chromium] › tests/e2e/admin-ops.spec.ts:21:3 › Admin ops screens E2E (ISS-117 P2/P3) › admin sees sessions, customers, jobs, deliverables, newsletter (3.1s)
+  ✓   14 [chromium] › tests/e2e/admin-ops.spec.ts:74:3 › Admin ops screens E2E (ISS-117 P2/P3) › the LLM costs page redirects anonymous visitors to login (346ms)
+  ✓   15 [chromium] › tests/e2e/admin-ops.spec.ts:79:3 › Admin ops screens E2E (ISS-117 P2/P3) › collaborators are denied every ops screen (2.5s)
+  ✓   16 [chromium] › tests/e2e/admin-order-detail.spec.ts:63:3 › Admin order detail E2E › finds, views, fulfills, and cancels an order (1.4s)
+  ✓   17 [chromium] › tests/e2e/admin-product-import-fallback.spec.ts:21:3 › admin product import storage fallback (GH-213b) › falls back to multipart when storage returns 503 for <= 4 MB files (2.0s)
+  ✓   18 [chromium] › tests/e2e/admin-product-import-fallback.spec.ts:75:3 › admin product import storage fallback (GH-213b) › refuses multipart fallback and shows storage error for > 4 MB files (2.4s)
+  ✓   19 [chromium] › tests/e2e/admin-product-import-fallback.spec.ts:122:3 › admin product import storage fallback (GH-213b) › falls back to multipart when object preview returns 503 for <= 4 MB files (2.0s)
+  ✓   20 [chromium] › tests/e2e/admin-product-import.spec.ts:21:3 › admin product import (ISS-213) › previews and imports a CSV catalog (1.9s)
+  ✓   21 [chromium] › tests/e2e/admin-product-import.spec.ts:93:3 › admin product import (ISS-213) › requires confirmation before deactivating an omitted variant (2.1s)
+  ✓   22 [chromium] › tests/e2e/admin-product-prompts.spec.ts:17:3 › Admin product edit — Prompts tab E2E › renders 5 drafts and supports copy + download (1.5s)
+  ✓   23 [chromium] › tests/e2e/admin-product-prompts.spec.ts:66:3 › Admin product edit — Prompts tab E2E › denies collaborators the product edit screens (864ms)
+  ✓   24 [chromium] › tests/e2e/admin-sessions-filter.spec.ts:23:3 › sessions filter follows the URL › clearing the filter also clears the select (1.4s)
+  ✓   25 [chromium] › tests/e2e/admin-sessions-filter.spec.ts:37:3 › sessions filter follows the URL › submitting after a clear does not resurrect the old filter (2.2s)
+  ✓   26 [chromium] › tests/e2e/admin-setup-reminder.spec.ts:28:3 › admin setup reminder (ISS-216) › the owner sees a labelled setup badge, not a bare dot (630ms)
+  ✓   27 [chromium] › tests/e2e/admin-setup-reminder.spec.ts:40:3 › admin setup reminder (ISS-216) › the setup badge never claims completion when setup is unfinished (656ms)
+  ✓   28 [chromium] › tests/e2e/admin-setup-reminder.spec.ts:47:3 › admin setup reminder (ISS-216) › keeps the original data-incomplete marker on the setup link (624ms)
+  ✓   29 [chromium] › tests/e2e/admin-setup-reminder.spec.ts:54:3 › admin setup reminder (ISS-216) › the setup link still navigates and stays owner-only (1.2s)
+  ✓   30 [chromium] › tests/e2e/admin-setup-reminder.spec.ts:62:3 › admin setup reminder (ISS-216) › a non-owner never sees the setup entry at all (1.2s)
+  ✓   31 [chromium] › tests/e2e/admin-sidebar.spec.ts:27:3 › admin sidebar hierarchy (ISS-215) › admin sees the ordered groups and a live active state (1.4s)
+  ✓   32 [chromium] › tests/e2e/admin-sidebar.spec.ts:53:3 › admin sidebar hierarchy (ISS-215) › active state follows client-side navigation (967ms)
+  ✓   33 [chromium] › tests/e2e/admin-sidebar.spec.ts:62:3 › admin sidebar hierarchy (ISS-215) › operations is collapsed unless one of its children is active (1.3s)
+  ✓   34 [chromium] › tests/e2e/admin-sidebar.spec.ts:72:3 › admin sidebar hierarchy (ISS-215) › collaborator sees only overview, sales, and account (919ms)
+  ✓   35 [chromium] › tests/e2e/admin-sidebar.spec.ts:84:3 › admin sidebar hierarchy (ISS-215) › owner sees the owner secondary group and the admin groups (910ms)
+  ✓   36 [chromium] › tests/e2e/admin-sidebar.spec.ts:93:3 › admin sidebar hierarchy (ISS-215) › mobile rail keeps the same groups and test ids (869ms)
+  ✓   37 [chromium] › tests/e2e/admin.spec.ts:5:3 › Admin Backoffice E2E › allows admin to log in and view inventory dashboard (611ms)
+  ✓   38 [chromium] › tests/e2e/admin.spec.ts:17:3 › Admin Backoffice E2E › density control applies compact mode and persists it across reloads (944ms)
+  ✓   39 [chromium] › tests/e2e/auth.spec.ts:4:3 › Authentication E2E › allows customer to log in and redirects appropriately (563ms)
+  ✓   40 [chromium] › tests/e2e/auth.spec.ts:16:3 › Authentication E2E › rejects unauthorized access to admin dashboard (329ms)
+  ✓   41 [chromium] › tests/e2e/card-contrast.spec.ts:102:5 › minimal-mono light: interactive Card text and focus contrast on default and inverse surfaces (1.5s)
+  ✓   42 [chromium] › tests/e2e/card-contrast.spec.ts:102:5 › minimal-mono dark: interactive Card text and focus contrast on default and inverse surfaces (1.5s)
+  ✓   43 [chromium] › tests/e2e/card-contrast.spec.ts:102:5 › warm-editorial light: interactive Card text and focus contrast on default and inverse surfaces (1.4s)
+  ✓   44 [chromium] › tests/e2e/card-contrast.spec.ts:102:5 › warm-editorial dark: interactive Card text and focus contrast on default and inverse surfaces (1.4s)
+  ✓   45 [chromium] › tests/e2e/card-contrast.spec.ts:102:5 › cyber-modern light: interactive Card text and focus contrast on default and inverse surfaces (1.4s)
+  ✓   46 [chromium] › tests/e2e/card-contrast.spec.ts:102:5 › cyber-modern dark: interactive Card text and focus contrast on default and inverse surfaces (1.4s)
+  ✓   47 [chromium] › tests/e2e/card-contrast.spec.ts:102:5 › atelier-sample light: interactive Card text and focus contrast on default and inverse surfaces (1.5s)
+  ✓   48 [chromium] › tests/e2e/card-contrast.spec.ts:102:5 › atelier-sample dark: interactive Card text and focus contrast on default and inverse surfaces (1.4s)
+  ✓   49 [chromium] › tests/e2e/catalog-pagination.spec.ts:81:3 › Catalog pagination (ISS-190) › splits the result set into 24 + 6 with no overlap (815ms)
+  ✓   50 [chromium] › tests/e2e/catalog-pagination.spec.ts:111:3 › Catalog pagination (ISS-190) › preserves the search and sort when paging (759ms)
+  ✓   51 [chromium] › tests/e2e/catalog-pagination.spec.ts:135:3 › Catalog pagination (ISS-190) › applying a filter resets to page 1 (714ms)
+  ✓   52 [chromium] › tests/e2e/catalog-pagination.spec.ts:150:3 › Catalog pagination (ISS-190) › shows an honest out-of-range state instead of a fake empty catalog (604ms)
+  ✓   53 [chromium] › tests/e2e/catalog-pagination.spec.ts:168:3 › Catalog pagination (ISS-190) › normalizes an invalid page value to page 1 (419ms)
+  ✓   54 [chromium] › tests/e2e/catalog-pagination.spec.ts:176:3 › Catalog pagination (ISS-190) › keeps the two empty states distinct (458ms)
+  ✓   55 [chromium] › tests/e2e/catalog-sale-attributes.spec.ts:24:3 › Catalog sale pricing & attribute facets (ISS-113) › shows a sale badge on the discounted seeded product card (536ms)
+  ✓   56 [chromium] › tests/e2e/catalog-sale-attributes.spec.ts:36:3 › Catalog sale pricing & attribute facets (ISS-113) › shows no sale badge on a product without a compare-at price (524ms)
+  ✓   57 [chromium] › tests/e2e/catalog-sale-attributes.spec.ts:45:3 › Catalog sale pricing & attribute facets (ISS-113) › filters the catalog by public attribute facets (832ms)
+  ✓   58 [chromium] › tests/e2e/catalog-sale-attributes.spec.ts:64:3 › Catalog sale pricing & attribute facets (ISS-113) › PDP renders the sale block and the attributes spec list (402ms)
+  ✓   59 [chromium] › tests/e2e/checkout-consent.spec.ts:3:1 › checkout rejects missing consent even after browser validation is bypassed (1.5s)
+  ✓   60 [chromium] › tests/e2e/checkout-journey.spec.ts:4:3 › Full Checkout & Order Confirmation E2E › completes end-to-end checkout and lands on order confirmation (1.1s)
+  ✓   61 [chromium] › tests/e2e/checkout-payment-states.spec.ts:27:3 › Checkout payment states (ISS-105 client half) › renders the translated payment_failed banner and keeps the form retryable (816ms)
+  ✓   62 [chromium] › tests/e2e/checkout-payment-states.spec.ts:41:3 › Checkout payment states (ISS-105 client half) › renders the translated payment_pending banner (754ms)
+  ✓   63 [chromium] › tests/e2e/checkout-payment-states.spec.ts:51:3 › Checkout payment states (ISS-105 client half) › ignores payment params outside the allowlist (759ms)
+  ✓   64 [chromium] › tests/e2e/checkout-payment-states.spec.ts:57:3 › Checkout payment states (ISS-105 client half) › unconfigured checkout lands on confirmation with the not-configured notice (1.1s)
+  ✓   65 [chromium] › tests/e2e/contact-admin.spec.ts:16:3 › Contact inbox (ISS-167) › submitting the contact form persists the enquiry and it reaches the admin inbox (2.1s)
+  ✓   66 [chromium] › tests/e2e/contact-admin.spec.ts:74:3 › Contact inbox (ISS-167) › admin can note, reply, assign, tag, filter and export (4.8s)
+  ✓   67 [chromium] › tests/e2e/contact-admin.spec.ts:165:3 › Contact inbox (ISS-167) › honeypot submissions are dropped silently and never stored (1.5s)
+  ✓   68 [chromium] › tests/e2e/iss-202-forms.spec.ts:17:1 › registration retains required fields and password validation (463ms)
+  ✓   69 [chromium] › tests/e2e/iss-202-forms.spec.ts:29:1 › setup remains owner-only and renders its disclaimer (1.5s)
+  ✓   70 [chromium] › tests/e2e/iss-202-forms.spec.ts:41:1 › admin creates a product with extended fields (1.3s)
+  ✓   71 [chromium] › tests/e2e/iss-202-forms.spec.ts:85:1 › admin create and edit reject blank titles and store trimmed Unicode (6.4s)
+  ✓   72 [chromium] › tests/e2e/legal-pages.spec.ts:18:5 › Public legal documents (LEG-AC-02–05/11) › renders all six en documents with explicit draft status and footer links (1.5s)
+  ✓   73 [chromium] › tests/e2e/legal-pages.spec.ts:18:5 › Public legal documents (LEG-AC-02–05/11) › renders all six es-MX documents with explicit draft status and footer links (1.5s)
+  ✓   74 [chromium] › tests/e2e/legal-pages.spec.ts:42:3 › Public legal documents (LEG-AC-02–05/11) › preserves cookie preferences after moving the document to server rendering (468ms)
+  ✓   75 [chromium] › tests/e2e/newsletter-unsubscribe.spec.ts:29:3 › Newsletter unsubscribe (ISS-127) › GET shows a masked confirmation without mutating; POST is idempotent (969ms)
+  ✓   76 [chromium] › tests/e2e/newsletter-unsubscribe.spec.ts:80:3 › Newsletter unsubscribe (ISS-127) › reports an address that was never subscribed as nothing to do (512ms)
+  ✓   77 [chromium] › tests/e2e/newsletter-unsubscribe.spec.ts:91:3 › Newsletter unsubscribe (ISS-127) › rejects a tampered token with its own explanation (363ms)
+  ✓   78 [chromium] › tests/e2e/newsletter-unsubscribe.spec.ts:103:3 › Newsletter unsubscribe (ISS-127) › explains an expired link instead of failing silently (345ms)
+  ✓   79 [chromium] › tests/e2e/newsletter-unsubscribe.spec.ts:119:3 › Newsletter unsubscribe (ISS-127) › is not indexable (95ms)
+  ✓   80 [chromium] › tests/e2e/privacy-rights.spec.ts:22:3 › Privacy rights E2E › shows the email and deletion panels (752ms)
+  ✓   81 [chromium] › tests/e2e/privacy-rights.spec.ts:28:3 › Privacy rights E2E › requests and cancels account deletion during the grace period (1.2s)
+  ✓   82 [chromium] › tests/e2e/product-visibility-no-redeploy.spec.ts:32:3 › Admin-created products are visible without a redeploy › a product created in the admin appears on home, catalog page 1 and its PDP (2.0s)
+  ✓   83 [chromium] › tests/e2e/seo-metadata.spec.ts:10:3 › SEO metadata, sitemap & robots (ISS-114) › serves /sitemap.xml with locale-prefixed product URLs and lastmod (101ms)
+  ✓   84 [chromium] › tests/e2e/seo-metadata.spec.ts:25:3 › SEO metadata, sitemap & robots (ISS-114) › serves /robots.txt with the sensitive-route policy and sitemap reference (89ms)
+  ✓   85 [chromium] › tests/e2e/seo-metadata.spec.ts:43:3 › SEO metadata, sitemap & robots (ISS-114) › PDP renders Product+Breadcrumb JSON-LD and OG/Twitter/canonical metadata (381ms)
+  ✓   86 [chromium] › tests/e2e/seo-metadata.spec.ts:103:3 › SEO metadata, sitemap & robots (ISS-114) › catalog has one heading and ItemList in SSR and the settled DOM (530ms)
+  ✓   87 [chromium] › tests/e2e/seo-metadata.spec.ts:119:3 › SEO metadata, sitemap & robots (ISS-114) › newsletter submit shows the success state (662ms)
+[WebServer] {"level":"warn","time":"2026-12-13T04:24:35.954Z","scope":"status","msg":"platform status is not ok","overall":"degraded","components":[{"name":"email","state":"degraded"}]}
+  ✓   88 [chromium] › tests/e2e/status-page.spec.ts:13:3 › Status page (ISS-164) › is public, reachable without a session, and names every component (362ms)
+[WebServer] {"level":"warn","time":"2026-12-13T04:24:36.653Z","scope":"status","msg":"platform status is not ok","overall":"degraded","components":[{"name":"email","state":"degraded"}]}
+  ✓   89 [chromium] › tests/e2e/status-page.spec.ts:33:3 › Status page (ISS-164) › is linked from the footer so it can be found without a URL (509ms)
+[WebServer] {"level":"warn","time":"2026-12-13T04:24:37.088Z","scope":"status","msg":"platform status is not ok","overall":"degraded","components":[{"name":"email","state":"degraded"}]}
+  ✓   90 [chromium] › tests/e2e/status-page.spec.ts:46:3 › Status page (ISS-164) › has a Spanish page and links it from the Spanish footer (574ms)
+[WebServer] {"level":"warn","time":"2026-12-13T04:24:37.932Z","scope":"status","msg":"platform status is not ok","overall":"degraded","components":[{"name":"email","state":"degraded"}]}
+  ✓   91 [chromium] › tests/e2e/status-page.spec.ts:60:3 › Status page (ISS-164) › renders for a signed-in visitor (806ms)
+  ✓   92 [chromium] › tests/e2e/storefront.spec.ts:14:3 › Storefront Purchasing Journey & Cart Drawer E2E › renders the localized home title in Spanish (409ms)
+  ✓   93 [chromium] › tests/e2e/storefront.spec.ts:19:3 › Storefront Purchasing Journey & Cart Drawer E2E › accepts a custom home title but rejects a layout fallback or missing title (411ms)
+  ✓   94 [chromium] › tests/e2e/storefront.spec.ts:37:3 › Storefront Purchasing Journey & Cart Drawer E2E › navigates landing page, views rich PDP, adds to cart (opening drawer), and visits cart (963ms)
+  ✓   95 [chromium] › tests/e2e/storefront.spec.ts:78:3 › Storefront Purchasing Journey & Cart Drawer E2E › renders public institutional & legal pages and submits contact form (2.2s)
+  ✓   96 [chromium] › tests/e2e/storefront.spec.ts:122:3 › Storefront Purchasing Journey & Cart Drawer E2E › shows the localized recovery link for an unknown storefront route (449ms)
+  ✓   97 [chromium] › tests/e2e/streaming.spec.ts:5:3 › streamed-content assertion readiness › waits for a staged React segment to be removed (109ms)
+  ✓   98 [chromium] › tests/e2e/streaming.spec.ts:15:3 › streamed-content assertion readiness › does not hide persistent duplicate headings or JSON-LD (298ms)
+  ✓   99 [chromium] › tests/e2e/theme-fallback.spec.ts:4:3 › Theming fallback (no pack active) › renders the default hero, not a slot override (351ms)
+[WebServer] {"level":"warn","time":"2026-12-13T04:24:44.350Z","scope":"theme","msg":"Invalid theme cookie/config value; using safe defaults","settings":["theme","mode","density"]}
+  ✓  100 [chromium] › tests/e2e/theme-override.spec.ts:41:1 › HIGH-01: a deployed preset stays with its slots; screens alone leave switching enabled (1.2s)
+  -  101 [chromium] › tests/e2e/theme-override.spec.ts:152:3 › Theming override (THEME_PACKS active) › renders the registered hero slot override
+  -  102 [chromium] › tests/e2e/theme-override.spec.ts:207:5 › Theming override (THEME_PACKS active) › catalog paging survives a screen override › page 1 keeps the footer and reaches the products past the window
+  -  103 [chromium] › tests/e2e/theme-override.spec.ts:232:5 › Theming override (THEME_PACKS active) › catalog paging survives a screen override › an out-of-range page still offers a way back
+  ✓  104 [chromium] › tests/e2e/theme-token-contract.spec.ts:46:3 › Generated theme token runtime contract › server cookies switch shell and controls across presets/modes and survive reload without style injection (818ms)
+[WebServer] {"level":"warn","time":"2026-12-13T04:24:45.592Z","scope":"theme","msg":"Invalid theme cookie/config value; using safe defaults","settings":["theme","mode","density"]}
+  ✓  105 [chromium] › tests/e2e/theme-token-contract.spec.ts:88:3 › Generated theme token runtime contract › unknown cookies fall back to the configured preset and valid mode defaults (354ms)
+  ✓  106 [chromium] › tests/e2e/theme-token-contract.spec.ts:102:3 › Default storefront mode › no cookie ignores the dark OS preference and defaults to light (387ms)
+  ✓  107 [chromium] › tests/e2e/theme-token-contract.spec.ts:111:3 › Default storefront mode › an explicit system mode still follows the dark OS preference (333ms)
+  ✓  108 [chromium] › tests/e2e/admin-list-recovery.spec.ts:23:1 › missing admin detail records retain HTTP 404 before any fallback streams (1.9s)
+  ✓  109 [chromium] › tests/e2e/admin-list-recovery.spec.ts:38:1 › existing detail records still render after the pre-stream lookup (1.5s)
+  ✓  110 [chromium] › tests/e2e/admin-list-recovery.spec.ts:73:1 › retry re-runs the real server query and recovers after the database fault clears (812ms)
+  ✓  111 [chromium] › tests/e2e/admin-list-recovery.spec.ts:111:1 › capability denials are HTTP redirects before list loading can stream (577ms)
+  ✓  112 [chromium] › tests/e2e/admin-settings-concurrency.spec.ts:51:1 › two tabs submit only intentional edits and keep both changes on the same tier (2.5s)
+  ✓  113 [chromium] › tests/e2e/admin-settings-concurrency.spec.ts:83:1 › a stale edit cannot overwrite another tab; reload before explicitly restoring defaults (2.7s)
+  ✓  114 [chromium] › tests/e2e/admin-settings-concurrency.spec.ts:122:1 › a failed editor read never turns defaults into an editable baseline (1.1s)
+  ✓  115 [chromium] › tests/e2e/admin-settings-concurrency.spec.ts:143:1 › an audit failure rolls back the value, preserves the draft and permits one retry (864ms)
+  ✓  116 [chromium] › tests/e2e/admin-settings-concurrency.spec.ts:167:1 › a session lost after load cannot save the draft (652ms)
+  ✓  117 [chromium] › tests/e2e/admin-settings-concurrency.spec.ts:180:1 › a simulated refresh-pending result offers refresh only after a real commit (979ms)
+  ✓  118 [chromium] › tests/e2e/legal-owner.spec.ts:59:1 › owner reviews, edits, withdraws and restores without silently republishing; shared legal DB stays untouched (8.2s)
+  ✓  119 [chromium] › tests/e2e/legal-owner.spec.ts:175:3 › admin session cannot read either owner page or see owner navigation (895ms)
+  ✓  120 [chromium] › tests/e2e/legal-owner.spec.ts:175:3 › customer session cannot read either owner page or see owner navigation (685ms)
+  ✓  121 [chromium] › tests/e2e/legal-owner.spec.ts:175:3 › collaborator session cannot read either owner page or see owner navigation (847ms)
+  ✓  122 [chromium] › tests/e2e/product-image-identity.spec.ts:22:1 › a mixed-case upload has one stable URL in the editor, product metadata and JSON-LD (1.2s)
+  ✓  123 [chromium] › tests/e2e/catalog-promotions.spec.ts:74:3 › en: empty and all-blank catalogs keep the catalog link without false promotions (2.0s)
+  ✓  124 [chromium] › tests/e2e/catalog-promotions.spec.ts:123:3 › en: follow books-only and matching category links through deactivation and deletion (6.9s)
+  ✓  125 [chromium] › tests/e2e/catalog-promotions.spec.ts:191:3 › en: #275 display variant, real stock and display-only fallback (3.7s)
+  ✓  126 [chromium] › tests/e2e/catalog-promotions.spec.ts:74:3 › es-MX: empty and all-blank catalogs keep the catalog link without false promotions (1.4s)
+  ✓  127 [chromium] › tests/e2e/catalog-promotions.spec.ts:123:3 › es-MX: follow books-only and matching category links through deactivation and deletion (6.1s)
+  ✓  128 [chromium] › tests/e2e/catalog-promotions.spec.ts:191:3 › es-MX: #275 display variant, real stock and display-only fallback (3.2s)
+  ✓  129 [chromium] › tests/e2e/checkout-country.spec.ts:24:3 › en: correct an invalid country inline and place exactly one order (3.0s)
+  ✓  130 [chromium] › tests/e2e/checkout-country.spec.ts:24:3 › es-MX: correct an invalid country inline and place exactly one order (2.5s)
+  ✓  131 [chromium] › tests/e2e/legal-outage.spec.ts:7:1 › cold-start legal settings failure keeps statutory disclosure visible instead of assuming MX is off (1.1s)
+  ✓  132 [chromium] › tests/e2e/locale-profiles.spec.ts:81:5 › en prefixed › keeps shopper URLs, SSR, navigation, search, SEO and checkout consistent (4.4s)
+  ✓  133 [chromium] › tests/e2e/locale-profiles.spec.ts:231:5 › en prefixed › serves canonical pages, preserves legacy queries and rejects disabled paths (423ms)
+  ✓  134 [chromium] › tests/e2e/locale-profiles.spec.ts:312:5 › en prefixed › keeps admin and account authorization on canonical URLs (2.6s)
+  ✓  135 [chromium] › tests/e2e/locale-profiles.spec.ts:393:5 › en prefixed › sends the chosen language and a working canonical opt-out link via local Mailpit (1.3s)
+  ✓  136 [chromium] › tests/e2e/locale-profiles.spec.ts:81:5 › es-MX prefixed › keeps shopper URLs, SSR, navigation, search, SEO and checkout consistent (3.3s)
+  ✓  137 [chromium] › tests/e2e/locale-profiles.spec.ts:231:5 › es-MX prefixed › serves canonical pages, preserves legacy queries and rejects disabled paths (259ms)
+  ✓  138 [chromium] › tests/e2e/locale-profiles.spec.ts:312:5 › es-MX prefixed › keeps admin and account authorization on canonical URLs (2.9s)
+  ✓  139 [chromium] › tests/e2e/locale-profiles.spec.ts:393:5 › es-MX prefixed › sends the chosen language and a working canonical opt-out link via local Mailpit (1.2s)
+  ✓  140 [chromium] › tests/e2e/privacy-consent.spec.ts:20:5 › en contact: reading privacy is not consent; server rejects a missing checkbox (2.7s)
+  ✓  141 [chromium] › tests/e2e/privacy-consent.spec.ts:20:5 › en newsletter: reading privacy is not consent; server rejects a missing checkbox (2.2s)
+  ✓  142 [chromium] › tests/e2e/privacy-consent.spec.ts:20:5 › es-MX contact: reading privacy is not consent; server rejects a missing checkbox (2.3s)
+  ✓  143 [chromium] › tests/e2e/privacy-consent.spec.ts:20:5 › es-MX newsletter: reading privacy is not consent; server rejects a missing checkbox (2.1s)
+  ✓  144 [chromium] › tests/e2e/product-media.spec.ts:67:3 › 375px: 4:3 product media and unclipped badges with initials and images (2.1s)
+  ✓  145 [chromium] › tests/e2e/product-media.spec.ts:67:3 › 1440px: 4:3 product media and unclipped badges with initials and images (2.1s)
+  ✓  146 [chromium] › tests/e2e/storefront-facts.spec.ts:105:7 › Storefront facts: disabled › en: shoppers and crawlers see the same facts (2.5s)
+  ✓  147 [chromium] › tests/e2e/storefront-facts.spec.ts:105:7 › Storefront facts: disabled › es-MX: shoppers and crawlers see the same facts (2.0s)
+  ✓  148 [chromium] › tests/e2e/storefront-facts.spec.ts:105:7 › Storefront facts: reviewed › en: shoppers and crawlers see the same facts (3.7s)
+  ✓  149 [chromium] › tests/e2e/storefront-facts.spec.ts:105:7 › Storefront facts: reviewed › es-MX: shoppers and crawlers see the same facts (3.1s)
+  ✓  150 [chromium] › tests/e2e/storefront-facts.spec.ts:105:7 › Storefront facts: unknown › en: shoppers and crawlers see the same facts (2.9s)
+  ✓  151 [chromium] › tests/e2e/storefront-facts.spec.ts:105:7 › Storefront facts: unknown › es-MX: shoppers and crawlers see the same facts (2.3s)
+  ✓  152 [chromium] › tests/e2e/storefront-smoke.spec.ts:11:5 › Release smoke › checks the built page profile, disabled URLs and admin login (1.1s)
+  ✓  153 [chromium] › tests/e2e/storefront-smoke.spec.ts:11:5 › Contract smoke › checks the built page profile, disabled URLs and admin login (496ms)
+
+  3 skipped
+  150 passed (4.3m)
+    End-to-End Browser Journeys passed
+--> Running Gate 6b: Themed Override E2E...
+
+> commerce-starter@0.1.0 test:e2e:theme:screens
+> bash scripts/theming/e2e-packs.sh
+
+--> themed E2E: THEME_PACKS=atelier-sample
+
+Running 16 tests using 1 worker
+
+  ✓   1 [chromium] › tests/e2e/catalog-promotions.spec.ts:74:3 › en: empty and all-blank catalogs keep the catalog link without false promotions (1.7s)
+  ✓   2 [chromium] › tests/e2e/catalog-promotions.spec.ts:123:3 › en: follow books-only and matching category links through deactivation and deletion (6.4s)
+  ✓   3 [chromium] › tests/e2e/catalog-promotions.spec.ts:191:3 › en: #275 display variant, real stock and display-only fallback (3.2s)
+  ✓   4 [chromium] › tests/e2e/catalog-promotions.spec.ts:74:3 › es-MX: empty and all-blank catalogs keep the catalog link without false promotions (1.4s)
+  ✓   5 [chromium] › tests/e2e/catalog-promotions.spec.ts:123:3 › es-MX: follow books-only and matching category links through deactivation and deletion (7.1s)
+  ✓   6 [chromium] › tests/e2e/catalog-promotions.spec.ts:191:3 › es-MX: #275 display variant, real stock and display-only fallback (3.2s)
+  ✓   7 [chromium] › tests/e2e/storefront-facts.spec.ts:105:7 › Storefront facts: disabled › en: shoppers and crawlers see the same facts (2.7s)
+  ✓   8 [chromium] › tests/e2e/storefront-facts.spec.ts:105:7 › Storefront facts: disabled › es-MX: shoppers and crawlers see the same facts (2.0s)
+  ✓   9 [chromium] › tests/e2e/storefront-facts.spec.ts:105:7 › Storefront facts: reviewed › en: shoppers and crawlers see the same facts (3.8s)
+  ✓  10 [chromium] › tests/e2e/storefront-facts.spec.ts:105:7 › Storefront facts: reviewed › es-MX: shoppers and crawlers see the same facts (3.4s)
+  ✓  11 [chromium] › tests/e2e/storefront-facts.spec.ts:105:7 › Storefront facts: unknown › en: shoppers and crawlers see the same facts (2.8s)
+  ✓  12 [chromium] › tests/e2e/storefront-facts.spec.ts:105:7 › Storefront facts: unknown › es-MX: shoppers and crawlers see the same facts (2.1s)
+  ✓  13 [chromium] › tests/e2e/theme-override.spec.ts:41:1 › HIGH-01: a deployed preset stays with its slots; screens alone leave switching enabled (2.2s)
+  ✓  14 [chromium] › tests/e2e/theme-override.spec.ts:152:3 › Theming override (THEME_PACKS active) › renders the registered hero slot override (427ms)
+  -  15 [chromium] › tests/e2e/theme-override.spec.ts:207:5 › Theming override (THEME_PACKS active) › catalog paging survives a screen override › page 1 keeps the footer and reaches the products past the window
+  -  16 [chromium] › tests/e2e/theme-override.spec.ts:232:5 › Theming override (THEME_PACKS active) › catalog paging survives a screen override › an out-of-range page still offers a way back
+
+  2 skipped
+  14 passed (54.1s)
+--> themed E2E: THEME_PACKS=editorial-reference
+
+Running 16 tests using 1 worker
+
+  ✓   1 [chromium] › tests/e2e/catalog-promotions.spec.ts:74:3 › en: empty and all-blank catalogs keep the catalog link without false promotions (1.8s)
+  ✓   2 [chromium] › tests/e2e/catalog-promotions.spec.ts:123:3 › en: follow books-only and matching category links through deactivation and deletion (6.5s)
+  ✓   3 [chromium] › tests/e2e/catalog-promotions.spec.ts:191:3 › en: #275 display variant, real stock and display-only fallback (3.4s)
+  ✓   4 [chromium] › tests/e2e/catalog-promotions.spec.ts:74:3 › es-MX: empty and all-blank catalogs keep the catalog link without false promotions (1.4s)
+  ✓   5 [chromium] › tests/e2e/catalog-promotions.spec.ts:123:3 › es-MX: follow books-only and matching category links through deactivation and deletion (6.3s)
+  ✓   6 [chromium] › tests/e2e/catalog-promotions.spec.ts:191:3 › es-MX: #275 display variant, real stock and display-only fallback (3.5s)
+  ✓   7 [chromium] › tests/e2e/storefront-facts.spec.ts:105:7 › Storefront facts: disabled › en: shoppers and crawlers see the same facts (2.7s)
+  ✓   8 [chromium] › tests/e2e/storefront-facts.spec.ts:105:7 › Storefront facts: disabled › es-MX: shoppers and crawlers see the same facts (2.2s)
+  ✓   9 [chromium] › tests/e2e/storefront-facts.spec.ts:105:7 › Storefront facts: reviewed › en: shoppers and crawlers see the same facts (3.9s)
+  ✓  10 [chromium] › tests/e2e/storefront-facts.spec.ts:105:7 › Storefront facts: reviewed › es-MX: shoppers and crawlers see the same facts (3.1s)
+  ✓  11 [chromium] › tests/e2e/storefront-facts.spec.ts:105:7 › Storefront facts: unknown › en: shoppers and crawlers see the same facts (2.9s)
+  ✓  12 [chromium] › tests/e2e/storefront-facts.spec.ts:105:7 › Storefront facts: unknown › es-MX: shoppers and crawlers see the same facts (2.1s)
+  ✓  13 [chromium] › tests/e2e/theme-override.spec.ts:41:1 › HIGH-01: a deployed preset stays with its slots; screens alone leave switching enabled (1.9s)
+  -  14 [chromium] › tests/e2e/theme-override.spec.ts:152:3 › Theming override (THEME_PACKS active) › renders the registered hero slot override
+  ✓  15 [chromium] › tests/e2e/theme-override.spec.ts:207:5 › Theming override (THEME_PACKS active) › catalog paging survives a screen override › page 1 keeps the footer and reaches the products past the window (951ms)
+  ✓  16 [chromium] › tests/e2e/theme-override.spec.ts:232:5 › Theming override (THEME_PACKS active) › catalog paging survives a screen override › an out-of-range page still offers a way back (610ms)
+
+  1 skipped
+  15 passed (55.1s)
+    Themed Override E2E passed
+ALL 9 VERIFICATION STAGES PASSED! Verification written to reports/FINAL_RELEASE_REPORT.md (copied to reports/latest.md)
+```
+
+## Appended 2026-12-13T04:28:52.502Z
+
+- **command**: `cat reports/latest.md`
+- **exit**: 0
+
+```text
+# Milestone Release & Verification Report
+
+Started: 2026-12-13 04:21:31 UTC
+
+Results reflect command exits. See the run log for skipped tests and service coverage.
+
+| Gate | Verification Level | Command | Result |
+|---|---|---|---|
+| 1. Static Typing | Static | `npm run typecheck` | PASS |
+| 2. Code Quality | Static | `npm run lint` | PASS |
+| 2b. Component Catalog | Static | `npm run catalog:check` | PASS |
+| 2c. Design System | Static | `npm run audit:design-system -- --error` + `npm run theme:check` | PASS |
+| 3. Unit Tests | Unit | `npm run test:unit` | PASS |
+| 4. Integration Tests | Integration | `npm run test:integration` | PASS |
+| 5. Next.js App Router Build | Operational | `npm run build` | PASS |
+| 6. End-to-End Browser Journeys | E2E | `npx playwright test` | PASS |
+| 6b. Themed Override E2E | E2E | `npm run test:e2e:theme:screens` | PASS |
+```
+
+## Appended 2026-12-13T04:29:46.300Z
+
+- **command**: `git rev-parse HEAD && git status --porcelain && npx vitest run tests/unit/pdp-split.test.tsx tests/unit/storefront-facts.test.tsx tests/integration/storefront-facts.test.tsx tests/unit/store-policy.test.ts --reporter verbose 2>&1`
+- **exit**: 0
+
+```text
+3282872f35b4241c7b4d489209f962e78b3d6d35
+?? docs/planning/issues/GH-275-shared-storefront.md
+
+ RUN  v3.2.7 /home/user/com
+
+ ✓ tests/integration/storefront-facts.test.tsx > #275 default checkout and display agree: Stripe= Conekta= → null 472ms
+ ✓ tests/integration/storefront-facts.test.tsx > #275 default checkout and display agree: Stripe=   Conekta=	 → null 56ms
+ ✓ tests/integration/storefront-facts.test.tsx > #275 default checkout and display agree: Stripe=local-only Conekta= → Stripe 76ms
+ ✓ tests/integration/storefront-facts.test.tsx > #275 default checkout and display agree: Stripe= Conekta=local-only → Conekta 48ms
+ ✓ tests/integration/storefront-facts.test.tsx > #275 default checkout and display agree: Stripe=local-only Conekta=local-only → Stripe 105ms
+ ✓ tests/integration/storefront-facts.test.tsx > #275 en: show only configured, localized public hours 204ms
+ ✓ tests/integration/storefront-facts.test.tsx > #275 es-MX: show only configured, localized public hours 18ms
+ ✓ tests/unit/storefront-facts.test.tsx > applies the existing checkout rule inclusively to the explicit 10,000 fixture 0ms
+ ✓ tests/unit/storefront-facts.test.tsx > HIGH-04, en > requires an explicit policy and denomination, not the legacy default 8ms
+ ✓ tests/unit/storefront-facts.test.tsx > HIGH-04, en > renders the supplied USD threshold inclusively with Money and no fulfillment promise 7ms
+ ✓ tests/unit/storefront-facts.test.tsx > HIGH-04, en > renders the supplied MXN threshold inclusively with Money and no fulfillment promise 2ms
+ ✓ tests/unit/storefront-facts.test.tsx > HIGH-04, en > handles a zero fee or threshold without inventing a minimum and respects the switch 2ms
+ ✓ tests/unit/storefront-facts.test.tsx > HIGH-04, es-MX > requires an explicit policy and denomination, not the legacy default 6ms
+ ✓ tests/unit/storefront-facts.test.tsx > HIGH-04, es-MX > renders the supplied USD threshold inclusively with Money and no fulfillment promise 2ms
+ ✓ tests/unit/storefront-facts.test.tsx > HIGH-04, es-MX > renders the supplied MXN threshold inclusively with Money and no fulfillment promise 2ms
+ ✓ tests/unit/storefront-facts.test.tsx > HIGH-04, es-MX > handles a zero fee or threshold without inventing a minimum and respects the switch 2ms
+ ✓ tests/unit/pdp-split.test.tsx > PDP split regression contract (ISS-204) > keeps the client controller below the surface budget and delegates all four regions 7ms
+ ✓ tests/unit/pdp-split.test.tsx > PDP split regression contract (ISS-204) > #275: keeps the retired display price but no action, selected ID, booking or sale 2ms
+ ✓ tests/unit/pdp-split.test.tsx > PDP split regression contract (ISS-204) > renders localized gallery semantics and stock state 0ms
+ ✓ tests/unit/pdp-split.test.tsx > PDP split regression contract (ISS-204) > keeps sale, variant, customization, quantity, and stock behavior in the buy box 3ms
+ ✓ tests/unit/pdp-split.test.tsx > PDP split regression contract (ISS-204) > renders specifications and supplemental details without commerce mutations 1ms
+ ✓ tests/unit/pdp-split.test.tsx > PDP split regression contract (ISS-204) > #275: eligibility and reviewed policy links for physical products 5ms
+ ✓ tests/unit/pdp-split.test.tsx > PDP split regression contract (ISS-204) > #275: eligibility and reviewed policy links for digital products 5ms
+ ✓ tests/unit/pdp-split.test.tsx > PDP split regression contract (ISS-204) > #275: eligibility and reviewed policy links for service products 4ms
+ ✓ tests/unit/pdp-split.test.tsx > PDP split regression contract (ISS-204) > #275: eligibility and reviewed policy links for booking products 4ms
+ ✓ tests/unit/pdp-split.test.tsx > PDP split regression contract (ISS-204) > #275: eligibility and reviewed policy links for undefined products 4ms
+ ✓ tests/unit/pdp-split.test.tsx > PDP split regression contract (ISS-204) > omits the booking region when no server-rendered picker is applicable 0ms
+ ✓ tests/unit/store-policy.test.ts > store shipping policy > charges standard shipping below the free threshold and zero at/above it 0ms
+ ✓ tests/unit/store-policy.test.ts > store shipping policy > does not let negative or non-finite input produce a negative charge 0ms
+ ✓ tests/unit/store-policy.test.ts > store shipping policy > reports the same threshold the cart drawer and promo copy use 0ms
+
+ Test Files  4 passed (4)
+      Tests  30 passed (30)
+   Start at  04:28:53
+   Duration  2.88s (transform 637ms, setup 27ms, collect 974ms, tests 1.45s, environment 0ms, prepare 171ms)
+```
+
+## Appended 2026-12-13T04:29:46.300Z
+
+- **command**: `npx playwright test tests/e2e/storefront-facts.spec.ts --retries=0 --repeat-each=2 2>&1`
+- **exit**: 0
+
+```text
+
+Running 12 tests using 1 worker
+
+  ✓   1 [chromium] › tests/e2e/storefront-facts.spec.ts:105:7 › Storefront facts: disabled › en: shoppers and crawlers see the same facts (2.9s)
+  ✓   2 [chromium] › tests/e2e/storefront-facts.spec.ts:105:7 › Storefront facts: disabled › es-MX: shoppers and crawlers see the same facts (1.9s)
+  ✓   3 [chromium] › tests/e2e/storefront-facts.spec.ts:105:7 › Storefront facts: reviewed › en: shoppers and crawlers see the same facts (3.8s)
+  ✓   4 [chromium] › tests/e2e/storefront-facts.spec.ts:105:7 › Storefront facts: reviewed › es-MX: shoppers and crawlers see the same facts (3.2s)
+  ✓   5 [chromium] › tests/e2e/storefront-facts.spec.ts:105:7 › Storefront facts: unknown › en: shoppers and crawlers see the same facts (2.5s)
+  ✓   6 [chromium] › tests/e2e/storefront-facts.spec.ts:105:7 › Storefront facts: unknown › es-MX: shoppers and crawlers see the same facts (2.1s)
+  ✓   7 [chromium] › tests/e2e/storefront-facts.spec.ts:105:7 › Storefront facts: disabled › en: shoppers and crawlers see the same facts (2.6s)
+  ✓   8 [chromium] › tests/e2e/storefront-facts.spec.ts:105:7 › Storefront facts: disabled › es-MX: shoppers and crawlers see the same facts (2.3s)
+  ✓   9 [chromium] › tests/e2e/storefront-facts.spec.ts:105:7 › Storefront facts: reviewed › en: shoppers and crawlers see the same facts (3.8s)
+  ✓  10 [chromium] › tests/e2e/storefront-facts.spec.ts:105:7 › Storefront facts: reviewed › es-MX: shoppers and crawlers see the same facts (2.9s)
+  ✓  11 [chromium] › tests/e2e/storefront-facts.spec.ts:105:7 › Storefront facts: unknown › en: shoppers and crawlers see the same facts (2.8s)
+  ✓  12 [chromium] › tests/e2e/storefront-facts.spec.ts:105:7 › Storefront facts: unknown › es-MX: shoppers and crawlers see the same facts (2.0s)
+
+  12 passed (48.7s)
+```
