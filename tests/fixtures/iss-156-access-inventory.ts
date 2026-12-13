@@ -441,12 +441,6 @@ export const iss156QueryInventory = [
   },
   {
     file: "src/modules/identity/service.ts",
-    entrypoint: "authenticateUser",
-    access: ["A"],
-    tables: ["sessions"],
-  },
-  {
-    file: "src/modules/identity/service.ts",
     entrypoint: "createSessionToken",
     access: ["A"],
     tables: ["sessions"],

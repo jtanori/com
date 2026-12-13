@@ -43,6 +43,13 @@ export async function authenticateUserCredentials(email: string, password: strin
     return null;
   }
 
+  // Deactivated accounts cannot start a new session (ISS-305). The password is
+  // verified first so the answer takes the same work as a bad password; callers
+  // surface the same generic `invalid_credentials` result either way.
+  if (!user.isActive) {
+    return null;
+  }
+
   return {
     id: user.id,
     email: user.email,

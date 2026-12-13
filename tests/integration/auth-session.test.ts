@@ -20,6 +20,43 @@ describe("Integration: Storefront Auth Credentials & Session Flow", () => {
     const invalidLogin = await authenticateUserCredentials(uniqueEmail, "WrongPassword");
     expect(invalidLogin).toBeNull();
   });
+
+  it("refuses credentials, issuance, and API login for a deactivated account", async () => {
+    const { NextRequest } = await import("next/server");
+    const { POST } = await import("@/app/api/v1/auth/login/route");
+    const { InactiveAccountError, createSessionToken, registerUser } = await import(
+      "@/modules/identity/service"
+    );
+    const { db } = await import("@/infrastructure/db/client");
+    const { sessions, users } = await import("@/infrastructure/db/schema");
+    const { eq } = await import("drizzle-orm");
+
+    const email = `disabled_${Date.now()}@test.local`;
+    const password = "StrongPass!234";
+    const user = await registerUser({ email, password });
+    await db.update(users).set({ isActive: false }).where(eq(users.id, user.id));
+
+    // Credential verification answers exactly like a bad password.
+    expect(await authenticateUserCredentials(email, password)).toBeNull();
+
+    // The low-level issuance path cannot create a row for an inactive account.
+    await expect(createSessionToken(user.id)).rejects.toBeInstanceOf(InactiveAccountError);
+    expect(await db.select().from(sessions).where(eq(sessions.userId, user.id))).toHaveLength(0);
+
+    // The API login surface reports the same generic 401 as bad credentials.
+    const response = await POST(
+      new NextRequest("http://localhost/api/v1/auth/login", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      }),
+      {} as never,
+    );
+    expect(response.status).toBe(401);
+    const body = (await response.json()) as { error: { code: string } };
+    expect(body.error.code).toBe("invalid_credentials");
+    expect(await db.select().from(sessions).where(eq(sessions.userId, user.id))).toHaveLength(0);
+  });
 });
 
 describe("Session token validation (real database)", () => {

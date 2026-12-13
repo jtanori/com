@@ -15,6 +15,11 @@ Evidence lives in the referenced modules and their tests; this document records 
 - `getCurrentUser()` resolves the token through `sessions` joined to `users`, rejects expired
   rows, and rejects `users.is_active = false`. The admin layout calls `getCurrentUser()`; there
   is no trusted cookie JSON.
+- Session issuance is a single `INSERT … SELECT` gated on `users.is_active = true`, and
+  credential verification also rejects inactive accounts (after the password check, so the
+  work matches a bad password). A deactivated account cannot sign in or obtain a row, even if
+  deactivation commits between the credential check and issuance; both login surfaces report
+  the generic credentials error.
 - **Auth-authority invariant:** the actor's role is always resolved server-side from the
   authenticated session joined to `users`. It is never accepted from a request body, form field,
   cookie payload, header, JWT claim, `NEXT_PUBLIC_*` value, or client state. The only role-like
@@ -185,7 +190,9 @@ is not `false`, and that switch should be set to `false` after one TTL has elaps
 user's sessions or all sessions from the admin users page; global revocation also
 signs out the actor. Revocation deletes existing rows, but a login already in
 progress can issue a new session afterward. In an incident, contain credential
-access and repeat revocation as needed; this is not an issuance barrier. The
+access and repeat revocation as needed; this is not an issuance barrier.
+(Deactivation is stronger: issuance is gated on `users.is_active`, so a
+deactivated account cannot obtain a new session.) The
 deletion and `sessions.revoked_user` or
 `sessions.revoked_all` audit row (actor and count) commit together. Revocation is
 serialized against containment (global/per-user revocation, role change/demotion,

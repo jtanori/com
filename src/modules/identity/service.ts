@@ -1,5 +1,5 @@
-import { randomBytes } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { randomBytes, randomUUID } from "node:crypto";
+import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/infrastructure/db/client";
 import { users, sessions } from "@/infrastructure/db/schema";
 import { type UserRole } from "@/modules/auth/permissions";
@@ -81,18 +81,13 @@ export async function authenticateUser(
   }
 
   const isValid = await verifyPassword(plainPass, user.passwordHash);
-  if (!isValid) {
+  if (!isValid || !user.isActive) {
     throw new Error("Invalid email or password");
   }
 
-  const token = randomBytes(32).toString("hex");
-  const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 days
-
-  await db.insert(sessions).values({
-    userId: user.id,
-    token,
-    expiresAt,
-  });
+  // One issuance path: the atomic, active-only insert in `createSessionToken`
+  // (ISS-305), so this entry point cannot diverge from the others.
+  const token = await createSessionToken(user.id);
 
   return {
     user: {
@@ -108,18 +103,60 @@ export async function authenticateUser(
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 /**
+ * Thrown when a session is requested for an account that is not active
+ * (ISS-305). Callers map it to the same generic result as bad credentials; the
+ * class exists so the reason is explicit in code and tests without leaking it
+ * to a client.
+ */
+export class InactiveAccountError extends Error {
+  constructor() {
+    super("Inactive account cannot receive a session");
+    this.name = "InactiveAccountError";
+  }
+}
+
+/**
  * Issues a signed session token (ISS-212).
  *
  * The row keeps storing the bare 32-byte random `sid`; the browser receives
  * `v1.<sid>.<hmac>`. Verification happens before the lookup, so the MAC is the
  * only thing that has to be right for a token to be considered at all, and a
  * `BETTER_AUTH_SECRET` rotation invalidates every issued token at once.
+ *
+ * The database write is a single `INSERT … SELECT` gated on
+ * `users.is_active = true` (ISS-305). A deactivation committed before issuance
+ * therefore cannot be overtaken by a concurrent login, and an inactive account
+ * never gets a row at all. No transaction and no second read are needed.
  */
 export async function createSessionToken(userId: string, database: typeof db = db): Promise<string> {
   const sid = randomBytes(32).toString("hex");
   const token = signSessionToken(sid);
-  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
-  await database.insert(sessions).values({ userId, token: sid, expiresAt });
+
+  // Drizzle requires the selected fields to match the target table's columns in
+  // order, so the explicit defaults are supplied here rather than omitted.
+  // Timestamps use the database clock; binding a JS `Date` through a bare `sql`
+  // fragment bypasses the column's driver mapping.
+  const inserted = await database
+    .insert(sessions)
+    .select(
+      database
+        .select({
+          id: sql<string>`${randomUUID()}`.as("id"),
+          userId: users.id,
+          token: sql<string>`${sid}`.as("token"),
+          expiresAt: sql<Date>`now() + ${SESSION_TTL_MS} * interval '1 millisecond'`.as(
+            "expires_at",
+          ),
+          createdAt: sql<Date>`now()`.as("created_at"),
+        })
+        .from(users)
+        .where(and(eq(users.id, userId), eq(users.isActive, true))),
+    )
+    .returning({ id: sessions.id });
+
+  if (inserted.length === 0) {
+    throw new InactiveAccountError();
+  }
   return token;
 }
 

@@ -37,6 +37,18 @@ describe("Identity & RBAC Integration Tests (Real Database)", () => {
     await expect(authenticateUser(testEmail, "WrongPassword!")).rejects.toThrow("Invalid email or password");
   });
 
+  it("rejects a deactivated account and issues no session row", async () => {
+    const email = `inactive_${Date.now()}@test.local`;
+    const user = await registerUser({ email, password: testPassword });
+    await sql`UPDATE users SET is_active = false WHERE id = ${user.id}`;
+
+    await expect(authenticateUser(email, testPassword)).rejects.toThrow(
+      "Invalid email or password",
+    );
+    const rows = await sql`SELECT id FROM sessions WHERE user_id = ${user.id}`;
+    expect(rows).toHaveLength(0);
+  });
+
   it("enforces role guards server-side (prevents customer from acting as admin)", async () => {
     const auth = await authenticateUser(testEmail, testPassword);
     
