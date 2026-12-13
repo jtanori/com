@@ -15,6 +15,7 @@ cookie holds only that token. Forged or expired tokens and users with
 | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | Admin layout / portal                                                      | `portal:access`                                                                                                             |
 | Legal settings, compliance and every `actions/legal.ts` mutation (ISS-126) | `legal:manage` — owner only; nonowners rejected before legal access, navigation hidden                                      |
+| Configuration page, `saveSettingsAction`, `refreshSettingsAction`         | `settings:manage` — admin or owner; fresh session check on each request, including refresh-only retries                       |
 | Inventory page + `adjustInventoryAction`                                   | `inventory:manage`                                                                                                          |
 | Products list + product create, edit, and import pages                     | `catalog:manage`                                                                                                            |
 | `createProductAction`                                                      | `catalog:manage`                                                                                                            |
@@ -165,6 +166,18 @@ database. Regression guard: `tests/integration/admin-actions.test.ts`.
   see ISS-117 out-of-scope list (store settings UI, discounts engine, shipping
   zones, analytics beyond dashboard basics, webhook event log viewer, bulk ops /
   CSV import, activity log).
+
+## Runtime configuration (ISS-182, #275 HIGH-03)
+
+`/{locale}/admin/settings/configuration` uses a fresh read, not the runtime
+cache. A missing row is editable; a failed read or malformed row is not. The
+form sends changed keys with their observed versions. The server validates the
+whole patch, creates the row if needed with `ON CONFLICT DO NOTHING`, then
+locks it and compares those keys before merging. Different keys can proceed;
+a mismatch rejects the entire patch. Each actual change and its audit entry
+commit together. A cache error after commit offers a separate, write-free
+refresh. See the [settings matrix](../operations/SETTINGS-MATRIX.md) for
+reset and recovery behavior. This is separate from legal settings revisions.
 
 ## Owner legal workflow (ISS-126)
 

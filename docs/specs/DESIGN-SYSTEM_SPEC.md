@@ -1108,6 +1108,13 @@ Admin gets the same rigor as the storefront:
 | `AdminFilterBar`  | search, filters, active-filter chips, reset                                       |
 | `AdminEmptyState` | message + create/import action                                                    |
 
+`SettingsForm` uses `Field` for per-control rejection and `Checkbox` with a
+separate `Label` to explicitly restore a default. The route replaces unreadable
+settings with `AdminStateRegion` and a retry link. Within the editor, `Alert`
+distinguishes a conflict (copy edits, discard and reload) from a committed
+change (retry refresh without resubmitting). Keep the controls and status text
+accessible without relying on badge color.
+
 The admin shell is density-aware through the root `<html data-density>` contract. `DensitySwitch`
 lives in the shell's utilities slot; it toggles the root attribute and persists the shared cookie,
 while geometry tokens—not per-surface props—change compact sizing. The browser contract in

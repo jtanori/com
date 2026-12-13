@@ -1,56 +1,71 @@
 "use server";
 
 import { revalidatePath, revalidateTag } from "next/cache";
+import { z } from "zod";
+import { can } from "@/modules/auth/permissions";
 import { getCurrentUser } from "@/modules/auth/service";
 import { SETTINGS_CACHE_TAG } from "@/modules/settings/registry";
-import { SettingsUpdateError, updateSettings } from "@/modules/settings/service";
+import {
+  SettingsUpdateError,
+  updateSettings,
+  type SettingsUpdateErrorCode,
+} from "@/modules/settings/service";
 
-/**
- * ISS-182: server action for the admin configuration screen and the setup
- * wizard. The actor is resolved from the session before any input is read, and
- * the capability check lives in `updateSettings` so every entry point shares
- * one authorization decision.
- */
+const patchSchema = z.strictObject({
+  changes: z.record(z.string(), z.string().nullable()),
+  expected: z.record(z.string(), z.string()),
+});
 
-export interface SettingsActionState {
-  status: "idle" | "success" | "error";
-  code?: "saved" | "invalid" | "forbidden" | "unknown_setting" | "unavailable";
-  fields?: string[];
-  changed?: string[];
+export type SettingsPatch = z.infer<typeof patchSchema>;
+export type SettingsActionState =
+  | { status: "idle" }
+  | { status: "error"; code: SettingsUpdateErrorCode; fields?: string[] }
+  | { status: "success"; code: "saved" | "refreshed"; changed: string[] }
+  | { status: "refresh_pending"; changed: string[]; code?: "forbidden" | "unavailable" };
+
+function invalidateSettings() {
+  revalidateTag(SETTINGS_CACHE_TAG, { expire: 0 });
+  revalidatePath("/[locale]/admin/settings", "page");
+  revalidatePath("/[locale]/admin/settings/configuration", "page");
+  revalidatePath("/[locale]/admin/llm-costs", "page");
+  revalidatePath("/[locale]/admin/setup", "page");
 }
 
-export async function saveSettingsAction(
-  _previous: SettingsActionState,
-  form: FormData,
-): Promise<SettingsActionState> {
-  const actor = await getCurrentUser();
-
-  // Form fields arrive flat. Two filters matter:
-  //  - Next.js injects its own `$ACTION_*` fields into every action submission;
-  //    treating one as a setting key would fail the whole save as "unknown".
-  //  - Empty strings are omitted so "leave blank" never overwrites a stored
-  //    value with an empty one.
-  const changes: Record<string, string> = {};
-  for (const [key, value] of form.entries()) {
-    if (typeof value !== "string") continue;
-    if (key.startsWith("$ACTION")) continue;
-    if (value.trim().length === 0) continue;
-    changes[key] = value;
-  }
-
+/** A refresh retry has no write payload and must pass a fresh session check. */
+export async function refreshSettingsAction() {
   try {
-    const applied = await updateSettings({ actor, changes });
-    revalidateTag(SETTINGS_CACHE_TAG, { expire: 0 });
-    revalidatePath("/[locale]/admin/settings", "page");
-    revalidatePath("/[locale]/admin/settings/configuration", "page");
-    revalidatePath("/[locale]/admin/llm-costs", "page");
-    revalidatePath("/[locale]/admin/setup", "page");
-    return { status: "success", code: "saved", changed: applied.map((entry) => entry.key) };
+    const actor = await getCurrentUser();
+    if (!actor || !can(actor.role, "settings:manage")) return "forbidden";
+    invalidateSettings();
+    return "refreshed";
+  } catch {
+    return "unavailable";
+  }
+}
+
+export async function saveSettingsAction(patch: SettingsPatch): Promise<SettingsActionState> {
+  let changed: string[];
+  try {
+    const actor = await getCurrentUser();
+    if (!actor || !can(actor.role, "settings:manage"))
+      return { status: "error", code: "forbidden" };
+    const parsed = patchSchema.safeParse(patch);
+    if (!parsed.success) return { status: "error", code: "invalid" };
+    const applied = await updateSettings({ actor, ...parsed.data });
+    changed = applied.map((entry) => entry.key);
   } catch (error) {
     if (error instanceof SettingsUpdateError) {
       return { status: "error", code: error.code, fields: error.fields };
     }
     // Never surface a database message: it can contain connection details.
     return { status: "error", code: "unavailable" };
+  }
+
+  // The transaction has committed. A cache failure must not prompt a replay.
+  try {
+    invalidateSettings();
+    return { status: "success", code: "saved", changed };
+  } catch {
+    return { status: "refresh_pending", changed };
   }
 }

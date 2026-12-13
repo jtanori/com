@@ -17,6 +17,11 @@ The admin users-page session revocation form (ISS-213) uses the existing Button
 and native confirmation; it introduces no theme token, slot, or screen override.
 Its authorization and session behavior remain server-owned.
 
+`SettingsForm` (#275) remains an admin feature, not an overridable storefront
+region. Its source badges, explicit reset controls, conflict and refresh alerts
+use existing components and inherit their semantic colors. Presets cannot
+change which fields are submitted or replace the recovery actions.
+
 ## 1. Architectural Overview
 
 Visual token values and replaceable UI regions are separate parts of the theming system. Token presets

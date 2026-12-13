@@ -40,6 +40,23 @@ not be silently absorbed by later work.
   in a non-login child returned **0**. This explains a possible outer/inner
   discrepancy, not proof of how the original run was invoked.
 
+## #275 settings baseline (2026-12-12)
+
+- Against the `f21be74` production build and a disposable Next/PostgreSQL
+  fixture, `npx playwright test tests/e2e/admin-settings-concurrency.spec.ts --retries=0`
+  failed the initial four scenarios (exit 1). In a second tab, changing the
+  per-order limit silently put the budget back from 2,157 to 1,267 and wrote
+  two untouched defaults. A conflicting edit also showed “Guardado”. With
+  `app_settings` temporarily unavailable the form remained editable; an audit
+  insert failure displayed a validation error. Both faults were confined to
+  the test-owned database and reversed in `finally`.
+- With the new uncached snapshot reader but the **old writer**, ran
+  `npx vitest run tests/integration/settings-configuration.test.ts -t 'settings concurrency'`
+  (exit 1; 1 passed, 3 failed, 23 excluded by filter). Two independent backends
+  were observed waiting before releasing the write barrier. Missing row: one
+  same-key writer reported `unavailable`, and a disjoint edit failed too.
+  Existing row: both conflicting writes succeeded; disjoint writes passed.
+
 ## ISS-190 current-branch baseline (`aed0b68`, 2026-12-09)
 
 - Active branch: `arena/aa07484b-com`, clean at issue start, based on

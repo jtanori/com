@@ -8,8 +8,8 @@ comes from, why it lives there, and what an operator has to do to change it.
 
 **This document is enforced, not just written.** `npm run audit:settings`
 (`scripts/check-settings-audit.ts`, CI Gate 2b, audit procedure category 13)
-fails the build on an unclassified environment read, a variable declared but
-read nowhere, an admin setting read straight from `process.env`, a secret that
+warns about unclassified environment reads. It blocks on new documented but
+unread variables, admin settings read straight from `process.env`, a secret that
 carries renderable copy, or setting copy missing from a locale catalog. The
 registry (`src/modules/settings/registry.ts`) is the machine-readable form of
 this document; `tests/unit/settings-registry.test.ts` covers the finer
@@ -21,11 +21,11 @@ invariants.
 | ----------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | **Secret**        | The value authenticates, signs or decrypts something.                                 | Rotate in Vercel; redeploy. Never in the DB.                                     |
 | **Config var**    | The value describes what the deployment _is_, or is read where the DB is unavailable. | Edit in Vercel; redeploy.                                                        |
-| **Admin setting** | The value is a business or operational _policy_.                                      | Edit in `/{locale}/admin/settings/configuration`; effective on the next request. |
+| **Admin setting** | The value is a business or operational _policy_.                                      | Edit in `/{locale}/admin/settings/configuration`; see refresh behavior below.    |
 
 ---
 
-## 1. Admin settings (15) — editable at runtime, no redeploy
+## 1. Admin settings (14) — editable at runtime, no redeploy
 
 Stored in `app_settings` under the `configuration` key. The environment variable
 supplies the **default** that seeds the value; once set in admin, the database
@@ -38,6 +38,24 @@ exhaustive literal lookup is `src/modules/settings/copy.ts` — literal because
 the i18n scanner rejects dynamic keys, and dot-free because next-intl splits
 catalog keys on dots.
 
+### Save, reset and recover
+
+- An admin or owner needs `settings:manage` on each request. The editor reads
+  directly from PostgreSQL. If the row is missing you can edit defaults; if a
+  read fails, retry the read. Runtime consumers retain their tagged 60-second
+  cache and fallback behavior. A fallback during an outage is not an edit baseline.
+- **Save changes** sends only edited keys. To remove an override, select **Use
+  the default when saved** and review the preview. This deletes the key rather
+  than storing the preview: a valid environment default wins, otherwise the
+  built-in default applies. Blank text is not a reset. Untouched fields keep
+  following their current source.
+- A conflict means **none** of this submission was saved. Copy any edits you
+  want to keep before reloading. Review the latest values before editing again.
+  Validation and transaction failures keep the draft. A no-op adds no audit row.
+- **Settings were saved** with a refresh warning means the database and audit
+  already committed. Use **Retry refresh**, not another save. This rechecks
+  access and retries the settings tag and affected admin paths only.
+
 ### Business
 
 | Setting key                    | Env default                     | Default        | What it decides                                                                 |
@@ -46,14 +64,13 @@ catalog keys on dots.
 | `llm.dailyTokenBudget`         | `LLM_DAILY_TOKEN_BUDGET`        | `0` (uncapped) | Tokens per UTC day across all generations.                                      |
 | `llm.maxTokensPerOrder`        | `LLM_MAX_TOKENS_PER_ORDER`      | `8000`         | Total tokens one order may ever consume.                                        |
 | `llm.maxCompletionTokens`      | `LLM_MAX_COMPLETION_TOKENS`     | `2000`         | Hard `max_tokens` on every provider call.                                       |
-| `email.provider`               | `EMAIL_PROVIDER`                | `mailpit`      | Which transport sends mail. **Was dead; now drives nothing until wired in §6.** |
 
 ### Operations
 
 | Setting key                | Env default            | Default                 | What it decides                                                |
 | -------------------------- | ---------------------- | ----------------------- | -------------------------------------------------------------- |
 | `llm.costAlertPct`         | `LLM_COST_ALERT_PCT`   | `80`                    | Share of the daily budget that triggers one alert per day.     |
-| `llm.alertEmail`           | `LLM_ALERT_EMAIL`      | _(empty)_               | Destination for that alert. Empty keeps it in the audit trail. |
+| `llm.alertEmail`           | `LLM_ALERT_EMAIL`      | _(empty)_               | Recorded only; no alert email is sent (§6.4b).                  |
 | `email.fromAddress`        | `EMAIL_FROM`           | `orders@commerce.local` | From address on transactional mail.                            |
 | `legal.smokeRoutesEnabled` | `LEGAL_ROUTES_ENABLED` | `true`                  | Whether post-deploy smoke checks /privacy and /terms.          |
 
@@ -132,31 +149,11 @@ thing protecting all of them, and would put them in every backup.
 
 ## 4. Provider swap: "what if we move from Resend to Postmark?"
 
-The question that motivated this audit. Today:
-
-```ts
-// src/modules/email/service.ts
-if (process.env.NODE_ENV === "production" && resendApiKey) return sendResendEmail(...);
-return sendMailpitEmail(...);
-```
-
-`EMAIL_PROVIDER` was documented as "legacy/unused until ISS-127" and read by
-nothing. Adding Postmark today means: new adapter, new `*_API_KEY` secret, new
-branch in `service.ts`, redeploy.
-
-After ADR-035 the shape is: `email.provider` is an admin setting, so _selection_
-is a runtime decision; the credential stays a secret, so _authorization_ is not.
-Adding Postmark becomes:
-
-1. Add a `POSTMARK_API_KEY` **secret** and a `postmark` adapter.
-2. Add `postmark` to the `email.provider` allowed values in the registry.
-3. Reuse the existing `email.fromAddress` admin setting.
-
-The operator then chooses the provider in the admin UI and pastes the key into
-Vercel — one redeploy to make the adapter available, none to switch providers
-afterwards. **Not implemented in ISS-182**: this issue establishes the
-classification and the mechanism; the Postmark adapter is its own task. The
-matrix records it so the decision is not lost.
+The admin editor controls the sender address (`email.fromAddress`), **not**
+transport selection. `email.provider` is a deployment config var
+(`EMAIL_PROVIDER`) under [ADR-036](../adr/ADR-036-email-transport-selection.md).
+A new provider would need an adapter, secret, resolver and release checks,
+not a new option in the settings form.
 
 ---
 
@@ -215,7 +212,8 @@ sends, and an operator could pass it with mail silently going to Mailpit.
 Both halves are gone (ADR-036). `modules/email/transport.ts` is now the single
 decision, called by the runtime _and_ by the gate, so they cannot disagree:
 
-- Mailpit can never be selected in production.
+- Production blocks Mailpit except for the explicit capture-only staging
+  override (`EMAIL_ALLOW_MAILPIT_IN_PRODUCTION=true`).
 - `EMAIL_PROVIDER` selects the transport and is required in production.
 - A production env with no working transport is a **blocking** failure.
 - `SMTP_HOST`/`SMTP_PORT` are read by the resolver (so they are no longer

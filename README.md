@@ -7,9 +7,9 @@ A modular monolith e-commerce & consultation booking starter built on **Next.js 
 **Design-system status (2026-12-09):** the token contract, atom library, admin/account/auth surfaces,
 all 14 storefront slots, and all ten built-in `CommerceScreen` defaults are implemented and tested.
 Only `LandingScreen` and `CatalogScreen` have bundled screen-pack overrides; additional pack coverage is
-optional and separate from default-screen completeness (**ISS-204**). 350 palette utilities remain in 27
-files (**ISS-205**), and the broader design-system gates are not wired into `verify`/CI (**ISS-207**);
-catalog freshness is wired as Gate 2b/2c. Details:
+optional and separate from default-screen completeness (**ISS-204**). Catalog freshness and the
+design-system audit/theme check run in both `verify` (2b/2c) and CI (2c/2d). For outstanding
+allowlisted migration work, see:
 [`docs/specs/THEMING_SPEC.md` §1.1](docs/specs/THEMING_SPEC.md) and
 [`docs/planning/DESIGN-SYSTEM-AUDIT.md`](docs/planning/DESIGN-SYSTEM-AUDIT.md).
 
@@ -25,6 +25,7 @@ catalog freshness is wired as Gate 2b/2c. Details:
   - `collaborator`: Operational-only specialist portal scoped strictly to assigned orders and consultation sessions with **zero revenue exposure**.
   - `admin`: Store backoffice, catalog, inventory, order, booking, and specialist management.
   - `owner`: All admin capabilities plus owner governance and legal/compliance management.
+- **[Runtime configuration](docs/operations/SETTINGS-MATRIX.md)**: Admins and owners can edit `/{locale}/admin/settings/configuration`. Only edited settings are submitted. If someone else changed the same setting, reload and review their change. If the save succeeded but refresh failed, retry the refresh, not the save.
 - **Calendar & Consultation Booking Engine**:
   - Weekly recurring specialist availability (`dayOfWeek`, `startMinutes`, `endMinutes`) + date-range exceptions (`blocked` / `open`).
   - Per-variant session durations (`booking_configs.durationMinutes`, `bufferMinutes`, `assigneeMode: "any" | "specific"`).

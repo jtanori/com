@@ -1008,3 +1008,12 @@ generic file-dropzone atom exists yet. The entry is count-bounded and audited;
 it is not a waiver for another raw element or a second file input. The audit
 runs in `error` mode with `newErrors=0`; the remaining palette/raw-element debt
 is the previously allowlisted surfaces, not these additions.
+
+## 23. Configuration recovery — 2026-12-12 (#275 HIGH-03)
+
+`SettingsForm` now associates rejected fields with `Field` errors and previews
+explicit resets with `Checkbox` and `Label`. `AdminStateRegion` replaces the
+editor on a read failure. `Alert` separates reload after a conflict from retry
+after a committed save. No new component, token, slot or allowlist entry.
+`npm run audit:design-system -- --error` reported no new errors and two
+surface-size warnings, unchanged from the preceding verification run.

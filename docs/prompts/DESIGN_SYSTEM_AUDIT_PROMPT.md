@@ -109,6 +109,9 @@ Do not mark remediation Done; this is an audit.
 
 ## Admin feature components
 
+Reuse `SettingsForm` for admin configuration. Preserve changed-field submission,
+explicit resets, conflict feedback and refresh-only recovery; these are not theme overrides.
+
 Admin-only components such as `CatalogImportWizard` (ISS-213) follow the same
 manifest, semantic-token, and catalog rules. Reuse the registered component
 instead of creating a second import flow. Its native file input is a dated

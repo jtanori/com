@@ -102,6 +102,11 @@ Answer these before writing code. Paste the answers into the issue/PR.
    instead of creating a second import component.
 6. **Do not build a `Later` capability** without an issue that promotes it in the capability map.
 
+For runtime configuration, extend `SettingsForm` rather than creating another
+editor. Preserve its per-field labels, explicit resets, and comparison tokens.
+Check two tabs: disjoint edits must survive, conflicts must identify the field,
+and a refresh retry must not submit any changes.
+
 ### Worked example
 
 > Task: "Add a compact status pill to the admin orders list."
