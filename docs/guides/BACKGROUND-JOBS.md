@@ -7,12 +7,12 @@
    cart → booking lock order, rechecks status/order/age and updates conditionally. A confirmation
    between the candidate read and the write survives; aged holds linked to a `pending_payment` order
    are not released. **Rollback gate:** a build predating the linked-order exclusion updated by id
-   alone and could release such a hold. Before restoring it, fence new booking purchase (set every
-   `collaborator_profiles.is_accepting_bookings` to false), drain pending holds and linked payment
-   attempts, and only then run the legacy build. Leave the shared `/api/jobs/process` trigger running
-   so privacy deletion and retention keep working; with booking fenced, no new linked hold can
-   appear. Restore the profiles only after the order-aware worker is redeployed. A one-time drain
-   without the fence is not sufficient.
+   alone and could release such a hold, including one created after a one-time drain. No fence that
+   the legacy build respects exists (the collaborator preference is user-editable), so that build is
+   not an eligible rollback target while booking settlement is possible; roll forward instead. In an
+   unavoidable emergency rollback, keep booking maintenance disabled and record the release as
+   booking-degraded until the order-aware worker is restored. A released hold is not recovered by
+   redeploying the safe worker.
 
 2. `processUpcomingBookingReminders()` — sends 24h and 1h reminders once, stamped via
    `bookings.reminder_24h_sent_at` / `reminder_1h_sent_at`.
