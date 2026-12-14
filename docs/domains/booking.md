@@ -38,7 +38,9 @@ so an inactive-only schedule contributes no slots and cannot create a hold (ISS-
   linked to a payable order. Keep booking maintenance (the `/api/jobs/process` trigger) **disabled
   for the whole rollback**, not just until the existing attempts drain: checkout can link a new hold
   to a `pending_payment` order after the drain, and the legacy worker would release it later. Resume
-  the trigger only when the order-aware worker is redeployed; see `docs/guides/BACKGROUND-JOBS.md`.
+  the trigger only when the order-aware worker is redeployed. While it is paused, run the retention
+  CLI and `scripts/privacy-deletions.ts --enforce` out-of-band so deletion and retention obligations
+  are not delayed; see `docs/guides/BACKGROUND-JOBS.md`.
 - Reminders: `processUpcomingBookingReminders` sweeps confirmed bookings entering the 24h and 1h windows,
   stamped via `reminder_24h_sent_at` / `reminder_1h_sent_at` (idempotent). Bookings created inside the 1h
   window receive only the 1h reminder.
