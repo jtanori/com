@@ -140,7 +140,7 @@ Every public and customer-facing route is wrapped in the localized root shell:
 - **Behavior by `product.productType`:**
   - `physical`: Renders variant pills, stock status badge, quantity stepper, and Add to Cart button.
   - `digital`: Renders variant pills, instant AI/PDF delivery notice, and Add to Cart button.
-  - `booking`: Renders session duration variant pills (e.g. 30-min vs 60-min) and mounts `<BookingSlotPicker />` (`src/components/pdp/booking-slot-picker.tsx`) to fetch live specialist availability via `getAvailableBookingSlotsAction`.
+  - `booking`: Renders session duration variant pills (e.g. 30-min vs 60-min) and mounts `<BookingSlotPicker />` (`src/components/pdp/booking-slot-picker.tsx`) to fetch live specialist availability via `getAvailableBookingSlotsAction`. Only active weekly rules for eligible collaborators produce slots; an inactive-only window shows none and cannot be reserved.
 - **Slots:** The media gallery resolves through `<StoreSlot name="PdpMediaGallery">` on the server and is passed into
   the client PDP component as a node; the stock badge stays client-side. Booking products render
   `<StoreSlot name="BookingSlotPicker">` with `{ variantId, durationMinutes }`, falling back to the existing picker. The picker itself also requires the selected variant's explicit `currency` to format its price; missing currency is never defaulted.
