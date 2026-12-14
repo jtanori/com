@@ -31,7 +31,8 @@ Evidence lives in the referenced modules and their tests; this document records 
 - TOTP (RFC 6238, 30s step, 6 digits) with +/-1 step drift tolerance and constant-time comparison.
 - Enforced in `loginAction` when `users.mfa_enabled` is true.
 - Enrolment is two-step: a password check writes only a pending secret (10-minute expiry) bound to
-  the session that supplied the proof and to the active factor at that moment. The factor becomes
+  the session that supplied the proof and to a SHA-256 fingerprint of the active factor (never a
+  copy of the seed). The factor becomes
   active only after a valid code confirms it from that same session while the factor is unchanged.
   Replays, a different session, a factor changed by a code-only rollback, cancellation and concurrent
   confirmation cannot enable or rotate a factor, and a confirmation after expiry clears the pending

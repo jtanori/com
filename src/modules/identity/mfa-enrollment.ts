@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/infrastructure/db/client";
 import { users } from "@/infrastructure/db/schema";
@@ -24,6 +25,15 @@ import {
 export const MFA_PENDING_TTL_MS = 10 * 60 * 1000;
 
 export type ConfirmMfaResult = "confirmed" | "invalid" | "expired" | "session";
+
+/**
+ * Fingerprint of the active factor, not a copy of it. Confirmation compares the
+ * fingerprint, so a pending row never holds a second usable seed (relevant to
+ * retention and to an older release that cannot clear these columns).
+ */
+function factorFingerprint(secret: string | null): string | null {
+  return secret ? createHash("sha256").update(secret).digest("hex") : null;
+}
 
 export interface MfaEnrollmentContext {
   /** `sessionLookupKey` of the session that presented the password. */
@@ -69,7 +79,7 @@ export async function beginMfaEnrollment(
         mfaPendingSecret: pendingSecret,
         mfaPendingExpiresAt: expiresAt,
         mfaPendingSession: context.sessionKey,
-        mfaPendingBaseSecret: current.mfaSecret,
+        mfaPendingBaseHash: factorFingerprint(current.mfaSecret),
         updatedAt: now,
       })
       .where(and(eq(users.id, userId), eq(users.isActive, true)));
@@ -90,7 +100,7 @@ export async function confirmMfaEnrollment(
         activeSecret: users.mfaSecret,
         pendingSecret: users.mfaPendingSecret,
         pendingSession: users.mfaPendingSession,
-        pendingBaseSecret: users.mfaPendingBaseSecret,
+        pendingBaseHash: users.mfaPendingBaseHash,
         expiresAt: users.mfaPendingExpiresAt,
       })
       .from(users)
@@ -103,14 +113,19 @@ export async function confirmMfaEnrollment(
     if ((user.pendingSession ?? null) !== context.sessionKey) return "session";
     // A factor change after the setup began (the previous release's toggle does
     // not clear pending rows) invalidates this enrollment.
-    if ((user.pendingBaseSecret ?? null) !== (user.activeSecret ?? null)) return "expired";
+    if ((user.pendingBaseHash ?? null) !== factorFingerprint(user.activeSecret)) return "expired";
 
     if (user.expiresAt.getTime() <= now.getTime()) {
       // Clear only the expired pair we just read, so a newer enrollment started
       // in the meantime is not erased.
       await tx
         .update(users)
-        .set({ mfaPendingSecret: null, mfaPendingExpiresAt: null, mfaPendingSession: null })
+        .set({
+          mfaPendingSecret: null,
+          mfaPendingExpiresAt: null,
+          mfaPendingSession: null,
+          mfaPendingBaseHash: null,
+        })
         .where(and(eq(users.id, userId), eq(users.mfaPendingSecret, user.pendingSecret)));
       return "expired";
     }
@@ -127,7 +142,7 @@ export async function confirmMfaEnrollment(
         mfaPendingSecret: null,
         mfaPendingExpiresAt: null,
         mfaPendingSession: null,
-        mfaPendingBaseSecret: null,
+        mfaPendingBaseHash: null,
         updatedAt: now,
       })
       .where(and(eq(users.id, userId), eq(users.mfaPendingSecret, user.pendingSecret)))
@@ -157,7 +172,7 @@ export async function clearPendingMfaEnrollment(
       mfaPendingSecret: null,
       mfaPendingExpiresAt: null,
       mfaPendingSession: null,
-      mfaPendingBaseSecret: null,
+      mfaPendingBaseHash: null,
       updatedAt: now,
     })
     .where(
@@ -194,7 +209,7 @@ export async function disableMfa(
         mfaPendingSecret: null,
         mfaPendingExpiresAt: null,
         mfaPendingSession: null,
-        mfaPendingBaseSecret: null,
+        mfaPendingBaseHash: null,
         updatedAt: now,
       })
       .where(

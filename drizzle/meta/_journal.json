@@ -230,7 +230,7 @@
       "idx": 32,
       "version": "7",
       "when": 1797206843481,
-      "tag": "0032_user_mfa_pending_base_secret",
+      "tag": "0032_user_mfa_pending_base_hash",
       "breakpoints": true
     }
   ]

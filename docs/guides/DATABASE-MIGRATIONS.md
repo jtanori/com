@@ -63,6 +63,31 @@ export `DATABASE_URL_UNPOOLED` in the shell (or run through the release workflow
    Rollback is redeploying the previous code against the expanded schema. A Neon
    branch/snapshot is the recovery point for data loss.
 
+### Pending MFA enrollment rollback gate (0030–0032)
+
+The pending-enrollment columns (`mfa_pending_secret`, `mfa_pending_expires_at`,
+`mfa_pending_session`, `mfa_pending_base_hash`) are owned by the ISS-314 release.
+A code-only rollback to a build that predates them leaves the columns in place;
+the older code cannot read, expire, or clear them, and its account-deletion path
+does not know to erase them.
+
+Before restoring such a build, run once against the serving database and confirm
+the count is zero:
+
+```sql
+update users
+   set mfa_pending_secret = null,
+       mfa_pending_expires_at = null,
+       mfa_pending_session = null,
+       mfa_pending_base_hash = null;
+select count(*) from users where mfa_pending_secret is not null;
+```
+
+The pending key is never active and expires in ten minutes, but this step keeps
+an anonymized row from retaining enrollment material written after the rollback
+target was built. The fingerprint (`mfa_pending_base_hash`) is a SHA-256 digest,
+not a copy of the active seed.
+
 ### Store-currency rollout (0025–0027)
 
 Migrations `0025_store_currency_profile`, `0026_nullable_legacy_cart_currency`, and

@@ -5159,8 +5159,8 @@
           "primaryKey": false,
           "notNull": false
         },
-        "mfa_pending_base_secret": {
-          "name": "mfa_pending_base_secret",
+        "mfa_pending_base_hash": {
+          "name": "mfa_pending_base_hash",
           "type": "varchar(255)",
           "primaryKey": false,
           "notNull": false

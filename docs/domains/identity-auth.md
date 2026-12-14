@@ -9,7 +9,7 @@ Registration, credential login, session cookie issuance/validation, MFA settings
 
 ## Tables
 
-- `users(id uuid pk, email unique, password_hash, role, is_active, mfa_secret, mfa_enabled, mfa_pending_secret, mfa_pending_expires_at, mfa_pending_session, mfa_pending_base_secret, timestamps)`
+- `users(id uuid pk, email unique, password_hash, role, is_active, mfa_secret, mfa_enabled, mfa_pending_secret, mfa_pending_expires_at, mfa_pending_session, mfa_pending_base_hash, timestamps)`
   - `role` is constrained to `customer`, `collaborator`, `admin`, `owner`.
 - `sessions(id uuid pk, user_id -> users cascade, token unique, expires_at, created_at)`
 - `app_settings(key varchar pk, value jsonb, updated_at)` — `owner_governance` is the lock row
@@ -123,7 +123,9 @@ Registration, credential login, session cookie issuance/validation, MFA settings
 - **Two-step enrolment (ISS-314).** `beginMfaSetupAction` requires the current
   password (and the current factor when one is active) before writing a *pending*
   secret with a 10-minute expiry, bound to the session that supplied the proof
-  and to the active factor it started from.
+  and to the active factor it started from (a SHA-256 fingerprint, never a copy
+  of the active seed). A code-only rollback clears the pending columns before
+  restoring the older build; see `docs/guides/DATABASE-MIGRATIONS.md`.
   `confirmMfaSetupAction` requires the same session, an unchanged factor and a
   valid code, then moves the decoded key into `mfa_secret` with a conditional
   update, so a replay, a different session, a stale factor (including one changed
