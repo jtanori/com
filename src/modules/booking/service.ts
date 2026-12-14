@@ -105,37 +105,54 @@ export async function getAvailableSlotsForVariant(params: {
 
   if (targetCollaboratorIds.length === 0) return [];
 
-  // 2. Fetch weekly recurring availability
-  const rulesData = await connection.select().from(collaboratorAvailability);
+  // 2. Fetch only active rules for the eligible collaborators. Filtering in
+  // SQL keeps unrelated schedules out of the evaluator and makes `isActive`
+  // part of the query rather than an in-memory drop (ISS-301).
+  const rulesData = await connection
+    .select({
+      collaboratorId: collaboratorAvailability.collaboratorId,
+      dayOfWeek: collaboratorAvailability.dayOfWeek,
+      startMinutes: collaboratorAvailability.startMinutes,
+      endMinutes: collaboratorAvailability.endMinutes,
+    })
+    .from(collaboratorAvailability)
+    .where(
+      and(
+        inArray(collaboratorAvailability.collaboratorId, targetCollaboratorIds),
+        eq(collaboratorAvailability.isActive, true),
+      ),
+    );
 
-  const rules: WeeklyAvailabilityRule[] = rulesData
-    .filter((r) => targetCollaboratorIds.includes(r.collaboratorId))
-    .map((r) => ({
-      collaboratorId: r.collaboratorId,
-      dayOfWeek: r.dayOfWeek,
-      startMinutes: r.startMinutes,
-      endMinutes: r.endMinutes,
-    }));
+  const rules: WeeklyAvailabilityRule[] = rulesData.map((r) => ({
+    collaboratorId: r.collaboratorId,
+    dayOfWeek: r.dayOfWeek,
+    startMinutes: r.startMinutes,
+    endMinutes: r.endMinutes,
+  }));
 
-  // 3. Fetch exceptions within the range
+  // 3. Fetch exceptions for the same collaborators within the range.
   const exceptionsData = await connection
-    .select()
+    .select({
+      collaboratorId: availabilityExceptions.collaboratorId,
+      startsAt: availabilityExceptions.startsAt,
+      endsAt: availabilityExceptions.endsAt,
+      type: availabilityExceptions.type,
+    })
     .from(availabilityExceptions)
     .where(
       and(
+        inArray(availabilityExceptions.collaboratorId, targetCollaboratorIds),
         gte(availabilityExceptions.endsAt, params.startDate),
         lte(availabilityExceptions.startsAt, params.endDate),
       ),
     );
 
-  const exceptions: AvailabilityExceptionRule[] = exceptionsData
-    .filter((e) => targetCollaboratorIds.includes(e.collaboratorId))
-    .map((e) => ({
-      collaboratorId: e.collaboratorId,
-      startsAt: e.startsAt,
-      endsAt: e.endsAt,
-      type: e.type as "blocked" | "open",
-    }));
+  const exceptions: AvailabilityExceptionRule[] = exceptionsData.map((e) => ({
+    collaboratorId: e.collaboratorId,
+    startsAt: e.startsAt,
+    endsAt: e.endsAt,
+    type: e.type as "blocked" | "open",
+  }));
 
   // 4. Fetch existing active bookings within the range
   const existingData = await connection

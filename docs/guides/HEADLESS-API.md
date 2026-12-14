@@ -157,8 +157,14 @@ curl -s http://localhost:3000/api/v1/cart \
   -d '{"variantId":"<variant-uuid>","quantity":1}'
 ```
 
-- `PATCH /api/v1/cart` — `{ itemId, quantity }`
-- `DELETE /api/v1/cart` — `{ itemId }`, or `{ clear: true }`
+- `PATCH /api/v1/cart` — `{ itemId, quantity }`. Requires an existing cart; a missing cart is
+  `404 cart_not_found` and is never created by the mutation.
+- `DELETE /api/v1/cart` — exactly one of `{ itemId }` or `{ clear: true }`. An empty body,
+  `{ clear: false }`, both fields, or an unknown field is `400 validation_error`; a missing cart is
+  `404 cart_not_found`. Removing one line never clears its siblings.
+- `GET /api/v1/cart` keeps the documented v1 bootstrap behavior: when no cart exists it creates one
+  and returns its id in `X-Cart-Id`. `POST` may also create a cart on the first add. The exception is
+  limited to those two: `PATCH` and `DELETE` never initialize a cart.
 - `selectedOptions` (ISS-115) accepts option-id references only; labels and price deltas are
   resolved server-side.
 

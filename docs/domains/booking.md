@@ -19,12 +19,29 @@ Weekly recurrence per collaborator (`dayOfWeek`, `startMinutes`, `endMinutes`), 
 `availability_exceptions` windows, skips collisions with existing bookings (`scheduledStartAt/EndAt`),
 and honours duration/buffer.
 
+The service loads only **active** weekly rules for the eligible collaborator IDs, as SQL predicates
+(`collaborator_availability.is_active = true` plus `inArray` on the target ids); exceptions are scoped
+to the same id set and the requested range. An empty target set short-circuits before the evaluator,
+so an inactive-only schedule contributes no slots and cannot create a hold (ISS-301).
+
 ## Reservation and lifecycle
 
 - `0021_booking_valid_time_range.sql` is a **contract migration**: it requires a positive scheduled window and prevents half-open time-range overlaps for `pending` / `confirmed` bookings assigned to the same collaborator. Adjacent sessions are allowed; completed/cancelled sessions do not occupy the exclusion range. Its deployment is gated from automatic expand releases because legacy builds do not translate the new database refusal to the booking-conflict response. Deploy compatible application code first, then apply 0021 in the approved maintenance window; do not roll back to a build that cannot translate the named constraint violation.
 - Availability generation is bounded by the exact requested UTC window, including the requested UTC date when revalidating a slot around midnight. Reservation rejects a duration that differs from the variant's configured duration before loading availability, resolves explicit collaborator IDs to their canonical database value, and revalidates explicit and automatic assignments alike.
 - `reserveSlotForCheckout` inserts a `pending` booking holding the slot; a sweep cancels `pending` rows older
-  than 15 minutes (`processExpiredPendingBookings`, called from `/api/jobs/process`).
+  than 15 minutes (`processExpiredPendingBookings`, called from `/api/jobs/process`). The sweep selects
+  a bounded batch of pending rows with no order or a `cancelled` order, takes the cart → booking lock
+  order, and rechecks status, order link and age inside the transaction. A confirmation that lands
+  between selection and write therefore survives; a hold linked to a `pending_payment` order is not
+  released (ISS-301).
+- **Rollback gate:** the pre-ISS-280 expiry worker updated by id alone and could release an aged hold
+  linked to a payable order, including a hold created after any one-time drain. No fence that the
+  legacy build respects exists (the per-collaborator preference is user-editable), so that build is
+  **not an eligible rollback target** while booking settlement is possible. Roll forward instead. If
+  an emergency rollback is unavoidable, booking maintenance must stay disabled and the release is
+  recorded as booking-degraded until the order-aware worker is restored; a released hold is not
+  recovered by redeploying the safe worker. See `docs/guides/BACKGROUND-JOBS.md`.
+
 - Reminders: `processUpcomingBookingReminders` sweeps confirmed bookings entering the 24h and 1h windows,
   stamped via `reminder_24h_sent_at` / `reminder_1h_sent_at` (idempotent). Bookings created inside the 1h
   window receive only the 1h reminder.

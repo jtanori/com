@@ -164,18 +164,26 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
           requestBody: { required: true, content: jsonSchema("UpdateCartItem") },
           responses: {
             200: jsonResponse("CartEnvelope"),
-            ...errorResponses(["404", "Cart item not found"]),
+            ...errorResponses(
+              ["400", "Validation error"],
+              ["404", "Cart or cart item not found"],
+            ),
           },
         },
         delete: {
           tags: ["Cart"],
-          summary: "Remove an item or clear the cart",
+          summary: "Remove one item or clear the cart (exactly one explicit intent)",
+          description:
+            "Requires exactly `{ itemId }` or `{ clear: true }`. An empty body, `{ clear: false }`, both fields, or an unknown field is a 400. A missing cart is a 404; this operation never creates one.",
           security: cookieOrBearerSecurity,
           parameters: [cartHeader],
-          requestBody: { required: false, content: jsonSchema("RemoveCartItem") },
+          requestBody: { required: true, content: jsonSchema("RemoveCartItem") },
           responses: {
             200: jsonResponse("CartEnvelope"),
-            ...errorResponses(["404", "Cart item not found"]),
+            ...errorResponses(
+              ["400", "Validation error"],
+              ["404", "Cart or cart item not found"],
+            ),
           },
         },
       },
@@ -1595,11 +1603,20 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
           },
         },
         RemoveCartItem: {
-          type: "object",
-          properties: {
-            itemId: { type: "string", format: "uuid" },
-            clear: { type: "boolean" },
-          },
+          oneOf: [
+            {
+              type: "object",
+              required: ["itemId"],
+              additionalProperties: false,
+              properties: { itemId: { type: "string", format: "uuid" } },
+            },
+            {
+              type: "object",
+              required: ["clear"],
+              additionalProperties: false,
+              properties: { clear: { type: "boolean", enum: [true] } },
+            },
+          ],
         },
         CartItem: {
           type: "object",
