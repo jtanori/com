@@ -13,10 +13,15 @@ const UpdateItemSchema = z.object({
   quantity: z.number().int().min(0),
 });
 
-const RemoveItemSchema = z.object({
-  itemId: CartUuidSchema.optional(),
-  clear: z.boolean().optional(),
-});
+/**
+ * Exactly one explicit DELETE intent (ISS-304). An empty body, `{ clear: false }`,
+ * both fields, or an unknown field is a validation error, never a silent
+ * whole-cart clear.
+ */
+const RemoveItemSchema = z.union([
+  z.object({ itemId: z.string().uuid() }).strict(),
+  z.object({ clear: z.literal(true) }).strict(),
+]);
 
 const ApiAddToCartSchema = AddToCartSchema.extend({
   /** Required to add a booking variant; bound to the authenticated owner. */
@@ -96,8 +101,13 @@ export const POST = handleApi(async (request) => {
 
 export const PATCH = handleApi(async (request) => {
   const user = await resolveApiUser(request);
-  const cartId = (await resolveCartId(request, user))!;
+  // Validate before any lookup: a malformed mutation cannot initialize or
+  // mutate a persistent cart.
   const input = await parseJsonBody(request, UpdateItemSchema);
+  const cartId = await resolveCartId(request, user, { create: false });
+  if (!cartId) {
+    throw new ApiError(404, "cart_not_found", "No cart exists for this request");
+  }
 
   const cart = await cartService.updateItemQuantity(cartId, input.itemId, input.quantity);
   if (!cart) {
@@ -108,10 +118,15 @@ export const PATCH = handleApi(async (request) => {
 
 export const DELETE = handleApi(async (request) => {
   const user = await resolveApiUser(request);
-  const cartId = (await resolveCartId(request, user))!;
+  // Validate before any lookup: a malformed DELETE cannot initialize or clear
+  // a persistent cart.
   const input = await parseJsonBody(request, RemoveItemSchema);
+  const cartId = await resolveCartId(request, user, { create: false });
+  if (!cartId) {
+    throw new ApiError(404, "cart_not_found", "No cart exists for this request");
+  }
 
-  if (input.clear || !input.itemId) {
+  if ("clear" in input) {
     await cartService.clearCart(cartId);
   } else {
     const removed = await cartService.removeItem(cartId, input.itemId);

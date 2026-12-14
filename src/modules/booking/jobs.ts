@@ -6,7 +6,18 @@ import { sendBookingEmail, BookingEmailNotification } from "./email";
 
 const BATCH_LIMIT = 50;
 
-export async function processExpiredPendingBookings(): Promise<number> {
+export interface ExpirySweepHooks {
+  /**
+   * Test seam: runs after the candidate read and before the per-booking
+   * transaction, so a suite can deterministically confirm a hold in between.
+   * Production callers pass no hooks.
+   */
+  afterSelect?: (bookingId: string) => Promise<void>;
+}
+
+export async function processExpiredPendingBookings(
+  hooks: ExpirySweepHooks = {},
+): Promise<number> {
   const expirationThreshold = new Date(Date.now() - BOOKING_PROVISIONAL_HOLD_TTL_MS);
   const expired = await db
     .select({
@@ -27,6 +38,7 @@ export async function processExpiredPendingBookings(): Promise<number> {
 
   let processed = 0;
   for (const item of expired) {
+    await hooks.afterSelect?.(item.id);
     const cancelled = await db.transaction(async (tx) => {
       // Match checkout's cart → booking lock order. If checkout links the hold
       // to an order first, its cart line and booking survive this expiry pass.

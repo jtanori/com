@@ -349,6 +349,50 @@ describe("Booking Engine Integration", () => {
       );
   });
 
+  it("ignores inactive weekly rules for listing and reservation (ISS-301)", async () => {
+    const start = new Date();
+    const end = new Date(start.getTime() + 7 * 24 * 60 * 60 * 1000);
+    const active = await getAvailableSlotsForVariant({
+      variantId,
+      startDate: start,
+      endDate: end,
+      collaboratorId,
+    });
+    expect(active.length).toBeGreaterThan(0);
+    const target = active[0]!;
+
+    await db
+      .update(collaboratorAvailability)
+      .set({ isActive: false })
+      .where(eq(collaboratorAvailability.collaboratorId, collaboratorId));
+    try {
+      const inactive = await getAvailableSlotsForVariant({
+        variantId,
+        startDate: start,
+        endDate: end,
+        collaboratorId,
+      });
+      expect(inactive).toEqual([]);
+
+      // Reservation revalidation uses the same predicate: an inactive-only
+      // window cannot create a hold.
+      await expect(
+        reserveSlotForCheckout({
+          variantId,
+          customerId,
+          scheduledStartAt: target.start,
+          scheduledEndAt: target.end,
+          collaboratorId: target.availableCollaboratorIds[0],
+        }),
+      ).rejects.toMatchObject({ code: "booking_conflict" });
+    } finally {
+      await db
+        .update(collaboratorAvailability)
+        .set({ isActive: true })
+        .where(eq(collaboratorAvailability.collaboratorId, collaboratorId));
+    }
+  });
+
   it("keeps slots inside the exact requested UTC window", async () => {
     const start = new Date("2099-01-01T12:00:00.000Z");
     const end = new Date("2099-01-02T10:00:00.000Z");
