@@ -811,6 +811,12 @@ describe("Integration: presigned catalog import upload transport (GH-213b)", () 
     });
 
     it("rejects malformed bodies and bad flags before any side effect (AC-03)", async () => {
+      // Validation must precede *storage*, not just the audit write: an object
+      // metadata read (or a download) before the body is validated would let a
+      // malformed request probe the bucket while still returning the expected
+      // 400. Assert on the storage calls, then on the commit audit separately.
+      const metadataSpy = vi.spyOn(storageService, "getObjectInfo");
+      const downloadSpy = vi.spyOn(storageService, "downloadFileBounded");
       const cases: Array<{
         label: string;
         mode: "preview" | "commit";
@@ -956,7 +962,16 @@ describe("Integration: presigned catalog import upload transport (GH-213b)", () 
         expect(JSON.stringify(body)).not.toMatch(/imports\/|signed|X-Amz/i);
       }
 
-      // No side effects: validation happens before storage, preview or commit.
+      // No side effects. Storage was never touched: the rejected bodies were
+      // refused by validation rather than by the bucket, so none of the 400s
+      // above could have been produced by a storage probe.
+      expect(metadataSpy).not.toHaveBeenCalled();
+      expect(downloadSpy).not.toHaveBeenCalled();
+      metadataSpy.mockRestore();
+      downloadSpy.mockRestore();
+
+      // And no commit audit was written: validation happens before preview or
+      // commit, so the audit count is unchanged for this actor.
       const commitAuditsAfter = await db
         .select({ id: adminAuditLog.id })
         .from(adminAuditLog)

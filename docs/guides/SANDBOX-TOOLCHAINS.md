@@ -470,6 +470,7 @@ pass it with `--configure-bucket` (this is a local-only launch, not a repo
 script change):
 
 ```bash
+mkdir -p /tmp/commerce-s3-stub/config
 cat > /tmp/commerce-s3-stub/config/cors.xml <<'XML'
 <CORSConfiguration>
     <CORSRule>
@@ -518,8 +519,19 @@ fingerprint, ISS-127), so a third or fourth full E2E run makes
 `storefront.spec.ts` "submits contact form" fail with "Too many messages" —
 a testing artifact, not a regression. Clear it between runs:
 
+There is no `psql` here (§"It ships three binaries"), so clear it with the JS
+client the rest of this guide uses. Run it **from the repository root**, where
+`postgres` resolves (a bare `node -e` in `/tmp` fails with `MODULE_NOT_FOUND`):
+
 ```bash
-psql "$DATABASE_URL" -c "delete from rate_limit_buckets where key like '%contact%';"
+node -e '
+(async () => {
+  const mod = require("postgres");
+  const sql = (mod.default ?? mod)(process.env.DATABASE_URL);
+  await sql`delete from rate_limit_buckets where key like ${"%contact%"}`;
+  await sql.end();
+})();
+'
 ```
 
 The block also needs `EMAIL_ALLOW_MAILPIT_IN_PRODUCTION=true`. `next start` runs
