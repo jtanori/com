@@ -35,9 +35,10 @@ so an inactive-only schedule contributes no slots and cannot create a hold (ISS-
   between selection and write therefore survives; a hold linked to a `pending_payment` order is not
   released (ISS-301).
 - **Rollback gate:** the pre-ISS-280 expiry worker updated by id alone and could release an aged hold
-  linked to a payable order. Before restoring such a build, resolve those orders (or keep the expiry
-  worker disabled) until each linked payment attempt reaches a terminal outcome; see
-  `docs/guides/BACKGROUND-JOBS.md`.
+  linked to a payable order. Keep booking maintenance (the `/api/jobs/process` trigger) **disabled
+  for the whole rollback**, not just until the existing attempts drain: checkout can link a new hold
+  to a `pending_payment` order after the drain, and the legacy worker would release it later. Resume
+  the trigger only when the order-aware worker is redeployed; see `docs/guides/BACKGROUND-JOBS.md`.
 - Reminders: `processUpcomingBookingReminders` sweeps confirmed bookings entering the 24h and 1h windows,
   stamped via `reminder_24h_sent_at` / `reminder_1h_sent_at` (idempotent). Bookings created inside the 1h
   window receive only the 1h reminder.
