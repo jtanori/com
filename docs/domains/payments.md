@@ -101,6 +101,7 @@ Stripe USD/MXN and Conekta MXN threshold/rounding cases. Replies are synthetic;
 this does not prove provider acceptance. `payments-checkout.test.ts` and
 `webhooks.test.ts` separately exercise signed-event settlement and late session
 persistence under the existing order lock.
+
 ## Webhook verification material (fail closed)
 
 FE-SETTLE AC-01. The verification secret is resolved per request by
