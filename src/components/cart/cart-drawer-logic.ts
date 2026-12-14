@@ -7,6 +7,8 @@ export type CartErrorMessageKey =
   | "itemUnavailable"
   | "bookingUnavailable"
   | "cartMutationFailed"
+  | "cartMutationUncertain"
+  | "cartSyncFailed"
   | "addToCartFailed";
 
 /** Eligibility belongs to the existing cart, not to the most recent add attempt. */
@@ -15,9 +17,14 @@ export function isCartCheckoutDisabled(input: {
   hasCurrency: boolean;
   hasShippingPolicy: boolean;
   hasItems: boolean;
+  isSynchronized: boolean;
 }): boolean {
   return (
-    input.currencyMismatch || !input.hasCurrency || !input.hasShippingPolicy || !input.hasItems
+    !input.isSynchronized ||
+    input.currencyMismatch ||
+    !input.hasCurrency ||
+    !input.hasShippingPolicy ||
+    !input.hasItems
   );
 }
 
@@ -43,7 +50,13 @@ export function cartErrorMessageKey(
       return "bookingUnavailable";
     case "cart_mutation_failed":
       return "cartMutationFailed";
-    default:
+    case "cart_mutation_uncertain":
+      return "cartMutationUncertain";
+    case "cart_sync_failed":
+      return "cartSyncFailed";
+    case "add_to_cart_failed":
       return "addToCartFailed";
+    default:
+      return "cartMutationFailed";
   }
 }

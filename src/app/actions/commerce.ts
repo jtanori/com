@@ -6,6 +6,8 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getLocale } from "next-intl/server";
 import { cartService, ProvisionalBookingCartAddFailure } from "@/modules/cart/service";
+import { toCartResponse } from "@/modules/api/projections";
+import type { CartResponseSnapshot } from "@/modules/cart/types";
 import { compensateProvisionalBookingCartAddFailure } from "@/modules/booking/service";
 import { SelectedOptionsInputSchema, type SelectedOptionsInput } from "@/modules/catalog/types";
 import { getCurrentUser } from "@/modules/auth/service";
@@ -64,7 +66,7 @@ function cartLineFallbackFromForm(formData: FormData) {
 
   const bookingNumber = String(formData.get("bookingNumber") ?? "").trim();
   return {
-    variantId: variantId.data,
+    variantId: variantId.data.toLowerCase(),
     selectedOptions: selections.data,
     ...(bookingNumber ? { bookingNumber } : {}),
   };
@@ -97,7 +99,7 @@ export async function addToCartAction(formData: FormData) {
   }
 
   const sessionId = await getOrCreateSessionId();
-  let savedCurrency: string | null;
+  let savedCart: CartResponseSnapshot;
   let savedCartItemId: string | undefined;
 
   try {
@@ -110,7 +112,7 @@ export async function addToCartAction(formData: FormData) {
           authenticatedUserId: bookingOwner.id,
         },
       );
-      savedCurrency = added.cart.currency;
+      savedCart = toCartResponse(added.cart);
       savedCartItemId = added.cartItemId;
     } else {
       const created = await cartService.addItemForGuestSession(sessionId, {
@@ -118,7 +120,7 @@ export async function addToCartAction(formData: FormData) {
         quantity,
         selectedOptions,
       });
-      savedCurrency = created.cart.currency;
+      savedCart = toCartResponse(created.cart);
       savedCartItemId = created.cartItemId;
     }
   } catch (error) {
@@ -145,9 +147,29 @@ export async function addToCartAction(formData: FormData) {
   revalidatePath("/[locale]", "layout");
   return {
     ok: true as const,
-    currency: savedCurrency,
+    currency: savedCart.currency,
+    cart: savedCart,
     ...(savedCartItemId ? { cartItemId: savedCartItemId } : {}),
   };
+}
+
+/** Authoritative, cookie-scoped cart read used on reload, drawer open, and cross-tab changes. */
+export async function getCartSnapshotAction() {
+  const cookieStore = await cookies();
+  const sessionId = cookieStore.get(CART_COOKIE_NAME)?.value;
+  if (!sessionId) return { ok: true as const, cart: null };
+
+  try {
+    const cartId = await cartService.getOrCreateGuestCart(sessionId);
+    const cart = await cartService.getCart(cartId);
+    if (!cart) return { ok: true as const, cart: null };
+    return { ok: true as const, cart: toCartResponse(cart) };
+  } catch (error) {
+    if (error instanceof DomainError) {
+      return { ok: false as const, code: error.code };
+    }
+    throw error;
+  }
 }
 
 export async function updateCartItemAction(formData: FormData) {
@@ -169,7 +191,7 @@ export async function updateCartItemAction(formData: FormData) {
     );
     if (!cart) return { ok: false as const, code: "not_found" };
     revalidatePath("/[locale]/cart", "page");
-    return { ok: true as const };
+    return { ok: true as const, cart: toCartResponse(cart) };
   } catch (error) {
     if (error instanceof DomainError) return { ok: false as const, code: error.code };
     if (error instanceof InsufficientStockError) {
@@ -188,20 +210,11 @@ export async function removeCartItemAction(formData: FormData) {
     const cart = await cartService.removeItem(cartId, itemId, cartLineFallbackFromForm(formData));
     if (!cart) return { ok: false as const, code: "not_found" };
     revalidatePath("/[locale]/cart", "page");
-    return { ok: true as const };
+    return { ok: true as const, cart: toCartResponse(cart) };
   } catch (error) {
     if (error instanceof DomainError) return { ok: false as const, code: error.code };
     throw error;
   }
-}
-
-/** Void-returning wrappers are used by native cart-page forms. */
-export async function updateCartItemFormAction(formData: FormData): Promise<void> {
-  await updateCartItemAction(formData);
-}
-
-export async function removeCartItemFormAction(formData: FormData): Promise<void> {
-  await removeCartItemAction(formData);
 }
 
 /** Recovery path for a legacy cart whose line currencies cannot be totaled. */
@@ -209,10 +222,11 @@ export async function clearCartAction() {
   const sessionId = await getOrCreateSessionId();
   const cartId = await cartService.getOrCreateGuestCart(sessionId);
   await cartService.clearCart(cartId);
+  const cart = await cartService.getCart(cartId);
   revalidatePath("/[locale]/cart", "page");
   revalidatePath("/[locale]/checkout", "page");
   revalidatePath("/[locale]", "layout");
-  return { ok: true as const };
+  return { ok: true as const, cart: cart ? toCartResponse(cart) : null };
 }
 
 function resolveCheckoutProvider(formData: FormData): PaymentProviderName {

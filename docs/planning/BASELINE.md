@@ -4,6 +4,30 @@ Purpose: distinguish pre-existing failures from failures introduced by later
 changes. Any new failure must be attributable; any failure recorded here must
 not be silently absorbed by later work.
 
+## #285 current-branch baseline (`5da4d79`, 2026-12-14)
+
+- Active branch: `arena/df340ce1-com`, clean at issue start, based on
+  `5da4d79ef35e5e37ea579f39104fbcd8168130e7`. Node 22.22.3 / npm 10.9.8;
+  Linux x86_64. No `.env.local` existed and `npm run setup` exited at
+  `docker not found` before creating one.
+- `npm ci` passes (496 packages); npm reports 12 existing audit findings
+  (10 moderate, 2 critical). `npm run doctor` exits 1 with the seven expected
+  sandbox failures (Docker binary/daemon, `.env.local`, PostgreSQL :5433,
+  Mailpit :8026, MinIO :9002); no service was running and no environment file
+  was created.
+- Baseline `npm run verify`: Gates 1, 2, 2b, 2c pass; Gate 3 passes
+  **2,069 tests / 171 files**. Gate 4 cannot be established in the initial
+  environment: PostgreSQL on `localhost:5433` is refused, and required
+  integration services are unavailable. Vitest reports **58 pass, 114 fail,
+  458 skipped / 630 tests** (67 failed suites, 3 passed); build/browser gates
+  are not reached. The failure is the missing DB/service setup, not attributed
+  to source changes. The generated `reports/FINAL_RELEASE_REPORT.md` was
+  restored to its committed version after baseline capture.
+- `npm run setup`, `npm run doctor`, `npm run verify`; `npm ci` was run before
+  any implementation. Follow `docs/guides/SANDBOX-TOOLCHAINS.md` for the
+  documented embedded-PostgreSQL / browser / service-stub fallbacks. Use a
+  disposable database and record fidelity limits; no live payments.
+
 ## ISS-190 current-branch baseline (`aed0b68`, 2026-12-09)
 
 - Active branch: `arena/aa07484b-com`, clean at issue start, based on

@@ -15,6 +15,8 @@ export function CartDrawerItems({
   cartErrorCode,
   clearCartError,
   isUpdating,
+  canMutate,
+  pricesAvailable,
   updateItem,
   removeItem,
   closeCartDrawer,
@@ -25,6 +27,8 @@ export function CartDrawerItems({
   cartErrorCode: string | null;
   clearCartError: () => void;
   isUpdating: boolean;
+  canMutate: boolean;
+  pricesAvailable: boolean;
   updateItem: (cartItemId: string, quantity: number) => Promise<void>;
   removeItem: (cartItemId: string) => Promise<void>;
   closeCartDrawer: () => void;
@@ -32,7 +36,7 @@ export function CartDrawerItems({
   const t = useTranslations("Cart");
 
   return (
-    <div className="flex-1 overflow-y-auto px-6 py-4">
+    <div className="flex-1 overflow-y-auto px-6 py-4" aria-busy={isUpdating}>
       {errorMessageKey && (
         <div
           className="mb-4 rounded-control border border-status-error-border bg-status-error-bg p-3 text-sm text-status-error-fg"
@@ -73,12 +77,8 @@ export function CartDrawerItems({
                 <div className="flex justify-between text-sm font-semibold text-fg-default">
                   <h3>{item.title}</h3>
                   <p className="ml-4">
-                    {item.currency
-                      ? formatMoney(
-                          (item.unitPriceInCents + (item.optionsDeltaInCents ?? 0)) * item.quantity,
-                          item.currency as CurrencyCode,
-                          locale,
-                        )
+                    {pricesAvailable && item.currency && item.totalPriceInCents !== undefined
+                      ? formatMoney(item.totalPriceInCents, item.currency as CurrencyCode, locale)
                       : t("subtotalUnavailable")}
                   </p>
                 </div>
@@ -88,7 +88,7 @@ export function CartDrawerItems({
                     {(item.optionSummaries ?? []).map((option) => (
                       <p key={`${item.id}-${option.name}`} className="text-xs text-fg-muted">
                         {option.name}: {option.label}
-                        {option.priceDeltaInCents > 0 && item.currency && (
+                        {pricesAvailable && option.priceDeltaInCents > 0 && item.currency && (
                           <span className="ml-1 font-semibold text-status-success">
                             +
                             {formatMoney(
@@ -117,7 +117,7 @@ export function CartDrawerItems({
                         size="sm"
                         variant="ghost"
                         aria-label={t("decreaseQuantity")}
-                        disabled={isUpdating}
+                        disabled={isUpdating || !canMutate}
                         onClick={() => updateItem(item.id, item.quantity - 1)}
                         className="h-6 px-2 py-0.5"
                       >
@@ -131,7 +131,7 @@ export function CartDrawerItems({
                         size="sm"
                         variant="ghost"
                         aria-label={t("increaseQuantity")}
-                        disabled={isUpdating}
+                        disabled={isUpdating || !canMutate}
                         onClick={() => updateItem(item.id, item.quantity + 1)}
                         className="h-6 px-2 py-0.5"
                       >
@@ -141,7 +141,7 @@ export function CartDrawerItems({
                   )}
                   <button
                     type="button"
-                    disabled={isUpdating}
+                    disabled={isUpdating || !canMutate}
                     onClick={() => removeItem(item.id)}
                     className="font-medium text-status-error hover:text-status-error"
                   >

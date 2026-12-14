@@ -10,7 +10,7 @@ import { ORDER_PROOF_COOKIE, hasValidStoredProof } from "@/modules/orders/order-
 import { formatMoney } from "@/modules/pricing/calculator";
 import { CurrencyCode } from "@/modules/pricing/types";
 import DeliverableDownloadButton from "./download-button";
-import ClearCartOnMount from "./clear-cart-on-mount";
+import ReconcileCartOnMount from "./clear-cart-on-mount";
 import { isFallbackDeliverable, isSkippedDeliverable } from "@/modules/ai-deliverables/cost-controls";
 import { CommerceScreen } from "@/themes/screen-registry";
 import { toOrderConfirmationScreenProps } from "@/themes/screen-props";
@@ -67,7 +67,7 @@ export default async function OrderPage({ params, searchParams }: OrderPageProps
 
   const content = (
     <div className="mx-auto max-w-3xl px-4 py-12">
-      {placed === "1" && <ClearCartOnMount />}
+      {placed === "1" && <ReconcileCartOnMount />}
       {payment === "payment_not_configured" && (
         <div
           role="status"

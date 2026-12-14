@@ -51,12 +51,32 @@ function quantityForm(quantity: string): FormData {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.getOrCreateGuestCart.mockResolvedValue("22222222-2222-4222-8222-222222222222");
-  mocks.updateItemQuantity.mockResolvedValue({ id: "cart" });
+  mocks.updateItemQuantity.mockResolvedValue({
+    id: "cart",
+    userId: null,
+    guestSessionId: "must-not-leak",
+    revision: 4,
+    currency: "USD",
+    itemCount: 0,
+    subtotalInCents: 0,
+    items: [],
+  });
 });
 
 describe("cart quantity action validation", () => {
   it("lets the service enforce stock for quantities above 999", async () => {
-    await expect(updateCartItemAction(quantityForm("1000"))).resolves.toEqual({ ok: true });
+    await expect(updateCartItemAction(quantityForm("1000"))).resolves.toEqual({
+      ok: true,
+      cart: {
+        cartId: "cart",
+        userId: null,
+        revision: 4,
+        currency: "USD",
+        itemCount: 0,
+        subtotalInCents: 0,
+        items: [],
+      },
+    });
     expect(mocks.updateItemQuantity).toHaveBeenCalledWith(
       "22222222-2222-4222-8222-222222222222",
       itemId,

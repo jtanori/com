@@ -1,7 +1,7 @@
 import type { bookings, orders } from "@/infrastructure/db/schema";
 import type { catalogService } from "@/modules/catalog/service";
 import type { orderService } from "@/modules/orders/service";
-import type { CartSummary } from "@/modules/cart/types";
+import type { CartResponseSnapshot, CartSummary } from "@/modules/cart/types";
 import type { DeliverableRecord } from "@/modules/deliverables/types";
 import type { OperationalAssignedOrder } from "@/modules/collaborators/service";
 import { productImageUrl } from "@/modules/catalog/image-upload";
@@ -76,10 +76,11 @@ export function toProductDetail(product: ProductDetailRow) {
   };
 }
 
-export function toCartResponse(cart: CartSummary) {
+export function toCartResponse(cart: CartSummary): CartResponseSnapshot {
   return {
     cartId: cart.id,
     userId: cart.userId,
+    revision: cart.revision,
     currency: cart.currency,
     itemCount: cart.itemCount,
     subtotalInCents: cart.subtotalInCents,
@@ -98,6 +99,7 @@ export function toCartResponse(cart: CartSummary) {
       currency: item.currency,
       availableStock: item.availableStock,
       selectedOptions: item.selectedOptions,
+      selectedOptionRefs: item.selectedOptionRefs,
     })),
   };
 }

@@ -4,8 +4,9 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { useCart } from "@/providers/cart-provider";
+import type { CartResponseSnapshot } from "@/modules/cart/types";
 
-type ClearCartAction = () => Promise<{ ok: boolean }>;
+type ClearCartAction = () => Promise<{ ok: boolean; cart?: CartResponseSnapshot | null }>;
 
 /** Clears an incompatible server cart, then removes its display-only drawer copy. */
 export function CartRecoveryButton({
@@ -20,9 +21,17 @@ export function CartRecoveryButton({
   clearCartAction: ClearCartAction;
 }) {
   const router = useRouter();
-  const { clearCart } = useCart();
+  const { acceptCartSnapshot, refreshCart } = useCart();
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
+
+  const reconcileAfterClear = async (broadcast: boolean): Promise<boolean> => {
+    const refreshed = await refreshCart({ broadcast, refreshRoute: false });
+    if (!refreshed) return false;
+    router.replace(`/${locale}/cart`);
+    router.refresh();
+    return true;
+  };
 
   const clear = async () => {
     if (pending) return;
@@ -30,16 +39,13 @@ export function CartRecoveryButton({
     setFailed(false);
     try {
       const result = await clearCartAction();
-      if (!result.ok) {
-        setFailed(true);
-        return;
-      }
-      clearCart();
-      router.replace(`/${locale}/cart`);
-      router.refresh();
+      const hasSnapshot = Boolean(result.cart);
+      if (result.cart) acceptCartSnapshot(result.cart);
+      setFailed(!(await reconcileAfterClear(!hasSnapshot)));
     } catch {
-      // Keep the local drawer untouched unless the server clear committed.
-      setFailed(true);
+      // A lost reply may follow a committed clear; only an authoritative read
+      // can establish the current state, so retain the last confirmed view if it fails.
+      setFailed(!(await reconcileAfterClear(true)));
     } finally {
       setPending(false);
     }

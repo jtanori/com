@@ -140,10 +140,30 @@ export const componentManifest: ComponentManifestEntry[] = [
     since: "PR #280",
   },
   {
+    name: "CartPageControls",
+    layer: "molecule",
+    file: "src/components/cart/cart-page-controls.tsx",
+    purpose:
+      "Full-cart quantity/removal controls with accessible failure feedback and a synchronized checkout gate.",
+    whenToUse:
+      "The /cart page for serialized line mutations, authoritative refresh status, and checkout eligibility.",
+    whenNotToUse: "Drawer interactions; use CartDrawerItems and the shared cart provider actions.",
+    status: "stable",
+    ownerSurface: ["cart"],
+    tokens: ["fg-muted", "status-error", "space-3"],
+    a11y: [
+      "quantity and row actions have localized accessible names",
+      "mutation failures use assertive alert and refresh progress uses polite status",
+      "line and checkout actions are disabled while syncing or unsynchronized",
+    ],
+    since: "#285",
+  },
+  {
     name: "CartRecoveryButton",
     layer: "molecule",
     file: "src/components/cart/cart-recovery-button.tsx",
-    purpose: "Clears a server-side incompatible cart before removing its local drawer copy.",
+    purpose:
+      "Clears an incompatible cart and reconciles authoritative state even after an ambiguous reply.",
     whenToUse: "Cart-page recovery when the server cannot safely total the existing cart.",
     whenNotToUse:
       "Removing one valid line or clearing a cart from checkout; use the normal cart actions.",
@@ -151,7 +171,7 @@ export const componentManifest: ComponentManifestEntry[] = [
     ownerSurface: ["cart"],
     tokens: ["brand-primary", "fg-on-brand", "status-error", "space-2"],
     a11y: ["pending state disables repeat submission", "server failure announced with role=alert"],
-    since: "PR #280",
+    since: "PR #280 / #285",
   },
   {
     name: "CartEmptyState",

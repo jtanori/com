@@ -463,6 +463,9 @@ export const carts = pgTable(
     // current summaries never infer store currency from it. NULL remains valid
     // for legacy rows.
     currency: varchar("currency", { length: 3 }).$type<string | null>().default("USD"),
+    // Monotonic server-owned version for stale/out-of-order cart snapshots.
+    // This is not a client write token; every committed line mutation bumps it.
+    revision: integer("revision").notNull().default(0),
     ...timestamps,
   },
   (table) => [
@@ -548,11 +551,7 @@ export const orders = pgTable(
     // Collaborator portal list: strictly assigned rows, newest first, with the
     // id tie-break the query orders by (ISS-302). Without it every collaborator
     // page scans the whole orders table.
-    index("idx_orders_assigned_created_id").on(
-      table.assignedToUserId,
-      table.createdAt,
-      table.id,
-    ),
+    index("idx_orders_assigned_created_id").on(table.assignedToUserId, table.createdAt, table.id),
   ],
 );
 

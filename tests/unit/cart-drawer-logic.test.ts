@@ -10,6 +10,7 @@ describe("cart drawer checkout eligibility", () => {
     hasCurrency: true,
     hasShippingPolicy: true,
     hasItems: true,
+    isSynchronized: true,
   };
 
   it("keeps checkout enabled for a configured, non-empty cart", () => {
@@ -21,6 +22,7 @@ describe("cart drawer checkout eligibility", () => {
     ["a missing currency", { hasCurrency: false }],
     ["a missing shipping policy", { hasShippingPolicy: false }],
     ["mixed currencies", { currencyMismatch: true }],
+    ["a pending or uncertain synchronization", { isSynchronized: false }],
   ] as const)("disables checkout for %s", (_description, override) => {
     expect(isCartCheckoutDisabled({ ...ready, ...override })).toBe(true);
   });
@@ -38,7 +40,10 @@ describe("cart drawer error messages", () => {
     expect(cartErrorMessageKey("not_found", false)).toBe("itemUnavailable");
     expect(cartErrorMessageKey("booking_conflict", false)).toBe("bookingUnavailable");
     expect(cartErrorMessageKey("cart_mutation_failed", false)).toBe("cartMutationFailed");
-    expect(cartErrorMessageKey("unknown", false)).toBe("addToCartFailed");
+    expect(cartErrorMessageKey("cart_mutation_uncertain", false)).toBe("cartMutationUncertain");
+    expect(cartErrorMessageKey("cart_sync_failed", false)).toBe("cartSyncFailed");
+    expect(cartErrorMessageKey("add_to_cart_failed", false)).toBe("addToCartFailed");
+    expect(cartErrorMessageKey("unknown", false)).toBe("cartMutationFailed");
   });
 
   it("reports a server currency mismatch even without a local error code", () => {
