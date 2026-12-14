@@ -15,7 +15,7 @@ export const GET = handleApi<{ id: string }>(async (request, context) => {
 
   const product = await getProductForAdmin(id);
   if (!product) {
-    throw new ApiError(404, "product_not_found", `Product '${id}' not found`);
+    throw new ApiError(404, "product_not_found", "Product not found");
   }
   return json({ data: toProductDetail(product) });
 });
@@ -27,7 +27,7 @@ export const PATCH = handleApi<{ id: string }>(async (request, context) => {
 
   const updated = await updateProductForAdmin(id, await readJson(request));
   if (!updated) {
-    throw new ApiError(404, "product_not_found", `Product '${id}' not found`);
+    throw new ApiError(404, "product_not_found", "Product not found");
   }
 
   const full = await catalogService.getProductById(id);
@@ -41,7 +41,7 @@ export const DELETE = handleApi<{ id: string }>(async (request, context) => {
 
   const archived = await archiveProductForAdmin(id);
   if (!archived) {
-    throw new ApiError(404, "product_not_found", `Product '${id}' not found`);
+    throw new ApiError(404, "product_not_found", "Product not found");
   }
 
   return json({ data: { id, archived: true } });

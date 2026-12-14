@@ -12,7 +12,7 @@ export const POST = handleApi<{ orderNumber: string }>(async (request, context) 
 
   const order = await getOrderForAdmin(orderNumber);
   if (!order) {
-    throw new ApiError(404, "order_not_found", `Order '${orderNumber}' not found`);
+    throw new ApiError(404, "order_not_found", "Order not found");
   }
 
   const updated = await collaboratorService.updateAssignedOrderStatus(user, order.id, "fulfilled");

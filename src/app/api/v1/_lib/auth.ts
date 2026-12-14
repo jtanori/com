@@ -43,7 +43,9 @@ export async function requireApiUser(request: NextRequest): Promise<ApiUser> {
 
 export function requireCapability(user: ApiUser, capability: Capability): void {
   if (!can(user.role, capability)) {
-    throw new ApiError(403, "forbidden", `Missing capability '${capability}'`);
+    throw new ApiError(403, "forbidden", `Missing capability '${capability}'`, undefined, {
+      capability,
+    });
   }
 }
 

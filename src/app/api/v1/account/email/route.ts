@@ -63,6 +63,7 @@ export const POST = handleApi(async (request) => {
     );
   } catch (error) {
     if (error instanceof EmailVerificationError) {
+      // The domain code is the contract; `error.message` is diagnostic only.
       throw new ApiError(
         error.code === "send_failed" ? 503 : 400,
         error.code === "send_failed" ? "email_unavailable" : error.code,

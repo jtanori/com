@@ -35,7 +35,7 @@ export const POST = handleApi<{ variantId: string }>(async (request, context) =>
     throw error;
   }
   if (!updated) {
-    throw new ApiError(404, "inventory_not_found", `No inventory level for variant '${variantId}'`);
+    throw new ApiError(404, "inventory_not_found", "Inventory level not found");
   }
 
   return json({

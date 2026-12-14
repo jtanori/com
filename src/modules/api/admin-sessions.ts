@@ -6,6 +6,7 @@ import { sessionWindowConditions } from "@/modules/booking/session-query";
 import {
   validateBookingStatusTransition,
   type BookingStatus,
+  type BookingTransitionReasonCode,
 } from "@/modules/booking/state-machine";
 import { rethrowBookingOverlap } from "@/modules/booking/errors";
 
@@ -84,7 +85,7 @@ export async function getSessionForAdmin(bookingNumber: string) {
 export type UpdateSessionResult =
   | { booking: typeof bookings.$inferSelect }
   | { error: "not_found" }
-  | { error: "transition_denied"; reason: string };
+  | { error: "transition_denied"; reason: string; code?: BookingTransitionReasonCode };
 
 /**
  * Applies a status transition through the booking state machine (review
@@ -112,7 +113,11 @@ export async function updateSessionStatus(
     scheduledStartAt: booking.scheduledStartAt,
   });
   if (!transition.allowed) {
-    return { error: "transition_denied", reason: transition.reason ?? "Transition not allowed" };
+    return {
+      error: "transition_denied",
+      reason: transition.reason ?? "Transition not allowed",
+      ...(transition.code ? { code: transition.code } : {}),
+    };
   }
 
   let updated: typeof bookings.$inferSelect | undefined;

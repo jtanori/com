@@ -6,7 +6,7 @@ export const GET = handleApi<{ slug: string }>(async (_request, context) => {
   const { slug } = await context.params;
   const product = await catalogService.getProductBySlug(slug);
   if (!product) {
-    throw new ApiError(404, "product_not_found", `Product '${slug}' not found`);
+    throw new ApiError(404, "product_not_found", "Product not found");
   }
   return json({ data: toProductDetail(product) });
 });

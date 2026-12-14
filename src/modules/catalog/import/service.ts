@@ -4,6 +4,7 @@ import { db } from "@/infrastructure/db/client";
 import { adminAuditLog } from "@/infrastructure/db/schema";
 import { isUniqueViolation } from "../errors";
 import { StockBelowReservedError, StockOutOfRangeError } from "@/modules/inventory/types";
+import { importIssue } from "./diagnostics";
 import { parseImportFile } from "./parser";
 import { classifyCatalog, planHash } from "./validation";
 import { PlanDepthError } from "./plan";
@@ -44,11 +45,7 @@ export async function previewCatalogImport(input: {
     hash = planHash(classified.plan);
   } catch (error) {
     if (!(error instanceof PlanDepthError)) throw error;
-    classified.issues.push({
-      row: null,
-      message: "Nested fields exceed the supported depth",
-      code: "metadata_too_deep",
-    });
+    classified.issues.push(importIssue({ row: null, code: "metadata_too_deep" }));
   }
 
   return {
@@ -195,23 +192,12 @@ export async function commitCatalogImport(input: {
         currentPlanHash = planHash(classified.plan);
       } catch (error) {
         if (!(error instanceof PlanDepthError)) throw error;
-        result = rejected([
-          {
-            row: null,
-            message: "Nested fields exceed the supported depth",
-            code: "metadata_too_deep",
-          },
-        ]);
+        result = rejected([importIssue({ row: null, code: "metadata_too_deep" })]);
         return;
       }
       if (input.expectedPlanHash && currentPlanHash !== input.expectedPlanHash) {
-        result = rejected([
-          {
-            row: null,
-            message: "The catalog changed after this preview; preview the file again.",
-            code: "preview_stale",
-          },
-        ]);
+        // Row diagnostics stay codes (ISS-309); the HTTP layer renders text.
+        result = rejected([importIssue({ row: null, code: "preview_stale" })]);
         return;
       }
 
@@ -219,20 +205,13 @@ export async function commitCatalogImport(input: {
         result = rejected(
           classified.issues.length > 0
             ? classified.issues
-            : [{ row: null, message: "No products to import", code: "empty_import" }],
+            : [importIssue({ row: null, code: "no_products" })],
         );
         return;
       }
 
       if (classified.summary.deactivate > 0 && input.confirmDeactivations !== true) {
-        result = rejected([
-          {
-            row: null,
-            message:
-              "This import deactivates variants. Confirm the deactivation list before committing.",
-            code: "deactivations_unconfirmed",
-          },
-        ]);
+        result = rejected([importIssue({ row: null, code: "deactivations_unconfirmed" })]);
         return;
       }
 
@@ -275,23 +254,10 @@ export async function commitCatalogImport(input: {
     if (committed) return { ok: true, replayed: true, result: committed };
 
     if (error instanceof StockOutOfRangeError) {
-      return rejected([
-        {
-          row: null,
-          message: "Stock would exceed the supported inventory range; review the file.",
-          code: "stock_out_of_range",
-        },
-      ]);
+      return rejected([importIssue({ row: null, code: "stock_out_of_range" })]);
     }
     if (error instanceof StockBelowReservedError) {
-      return rejected([
-        {
-          row: null,
-          message:
-            "Stock changed and would drop below the reserved quantity; preview the file again.",
-          code: "stock_below_reserved",
-        },
-      ]);
+      return rejected([importIssue({ row: null, code: "stock_below_reserved" })]);
     }
     if (isUniqueViolation(error)) {
       log.warn("import commit hit a unique violation", { outcome: "import_commit_conflict" });

@@ -6,10 +6,21 @@ export type ImportFormat = "csv" | "tsv" | "json" | "ndjson";
 export interface ImportIssue {
   /** 1-based file row/product index; null for file-level problems. */
   row: number | null;
+  /** Source column/key the diagnostic points at, when it has one. */
   field?: string;
-  message: string;
-  /** Stable machine-readable code for conflicts/limits (optional). */
+  /**
+   * Stable machine-readable code (`src/modules/catalog/import/diagnostics.ts`).
+   * Branch on this, never on `message`.
+   */
   code?: string;
+  /**
+   * Human text localized to the request locale. Rendered from `code` by
+   * `localizeImportIssues`; empty only for diagnostics produced before
+   * localization, which the route always fills in.
+   */
+  message: string;
+  /** Allowlisted interpolation values for the localized message. */
+  params?: Record<string, string | number>;
 }
 
 /**

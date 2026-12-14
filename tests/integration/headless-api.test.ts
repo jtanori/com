@@ -685,10 +685,13 @@ describe("Integration: Headless API journey (zero-cookie client)", () => {
     const collabDenied = await patch(collabTok, { status: "completed" });
     expect(collabDenied.status, await collabDenied.clone().text()).toBe(422);
     const collabBody = (await collabDenied.json()) as {
-      error: { code: string; message: string };
+      error: { code: string; message: string; details?: { reason?: string } };
     };
     expect(collabBody.error.code).toBe("transition_denied");
-    expect(collabBody.error.message).toMatch(/only update confirmed bookings/i);
+    // The machine reason is the contract (ISS-309). The sentence is localized,
+    // so asserting prose here would pin the response to English.
+    expect(collabBody.error.details?.reason).toBe("collaborator_status");
+    expect(collabBody.error.message).not.toMatch(/\bconfirm(ed)? bookings\b/i);
 
     // Admin confirms, then the collaborator may complete it (confirmed → completed).
     expect((await patch(adminTok, { status: "confirmed" })).status).toBe(200);

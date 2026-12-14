@@ -78,7 +78,8 @@ describe("catalog import parser (ISS-213)", () => {
 
     const unsupported = parseImportFile({ text: "x", filename: "catalog.xlsx" });
     expect(unsupported.format).toBeNull();
-    expect(unsupported.issues[0]?.message).toMatch(/Unsupported format/);
+    // Diagnostics carry a stable code; text is rendered at the boundary (ISS-309).
+    expect(unsupported.issues[0]?.code).toBe("format_unsupported");
   });
 
   it("rejects invalid price text and unclosed quotes", () => {
@@ -92,7 +93,7 @@ describe("catalog import parser (ISS-213)", () => {
       text: 'slug,title,sku,variantName,price\n"x,X,x-1,One,10',
       filename: "catalog.csv",
     });
-    expect(unclosed.issues.some((issue) => /Unclosed/.test(issue.message))).toBe(true);
+    expect(unclosed.issues.some((issue) => issue.code === "delimited_unclosed_quote")).toBe(true);
   });
 
   it("rejects a supplied nonnumeric JSON initialStock instead of defaulting to zero", () => {
@@ -128,7 +129,7 @@ describe("catalog import parser (ISS-213)", () => {
       ...Array.from({ length: 10_001 }, (_, index) => `s${index},T,s${index}-1,One,10`),
     ];
     const tooManyRows = parseImportFile({ text: rows.join("\n"), filename: "catalog.csv" });
-    expect(tooManyRows.issues.some((issue) => /too many rows/.test(issue.message))).toBe(true);
+    expect(tooManyRows.issues.some((issue) => issue.code === "delimited_too_many_rows")).toBe(true);
 
     const wideHeader = Array.from({ length: 201 }, (_, index) => `c${index}`).join(",");
     const wideRow = Array.from({ length: 201 }, () => "x").join(",");
@@ -136,7 +137,7 @@ describe("catalog import parser (ISS-213)", () => {
       text: `${wideHeader}\n${wideRow}`,
       filename: "catalog.csv",
     });
-    expect(tooManyColumns.issues.some((issue) => /too many columns/.test(issue.message))).toBe(
+    expect(tooManyColumns.issues.some((issue) => issue.code === "delimited_row_too_wide")).toBe(
       true,
     );
   });
@@ -151,9 +152,7 @@ describe("catalog import parser (ISS-213)", () => {
       text: JSON.stringify(products),
       filename: "catalog.json",
     });
-    expect(tooManyProducts.issues.some((issue) => /products; the limit/.test(issue.message))).toBe(
-      true,
-    );
+    expect(tooManyProducts.issues.some((issue) => issue.code === "products_limit")).toBe(true);
 
     const lines = Array.from({ length: 10_002 }, (_, index) =>
       JSON.stringify({
@@ -163,15 +162,13 @@ describe("catalog import parser (ISS-213)", () => {
       }),
     ).join("\n");
     const tooManyLines = parseImportFile({ text: lines, filename: "catalog.ndjson" });
-    expect(tooManyLines.issues.some((issue) => /too many lines/.test(issue.message))).toBe(true);
+    expect(tooManyLines.issues.some((issue) => issue.code === "lines_limit")).toBe(true);
 
     const invalid = parseImportFile({
       text: JSON.stringify(Array.from({ length: 201 }, () => ({}))),
       filename: "catalog.json",
     });
-    expect(invalid.issues.some((issue) => /Too many validation errors/.test(issue.message))).toBe(
-      true,
-    );
+    expect(invalid.issues.some((issue) => issue.code === "too_many_diagnostics")).toBe(true);
   });
 
   it("preserves field presence and parses stockMode/isActive", () => {

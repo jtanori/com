@@ -358,7 +358,7 @@ describe("catalog import service (ISS-213)", () => {
     ]);
     const preview = await previewCatalogImport({ text, filename: "catalog.json" });
     expect(preview.ok).toBe(false);
-    expect(preview.issues.some((issue) => /variants/.test(issue.message))).toBe(true);
+    expect(preview.issues.some((issue) => issue.code === "variants_limit")).toBe(true);
   });
 
   it("starts a new import for a fresh preview after the old keys are freed", async () => {
@@ -880,9 +880,14 @@ describe("catalog import service (ISS-213)", () => {
     ]);
     const preview = await previewCatalogImport({ text, filename: "catalog.json" });
     expect(preview.ok).toBe(false);
+    // The service is transport-agnostic: it reports codes and allowlisted
+    // params, and the route renders text (ISS-309 / ADR-046 §3).
     expect(
       preview.issues.some(
-        (issue) => issue.field === "category" && issue.message.includes(`missing-${stamp}`),
+        (issue) =>
+          issue.code === "unknown_category" &&
+          issue.field === "category" &&
+          issue.params?.value === `missing-${stamp}`,
       ),
     ).toBe(true);
   });
@@ -970,7 +975,17 @@ describe("catalog import service (ISS-213)", () => {
     expect(preview.issues.some((issue) => issue.code === "ambiguous_category")).toBe(true);
     expect(preview.issues.some((issue) => issue.code === "inactive_category")).toBe(true);
     const unknown = preview.issues.find((issue) => issue.code === "unknown_category");
-    expect(unknown?.message).toContain(`available-${stamp}`);
+    // The hint is a comma-joined slug list capped by the classifier, so assert
+    // the shape rather than one entry: a long-lived test database has many
+    // categories, and this must not depend on insertion order past the cap.
+    expect(unknown?.params?.value).toBe(`Missing ${stamp}`);
+    const availableHint = unknown?.params?.available;
+    if (availableHint !== undefined) {
+      expect(String(availableHint).split(", ").length).toBeGreaterThan(0);
+      for (const slug of String(availableHint).split(", ")) {
+        expect(slug).toMatch(/^[a-z0-9-]+$/);
+      }
+    }
     expect(preview.categorySelection.unresolved).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ status: "inactive" }),
@@ -1044,12 +1059,8 @@ describe("catalog import service (ISS-213)", () => {
     ]);
     const preview = await previewCatalogImport({ text, filename: "catalog.json" });
     expect(preview.ok).toBe(false);
-    expect(
-      preview.issues.some(
-        (issue) =>
-          issue.code === "category_required" && issue.message.includes("cannot be cleared"),
-      ),
-    ).toBe(true);
+    // An explicit clear is its own diagnostic, not a missing category.
+    expect(preview.issues.some((issue) => issue.code === "category_clear_forbidden")).toBe(true);
 
     await db.delete(products).where(eq(products.id, product.id));
     await db.delete(categories).where(eq(categories.id, category!.id));

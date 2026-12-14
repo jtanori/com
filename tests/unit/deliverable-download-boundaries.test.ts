@@ -59,8 +59,9 @@ describe("deliverable download entry points", () => {
     mocks.download.mockResolvedValue(null);
     const response = await GET(req, context);
     expect(response.status).toBe(404);
+    // Text is localized from the code (ISS-309); the contract is the code.
     expect(await response.json()).toEqual({
-      error: { code: "deliverable_not_found", message: "Deliverable not found" },
+      error: { code: "deliverable_not_found", message: expect.any(String) },
     });
     expect(mocks.download).toHaveBeenCalledWith("item", actor);
   });

@@ -31,7 +31,7 @@ export const POST = handleApi<{ bookingNumber: string }>(async (request, context
     .limit(1);
 
   if (!booking || (booking.userId !== user.id && !isStaff(user.role))) {
-    throw new ApiError(404, "booking_not_found", `Booking '${bookingNumber}' not found`);
+    throw new ApiError(404, "booking_not_found", "Booking not found");
   }
 
   const updated = await rescheduleBooking({

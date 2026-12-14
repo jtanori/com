@@ -108,6 +108,7 @@ export function CatalogImportWizard({
         case "import_commit_incomplete":
           return t("importCommitIncomplete");
         default:
+          // The API already answered in this request's locale; use that text.
           return caught.message || t("importError");
       }
     }

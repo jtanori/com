@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { ApiError, handleApi, json, readJson } from "@/app/api/v1/_lib/http";
+import type { MessageLocale } from "@/i18n/locales";
+import { ApiError, handleApi, json, readJson, requestLocale } from "@/app/api/v1/_lib/http";
 import { requireApiUser, requireCapability, type ApiUser } from "@/app/api/v1/_lib/auth";
 import { recordAuditEvent } from "@/modules/authorization/owner-governance";
 import {
@@ -10,6 +11,12 @@ import {
 } from "@/modules/catalog/import/service";
 import { createPreviewToken, decodePreviewToken } from "@/modules/catalog/import/preview-token";
 import { detectFormat } from "@/modules/catalog/import/parser";
+import type {
+  ImportCommitResult,
+  ImportPreview,
+  ImportIssue,
+} from "@/modules/catalog/import/contract";
+import { localizeImportIssues } from "@/modules/catalog/import/localize";
 import { readBoundedRequestBytes } from "@/modules/catalog/image-upload";
 import {
   MAX_IMPORT_BYTES,
@@ -41,10 +48,11 @@ const MAX_IMPORT_REQUEST_BYTES = MAX_IMPORT_BYTES + 1_000_000;
  * body is rejected before any storage read, preview or write; upload limits
  * (10 MB) and the storage protocol are unchanged (ADR-045).
  *
- * The route keeps its existing `400` codes and messages: a missing `objectKey`
- * is `object_key_required`, a blank/invalid `previewToken` is `preview_required`,
+ * The route keeps its existing `400` codes: a missing `objectKey` is
+ * `object_key_required`, a blank/invalid `previewToken` is `preview_required`,
  * and malformed category selections are `invalid_category_map` /
- * `invalid_category`. Zod only decides *whether* the shape is valid.
+ * `invalid_category`. Zod only decides *whether* the shape is valid; the
+ * diagnostic wording comes from the catalogs (ISS-309).
  */
 function readSelection(raw: unknown): CategorySelection {
   const parsed = ImportCategorySelectionSchema.safeParse(raw);
@@ -100,12 +108,19 @@ function multipartCategorySelection(form: FormData): CategorySelection {
   });
 }
 
-async function handleMultipart(request: Request, user: ApiUser, mode: string) {
+async function handleMultipart(
+  request: Request,
+  user: ApiUser,
+  mode: string,
+  locale: MessageLocale,
+) {
   let bytes: Uint8Array;
   try {
     bytes = await readBoundedRequestBytes(request, MAX_IMPORT_REQUEST_BYTES);
   } catch {
-    throw new ApiError(413, "file_too_large", "The import request must be 10 MB or smaller");
+    throw new ApiError(413, "file_too_large", "The import request is too large", undefined, {
+      limit: MAX_IMPORT_BYTES,
+    });
   }
   if (bytes.byteLength === 0) {
     throw new ApiError(400, "file_required", "A CSV, TSV, JSON, or NDJSON file is required");
@@ -122,7 +137,9 @@ async function handleMultipart(request: Request, user: ApiUser, mode: string) {
     throw new ApiError(400, "file_required", "A CSV, TSV, JSON, or NDJSON file is required");
   }
   if (file.size > MAX_IMPORT_BYTES) {
-    throw new ApiError(413, "file_too_large", "The import file must be 10 MB or smaller");
+    throw new ApiError(413, "file_too_large", "The import file is too large", undefined, {
+      limit: MAX_IMPORT_BYTES,
+    });
   }
 
   const text = await file.text();
@@ -150,16 +167,19 @@ async function handleMultipart(request: Request, user: ApiUser, mode: string) {
         transport: "multipart",
       },
     });
-    return importPreviewResponse({
-      ...preview,
-      previewToken: createPreviewToken({
-        actorId: user.id,
-        fileHash: preview.fileHash,
-        format: preview.format,
-        planHash: preview.planHash,
-        requiresInventory: preview.requiresInventoryCapability,
-      }),
-    });
+    return importPreviewResponse(
+      {
+        ...preview,
+        previewToken: createPreviewToken({
+          actorId: user.id,
+          fileHash: preview.fileHash,
+          format: preview.format,
+          planHash: preview.planHash,
+          requiresInventory: preview.requiresInventoryCapability,
+        }),
+      },
+      locale,
+    );
   }
 
   if (mode === "commit") {
@@ -196,7 +216,7 @@ async function handleMultipart(request: Request, user: ApiUser, mode: string) {
       transport: "multipart",
       ...selection,
     });
-    return importCommitResponse(result);
+    return importCommitResponse(result, locale);
   }
 
   throw new ApiError(400, "invalid_mode", "mode must be preview or commit");
@@ -206,6 +226,7 @@ async function handleJsonObject(
   request: Parameters<typeof readJson>[0],
   user: ApiUser,
   mode: string,
+  locale: MessageLocale,
 ) {
   if (mode !== "preview" && mode !== "commit") {
     throw new ApiError(400, "invalid_mode", "mode must be preview or commit");
@@ -302,7 +323,7 @@ async function handleJsonObject(
     // lost-response retry succeeds even after commit cleanup deleted the object.
     const replayed = await tryReplayCommit();
     if (replayed) {
-      return importCommitResponse(replayed);
+      return importCommitResponse(replayed, locale);
     }
   }
 
@@ -316,13 +337,15 @@ async function handleJsonObject(
     if (mode === "commit") {
       const replayed = await tryReplayCommit();
       if (replayed) {
-        return importCommitResponse(replayed);
+        return importCommitResponse(replayed, locale);
       }
     }
     throw new ApiError(404, "object_not_found", "Import object was not found");
   }
   if (typeof info.contentLength === "number" && info.contentLength > MAX_IMPORT_BYTES) {
-    throw new ApiError(413, "object_too_large", "The import file must be 10 MB or smaller");
+    throw new ApiError(413, "object_too_large", "The import file is too large", undefined, {
+      limit: MAX_IMPORT_BYTES,
+    });
   }
 
   let buffer: Buffer;
@@ -330,13 +353,15 @@ async function handleJsonObject(
     buffer = await storageService.downloadFileBounded(objectKey, MAX_IMPORT_BYTES);
   } catch (err) {
     if (err instanceof StorageObjectTooLargeError) {
-      throw new ApiError(413, "object_too_large", "The import file must be 10 MB or smaller");
+      throw new ApiError(413, "object_too_large", "The import file is too large", undefined, {
+        limit: MAX_IMPORT_BYTES,
+      });
     }
     if (err instanceof StorageObjectNotFoundError) {
       if (mode === "commit") {
         const replayed = await tryReplayCommit();
         if (replayed) {
-          return importCommitResponse(replayed);
+          return importCommitResponse(replayed, locale);
         }
       }
       throw new ApiError(404, "object_not_found", "Import object was not found");
@@ -388,16 +413,19 @@ async function handleJsonObject(
         objectKeyHash: keyHash,
       },
     });
-    return importPreviewResponse({
-      ...preview,
-      previewToken: createPreviewToken({
-        actorId: user.id,
-        fileHash: preview.fileHash,
-        format: preview.format,
-        planHash: preview.planHash,
-        requiresInventory: preview.requiresInventoryCapability,
-      }),
-    });
+    return importPreviewResponse(
+      {
+        ...preview,
+        previewToken: createPreviewToken({
+          actorId: user.id,
+          fileHash: preview.fileHash,
+          format: preview.format,
+          planHash: preview.planHash,
+          requiresInventory: preview.requiresInventoryCapability,
+        }),
+      },
+      locale,
+    );
   }
 
   // mode === "commit"
@@ -427,21 +455,22 @@ async function handleJsonObject(
     await storageService.deleteFile(objectKey).catch(() => {});
   }
 
-  return importCommitResponse(result);
+  return importCommitResponse(result, locale);
 }
 
 export const POST = handleApi(async (request) => {
   const user = await requireApiUser(request);
   requireCapability(user, "catalog:manage");
+  const locale = requestLocale(request);
 
   const mode = new URL(request.url).searchParams.get("mode") ?? "preview";
   const type = mediaType(request);
 
   if (type === "multipart/form-data") {
-    return handleMultipart(request, user, mode);
+    return handleMultipart(request, user, mode, locale);
   }
   if (type === "application/json") {
-    return handleJsonObject(request, user, mode);
+    return handleJsonObject(request, user, mode, locale);
   }
 
   throw new ApiError(
