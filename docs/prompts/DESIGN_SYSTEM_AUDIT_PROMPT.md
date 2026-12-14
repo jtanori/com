@@ -151,7 +151,9 @@ increment until another removes the line, drop a successful add reply and
 refuse an increase just below free shipping. Compare server lines, option
 labels, amounts and alerts; do not treat a theme screenshot as evidence.
 Press Escape mid-refresh. Check focus both with and without a subsequent
-keyboard move before the response arrives.
+keyboard move before the response arrives. During a pending checkout, change a
+quantity and verify that the drawer, cart and checkout require reconciliation.
+Verify peer refresh before the hosted return, not only after confirmation.
 
 Admin-only components such as `CatalogImportWizard` (ISS-213) follow the same
 manifest, semantic-token, and catalog rules. Reuse the registered component

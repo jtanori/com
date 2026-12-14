@@ -73,11 +73,15 @@ Details per domain: `docs/domains/*.md`; map in `DOMAIN-MAP.md`.
 - Private image detach: the row change and `product-images` task share a
   transaction. Only a committed task can delete bytes. The request and
   [worker](../guides/BACKGROUND-JOBS.md#detached-product-images) coordinate
-  through the job row and the existing gallery lock. No new queue backend.
-- AI deliverables: job -> provider adapter or deterministic fallback -> PDF -> MinIO -> presigned URL.
+  through the job row and the gallery lock. Enqueue and contact claims share the
+  [rollback fence](../operations/DEPLOYMENT.md#rollback-with-private-images).
+- AI deliverables: read committed policy at enqueue and again at job execution,
+  independent of page caching. Only eligible jobs reach generation, PDF rendering,
+  storage and presigned delivery.
 - Checkout: lock the store profile and cart, verify the attempt snapshot and any booking
-  holds, then price and reserve the order. Persist the bound provider's session before
-  consuming purchased units by original cart and line ID. Give any increment a
+  holds, then price, reserve and claim the original lines for that order (0030).
+  Persist the bound provider's session or confirm settlement before consuming
+  purchased units by cart, line and order ID. Give any increment a
   fresh line ID so replay cannot consume it. Webhook settlement commits inventory
   and confirms linked pending bookings. The [expiry sweep](../guides/BACKGROUND-JOBS.md) must not cancel
   a hold on a payable order. See [payment and retry limits](../domains/payments.md).

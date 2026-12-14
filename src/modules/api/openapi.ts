@@ -237,8 +237,9 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             "A new attempt without a configured provider returns 402 payment_not_configured before creating an order or reserving inventory. " +
             "If configured providers cannot process the store currency, it returns 422 provider_currency_unsupported. " +
             "Successful responses use paymentStatus=session_created or already_settled. A session is not proof of payment. " +
-            "After session persistence checkout consumes at most the purchased quantities once, by original line ID. " +
+            "After session persistence or settled recovery checkout consumes at most the purchased quantities once, by original line ID. " +
             "Later increments have a new line ID. Refetch the cart before editing it; do not clear it on return. " +
+            "For 409 checkout_reconciliation_required stop: this changed basket overlaps an earlier order. Check that order before continuing. " +
             "For 409 payment_pending keep the same buyer and cart unchanged. Reconcile before retrying; the same attempt reuses the bound provider and key.",
           security: cookieOrBearerSecurity,
           parameters: [cartHeader],
@@ -261,6 +262,7 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
               [
                 "409",
                 "Cart changed or buyer mismatch (cart_changed; review before retrying), currency_unconfigured, currency_mismatch, shipping_unconfigured, " +
+                  "checkout_reconciliation_required (changed basket overlaps an unconsumed order), " +
                   "payment_pending (in-flight request, ambiguous provider response including 2xx JSON null or amount/currency mismatch, or unconfirmed persistence or cleanup), " +
                   "payment_snapshot_conflict, insufficient_stock, booking_conflict or variant_inactive (error.details.variantId; remove affected lines before retrying)",
               ],
@@ -1183,7 +1185,10 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             ...errorResponses(
               ["400", "Invalid product or image UUID"],
               ["404", "Image not found or not owned by this product"],
-              ["503", "Object storage unavailable"],
+              [
+                "503",
+                "Object storage unavailable or image_cleanup_frozen during rollback; image retained",
+              ],
             ),
           },
         },

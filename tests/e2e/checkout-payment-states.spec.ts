@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import en from "../../messages/en.json";
 import { addHoodieToCart } from "./helpers/checkout-cart";
 
 test.describe("Checkout payment states (ISS-105 client half)", () => {
@@ -22,7 +23,10 @@ test.describe("Checkout payment states (ISS-105 client half)", () => {
     const banner = page.getByTestId("payment-error");
     await expect(banner).toBeVisible();
     await expect(banner).toHaveAttribute("data-code", "payment_pending");
-    await expect(banner).toContainText("confirm the payment yet");
+    await expect(banner).toHaveText(en.Checkout.paymentPending);
+    await expect(banner).toContainText(
+      "Check your order status before retrying with the original cart",
+    );
   });
 
   test("ignores payment params outside the allowlist", async ({ page }) => {

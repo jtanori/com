@@ -182,6 +182,7 @@ export async function createCheckoutSession(
       checkoutCartSnapshot,
     );
   let order = await orderService.getLatestOrderByIdempotencyPrefix(baseKey);
+  const previousOrderId = order?.id;
   if (!order) {
     // Fail closed on current legal readiness before reporting provider
     // availability. A missing payment provider must not mask a consent-policy
@@ -215,7 +216,26 @@ export async function createCheckoutSession(
 
   assertCheckoutBuyer(order, checkoutInput);
   provider = order.paymentProvider ?? provider;
-  if (replayAction === "settled") return settled(order, provider);
+  // A signed event can settle the order before either lookup. Recovery must
+  // consume the same snapshot as a successful session, not a later cart read.
+  const finish = async (result: CheckoutSessionResult) => {
+    try {
+      await cartService.clearCheckoutSnapshot(cart.id, checkoutCartSnapshot, result.orderId);
+    } catch (error) {
+      throw new CheckoutPaymentError("payment_pending", result.provider, error);
+    }
+    return result;
+  };
+  const orderId = order.id;
+  if (previousOrderId === orderId && cart.items.some((line) => line.checkoutOrderId !== orderId)) {
+    // An N-1 order may have no claims yet. A matching pending retry or a
+    // provider settlement is recoverable. An internal order manually marked
+    // paid with clearCart:false and no payment never requested consumption.
+    if (replayAction !== "settled" || (await orderService.getOrderById(orderId))?.payments.length) {
+      await cartService.claimCheckoutLines(cart.id, checkoutCartSnapshot, orderId);
+    }
+  }
+  if (replayAction === "settled") return finish(settled(order, provider));
 
   // An unbound legacy order may already have a payment. Do not substitute a
   // different provider when that original account is no longer configured.
@@ -237,21 +257,15 @@ export async function createCheckoutSession(
     if (!current) throw new CheckoutPaymentError("payment_pending", provider);
     assertCheckoutBuyer(current, checkoutInput);
     if (current.status === "cancelled") throw new CheckoutPaymentError("payment_failed", provider);
-    if (planCheckoutReplay(current.status) === "settled") return settled(current, provider);
+    if (planCheckoutReplay(current.status) === "settled")
+      return await finish(settled(current, provider));
     if (!dispatchId) throw new CheckoutPaymentError("payment_pending", provider);
     if (!paymentService.isConfigured(provider)) {
       throw new CheckoutPaymentError("payment_not_configured", provider);
     }
 
     const result = await dispatchPayment(input, current, provider, dispatchId);
-    try {
-      await cartService.clearCheckoutSnapshot(cart.id, checkoutCartSnapshot);
-    } catch (error) {
-      // The session committed. The same attempt can recover its redirect
-      // without issuing a second request or cancelling the reservation.
-      throw new CheckoutPaymentError("payment_pending", result.provider, error);
-    }
-    return result;
+    return await finish(result);
   } finally {
     if (dispatchId) {
       try {

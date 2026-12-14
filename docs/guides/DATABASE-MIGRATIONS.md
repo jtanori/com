@@ -121,6 +121,37 @@ hold even while its order is payable. Drain incompatible workers and reconcile o
 holds and payments before reverting. Do not rely on the 15-minute window alone. See the
 [booking lifecycle](../domains/booking.md#reservation-and-lifecycle) and rollback follow-up #301.
 
+### Checkout line claims (0030)
+
+`0030_checkout_line_claim` is **expand**: `cart_items.checkout_order_id`
+is a nullable FK to `orders.id` (`ON DELETE SET NULL`). It does not rewrite
+existing lines or change what older binaries must supply on insert. Rehearse
+on a recent copy: adding the column and validating the FK require table locks.
+Apply before launching new writers. Do not drop the column on code rollback.
+
+**Operator cutover, not a schema guarantee:** pause checkout on both transports,
+drain old writers and reconcile pending attempts and interrupted cleanup with
+the provider before switching versions. An old writer cannot claim a line;
+the hash of an earlier basket cannot recover its UUIDs from a changed cart.
+A matching old attempt can adopt surviving UUIDs only on buyer-checked replay
+(pending order or a settled order with payment records). An internal manually
+paid `clearCart: false` order with no payment and no claim does not consume
+unclaimed lines. Never infer ownership from the SKU, price or customer alone.
+
+Before reverting to a binary that ignores these claims, quiesce writers and
+check for unconsumed lines as well as pending sessions:
+
+```sql
+select o.status, count(*) as lines
+from cart_items c join orders o on o.id = c.checkout_order_id
+where o.status <> 'cancelled' group by o.status;
+```
+
+If any remain or the provider outcome is uncertain, keep the compatible build
+and reconcile or fix forward. The [rollback queue check](../operations/DEPLOYMENT.md#rollback-with-private-images)
+does not establish payment safety. Do not clear claims manually, re-reserve or
+rebuild a basket to force a retry. See [checkout recovery](../domains/payments.md#retry-semantics).
+
 ## Phase and destructive annotations
 
 Every migration added after the frozen legacy set (`0000`–`0005`) must declare a phase.

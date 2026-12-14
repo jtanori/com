@@ -17,6 +17,7 @@ import {
   sessions,
   users,
 } from "@/infrastructure/db/schema";
+import { signSessionToken } from "@/modules/auth/session-token";
 import { fixtureCategoryId } from "../helpers/catalog-fixtures";
 import { createDisposableDatabase } from "../helpers/disposable-database";
 
@@ -77,18 +78,22 @@ function form(fields: Record<string, string | number>) {
 async function store(currency: "USD" | "MXN" = "USD", booking = false) {
   await fixture.configureCheckout(currency);
   const db = fixture.connection;
-  const guest = randomUUID();
-  const userId = randomUUID();
+  // A UUID can be entirely numeric. Ensure the opaque ID and upper-case
+  // UUID controls always compare two different spellings.
+  const guest = `guest_${randomUUID()}`;
+  const caseableId = () => `a${randomUUID().slice(1)}`;
+  const userId = caseableId();
   const token = randomBytes(32).toString("hex");
   await db.insert(users).values({ id: userId, email: `${userId}@merchant.test`, role: "customer" });
   await db.insert(sessions).values({ userId, token, expiresAt: new Date(Date.now() + 600000) });
   cookies.set(guestCookie, { value: guest });
-  cookies.set("commerce_session_user", { value: token });
+  const signed = signSessionToken(token);
+  cookies.set("commerce_session_user", { value: signed });
   const productId = randomUUID();
-  const variantId = randomUUID();
-  const text = randomUUID(),
-    finish = randomUUID(),
-    premium = randomUUID();
+  const variantId = caseableId();
+  const text = caseableId(),
+    finish = caseableId(),
+    premium = caseableId();
   await db.insert(products).values({
     id: productId,
     title: "Cart fixture",
@@ -131,7 +136,7 @@ async function store(currency: "USD" | "MXN" = "USD", booking = false) {
         headers: {
           "content-type": "application/json",
           cookie: `${guestCookie}=${guest}`,
-          ...(options.user ? { authorization: `Bearer ${token}` } : {}),
+          ...(options.user ? { authorization: `Bearer ${signed}` } : {}),
           ...(options.header ? { "X-Cart-Id": options.header } : {}),
         },
       },

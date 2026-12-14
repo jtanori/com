@@ -5,6 +5,7 @@ export const CHECKOUT_DOMAIN_ERROR_CODES = [
   "provider_currency_unsupported",
   "booking_conflict",
   "cart_changed",
+  "checkout_reconciliation_required",
 ] as const;
 
 export type CheckoutDomainErrorCode = (typeof CHECKOUT_DOMAIN_ERROR_CODES)[number];
@@ -16,4 +17,5 @@ export const CHECKOUT_DOMAIN_ERROR_TRANSLATION_KEYS = {
   provider_currency_unsupported: "providerCurrencyUnsupported",
   booking_conflict: "providerCurrencyUnsupported",
   cart_changed: "cartChanged",
+  checkout_reconciliation_required: "reconciliationRequired",
 } as const satisfies Record<CheckoutDomainErrorCode, string>;

@@ -1,14 +1,20 @@
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, type DrizzleTx } from "@/infrastructure/db/client";
+import { DomainError } from "@/infrastructure/errors/domain-error";
+import { rollbackWritesFrozen } from "@/modules/settings/rollback-fence";
 import { productImages } from "@/infrastructure/db/schema";
 import { jobService } from "@/modules/jobs/service";
 import { TerminalJobError, type JobHandler, type JobRecord } from "@/modules/jobs/types";
 import { storageService } from "@/modules/storage/service";
-import { GalleryUuid, isProductImageReference, productGalleryLock } from "./gallery";
+import {
+  GalleryUuid,
+  IMAGE_CLEANUP_QUEUE,
+  isProductImageReference,
+  productGalleryLock,
+} from "./gallery";
 import { isExternalImageUrl } from "./image-upload";
 
-export const IMAGE_CLEANUP_QUEUE = "product-images";
 const task = "delete-detached-image";
 const cleanupPayload = z.strictObject({
   productId: GalleryUuid,
@@ -18,7 +24,12 @@ const cleanupPayload = z.strictObject({
 
 /** Commit the recovery record with the detach. The request attempts deletion
  * immediately after commit; a crash must not leave an untracked object. */
-export function queueImageCleanup(tx: DrizzleTx, productId: string, key: string) {
+export async function queueImageCleanup(tx: DrizzleTx, productId: string, key: string) {
+  // Throw inside the detach transaction. No row, job, or byte changes if
+  // rollback is handing off to a deployment without the queue handler.
+  if (await rollbackWritesFrozen(tx)) {
+    throw new DomainError("image_cleanup_frozen", "Private image cleanup frozen during rollback.");
+  }
   return jobService.enqueue(
     IMAGE_CLEANUP_QUEUE,
     task,

@@ -167,6 +167,12 @@ uses the confirmed server subtotal and withholds progress during updates and
 order replay. On return, [refresh the basket](docs/domains/payments.md#consuming-a-checkout-snapshot-290):
 checkout consumes the purchased units, not the shopper's later additions.
 
+Migration `0030_checkout_line_claim` adds the nullable internal
+`cart_items.checkout_order_id`. A different quantity is a new attempt key,
+not permission to reserve the same line twice. On `409 checkout_reconciliation_required`,
+check the original order before taking another payment. See the [cutover and
+rollback checks](docs/guides/DATABASE-MIGRATIONS.md#checkout-line-claims-0030).
+
 ### Storefront language and page URLs
 
 The two public build settings are optional. Leave **both unset** to keep the
@@ -265,7 +271,10 @@ Full guide: [`docs/guides/HEADLESS-API.md`](docs/guides/HEADLESS-API.md); decisi
 - Other contract migrations run through the protected contract workflow after compatible
   code is live, maintenance mode is verified, and a backup exists.
 - Auto-rollback is limited to schema-compatible releases; contract releases and database
-  outages recover from the recorded backup.
+  outages recover from the recorded backup. Guarded rollback also checks for retained
+  contact claims and [unfinished image jobs](docs/operations/DEPLOYMENT.md#rollback-with-private-images).
+- Generated deliverables check the committed module switch and limits at enqueue and
+  execution, independently of the settings editor's [refresh](docs/operations/SETTINGS-MATRIX.md).
 
 Full policy and runbooks:
 [`docs/guides/DATABASE-MIGRATIONS.md`](docs/guides/DATABASE-MIGRATIONS.md) and

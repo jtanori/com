@@ -189,6 +189,8 @@ together. Only then may the request or [worker](../guides/BACKGROUND-JOBS.md#det
 remove the exact key, after reacquiring the gallery lock and checking for
 remaining references. A SQL rollback cannot resurrect a row without its bytes.
 A 202 is a committed detach with cleanup pending; 204 requires no client action.
+A [rollback freeze](../operations/DEPLOYMENT.md#rollback-with-private-images)
+refuses a new private detach (`503 image_cleanup_frozen`) without losing the row or bytes.
 These are origin semantics, not a guarantee that cached copies have been withdrawn. See the
 [headless guide](../guides/HEADLESS-API.md#product-images) and [admin spec](../specs/ADMIN_SPEC.md).
 
@@ -306,6 +308,8 @@ single existing-cart mutation can go straight from profile to cart row.
 [Session cleanup](payments.md#consuming-a-checkout-snapshot-290) takes that same
 pair of locks. It does not reserve, release or reprice stock. Treat an increment
 left after cleanup as a new line; refresh before sending another edit.
+Quantity edits retain the line's checkout claim. Refuse a merge that would
+move a guest line claimed by a non-cancelled order to a new identity.
 
 Validate both populated carts and every line against the store denomination
 before combining amounts. Do not convert, reinterpret or delete on mismatch.
@@ -362,6 +366,12 @@ check independently of the cart checks above. The retry key is a separate concer
 
 ## Tests
 
+`tests/integration/catalog.test.ts` (6), `tests/integration/catalog-import.test.ts` (15),
+`tests/integration/inventory-stock-safety.test.ts` (1), `tests/integration/inventory.test.ts` (3),
+`tests/integration/admin-product.test.ts` (1), `tests/integration/product-customizations.test.ts` (5),
+`tests/unit/catalog-import-parser.test.ts` (14), `tests/unit/catalog-import-token.test.ts` (3),
+`tests/unit/pricing.test.ts` (5), `tests/unit/product-customizations.test.ts` (10).
+
 - `tests/integration/cart.test.ts` and `cart-transports.test.ts` cover owner locks,
   normalized sibling competition, stale UUIDs, incompatible currencies, retirement
   and exact booking attachment. `tests/e2e/cart-sync-{usd,mxn}.spec.ts` exercise
@@ -379,9 +389,3 @@ check independently of the cart checks above. The retry key is a separate concer
   reattached or shared keys, retries and concurrent request/worker claims.
 - `tests/e2e/product-image-identity.spec.ts`: multipart upload, admin gallery, PDP metadata and
   JSON-LD, public bytes, removal and pending/unknown receipts on an isolated production app.
-
-`tests/integration/catalog.test.ts` (6), `tests/integration/catalog-import.test.ts` (15),
-`tests/integration/inventory-stock-safety.test.ts` (1), `tests/integration/inventory.test.ts` (3),
-`tests/integration/admin-product.test.ts` (1), `tests/integration/product-customizations.test.ts` (5),
-`tests/unit/catalog-import-parser.test.ts` (14), `tests/unit/catalog-import-token.test.ts` (3),
-`tests/unit/pricing.test.ts` (5), `tests/unit/product-customizations.test.ts` (10).

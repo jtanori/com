@@ -468,6 +468,13 @@ export const cartItems = pgTable(
       .notNull()
       .references(() => productVariants.id, { onDelete: "cascade" }),
     quantity: integer("quantity").notNull().default(1),
+    // A deferred web/API checkout claims the original line at order commit,
+    // before provider HTTP. A changed quantity retains this claim; cancellation
+    // permits a new claim. Consuming the UUID removes the claim with it. Null
+    // for fresh lines, remainders and N-1 writers. Never a public cart field.
+    checkoutOrderId: uuid("checkout_order_id").references((): AnyPgColumn => orders.id, {
+      onDelete: "set null",
+    }),
     // Purchase-time customization selections (ISS-115), keyed by option id:
     // `{ "<optionId>": { valueId } | { text } }`. Written only after
     // server-side validation against product_options/product_option_values;

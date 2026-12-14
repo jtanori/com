@@ -196,7 +196,9 @@ promises. Preserve the visible focus ring on the close button and the returning
 opener. Distinguish a pending control, an unavailable option, an unknown write
 and a confirmed slot release. Record which regions disappear when there is
 no reviewed provider name or no fresh shipping quote. A hidden offer and
-an offer with a zero fee are different states.
+an offer with a zero fee are different states. Distinguish the order-status
+warning on a changed basket from the unchanged checkout retry; do not copy
+a reference's active checkout button into that warning state.
 
 Admin-only components such as `CatalogImportWizard` (ISS-213) follow the same
 manifest, semantic-token, and catalog rules. Reuse the registered component

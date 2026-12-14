@@ -52,7 +52,8 @@ export function selectConfiguredProvider(
 
 /**
  * Stable across retries for the same cart contents. Changing a line quantity or
- * adding/removing an item intentionally produces a new key and a new order.
+ * adding/removing an item produces a new key, not permission to reserve a
+ * line still claimed by another non-cancelled order.
  *
  * This key identifies one checkout *attempt*. It is deliberately not reused as
  * the provider idempotency key: a definitive failure needs a fresh attempt,

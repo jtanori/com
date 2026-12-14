@@ -9,7 +9,8 @@ import React, {
   useRef,
   useTransition,
 } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSelectedLayoutSegment } from "next/navigation";
+import { isDatabaseFreeStatusPath } from "@/config/maintenance";
 import {
   addToCartAction,
   prepareCartSessionAction,
@@ -39,6 +40,7 @@ interface CartContextType {
   currency: string | null;
   currencyMismatch: boolean;
   replay: boolean;
+  needsReconciliation: boolean;
   shippingPolicy: ShippingPolicy | null;
   cartErrorCode: string | null;
   clearCartError: () => void;
@@ -52,6 +54,7 @@ interface CartContextType {
   addItem: (input: AddCartItemInput) => Promise<MutationResult>;
   updateItem: (cartItemId: string, quantity: number) => Promise<void>;
   removeItem: (cartItemId: string) => Promise<void>;
+  notifyCartChanged: () => void;
   clearCart: () => void;
 }
 
@@ -62,20 +65,33 @@ export function CartProvider({
   storeCurrency,
   shippingPolicy,
   hasSession,
-  statusRoute,
 }: {
   children: React.ReactNode;
   storeCurrency: string | null;
   shippingPolicy: ShippingPolicy | null;
   hasSession: boolean;
-  statusRoute: boolean;
 }) {
+  // The locale layout survives client navigations. Its original request
+  // header only protects server rendering, not the current client route.
+  const statusRoute = useSelectedLayoutSegment() === "status";
   const router = useRouter();
   const [refreshingPage, startRefresh] = useTransition();
-  const refreshPage = useCallback(() => startRefresh(() => router.refresh()), [router]);
+  const refreshPage = useCallback(
+    (clearRefusal = false) =>
+      startRefresh(() => {
+        const url = new URL(window.location.href);
+        if (clearRefusal && /\/cart\/?$/.test(url.pathname) && url.searchParams.has("error")) {
+          // Retire a progressive redirect error as well as the provider notice.
+          url.searchParams.delete("error");
+          router.replace(url.pathname + url.search + url.hash, { scroll: false });
+        } else router.refresh();
+      }),
+    [router],
+  );
   const [isCartDrawerOpen, setIsCartDrawerOpen] = useState(false);
   const [cart, setCart] = useState<
-    (CartSnapshot & Pick<CartContextType, "shippingPolicy" | "replay">) | null
+    | (CartSnapshot & Pick<CartContextType, "shippingPolicy" | "replay" | "needsReconciliation">)
+    | null
   >(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
@@ -83,8 +99,9 @@ export function CartProvider({
   const [saving, setSaving] = useState(false);
   const readNumber = useRef(0);
   const invalidateReads = useCallback(() => ++readNumber.current, []);
-  const writing = useRef(false);
+  const writing = useRef<Promise<void> | null>(null);
   const invalidations = useRef<ReturnType<typeof cartInvalidations>>(null);
+  const notifyCartChanged = useCallback(() => invalidations.current?.notify(), []);
   const drawerReturnFocusRef = useRef<HTMLElement | null>(null);
 
   const captureDrawerReturnFocus = useCallback(() => {
@@ -96,7 +113,8 @@ export function CartProvider({
   // Only a fresh read can settle the display. A mutation receipt is accurate
   // at its own commit, but another tab may already have removed that line.
   const reconcile = useCallback(async () => {
-    if (statusRoute) return;
+    // An in-flight write may still hold the previous route's callback.
+    if (statusRoute || isDatabaseFreeStatusPath(window.location.pathname)) return;
     const number = invalidateReads();
     setReading(true);
     const result = await readCartAction().catch(() => ({
@@ -150,15 +168,25 @@ export function CartProvider({
   }, [captureDrawerReturnFocus, refreshCart]);
   const closeCartDrawer = useCallback(() => setIsCartDrawerOpen(false), []);
 
-  const mutate = async (write: () => Promise<MutationResult>): Promise<MutationResult> => {
-    // React may not have committed disabled controls before a second click.
-    if (writing.current) return { ok: false, code: "cart_busy" };
+  const mutate = async (
+    write: () => Promise<MutationResult>,
+    confirmedBooking = false,
+  ): Promise<MutationResult> => {
+    // Suppress rapid repeat clicks. A *confirmed* reservation is different:
+    // its first attach must wait its turn, not be discarded or reserved again.
+    while (writing.current) {
+      if (!confirmedBooking) return { ok: false, code: "cart_busy" };
+      await writing.current;
+    }
     if (readError) {
       // No blind retry while a previous outcome is still unreconciled.
       await refreshCart();
       return { ok: false, code: "cart_sync_failed" };
     }
-    writing.current = true;
+    let done!: () => void;
+    writing.current = new Promise<void>((resolve) => {
+      done = resolve;
+    });
     setSaving(true);
     invalidateReads();
     try {
@@ -173,12 +201,13 @@ export function CartProvider({
             ? "booking_hold_released"
             : result.code,
       );
-      invalidations.current?.notify();
+      notifyCartChanged();
       await reconcile();
-      refreshPage();
+      refreshPage(result.ok);
       return result;
     } finally {
-      writing.current = false;
+      writing.current = null;
+      done();
       setSaving(false);
     }
   };
@@ -199,7 +228,7 @@ export function CartProvider({
       data.set("selectedOptions", JSON.stringify(input.selectedOptions ?? {}));
       if (input.bookingNumber) data.set("bookingNumber", input.bookingNumber);
       return addToCartAction(data);
-    });
+    }, Boolean(input.bookingNumber));
     setIsCartDrawerOpen(true);
     return result;
   };
@@ -216,36 +245,39 @@ export function CartProvider({
   const clearCart = useCallback(() => {
     setNotice(null);
     setIsCartDrawerOpen(false);
-    invalidations.current?.notify();
+    notifyCartChanged();
     void reconcile();
-  }, [reconcile]);
+  }, [reconcile, notifyCartChanged]);
   // A still-mounted layout can predate a store policy or session change.
   // Never pair one response's amounts with another response's currency.
+  const receipt = statusRoute ? null : cart;
   const currencyMismatch =
     readError === "currency_mismatch" ||
-    Boolean(cart && cart.items.some((item) => item.currency !== cart.currency));
+    Boolean(receipt && receipt.items.some((item) => item.currency !== receipt.currency));
   return (
     <CartContext.Provider
       value={{
-        items: cart?.items ?? [],
-        itemCount: cart?.itemCount ?? 0,
-        subtotalInCents: cart?.subtotalInCents ?? 0,
-        currency: cart ? cart.currency : storeCurrency,
+        items: receipt?.items ?? [],
+        itemCount: receipt?.itemCount ?? 0,
+        subtotalInCents: receipt?.subtotalInCents ?? 0,
+        currency: receipt ? receipt.currency : storeCurrency,
         currencyMismatch,
-        replay: cart?.replay ?? false,
-        shippingPolicy: cart ? cart.shippingPolicy : shippingPolicy,
+        replay: receipt?.replay ?? false,
+        needsReconciliation: receipt?.needsReconciliation ?? false,
+        shippingPolicy: receipt ? receipt.shippingPolicy : shippingPolicy,
         cartErrorCode: readError ?? notice,
         clearCartError: () => setNotice(null),
         needsRefresh: Boolean(readError),
         refreshCart,
         isCartDrawerOpen,
-        isUpdating: saving || reading || refreshingPage,
+        isUpdating: saving || (!statusRoute && reading) || refreshingPage,
         drawerReturnFocusRef,
         openCartDrawer,
         closeCartDrawer,
         addItem,
         updateItem,
         removeItem: (id) => updateItem(id, 0),
+        notifyCartChanged,
         clearCart,
       }}
     >

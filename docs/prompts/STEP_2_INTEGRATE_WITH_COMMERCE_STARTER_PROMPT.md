@@ -165,7 +165,9 @@ behaviors, not theme overrides.
 Keep `CartProvider` as the client boundary. Submit saved line UUIDs and option
 references, never prices. Reconcile even after missing replies. Share the
 server receipt between the full cart and checkout and preserve the booking
-picker's exact hold number. Never hydrate a second basket from storage.
+picker's exact hold number. If a write is busy, wait to attach that number.
+Preserve `needsReconciliation` separately from `replay` and notify listening
+tabs on hosted handoff. Never hydrate a second basket from storage.
 If Add is disabled on drawer close, wait for the refresh before returning
 focus, and respect any intervening focus change.
 

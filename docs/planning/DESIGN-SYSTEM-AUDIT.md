@@ -1135,3 +1135,14 @@ and the [pack coverage boundary](../specs/THEMING_SPEC.md#11-what-is-shipped-mea
 Updated the [catalog](../specs/COMPONENT-CATALOG.md). No new component,
 slot, token or exception. Error-mode audit: zero new errors. Two existing
 size warnings remain (`account-sections.tsx`, `admin-nav.tsx`).
+
+## 35. Checkout overlap and handoff (#341 review)
+
+`CartFeedback` distinguishes a basket that overlaps an earlier order from
+an unchanged retry. The drawer, full cart and `CheckoutForm` block a new
+purchase and omit shipping offers on overlap. `checkout-retry.spec.ts`
+checks both languages and watches a second tab before a hosted return.
+The `cart-sync` suites also cover leaving status, retiring the progressive
+refusal and waiting to attach a confirmed booking. The shared components
+and [catalog](../specs/COMPONENT-CATALOG.md) change together. No new
+component, token, slot or exception.

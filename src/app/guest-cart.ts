@@ -32,6 +32,7 @@ export async function readWebCart() {
             ...toCartSnapshot(cart),
             shippingPolicy: cart.shippingPolicy,
             replay: checkout?.canReuseExistingOrder ?? false,
+            needsReconciliation: checkout?.needsReconciliation ?? false,
           }
         : null,
     };

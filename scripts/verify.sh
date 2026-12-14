@@ -28,7 +28,7 @@ design_system_checks() {
 }
 
 run_gate() {
-  local number=$1 title=$2 level=$3 commands='' status=0 result=PASS
+  local number=$1 title=$2 level=$3 commands='' status=0 report_status=0 result=PASS
   shift 3
   printf -- '--> Running Gate %s: %s...\n' "$number" "$title"
   "$@" || status=$?
@@ -37,12 +37,20 @@ run_gate() {
   fi
 
   printf '| %s. %s | %s | %s | %s |\n' \
-    "$number" "$title" "$level" "$commands" "$result" >> "$REPORT_FILE"
+    "$number" "$title" "$level" "$commands" "$result" >> "$REPORT_FILE" || report_status=$?
   if (( status != 0 )); then
     printf 'Gate %s: %s — %s\n' "$number" "$title" "$result" >&2
-    cp "$REPORT_FILE" "$LATEST_FILE"
-    exit "$status"
+    # Never publish an incomplete report as the result, or let a secondary
+    # reporting error mask the first failing command.
+    if (( report_status == 0 )); then
+      cp "$REPORT_FILE" "$LATEST_FILE" || report_status=$?
+    fi
   fi
+  if (( report_status != 0 )); then
+    printf 'Gate %s: report failed (exit %s)\n' "$number" "$report_status" >&2
+  fi
+  if (( status != 0 )); then exit "$status"; fi
+  if (( report_status != 0 )); then exit "$report_status"; fi
   printf '    %s passed\n' "$title"
 }
 

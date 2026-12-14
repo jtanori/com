@@ -143,7 +143,6 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
                 storeCurrency={storeCurrency}
                 shippingPolicy={shippingPolicy}
                 hasSession={Boolean(cookieStore.get("commerce_guest_session")?.value)}
-                statusRoute={statusRoute}
               >
                 <StoreSlot
                   name="PromoBar"

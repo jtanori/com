@@ -1,4 +1,13 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,6 +27,28 @@ import {
   targetStorefrontProfile,
 } from "../../scripts/deploy/storefront-profile";
 import { legalSmokePaths } from "../../scripts/deploy/storefront-smoke";
+
+it("runs the maintenance CLI even under a space-containing checkout path", () => {
+  const root = mkdtempSync(join(tmpdir(), "maintenance guard "));
+  try {
+    const dir = join(root, "scripts/deploy");
+    mkdirSync(dir, { recursive: true });
+    symlinkSync(join(process.cwd(), "src"), join(root, "src"), "dir");
+    for (const file of ["storefront-profile.ts", "storefront-smoke.ts"]) {
+      symlinkSync(join(process.cwd(), "scripts/deploy", file), join(dir, file));
+    }
+    const entry = join(dir, "maintenance-check.ts");
+    copyFileSync("scripts/deploy/maintenance-check.ts", entry);
+    const result = spawnSync(process.execPath, ["--import", "tsx", entry, "--base-url", ""], {
+      encoding: "utf8",
+      timeout: 10000,
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("a base URL is required");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 const documents = ["privacy", "terms", "cookies", "shipping", "refunds", "accessibility"];
 const project = { id: "prj_fixture", name: "local", link: { repoId: 123 } };
@@ -711,8 +742,9 @@ describe("#275 deploy/rollback smoke decisions", () => {
         if (path === "/terms") throw new Error("interrupted while reading pages");
       },
     });
-    await expect(smoke()).rejects.toThrow();
+    await expect(smoke()).rejects.toThrow("interrupted while reading pages");
     expect(calls).toContain("/api/health");
+    expect(calls).toContain("/terms");
     const workflow = readFileSync(".github/workflows/release.yml", "utf8");
     const rollback = workflow
       .split("- name: Roll back schema-compatible release")[1]
@@ -764,5 +796,8 @@ describe("#275 deploy/rollback smoke decisions", () => {
     );
     expect(JSON.stringify(result)).not.toContain("do-not-print");
     expect(calls.join(" ")).not.toContain("do-not-print");
+    for (const output of [console.log, console.error]) {
+      expect(JSON.stringify(vi.mocked(output).mock.calls)).not.toContain("do-not-print");
+    }
   });
 });

@@ -43,10 +43,20 @@ test("HIGH-01: a deployed preset stays with its slots; screens alone leave switc
   baseURL,
 }) => {
   const packs = process.env.THEME_PACKS?.split(",").map((name) => name.trim()) ?? [];
-  const locked = packs.includes("atelier-sample");
+  const atelier = packs.includes("atelier-sample");
   const screen = packs.includes("editorial-reference");
+  // A pack name need not be its preset id. Test imports against an independent
+  // expectation, not whatever the server happened to register.
+  const expectedPreset = process.env.E2E_EXPECTED_THEME_PRESET?.trim();
+  if (expectedPreset) {
+    expect(packs.filter(Boolean)).toHaveLength(1);
+    expect(screen).toBe(false);
+    if (atelier) expect(expectedPreset).toBe("atelier-sample");
+    expect(BUNDLED_THEME_PRESETS.map(({ id }) => id)).toContain(expectedPreset);
+  }
+  const locked = atelier || Boolean(expectedPreset);
   const cookie = locked ? "minimal-mono" : "cyber-modern";
-  const initial = locked ? "atelier-sample" : cookie;
+  const initial = expectedPreset || (atelier ? "atelier-sample" : cookie);
   const switched = locked ? initial : "warm-editorial";
   await observeTheme(page);
   async function cookies(theme: string, mode: string, density: string) {
@@ -69,7 +79,7 @@ test("HIGH-01: a deployed preset stays with its slots; screens alone leave switc
       for (const [key, value] of Object.entries({ theme, mode, density })) {
         expect(root, "server HTML before hydration").toContain(`data-${key}="${value}"`);
       }
-      if (locked && !screen) expect(html).toContain('data-slot="hero"');
+      if (atelier && !screen) expect(html).toContain('data-slot="hero"');
     }
     await waitForStreamedContent(page);
     const colors = BUNDLED_THEME_PRESETS.find((preset) => preset.id === theme)!.tokens.semantic
@@ -99,8 +109,8 @@ test("HIGH-01: a deployed preset stays with its slots; screens alone leave switc
       });
     if (new URL(page.url()).pathname === "/en") {
       if (screen) await expect(page.locator('[data-screen="landing"]')).toBeVisible();
-      else if (locked) await expect(page.locator('[data-slot="hero"]')).toBeVisible();
-    } else if (locked && !screen) {
+      else if (atelier) await expect(page.locator('[data-slot="hero"]')).toBeVisible();
+    } else if (atelier && !screen) {
       await expect(page.locator('[data-slot="product-card"]')).not.toHaveCount(0);
     }
   }

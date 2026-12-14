@@ -350,6 +350,18 @@ export const iss156QueryInventory = [
   },
   {
     file: "src/modules/cart/service.ts",
+    entrypoint: "CartService.hasUnconsumedCheckoutLines",
+    access: ["U", "G"],
+    tables: ["orders"],
+  },
+  {
+    file: "src/modules/cart/service.ts",
+    entrypoint: "CartService.claimCheckoutLines",
+    access: ["U", "G"],
+    tables: ["cart_items"],
+  },
+  {
+    file: "src/modules/cart/service.ts",
     entrypoint: "CartService.clearCheckoutSnapshot",
     access: ["U", "G", "S"],
     tables: ["cart_items", "cart_items", "cart_items", "carts"],

@@ -104,9 +104,11 @@ CI runs both. `scripts/seed.ts --clean` truncates domain data first (destructive
 
 `POST /api/jobs/process` (auth: `Bearer $CRON_SECRET`, production fails closed when unset) does:
 
-1. cancel `pending` bookings older than 15 minutes,
+1. cancel expired pending holds without a live order,
 2. send 24h/1h booking reminders (idempotent stamps),
-3. drain registered worker queues (currently `deliverables`).
+3. process due account deletions and enqueue daily retention,
+4. drain registered queues (`deliverables`, `privacy`, `maintenance`, `product-images`)
+   unless a specific queue was requested.
 
 Schedule externally (Vercel cron or an external pinger every 1-5 min); see `docs/guides/BACKGROUND-JOBS.md`.
 A 5-minute cadence releases slots within ~20 minutes instead of 15.
@@ -753,11 +755,13 @@ place and keep it pending.
 ### Rollback and the delivery freeze
 
 The guarded rollback (`scripts/deploy/rollback.ts`) refuses while any retained
-delivery claim exists. For a real promotion it takes an exclusive advisory lock
-that blocks new claim transactions, sets
+delivery claim or [unfinished image cleanup](DEPLOYMENT.md#rollback-with-private-images)
+exists. The exclusive advisory lock blocks new claim and private detach
+transactions on the compatible build. For a real promotion the script sets
 `app_settings.configuration["contact.deliveryFreeze"] = true`, promotes the
-previous deployment, and keeps the freeze after a successful promotion. A
-failed or aborted promotion clears it. The direct
+previous deployment, and keeps the freeze after a successful or ambiguous
+promotion. Only a known pre-mutation failure can restore the prior state
+automatically. Check `freezeRestored` if restoration was attempted. The direct
 `scripts/deploy/vercel.ts --rollback` path is disabled; use the guarded script.
 
 While frozen, a new contact submission is stored with
@@ -797,7 +801,8 @@ For an `unknown` status, inspect
 - If the request is pending, in progress, or unreadable, wait and keep contact
   notifications frozen.
 
-Clear the freeze only after a claim-aware build is live, using the generation
+Clear the freeze only after a claim-aware build with the `product-images`
+worker and private-detach fence is live. Use the generation
 printed by the rollback (also recorded as `rollback.generation` in the release
 state):
 

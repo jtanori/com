@@ -47,11 +47,11 @@ command="${tool} $*"
 printf '%s\\n' "$command" >> calls
 echo 'tool output, not command text'
 echo 'tool diagnostic' >&2
-if [[ "$command" == "$FAIL_COMMAND" ]]; then exit 17; fi
 if [[ "$command" == "$BREAK_REPORT" ]]; then
   mv ${report} partial.md
   mkdir ${report}
 fi
+if [[ "$command" == "$FAIL_COMMAND" ]]; then exit 17; fi
 `,
       { mode: 0o755 },
     );
@@ -143,6 +143,26 @@ describe("scripts/verify.sh (#275 HIGH-05)", () => {
     expect(read("partial.md")).not.toContain("npm run lint");
     expect(run.latest).not.toContain("PASS");
   });
+
+  it.each(["append", "copy"])(
+    "preserves the original gate error if report %s also fails",
+    (stage) => {
+      if (stage === "copy") {
+        writeFileSync(
+          join(root, "cp"),
+          "#!/usr/bin/env bash\necho publication-error >&2\nexit 23\n",
+          { mode: 0o755 },
+        );
+      }
+      const run = verify("npm run lint", stage === "append" ? "npm run lint" : "");
+      expect(run.status).toBe(17);
+      expect(run.stderr).toContain("FAIL (exit 17)");
+      expect(run.stderr).toContain(stage === "copy" ? "publication-error" : report);
+      expect(run.calls).toEqual(commands.slice(0, 2));
+      expect(run.stdout).not.toContain(banner);
+      expect(run.latest).not.toContain("PASS");
+    },
+  );
 
   it("propagates a report publication failure instead of printing the banner", () => {
     writeFileSync(join(root, "cp"), "#!/usr/bin/env bash\necho publication-error >&2\nexit 23\n", {

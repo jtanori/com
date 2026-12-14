@@ -181,12 +181,24 @@ the cause of the earlier timeout.
    10.9.8, Next 16.5.1, Playwright 1.65.2, Chromium 158, video off.
    Use `npm ci` at the named SHA. No live keys or remote base URLs.
 2. Use a **new empty** loopback PostgreSQL 16.16 `commerce` on 55483.
-   `U` is the absolute parent of its `data` directory. Point `DATABASE_URL`
-   and `DATABASE_URL_UNPOOLED` at that database. Follow the
-   [CI seed order](../../.github/workflows/ci.yml):
-   `npm run db:migrate`, [guarded USD selection][seed] before products,
-   `npm run db:seed`, `node_modules/.bin/tsx scripts/seed.ts` and
-   `npm run db:seed:legal`. New stores start MXN. Verify 30 migrations and
+   Point `DATABASE_URL` and `DATABASE_URL_UNPOOLED` at that database and
+   export `U` as the absolute parent of **that cluster's** `data` directory
+   (e.g. `export U=/absolute/path/to/isolated-cluster`). In a private scratch
+   directory `$SOURCE_RUN`, save the **output** of [command 5][seed] as
+   `currency.cjs` (JavaScript only). The captured `cat` only prints the script.
+   From the repository root, follow the [CI seed order](../../.github/workflows/ci.yml):
+
+   ```bash
+   npm run db:migrate &&
+     node "${SOURCE_RUN:?}/currency.cjs" &&
+     npm run db:seed &&
+     node_modules/.bin/tsx scripts/seed.ts &&
+     npm run db:seed:legal
+   ```
+
+   New stores start MXN. The script checks ownership, the historical migration
+   count and an empty catalog before selecting USD. Stop on any failure; this
+   recipe is for the named acceptance SHAs, not a later schema. Verify 30 migrations and
    index `0029`, capture-only Mailpit 8026/1026 and a dedicated MinIO bucket
    on 9002. [Health source][health] checks ownership and leftover test DBs.
    Use separate clusters for gate and follow-ups. Serialize Next 3000/3100,

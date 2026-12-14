@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import type { Page } from "@playwright/test";
 import { test, expect, submitAndReturn } from "../helpers/legal-app";
+import { signSessionToken } from "../../src/modules/auth/session-token";
 import { fixtureCategoryId } from "../helpers/catalog-fixtures";
 import {
   inventoryLevels,
@@ -185,7 +186,17 @@ for (const [locale, other, messages] of [
         "content",
         locale === "en" ? "en_US" : "es_MX",
       );
-      await expect(page.locator('link[rel="alternate"][hreflang]')).toHaveCount(enabled.length + 1);
+      const alternates = page.locator('link[rel="alternate"][hreflang]');
+      await expect(alternates).toHaveCount(enabled.length + 1);
+      const product = productPath.slice(prefix.length);
+      const expectedUrl = (language: string) => `${origin}${omit ? "" : `/${language}`}${product}`;
+      for (const language of [...enabled, "x-default"]) {
+        const target = language === "x-default" ? enabled[0]! : language;
+        await expect(page.locator(`link[rel="alternate"][hreflang="${language}"]`)).toHaveAttribute(
+          "href",
+          expectedUrl(target),
+        );
+      }
       const graph = JSON.parse((await page.locator("#pdp-product-json-ld").textContent())!)[
         "@graph"
       ];
@@ -374,9 +385,14 @@ for (const [locale, other, messages] of [
         await legalApp.database
           .insert(sessions)
           .values({ userId: user!.id, token, expiresAt: new Date(Date.now() + 600000) });
-        await page
-          .context()
-          .addCookies([{ name: "commerce_session_user", value: token, url: legalApp.url }]);
+        await page.context().addCookies([
+          {
+            name: "commerce_session_user",
+            value: signSessionToken(token),
+            url: legalApp.url,
+            httpOnly: true,
+          },
+        ]);
         if (role === "customer") {
           await page.goto(`${prefix}/admin`);
           await expect(page).toHaveURL(`${legalApp.url}${prefix}/login`);

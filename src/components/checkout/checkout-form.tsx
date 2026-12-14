@@ -56,8 +56,23 @@ export function CheckoutForm({
   inactiveSku,
 }: CheckoutFormProps) {
   const t = useTranslations("Checkout");
-  const { isUpdating, needsRefresh } = useCart();
+  const { isUpdating, needsRefresh, notifyCartChanged } = useCart();
   const [result, submit, pending] = useActionState(action, null);
+  useEffect(() => {
+    if (!pending) return;
+    // A server redirect hands the tab to the hosted provider, possibly with
+    // no return visit. Invalidate peers at navigation, not at submission
+    // (before consumption). Never transmit the URL or infer what was bought.
+    const departure = new AbortController();
+    const notify = () => {
+      departure.abort();
+      notifyCartChanged();
+    };
+    // Some browsers skip beforeunload. Signal at most once on either event.
+    window.addEventListener("beforeunload", notify, { signal: departure.signal });
+    window.addEventListener("pagehide", notify, { signal: departure.signal });
+    return () => departure.abort();
+  }, [pending, notifyCartChanged]);
   const retired = inactiveSku ?? (result?.fieldError === "variant" ? result.sku : undefined);
   const country = useRef<HTMLInputElement>(null);
   const review = useRef<HTMLAnchorElement>(null);

@@ -85,7 +85,9 @@ describe("Next 16 cache invalidation after a successful mutation", () => {
       });
       await expect(refreshSettingsAction()).resolves.toBe("unavailable");
       mocks.revalidatePath.mockClear();
+      mocks.revalidateTag.mockClear();
       await expect(refreshSettingsAction()).resolves.toBe("refreshed");
+      expect(mocks.revalidateTag).toHaveBeenCalledTimes(1);
       expect(mocks.updateSettings).toHaveBeenCalledTimes(1);
       expect(mocks.revalidateTag).toHaveBeenLastCalledWith(SETTINGS_CACHE_TAG, { expire: 0 });
       expect(mocks.revalidatePath.mock.calls).toEqual([
@@ -122,12 +124,15 @@ describe("Next 16 cache invalidation after a successful mutation", () => {
     },
   );
 
-  it("does not accept actor or database overrides in a patch", async () => {
-    const spoofed = { ...patch, actor: { role: "owner" }, database: {} };
-    await expect(saveSettingsAction(spoofed)).resolves.toEqual({
-      status: "error",
-      code: "invalid",
-    });
-    expect(mocks.updateSettings).not.toHaveBeenCalled();
-  });
+  it.each([{ actor: { role: "owner" } }, { database: {} }])(
+    "does not accept a %j override in a patch",
+    async (field) => {
+      const spoofed = { ...patch, ...field };
+      await expect(saveSettingsAction(spoofed)).resolves.toEqual({
+        status: "error",
+        code: "invalid",
+      });
+      expect(mocks.updateSettings).not.toHaveBeenCalled();
+    },
+  );
 });

@@ -56,4 +56,11 @@ async function seed() {
   );
 }
 
-void seed().finally(() => sql.end({ timeout: 2 }));
+void seed()
+  .finally(() => sql.end({ timeout: 2 }))
+  .catch(() => {
+    // Never depend on the caller's --unhandled-rejections mode, or print a
+    // database error containing fixture credentials or document contents.
+    console.error("Reviewed storefront fixture could not be published");
+    process.exitCode = 1;
+  });

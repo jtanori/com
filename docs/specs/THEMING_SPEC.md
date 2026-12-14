@@ -63,7 +63,9 @@ registries for region/surface replacements.
 
 **Shipping and checkout update (#287 / #290).** The drawer reads `replay`
 from `useCart()`. A saved attempt gets no new shipping offer or retirement
-blocker. Do not interpret this hint as authorization. On confirmation refresh
+blocker. A changed basket overlapping an earlier order is different:
+`needsReconciliation` disables checkout and suppresses new shipping offers.
+Do not interpret either hint as authorization. On confirmation refresh
 the receipt: an increment can return under a new line ID. Neither bundled
 pack owns cleanup. The editorial landing replaces the trust strip and FAQ
 preview; its absence of those sections is not evidence of their contents.

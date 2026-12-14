@@ -102,8 +102,13 @@ describe("Unit: OpenAPI 3.1 contract coverage", () => {
       responses: { 201: expect.anything(), 422: expect.anything() },
     });
     expect(remove).toMatchObject({
-      responses: { 202: expect.anything(), 204: expect.anything(), 503: expect.anything() },
+      responses: {
+        202: expect.anything(),
+        204: expect.anything(),
+        503: { description: expect.stringContaining("image_cleanup_frozen") },
+      },
     });
+    expect(buildAgentSpec("https://store.test")).toContain("503 image_cleanup_frozen");
     expect(document.components.schemas.ProductImageInputs).toMatchObject({
       maxItems: 10,
       description: expect.stringContaining("breaking ties by input order"),
@@ -140,6 +145,7 @@ describe("Unit: OpenAPI 3.1 contract coverage", () => {
       "insufficient_stock",
       "variant_inactive",
       "cart_changed",
+      "checkout_reconciliation_required",
       "booking_conflict",
       "currency_unconfigured",
       "currency_mismatch",

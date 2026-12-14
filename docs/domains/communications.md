@@ -126,6 +126,11 @@ one-click header is a separate deliverability decision.
    because the two emails have independent deliverability. `CONTACT_ACKNOWLEDGMENT=disabled`
    turns it off without losing the row.
 
+During a [rollback freeze](../operations/OPERATIONS.md#rollback-and-the-delivery-freeze),
+step 5 still stores the enquiry, but neither delivery is claimed. Initial
+claims and retries use `rollbackWritesFrozen` in the writer transaction.
+Private image detach shares that fence; no mail or gallery payload crosses domains.
+
 `POST /api/v1/contact` returns `202` for a stored enquiry (stored, not
 necessarily delivered), `422` for validation or missing consent, `429` when rate
 limited, and `503` only when the row could not be written — the one case where

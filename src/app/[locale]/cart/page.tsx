@@ -103,15 +103,16 @@ export default async function CartPage({
     );
   }
 
-  const { replay } = cart;
+  const { replay, needsReconciliation } = cart;
   const canCheckout =
-    replay ||
-    Boolean(cart.currency && cart.shippingPolicy && cart.items.every((line) => line.isActive));
+    !needsReconciliation &&
+    (replay ||
+      Boolean(cart.currency && cart.shippingPolicy && cart.items.every((line) => line.isActive)));
   return (
     <div className="mx-auto max-w-4xl space-y-8">
       <h1 className="text-3xl font-extrabold text-fg-default">{t("title")}</h1>
-      <CartFeedback initialCode={notice} />
-      {!replay && !cart.shippingPolicy && (
+      <CartFeedback initialCode={notice} needsReconciliation={needsReconciliation} />
+      {!replay && !needsReconciliation && !cart.shippingPolicy && (
         <Alert tone="warning" live="assertive">
           {t("shippingPolicyUnavailable")}
         </Alert>
@@ -119,7 +120,7 @@ export default async function CartPage({
       <CartReceipt
         cart={cart}
         locale={locale}
-        shippingPolicy={replay ? null : cart.shippingPolicy}
+        shippingPolicy={replay || needsReconciliation ? null : cart.shippingPolicy}
         editable
         replay={replay}
       />

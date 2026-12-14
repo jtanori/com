@@ -1,4 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
+
+// These cases assert both languages in the prefixed starter. Pin it before
+// importing the profile singleton and release it for the next suite.
+vi.hoisted(() => {
+  vi.resetModules();
+  vi.stubEnv("NEXT_PUBLIC_STOREFRONT_LOCALES", "en,es-MX");
+  vi.stubEnv("NEXT_PUBLIC_LOCALE_PREFIX", "always");
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+  vi.resetModules();
+});
 import {
   ATTRIBUTE_KEY_MAX_LENGTH,
   ATTRIBUTE_VALUE_MAX_LENGTH,

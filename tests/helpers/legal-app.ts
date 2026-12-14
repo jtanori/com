@@ -7,6 +7,7 @@ import net from "node:net";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import postgres from "postgres";
+import { readLocaleProfile } from "../../src/i18n/profile";
 import { migrationDatabaseUrl } from "../../src/infrastructure/db/urls";
 import { seedLegalDefaults } from "../../src/modules/compliance/seed";
 import { createDisposableDatabase } from "./disposable-database";
@@ -151,9 +152,11 @@ export const test = base.extend<
         const port = await freePort();
         const url = `http://localhost:${port}`;
         const smoke = appScenario === "release-smoke" || appScenario === "contract-smoke";
-        const bilingualBuild = (process.env.NEXT_PUBLIC_STOREFRONT_LOCALES ?? "en,es-MX").includes(
-          ",",
+        const buildProfile = readLocaleProfile(
+          process.env.NEXT_PUBLIC_STOREFRONT_LOCALES,
+          process.env.NEXT_PUBLIC_LOCALE_PREFIX,
         );
+        const bilingualBuild = buildProfile.locales.length > 1;
         server = spawn(
           process.execPath,
           [
@@ -195,6 +198,7 @@ export const test = base.extend<
                     UNSUBSCRIBE_SECRET: randomUUID(),
                   }
                 : {}),
+              ...(appScenario === "locales" ? { SESSION_TOKEN_LEGACY_ACCEPT: "false" } : {}),
               DATABASE_URL: fixture.url,
               DATABASE_URL_UNPOOLED: fixture.url,
               APP_URL: smoke ? SMOKE_ORIGIN : url,
@@ -213,7 +217,7 @@ export const test = base.extend<
                     // Deliberately disagree with the build: neither the release
                     // header nor public route behavior can follow runtime settings.
                     NEXT_PUBLIC_STOREFRONT_LOCALES:
-                      process.env.NEXT_PUBLIC_STOREFRONT_LOCALES === "en" ? "es-MX" : "en",
+                      buildProfile.defaultLocale === "en" ? "es-MX" : "en",
                     NEXT_PUBLIC_LOCALE_PREFIX: "always",
                   }
                 : {}),

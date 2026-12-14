@@ -2,6 +2,9 @@ import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { isExternalImageUrl } from "./image-upload";
 
+// Shared with guarded rollback without importing the worker or storage client.
+export const IMAGE_CLEANUP_QUEUE = "product-images";
+
 // PostgreSQL equates UUID spellings that text hashes and object stores do not.
 // Accept case variations of API UUIDs, not arbitrary PostgreSQL input syntax.
 export const GalleryUuid = z.uuid().toLowerCase();

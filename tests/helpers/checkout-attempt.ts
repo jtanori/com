@@ -80,13 +80,17 @@ export function checkoutFixture() {
     let result!: Promise<T>;
     await fixture.client.begin(async (tx) => {
       await tx`set local lock_timeout='4s'`;
-      await tx`lock table orders in access exclusive mode`;
+      // A table-wide exclusive lock would now also block a new cart line's
+      // checkout_order_id FK, deadlocking the test itself. On this disposable
+      // DB, gate the attempt lookup at its index, not the parent table.
+      await tx`set local idle_in_transaction_session_timeout='10s'`;
+      await tx`reindex index orders_idempotency_key_unique`;
       result = start();
       void result.catch(() => {});
       await vi.waitFor(
         async () => {
           const [r] =
-            await tx`select count(distinct pid)::int n from pg_locks where relation='orders'::regclass
+            await tx`select count(distinct pid)::int n from pg_locks where relation='orders_idempotency_key_unique'::regclass
         and database=(select oid from pg_database where datname=current_database()) and mode='AccessShareLock' and not granted`;
           expect(r?.n).toBe(count);
         },
@@ -269,6 +273,7 @@ export function checkoutFixture() {
 export function intercept(
   provider: PaymentProviderName,
   first?: () => Promise<Response> | Response,
+  second?: () => Promise<Response> | Response,
 ) {
   vi.stubEnv("STRIPE_SECRET_KEY", "fixture-only");
   vi.stubEnv("CONEKTA_PRIVATE_KEY", "fixture-only");
@@ -305,6 +310,7 @@ export function intercept(
     const key = new Headers(init.headers).get("Idempotency-Key");
     requests.push({ key, lines, currencies });
     if (first && requests.length === 1) return first();
+    if (second && requests.length === 2) return second();
     const total = lines.reduce((a, b) => a + b, 0),
       currency = currencies[0];
     const id = randomUUID();

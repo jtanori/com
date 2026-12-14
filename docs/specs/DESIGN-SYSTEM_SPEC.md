@@ -807,7 +807,9 @@ navigation decisions on the server, not in the organism.
 A cart denial and a missing response need different localized `Alert` copy.
 Keep the last confirmed quantity while editing; withhold the drawer's threshold
 message until rechecked. For `replay`, omit a new shipping quote and keep
-access to checkout even after retirement. For fresh, active lines, a zero
+access to checkout even after retirement. For `needsReconciliation`, show a
+localized order-status warning instead of a retry invitation. Disable checkout
+and omit any new shipping quote. For fresh, active lines, a zero
 standard fee or threshold means no minimum: use `Navigation.shippingFree`,
 not an amount-left bar. On confirmation, reload the current basket; a later
 increment can have a new line ID. A failed read is not an empty cart. Offer refresh

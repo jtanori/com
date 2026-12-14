@@ -153,21 +153,28 @@ beforeEach(async () => {
 
 afterEach(async () => {
   // Also clean up objects left by a failed assertion or a rolled-back upload.
-  for (const [{ key }] of uploadSpy.mock.calls) {
-    if (
-      [productId, otherProductId, productId.replaceAll("-", "")].some((id) =>
-        key.toLowerCase().startsWith(`products/${id}/`),
-      )
-    ) {
-      await storageService.deleteFile(key);
-    }
+  const ids = [productId, otherProductId, productId.replaceAll("-", "")];
+  const keys = new Set(
+    uploadSpy.mock.calls
+      .map(([{ key }]) => key)
+      .filter((key) => ids.some((id) => key.toLowerCase().startsWith(`products/${id}/`))),
+  );
+  try {
+    const settled = await Promise.allSettled([
+      ...Array.from(keys, async (key) => storageService.deleteFile(key)),
+      sql`delete from jobs where queue = 'product-images'
+        and payload->>'productId' in (${productId}, ${otherProductId})`,
+      db.delete(products).where(inArray(products.id, [productId, otherProductId])),
+    ]);
+    const errors = settled.flatMap((result) =>
+      result.status === "rejected" ? [result.reason] : [],
+    );
+    if (errors.length) throw new AggregateError(errors, "Gallery fixture cleanup failed");
+  } finally {
+    uploadSpy.mockClear();
+    downloadSpy.mockClear();
+    deleteSpy.mockClear();
   }
-  uploadSpy.mockClear();
-  downloadSpy.mockClear();
-  deleteSpy.mockClear();
-  await sql`delete from jobs where queue = 'product-images'
-    and payload->>'productId' in (${productId}, ${otherProductId})`;
-  await db.delete(products).where(inArray(products.id, [productId, otherProductId]));
 });
 
 afterAll(async () => {
@@ -313,6 +320,9 @@ describe("ISS-218 product image contract / #275 HIGH-07", () => {
     ] as const) {
       expect((await upload(productId, token)).status).toBe(status);
       expect((await detach(productId, imageId, token)).status).toBe(status);
+      expect((await upload("bad", token)).status).toBe(status);
+      expect((await detach("bad", imageId, token)).status).toBe(status);
+      expect((await detach(productId, "bad", token)).status).toBe(status);
       expect((await galleryGET(request(gallery("bad"), token), params({ id: "bad" }))).status).toBe(
         status,
       );
@@ -320,6 +330,7 @@ describe("ISS-218 product image contract / #275 HIGH-07", () => {
     const bad = productId.replaceAll("-", ""); // PostgreSQL also accepts this non-API spelling.
     for (const response of [
       await upload(bad),
+      await detach(bad, imageId),
       await replace(bad, replacement(2)),
       await galleryGET(request(gallery(bad), adminToken), params({ id: bad })),
       await read(bad, imageId),

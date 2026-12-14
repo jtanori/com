@@ -251,8 +251,8 @@ Every public and customer-facing route is wrapped in the localized root shell:
   Render resolved labels/text, signed per-unit deltas, quantities, extended line totals
   and the server subtotal in its own currency. `CartReceipt` is editable on the cart
   and read-only at checkout. All three surfaces use `readWebCart` to distinguish
-  a saved attempt from a new quote. Only the `replay` hint joins the public
-  receipt, not the order, its key, the buyer or the provider's credentials.
+  a saved attempt from a new quote. Expose only `replay` and `needsReconciliation`
+  on the web receipt, not the order, its key, the buyer or provider credentials.
 - **Reconciliation:** re-read on open, initial load with a cookie, after every attempted
   mutation, and on focus, reconnect, page restoration or another tab's invalidation.
   Don't apply late mutation replies or superseded reads. Keep controls disabled while
@@ -263,12 +263,18 @@ Every public and customer-facing route is wrapped in the localized root shell:
   The built-in PDP and checkout also show the recheck action and disable submission
   while the cart is unavailable. Refresh the checkout receipt without clearing the
   mounted contact and address fields.
+- **Route changes:** never read the cart on `/status`. Check the current segment,
+  not the first request for a shared layout. Resume reconciliation when leaving.
+  On a successful cart edit remove the progressive `error` query parameter;
+  a current read failure still takes precedence over an old refusal.
 - **Drawer focus:** open on the close button. Escape still works while the cart
   is busy. If the opener is temporarily disabled, restore focus when it is
   enabled unless the shopper has already focused something else.
 - **Recovery:** keep separate booking lines fixed at one. Offer explicit removal of
   retired variants in the drawer and on the page. A saved order may still be payable;
-  only the server decides whether an existing attempt can be reused.
+  only the server decides whether an existing attempt can be reused. If a
+  hold is confirmed during a cart write, wait to attach its number rather than
+  abandoning it or reserving the slot twice.
 
 - **Required Empty State (state 3 — empty cart):** When the cart has no lines the `empty` region
   replaces both `lines` and `summary`: no subtotal, no checkout CTA. It renders `CartEmptyState`
@@ -328,13 +334,20 @@ Every public and customer-facing route is wrapped in the localized root shell:
   decline. Do not resubmit automatically. Reconcile first; the same buyer and
   unchanged cart can retry on the bound order. `cart_changed` requests review
   when the basket changed or the buyer does not match; an empty checkout
-  redirects to the cart. Do not issue an order proof on either conflict.
+  redirects to the cart. An overlapping changed basket (`checkout_reconciliation_required`)
+  needs an order-status check, not a normal retry. Show the translated warning
+  instead of the pending retry invitation. Block checkout and omit a new shipping
+  quote in the drawer, cart and checkout. Do not issue a proof on conflict.
   See [payment failures](../domains/payments.md#configured-provider-failures).
   `payment_not_configured` returns to checkout, not to a placed order. Pending
   retries retain their original provider; settled replay goes to confirmation.
   A `session_created` result without a `redirectUrl`
   routes to the order page _without_ `placed=1` — an order that could not be sent for payment is
   never presented as placed.
+- **Hosted handoff:** while a hydrated submit is pending, notify listening tabs
+  on page departure, after a successful hosted checkout has consumed the original
+  quantities. Send only a change signal, never a provider link or cart data.
+  Keep the focus and page-restore reads: a browser can skip unload events.
 - **Confirmation and later items (#290):** the order page checks order access
   or a valid signed proof for this order before showing its saved items.
   The proof demonstrates possession, not the current account identity. Without

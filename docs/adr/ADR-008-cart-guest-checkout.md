@@ -44,7 +44,17 @@ order or resuming a provider session, [match the buyer](../domains/identity-auth
 A change of account or transition between guest and account checkout does
 not transfer an order or confer a signed confirmation proof.
 
-After session persistence the server [consumes purchased units](../domains/payments.md#consuming-a-checkout-snapshot-290)
+A quantity change creates a different attempt key even when it overlaps the
+first order. The per-order dispatch lease cannot prevent a second reservation
+on that new key. For web and v1 checkout, claim the existing line UUIDs in
+the order transaction (`cart_items.checkout_order_id`, expand 0030). Check
+those order IDs under the cart lock, not a search over order history. Editing
+quantity preserves the claim. A cancelled order releases its claim logically;
+a new attempt may replace it. Refuse to merge a claimed guest source into
+another cart. This adds one write per checkout batch, not a lock across HTTP.
+See [mixed-version limits](../guides/DATABASE-MIGRATIONS.md#checkout-line-claims-0030).
+
+After session persistence or settled recovery the server [consumes purchased units](../domains/payments.md#consuming-a-checkout-snapshot-290)
 by original line UUID. A positive remainder gets a fresh UUID even for identical
 options. On a confirmation or revisit, read the basket again. Never interpret
 `placed=1` as permission to clear it or a stale UUID as a replacement line.

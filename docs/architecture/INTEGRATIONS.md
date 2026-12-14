@@ -91,8 +91,13 @@ never replaces provider idempotency. Concurrent callers can receive
 `payment_pending`. A committed hosted session can be recovered after cleanup
 rollback without another POST. See [retry semantics](../domains/payments.md#retry-semantics).
 
-After persistence, [consume purchased quantities](../domains/payments.md#consuming-a-checkout-snapshot-290)
-by original cart and line ID. Increments get fresh IDs; replacements and
+A **line claim** is separate from the dispatch lease. A different attempt key
+that overlaps an unconsumed line cannot reserve or dispatch again. Stop on
+`409 checkout_reconciliation_required` and check the earlier order. Neither
+cart transport exposes the order ID on a line.
+
+After persistence or settlement recovery, [consume purchased quantities](../domains/payments.md#consuming-a-checkout-snapshot-290)
+by original cart, order and line ID. Increments get fresh IDs; replacements and
 later bookings stay linked to their own lines. Refetch on an authorized
 return, including `?placed=1` revisits. Do not send a cart DELETE or treat
 the return URL as proof of ownership or settlement.

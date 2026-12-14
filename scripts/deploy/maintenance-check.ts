@@ -4,6 +4,8 @@
  * before a contract migration (ISS-128 §I.2). Storefront 503; readiness/admin
  * reachable.
  */
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { pagePrefix } from "../../src/i18n/profile";
 import { configuredStorefrontProfile } from "./storefront-profile";
 import { compiledProfileMatches, matchesRedirect, storefrontOrigin } from "./storefront-smoke";
@@ -55,7 +57,7 @@ export async function main(): Promise<void> {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   main().catch((error) => {
     console.error("[release:maintenance] error:", error instanceof Error ? error.message : error);
     process.exit(1);

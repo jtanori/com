@@ -159,6 +159,12 @@ export class OrderService {
       if (!cart || cart.items.length === 0) {
         throw new DomainError("not_found", "Cart is empty or not found.");
       }
+      // The cart row serializes this check with both order insertion and
+      // consumption. A different snapshot must not reserve the same UUIDs
+      // while HTTP is in flight, or after a lost reply / cleanup rollback.
+      if (await cartService.hasUnconsumedCheckoutLines(cart.items, tx)) {
+        throw new DomainError("checkout_reconciliation_required", "Unconsumed checkout lines.");
+      }
       const shippingPolicy = configuredShippingPolicy(currencyProfile, currencyProfile.currency);
       if (!shippingPolicy) {
         throw new DomainError(
@@ -355,6 +361,10 @@ export class OrderService {
       // clearing so a definitive payment failure keeps the cart retryable.
       if (input.clearCart) {
         await cartService.clearCartInTransaction(tx, input.cartId, currencyProfile.currency);
+      } else if (expectedCartSnapshot) {
+        // The line claim commits with the order and stock, not with the
+        // shorter-lived dispatch lease or the remote provider response.
+        await cartService.claimCheckoutLines(cart.id, expectedCartSnapshot, order.id, tx);
       }
 
       return order;

@@ -1,4 +1,9 @@
+import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { CONTACT_DELIVERY_LOCK_KEY } from "@/modules/contact/delivery-lock";
 import { eq } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
@@ -37,14 +42,12 @@ beforeEach(async () => {
   imageId = randomUUID();
   key = `products/${productId.toUpperCase()}/CoverPhoto.PNG`;
   const db = fixture.connection;
-  await db
-    .insert(products)
-    .values({
-      id: productId,
-      title: "Test",
-      slug: productId,
-      categoryId: await fixtureCategoryId(db),
-    });
+  await db.insert(products).values({
+    id: productId,
+    title: "Test",
+    slug: productId,
+    categoryId: await fixtureCategoryId(db),
+  });
   await db.insert(productImages).values({ id: imageId, productId, url: key });
   await storage.uploadFile({ key, buffer: bytes, contentType: "image/png" });
 });
@@ -79,8 +82,10 @@ const tasks = async () =>
 
 it("#275 A10: a deferred SQL failure preserves both the gallery and the exact private object", async () => {
   const sql = fixture.client;
+  // nextval is non-transactional: this witness survives the forced rollback.
+  await sql`create sequence detach_attempt`;
   await sql`create function reject_detach() returns trigger language plpgsql as $$
-    begin raise exception 'test-only failure at commit'; end $$`;
+    begin perform nextval('detach_attempt'); raise exception 'test-only failure at commit'; end $$`;
   await sql`create constraint trigger stop_detach after delete on product_images
     deferrable initially deferred for each row execute function reject_detach()`;
   const remove = vi.spyOn(storage, "deleteFile");
@@ -88,6 +93,9 @@ it("#275 A10: a deferred SQL failure preserves both the gallery and the exact pr
     const response = await detach();
     expect(response.status).toBe(500);
     expect((await response.json()).error.code).toBe("internal_error");
+    expect(await sql`select is_called, last_value::int from detach_attempt`).toMatchObject([
+      { is_called: true, last_value: 1 },
+    ]);
     expect(await row()).toMatchObject([{ url: key, sortOrder: 0 }]);
     expect(await tasks()).toHaveLength(0);
     expect.soft(remove).not.toHaveBeenCalled();
@@ -95,6 +103,8 @@ it("#275 A10: a deferred SQL failure preserves both the gallery and the exact pr
     expect(await storage.downloadFile(key)).toEqual(bytes);
   } finally {
     await sql`drop trigger stop_detach on product_images`;
+    await sql`drop function reject_detach()`;
+    await sql`drop sequence detach_attempt`;
   }
 });
 
@@ -133,6 +143,96 @@ it("a failed post-commit deletion is explicit and the normal worker can finish i
   expect(remove).toHaveBeenLastCalledWith(key);
   expect(await storage.getObjectInfo(key)).toBeNull();
   expect((await tasks())[0]!.status).toBe("completed");
+});
+
+it("refuses manual and auto rollback until the compatible worker has drained the image queue", async () => {
+  const { defaultWorker } = await import("@/modules/jobs/worker");
+  await import("@/modules/jobs/register-handlers");
+  vi.spyOn(storage, "deleteFile").mockRejectedValueOnce(new Error("unavailable"));
+  expect((await detach()).status).toBe(202);
+  const [task] = await tasks();
+  expect(task?.status).toBe("pending");
+  const dir = mkdtempSync(join(tmpdir(), "image-rollback-"));
+  vi.stubEnv("RELEASE_STATE_DIR", dir);
+  const tag = "local-image-drill";
+  try {
+    const { updateState, statePath } = await import("../../scripts/deploy/state");
+    updateState(tag, "local", {
+      deployment: { status: "verified", activeTargetId: "current", previousId: "previous" },
+      smoke: { passed: false, checks: [] },
+    });
+    const rollback = (...flags: string[]) =>
+      spawnSync(
+        process.execPath,
+        ["--import", "tsx", "scripts/deploy/rollback.ts", "--tag", tag, "--dry-run", ...flags],
+        {
+          encoding: "utf8",
+          timeout: 8000,
+          env: {
+            ...process.env,
+            DATABASE_URL: fixture.url,
+            DATABASE_URL_UNPOOLED: fixture.url,
+            VERCEL_TOKEN: "",
+            VERCEL_PROJECT_ID: "",
+          },
+        },
+      );
+    // Scheduled in the future, in flight or terminal: none is a verified drain.
+    for (const status of ["pending", "processing", "failed"]) {
+      await fixture.client`update jobs set status=${status} where id=${task!.id}`;
+      const result = rollback(...(status === "processing" ? ["--auto"] : []));
+      expect(result.error).toBeUndefined();
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(queue);
+      expect(result.stdout).not.toContain("would promote");
+      expect(JSON.parse(readFileSync(statePath(tag), "utf8")).rollback).toMatchObject({
+        attempted: false,
+        status: "blocked",
+        reason: expect.stringContaining(queue),
+      });
+    }
+    await fixture.client`update jobs set status='pending', scheduled_at=now() where id=${task!.id}`;
+    expect(await defaultWorker.drainQueue(queue)).toMatchObject({ completedIds: [task!.id] });
+    expect(await storage.getObjectInfo(key)).toBeNull();
+    const after = rollback("--auto");
+    expect(after.status).toBe(0);
+    expect(after.stdout).toContain("would promote previous");
+  } finally {
+    vi.unstubAllEnvs();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it("a writer queued behind promotion sees the committed freeze and keeps the gallery and bytes", async () => {
+  const sql = fixture.client;
+  let request: ReturnType<typeof detach> | undefined;
+  try {
+    await sql.begin(async (promotion) => {
+      await promotion`select pg_advisory_xact_lock(${CONTACT_DELIVERY_LOCK_KEY})`;
+      request = detach();
+      await vi.waitFor(
+        async () => {
+          // pg_stat_activity can cache a snapshot for the whole promotion.
+          const [row] = await promotion`select count(distinct pid)::int n from pg_locks
+            where locktype='advisory' and mode='ShareLock' and not granted
+              and pg_backend_pid()=any(pg_blocking_pids(pid))`;
+          expect(row?.n).toBe(1);
+        },
+        { timeout: 3000 },
+      );
+      await promotion`insert into app_settings(key,value) values ('configuration','{"contact.deliveryFreeze":true}')
+        on conflict(key) do update set value=app_settings.value || excluded.value`;
+    });
+    const response = await request!;
+    expect(response.status).toBe(503);
+    expect((await response.json()).error.code).toBe("image_cleanup_frozen");
+    expect(await row()).toHaveLength(1);
+    expect(await tasks()).toHaveLength(0);
+    expect(await storage.downloadFile(key)).toEqual(bytes);
+  } finally {
+    await request;
+    await sql`update app_settings set value=value-'contact.deliveryFreeze' where key='configuration'`;
+  }
 });
 
 it("never deletes an exact legacy key still used by another gallery row", async () => {

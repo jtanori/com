@@ -64,6 +64,10 @@ function stripeLineItems(order: PaymentOrderInput): PaymentOrderItem[] {
   return compacted;
 }
 
+export function isRetryableStripeDecline(type: unknown) {
+  return type === "payment_intent.payment_failed" || type === "charge.failed";
+}
+
 export class StripeAdapter implements PaymentProviderAdapter {
   readonly name = "stripe" as const;
 
@@ -217,8 +221,7 @@ export class StripeAdapter implements PaymentProviderAdapter {
     ) {
       status = "succeeded";
     } else if (
-      event.type === "payment_intent.payment_failed" ||
-      event.type === "charge.failed" ||
+      isRetryableStripeDecline(event.type) ||
       event.type === "checkout.session.async_payment_failed" ||
       event.type === "checkout.session.expired"
     ) {
@@ -252,8 +255,7 @@ export class StripeAdapter implements PaymentProviderAdapter {
       amountInCents: Number.isSafeInteger(amountInCents) ? (amountInCents as number) : Number.NaN,
       currency: typeof obj.currency === "string" ? obj.currency.trim().toUpperCase() : "",
       status,
-      retryableFailure:
-        event.type === "payment_intent.payment_failed" || event.type === "charge.failed",
+      retryableFailure: isRetryableStripeDecline(event.type),
       rawPayload: event as unknown as Record<string, unknown>,
     };
   }

@@ -26,6 +26,7 @@ export function CartDrawer() {
     currencyMismatch,
     shippingPolicy,
     replay,
+    needsReconciliation,
     needsRefresh,
     isUpdating,
     drawerReturnFocusRef,
@@ -118,7 +119,7 @@ export function CartDrawer() {
             </IconButton>
           </div>
 
-          {hasReceipt && available && !replay && !isUpdating && (
+          {hasReceipt && available && !replay && !needsReconciliation && !isUpdating && (
             <div className="border-b border-border-subtle bg-surface-muted px-6 py-3">
               {!progress || !currency || currencyMismatch ? (
                 <p className="text-xs text-fg-muted">
@@ -182,7 +183,7 @@ export function CartDrawer() {
                     {t("viewFullCart")}
                   </Link>
                 </Button>
-                <CartCheckoutButton disabled={checkoutDisabled} drawer />
+                <CartCheckoutButton disabled={checkoutDisabled || needsReconciliation} drawer />
               </div>
             </div>
           ) : needsRefresh ? (

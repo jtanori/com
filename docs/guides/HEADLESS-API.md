@@ -195,12 +195,13 @@ also returns `402 payment_not_configured` without switching providers.
 | --- | --- |
 | `409 cart_changed` | Re-read the cart and check the active account or guest email. A changed or emptied basket between the first read and order creation is stale. Possession of a cart does not authorize another buyer's order. |
 | `409 payment_pending` | Do not clear the cart, switch providers or automatically repeat the POST. Another request may be in flight. A provider 2xx (including JSON `null`, missing ID or mismatched amount/currency) can be unusable. Persistence or cleanup might also be unconfirmed. Reconcile first. Keep the same buyer and basket for a retry on the original order and provider key. |
+| `409 checkout_reconciliation_required` | A changed basket still contains lines from an earlier checkout. Stop and check that order with the store. Do not clear, rebuild or automatically retry the cart. |
 | `409 payment_snapshot_conflict` | Have the operator reconcile conflicting payment records. Do not start over. |
 | `402 payment_failed` | Definitive failure: the reservation is released. The next attempt must qualify for a new order. |
 
 Concurrent submissions for the same attempt can recover the same session or
-return a conflict. A changed basket can open another order. After session
-persistence the server subtracts at most the purchased quantity **once**
+return a conflict. A disjoint basket can open another order. After session
+persistence or recovery of a settled order the server subtracts at most the purchased quantity **once**
 from each original line in that cart. For example, buying one and increasing
 to two during checkout leaves one under a **new line ID** with the same
 options. Removing and re-adding gives a different ID, so that replacement
@@ -264,7 +265,8 @@ Do not construct bucket keys or use the image path to infer storage topology.
 - `DELETE /api/v1/admin/products/{id}/images/{imageId}` detaches an image and compacts the gallery.
   `204` (empty body) and `202 {"data":{"status":"cleanup_pending"}}` **both** mean detached.
   On 202 the private cleanup task is pending; do not repeat the DELETE. A storage preflight
-  failure (`503`) leaves the gallery intact. If the response was lost, reload the list first.
+  failure (`503`) or rollback freeze (`503 image_cleanup_frozen`) leaves the gallery intact.
+  Wait for recovery before retrying. If the response was lost, reload the list first.
 - Product `PATCH` and import preserve images when omitted. Supplying an array of HTTP(S) image
   records replaces rows, not objects; `[]` clears all rows. `sortOrder` defaults to zero.
   Create and replacement sort by this hint, preserve input order on ties and assign consecutive
@@ -318,6 +320,17 @@ return `404`. Point external clients at `https://api.mydomain.com/spec`.
 None. The full ISS-119 surface is shipped, including newsletter signup and the admin product
 prompt drafts.
 
+## Checkout troubleshooting
+
+For [checkout](#checkout), **retry means reconcile first**, never an automatic
+POST. For `409 payment_pending` keep the original cart, buyer and provider.
+For `409 checkout_reconciliation_required` stop and check the earlier order;
+the current basket overlaps it. Do not clear or rebuild the cart.
+
+- `402 payment_not_configured`: a pending order needs its original provider.
+- `409 variant_inactive`: offer removal by saved line ID, not a payment retry.
+- `422 provider_currency_unsupported`: configure a provider compatible with the store currency.
+
 ## Troubleshooting
 
 | Symptom                   | Check                                                                           |
@@ -325,12 +338,9 @@ prompt drafts.
 | Browser preflight fails   | Origin is in `CORS_ALLOWED_ORIGINS` exactly (scheme + host, no trailing slash). |
 | `401 unauthorized`        | Bearer token expired/logged out; call `/auth/login` again.                      |
 | `404` on storefront pages | `HEADLESS_STOREFRONT_ONLY=true`; use the admin/API/spec paths.                  |
-| `402 payment_not_configured` | Configure the provider; a pending order needs its original provider.          |
 | `402 payment_failed`      | Definitive provider rejection; the order was cancelled and stock released.      |
 | `409 cart_changed`        | Refresh the cart and retry; no new order or reservation was created.            |
-| `409 payment_pending`     | Reconcile pending payment before retrying the same cart.                      |
-| `409 variant_inactive`    | Match the variant and offer line removal, not a payment retry.                  |
-| `422 provider_currency_unsupported` | Configure a provider compatible with the store currency.              |
+| `409 payment_pending`     | Ambiguous provider outcome; retry or wait for the webhook.                      |
 | `422 consent_required`    | Present both legal controls and send literal true booleans after acceptance.    |
 | `503 legal_unavailable`   | Owner legal readiness/DB availability; do not bypass consent or invent demo.    |
 | `/spec` returns `401`     | `SPEC_PUBLIC_ENABLED=false`; send a staff Bearer token or a session cookie.     |

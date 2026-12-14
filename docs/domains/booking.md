@@ -42,6 +42,9 @@ and honours duration/buffer.
   A racing link, expiry or recovery error cannot be treated as a successful release.
   For a lost reply, including uncertain COMMIT, re-read the cart and check the exact
   booking. Never compensate a possible success or automatically book again.
+- If another web cart write starts while the picker awaits a reservation, the
+  confirmed `bookingNumber` waits for that write to finish. Attempt **attachment**
+  once, not reservation again. The wait does not extend the hold or waive validation.
 - For a new order, `orderService.checkout` locks the cart before the booking and rechecks
   ownership, age, state and line linkage. A hold on another order is ineligible unless that
   order was cancelled. The order and order-item links commit with the new order.

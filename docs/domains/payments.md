@@ -151,13 +151,24 @@ Checkout uses two different keys:
 
 ## Consuming a checkout snapshot (#290)
 
-Web and API checkout use `clearCart: false`. After session persistence or
-recovery of a saved redirect, `clearCheckoutSnapshot` takes the store profile
-and cart locks again, **not** across provider HTTP. It consumes only the
-original cart's captured line UUIDs. In one transaction:
+Web and API checkout use `clearCart: false`. On a new order the service
+assigns its ID to the locked cart lines (`checkout_order_id`, expand 0030)
+in the same transaction as the reservation. Changing the quantity preserves
+the UUID and the claim. A different basket that still includes a line claimed
+by a non-cancelled order returns `409 checkout_reconciliation_required` before
+a second reservation or provider call. Stop and check the earlier order; do
+not reconstruct a new basket as a workaround. An exact retry still requires
+the original buyer. A cancelled claim can be replaced. These claims do not
+expire with the dispatch lease.
 
-1. Delete the matching rows, returning their current quantities and selections.
-   An absent UUID is a no-op, even if another line has identical options.
+A saved redirect, a new persisted session and a verified settled replay all
+use `clearCheckoutSnapshot`, including when a webhook wins during binding.
+It reacquires the store profile and cart locks, **not** across provider HTTP.
+In one transaction:
+
+1. Delete matching original UUIDs **in that cart and claimed by that order**,
+   returning their current quantities and selections. A missing or reassigned
+   line is a no-op, even if another line has identical options.
 2. For each match, keep `max(current − purchased, 0)` units. Insert any
    positive remainder with its original variant, selections and creation time
    but a **new UUID**. Buying one and increasing to two leaves one. Reducing
@@ -167,10 +178,11 @@ original cart's captured line UUIDs. In one transaction:
    keeps its own identity. Removing a purchased booking line does not remove
    its [order links](booking.md#reservation-and-lifecycle).
 
-This is idempotence for that snapshot, not a guarantee across deliberately
-changed baskets. An unconfigured attempt, a decline or an unknown provider
-reply does not consume the cart. A cleanup rollback leaves the prior lines
-intact; see [retry semantics](#retry-semantics) before resubmitting. The
+A new remainder is unclaimed. An unconfigured attempt, a decline or an
+unknown provider reply does not consume the cart. A cleanup rollback leaves
+the prior lines and claims intact and reports `payment_pending`; a changed,
+overlapping basket needs reconciliation, not a new order. See [retry semantics](#retry-semantics)
+and [legacy order recovery](../guides/DATABASE-MIGRATIONS.md#checkout-line-claims-0030). The
 separate internal `clearCart: true` path still clears in the order transaction
 and rolls back with it. Explicit shopper clearing is independent of both.
 
@@ -230,15 +242,19 @@ After an order is reserved:
 - Failure to persist also reports `payment_pending`. If persistence committed
   but cart cleanup rolled back, the order already has a payment. A same-buyer
   retry with the same cart can use `savedCheckoutRedirect` without another
-  provider call. This requires a configured provider, consistent binding and a
-  pending, explicitly recorded hosted session. A webhook alone is not such a
-  session. Conflicting session IDs or URLs need reconciliation, not a guess.
+  provider call. This requires a configured provider, consistent binding and an
+  explicitly recorded hosted session. A webhook alone is not such a session.
+  A pending order can also reuse a failed Stripe session row if its signed
+  failure was a retryable `payment_intent.payment_failed` or `charge.failed`
+  on an alias. A delayed nonterminal event does not erase that reason. The
+  payment remains failed for audit. Without evidence of a retryable decline,
+  or on conflicting providers, session IDs or URLs, reconcile instead.
 
 ### Retry semantics
 
 1. `createCheckoutSession` derives the attempt key from the database cart UUID
-   and sorted line UUIDs with quantities. Different contents can start another
-   order. Do not edit the cart or automatically resubmit after a lost reply.
+   and sorted line UUIDs with quantities. Disjoint baskets can start another
+   order; check [line ownership](#consuming-a-checkout-snapshot-290) on overlap. Do not edit the cart or automatically resubmit after a lost reply.
    Reconcile first. A redirect is not proof of payment.
 2. A new attempt validates current consent, legal readiness and provider
    availability. `orderService.checkout` locks the currency profile then the cart.

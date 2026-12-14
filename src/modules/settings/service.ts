@@ -28,8 +28,8 @@ import {
  * `src/config/legal.ts`: a short TTL bounds a temporarily unavailable database,
  * and a single tag lets a write invalidate every reader at once.
  *
- * Runtime readers can fall back to defaults. The editor needs a successful,
- * uncached read: a database error is not evidence that a key is absent.
+ * Presentation can fall back to defaults. The editor and generation gate need
+ * a successful, uncached read: an error is not evidence that a key is absent.
  */
 
 export type SettingValues = Record<string, unknown>;
@@ -42,7 +42,9 @@ function configuration(row: { value: SettingValues } | undefined): SettingValues
   return row.value;
 }
 
-async function readStoredConfiguration(database: Database): Promise<SettingValues> {
+/** Uncached and fail-closed. A missing row and an unavailable database are
+ * distinct for the editor and for execution-time spending decisions. */
+export async function readStoredConfiguration(database: Database): Promise<SettingValues> {
   const [row] = await database
     .select({ value: appSettings.value })
     .from(appSettings)

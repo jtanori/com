@@ -24,6 +24,9 @@ import {
 import { directDatabaseUrl, runtimeDatabaseUrl, sameDatabaseIdentity } from "./database-url";
 import postgres from "postgres";
 import { randomUUID } from "node:crypto";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { IMAGE_CLEANUP_QUEUE } from "../../src/modules/catalog/gallery";
 import { postgresJsConnectionString } from "../../src/infrastructure/db/urls";
 import { CONFIGURATION_KEY } from "../../src/modules/settings/registry";
 import {
@@ -41,6 +44,7 @@ import {
 
 interface ClaimFence {
   count: number;
+  hasUnfinishedImageCleanup: () => Promise<boolean>;
   was: DeliveryFreezeState;
   setFreeze: (state: DeliveryFreezeState) => Promise<void>;
   readFreeze: () => Promise<DeliveryFreezeState>;
@@ -60,7 +64,7 @@ async function databaseIdentity(
 
 /**
  * Hold the exclusive claim lock across the check and the Vercel promotion, so
- * a contact submission or retry cannot acquire a claim during the handoff.
+ * neither a contact claim nor a detached image job can slip into the handoff.
  */
 async function openDeliveryClaimFence(): Promise<ClaimFence> {
   const url = directDatabaseUrl();
@@ -188,18 +192,26 @@ async function openDeliveryClaimFence(): Promise<ClaimFence> {
     await release();
     throw witnessError;
   }
+  const hasUnfinishedImageCleanup = async () => {
+    // A drain reporting zero ready tasks is not sufficient. Delayed,
+    // processing, failed and unknown states all require a compatible worker.
+    const [unfinished] = await sql`select 1 from jobs
+      where queue = ${IMAGE_CLEANUP_QUEUE} and status <> 'completed' limit 1`;
+    return Boolean(unfinished);
+  };
   const was = await readFreeze();
+  const fence = { was, setFreeze, readFreeze, release, hasUnfinishedImageCleanup };
   try {
     const [row] = await sql<{ count: number }[]>`
       select count(*)::int as count from contact_messages
       where notification_attempt_id is not null or acknowledgment_attempt_id is not null
     `;
-    return { count: row?.count ?? 0, was, setFreeze, readFreeze, release };
+    return { count: row?.count ?? 0, ...fence };
   } catch (error) {
     // A database from before the expand migration has no claim columns; keep
     // the freeze state we already read so the repeat-rollback guard survives.
     if (error && typeof error === "object" && (error as { code?: string }).code === "42703") {
-      return { count: 0, was, setFreeze, readFreeze, release };
+      return { count: 0, ...fence };
     }
     await release();
     throw error;
@@ -304,19 +316,17 @@ async function main(): Promise<void> {
   let rollbackFailureReason: string | undefined;
   let generation: string | null = null;
   try {
-    const claimProblem = deliveryClaimRollbackProblem(fence.count);
-    if (claimProblem) {
+    const problem =
+      deliveryClaimRollbackProblem(fence.count) ??
+      unknownRollbackProblem(fence.was) ??
+      ((await fence.hasUnfinishedImageCleanup())
+        ? `Drain and verify the ${IMAGE_CLEANUP_QUEUE} queue on the compatible build before rollback`
+        : null);
+    if (problem) {
       updateState(tag, sha, {
-        rollback: { attempted: false, status: "blocked", reason: claimProblem },
+        rollback: { attempted: false, status: "blocked", reason: problem },
       });
-      throw new Error(claimProblem);
-    }
-    const unknownProblem = unknownRollbackProblem(fence.was);
-    if (unknownProblem) {
-      updateState(tag, sha, {
-        rollback: { attempted: false, status: "blocked", reason: unknownProblem },
-      });
-      throw new Error(unknownProblem);
+      throw new Error(problem);
     }
 
     if (!dryRun) {
@@ -430,7 +440,7 @@ async function main(): Promise<void> {
       );
     }
     console.log(
-      `[release:rollback] verified ${targetId} (${verified.sha}) serving ${hosts.join(", ")}; delivery claims are frozen (generation ${generation}) until a claim-aware build is live; run smoke again`,
+      `[release:rollback] verified ${targetId} (${verified.sha}) serving ${hosts.join(", ")}; delivery claims and private image detach are frozen (generation ${generation}) until a compatible build is live; run smoke again`,
     );
   } finally {
     // A failed precondition did not send the mutation: restore the previous
@@ -471,7 +481,7 @@ async function main(): Promise<void> {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   main().catch((error) => {
     console.error("[release:rollback] error:", error instanceof Error ? error.message : error);
     process.exit(1);

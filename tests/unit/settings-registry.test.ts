@@ -143,8 +143,12 @@ describe("settings registry (ISS-182)", () => {
       path.join(REPO_ROOT, "src/modules/ai-deliverables/service.ts"),
       "utf8",
     );
-    expect(service).toContain("getEffectiveLlmBudgetConfig");
-    expect(service).toContain("resolveModulePolicy");
+    // Enqueue and execution share the settings bridge but must not use the
+    // presentation cache. A lost editor response cannot delay a spending limit.
+    expect(service).toContain("await getGenerationRuntime(this.db)");
+    expect(service).toContain("this.budgetOverride ?? runtime.budget");
+    expect(service).toContain("await resolveModulePolicy(runtime)");
+    expect(service).not.toMatch(/getEffectiveLlm(?:Budget)?Config|process\.env/);
     expect(service).not.toContain("this.budget.");
   });
 

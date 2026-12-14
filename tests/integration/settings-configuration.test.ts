@@ -596,7 +596,15 @@ describe("settings concurrency (#275 HIGH-03)", () => {
     } else {
       expect(results.map(({ status }) => status)).toEqual(["fulfilled", "fulfilled"]);
       expect(stored!.value).toEqual({ ...initial, [budget]: 2000, [perOrder]: 3000 });
-      expect(audits.map(({ entityId }) => entityId).sort()).toEqual([budget, perOrder]);
+      expect(audits).toHaveLength(2);
+      expect(audits.find((row) => row.entityId === budget)).toMatchObject({
+        actorUserId: admins[0]!.id,
+        after: { value: 2000 },
+      });
+      expect(audits.find((row) => row.entityId === perOrder)).toMatchObject({
+        actorUserId: admins[1]!.id,
+        after: { value: 3000 },
+      });
     }
   });
 });

@@ -5,7 +5,6 @@ import { and, asc, desc, eq, gte, ilike, inArray, lte, or, sql, type SQL } from 
 import { db } from "@/infrastructure/db/client";
 import {
   adminAuditLog,
-  appSettings,
   contactMessageReplies,
   contactMessageTags,
   contactMessages,
@@ -24,13 +23,8 @@ import { EmailDeliveryError } from "@/modules/email/errors";
 import { formatSender } from "@/modules/email/sender";
 import { brandConfig } from "@/config/brand";
 import { consumeRateLimit } from "@/modules/rate-limit/service";
-import { CONFIGURATION_KEY } from "@/modules/settings/registry";
+import { rollbackWritesFrozen } from "@/modules/settings/rollback-fence";
 import { contactFingerprint } from "./rate-limit";
-import { CONTACT_DELIVERY_FREEZE_KEY, CONTACT_DELIVERY_LOCK_KEY } from "./delivery-lock";
-
-function deliveryFrozen(configuration: Record<string, unknown> | undefined): boolean {
-  return configuration?.[CONTACT_DELIVERY_FREEZE_KEY] === true;
-}
 
 /** UUIDs compare case-insensitively; null stays distinct from every UUID. */
 function normalizeAttemptId(id: string | null): string | null {
@@ -279,13 +273,7 @@ export async function submitContactMessage(
   const inserted = await db.transaction(async (tx) => {
     // A rollback guard holds this key exclusively across its claim check and
     // promotion, so a claim cannot appear during that handoff.
-    await tx.execute(sql`select pg_advisory_xact_lock_shared(${CONTACT_DELIVERY_LOCK_KEY})`);
-    const [configuration] = await tx
-      .select({ value: appSettings.value })
-      .from(appSettings)
-      .where(eq(appSettings.key, CONFIGURATION_KEY))
-      .limit(1);
-    const frozen = deliveryFrozen(configuration?.value);
+    const frozen = await rollbackWritesFrozen(tx);
     const [row] = await tx
       .insert(contactMessages)
       .values({
@@ -1020,13 +1008,7 @@ export async function retryContactNotification(input: {
 }): Promise<"sent" | "already_notified" | "uncertain" | "failed"> {
   const attemptId = randomUUID();
   const claim = await db.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock_shared(${CONTACT_DELIVERY_LOCK_KEY})`);
-    const [configuration] = await tx
-      .select({ value: appSettings.value })
-      .from(appSettings)
-      .where(eq(appSettings.key, CONFIGURATION_KEY))
-      .limit(1);
-    if (deliveryFrozen(configuration?.value)) {
+    if (await rollbackWritesFrozen(tx)) {
       throw new ContactError("delivery_pending", "delivery is frozen during rollback");
     }
     const [row] = await tx

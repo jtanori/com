@@ -56,7 +56,11 @@ catalog keys on dots.
   no automatic retry. Copy edits and reload the fresh editor to see what is
   stored. Never treat a network error as proof of a rollback. If the browser
   misses the acknowledgement, it cannot request the follow-up refresh;
-  other readers may lag until the runtime cache revalidates (60-second interval).
+  display values may lag until the cache revalidates (60-second interval).
+- **Generation does not wait for refresh.** Enqueue and worker execution each
+  read the committed switch, provider configuration and limits directly. A
+  settings query failure stops that attempt before provider access. This is
+  not a recall of a request already authorized under the previous policy.
 - After the server acknowledges a committed change, the editor requests
   refresh separately. **Settings were saved** with a refresh warning means
   the change and audit already committed even if Next failed later. Use

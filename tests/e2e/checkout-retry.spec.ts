@@ -98,6 +98,38 @@ for (const [locale, messages] of [
       { status: "pending_payment", totalInCents: 1660, payments: [] },
     ]);
     expect(await stock()).toMatchObject({ reservedStock: 1, availableStock: 3 });
+    // An overlapping line with a different quantity is not a retry.
+    const quantity = (n: number) =>
+      db.update(cartItems).set({ quantity: n }).where(eq(cartItems.cartId, cartId));
+    await quantity(2);
+    await page.reload();
+    await waitForStreamedContent(page);
+    await expect(submit).toBeDisabled();
+    await expect(page.getByTestId("checkout-domain-error")).toHaveText(
+      messages.Checkout.reconciliationRequired,
+    );
+    await expect(notice).toHaveCount(0);
+    await expect(page.getByTestId("cart-shipping")).toHaveCount(0);
+    await page.goto(`/${locale}/cart`);
+    await waitForStreamedContent(page);
+    await page.getByTestId("cart-drawer-trigger").click();
+    const overlay = page.getByTestId("cart-drawer");
+    await expect(overlay).toHaveAttribute("aria-busy", "false");
+    for (const surface of [page.locator("main"), overlay]) {
+      await expect(surface.getByTestId("cart-reconciliation")).toHaveText(
+        messages.Checkout.reconciliationRequired,
+      );
+      await expect(
+        surface.getByRole("button", {
+          name: messages.Cart.checkout,
+          exact: true,
+          includeHidden: true,
+        }),
+      ).toBeDisabled();
+      await expect(surface.getByTestId("cart-shipping")).toHaveCount(0);
+    }
+    await expect(overlay).not.toContainText(messages.Cart.freeShipping);
+    await quantity(1);
     // A new shipping policy cannot change the saved attempt. Just like the
     // two receipt pages, the drawer must suppress a fresh quote for a retry.
     const profile = await db.query.storeCurrencySettings.findFirst();
@@ -117,7 +149,35 @@ for (const [locale, messages] of [
       await expect(drawer).not.toContainText(messages.Cart.freeShipping);
       await drawer.locator("[data-cart-drawer-close]").click();
       await fill();
-      await submitAndReturn(page, submit, `/${locale}`);
+      const peer = await page.context().newPage();
+      await peer.goto(`/${locale}/cart`);
+      await waitForStreamedContent(peer);
+      await peer.getByTestId("cart-drawer-trigger").click();
+      await expect(peer.getByTestId("cart-drawer").locator("[data-cart-line]")).toHaveCount(1);
+      await page.bringToFront();
+      await expect(peer.getByTestId("cart-drawer")).toHaveAttribute("aria-busy", "false");
+      await peer.evaluate(() => {
+        const channel = new BroadcastChannel("commerce_cart_changed");
+        channel.onmessage = (event) => {
+          if (event.data === "changed") document.documentElement.dataset.invalidated = "yes";
+          channel.close();
+        };
+      });
+      let notified = false;
+      await submitAndReturn(page, submit, `/${locale}`, async () => {
+        // Do not let the confirmation page, a focus event or a reload rescue
+        // a missed invalidation at handoff to the hosted payment provider.
+        notified = await peer
+          .getByTestId("cart-drawer-empty")
+          .waitFor({ timeout: 5000 })
+          .then(
+            () => true,
+            () => false,
+          );
+      });
+      expect(notified).toBe(true);
+      await expect(peer.locator("html")).toHaveAttribute("data-invalidated", "yes");
+      await peer.close();
     } finally {
       await db
         .update(storeCurrencySettings)

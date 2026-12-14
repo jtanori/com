@@ -22,6 +22,8 @@ export type ParsedAddToCartInput = z.output<typeof AddToCartSchema>;
 export interface CartItemDetail {
   id: string;
   variantId: string;
+  /** Internal only. Never projected to the web drawer or API. */
+  checkoutOrderId?: string;
   /** The matching reservation, when this is a payable booking line. */
   bookingId?: string;
   bookingNumber?: string;

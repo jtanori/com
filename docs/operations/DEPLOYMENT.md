@@ -299,6 +299,39 @@ bilingual service where needed. Account for cached permanent redirects before
 reversing a rollout. Rehearse the previous build: a loopback URL, even in
 serialized translations, fails smoke. Plain prose mentioning localhost does not.
 
+### Rollback with private images
+
+An older deployment can pass storefront smoke but never drain `product-images`.
+Use the guarded workflow from a revision with this check. Before changing
+versions, also follow the separate [checkout cutover](../guides/DATABASE-MIGRATIONS.md#checkout-line-claims-0030)
+and booking requirements.
+
+1. Stop new gallery edits. Keep a build with `delete-detached-image` and
+   access to the original private bucket running. On that build let the
+   [registered worker](../guides/BACKGROUND-JOBS.md#detached-product-images)
+   finish. A `202` is already detached; do not repeat DELETE. The normal
+   worker route pauses during maintenance. Check scheduled time, retries,
+   storage credentials and permissions; escalate invalid tasks instead of
+   repointing them or marking them complete.
+2. Require **zero rows** here, not just a worker response with no ready jobs:
+
+   ```sql
+   select status, count(*) from jobs
+   where queue = 'product-images' and status <> 'completed'
+   group by status;
+   ```
+
+   Manual, automatic and dry-run rollback check this on the verified database
+   under the exclusive promotion lock. Pending (including delayed), processing,
+   failed and unknown states block rollback before promotion. Leave the
+   compatible worker in place and fix forward if they cannot be resolved.
+3. A real rollback also sets the existing durable [delivery freeze](OPERATIONS.md#rollback-and-the-delivery-freeze).
+   A waiting private detach on this build returns `503 image_cleanup_frozen`
+   without changing the gallery or bytes. A successful or uncertain promotion
+   keeps the freeze. Check the live target and restore a build supporting both
+   contact claims and image cleanup before the generation-checked thaw. The
+   older application itself does not implement the new guard.
+
 ### Object storage CORS, lifecycle, and CSP (ADR-045)
 
 Browser-direct catalog imports (`POST /api/v1/admin/products/import/upload`)

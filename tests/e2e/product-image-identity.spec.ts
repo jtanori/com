@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { S3Client, paginateListObjectsV2 } from "@aws-sdk/client-s3";
 import { eq, sql } from "drizzle-orm";
 import { test as base, expect } from "../helpers/legal-app";
 import { fixtureCategoryId } from "../helpers/catalog-fixtures";
@@ -22,6 +23,41 @@ const png = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNovxwGAAOVAbFTfVhbAAAAAElFTkSuQmCC",
   "base64",
 );
+
+// An upload may commit bytes before SQL fails, or detach may commit before
+// deletion. In either case there is no product_images row to discover the key.
+async function cleanGallery(id: string) {
+  const endpoint = process.env.S3_ENDPOINT || "http://localhost:9002";
+  if (!["localhost", "127.0.0.1", "[::1]"].includes(new URL(endpoint).hostname)) {
+    throw new Error("Gallery fixture requires a loopback test bucket");
+  }
+  const client = new S3Client({
+    endpoint,
+    region: process.env.S3_REGION || "us-east-1",
+    credentials: {
+      accessKeyId: process.env.S3_ACCESS_KEY_ID || "commerce",
+      secretAccessKey: process.env.S3_SECRET_ACCESS_KEY || "commerce-dev",
+    },
+    forcePathStyle: process.env.S3_FORCE_PATH_STYLE !== "false",
+  });
+  try {
+    const prefix = `products/${id}/`;
+    const keys: string[] = [];
+    for await (const page of paginateListObjectsV2(
+      { client },
+      { Bucket: storageService.defaultBucket, Prefix: prefix },
+    )) {
+      for (const { Key } of page.Contents ?? []) if (Key?.startsWith(prefix)) keys.push(Key);
+    }
+    const settled = await Promise.allSettled(keys.map((key) => storageService.deleteFile(key)));
+    const errors = settled.flatMap((result) =>
+      result.status === "rejected" ? [result.reason] : [],
+    );
+    if (errors.length) throw new AggregateError(errors, "Gallery fixture object deletion failed");
+  } finally {
+    client.destroy();
+  }
+}
 
 const test = base.extend<{ gallery: { id: string; slug: string; token: string } }>({
   gallery: async ({ page, legalApp }, use) => {
@@ -51,14 +87,9 @@ const test = base.extend<{ gallery: { id: string; slug: string; token: string } 
     try {
       await use({ id, slug, token });
     } finally {
-      // The app fixture drops the database, not its MinIO objects.
-      const leftovers = await db
-        .select()
-        .from(productImages)
-        .where(eq(productImages.productId, id));
-      for (const { url } of leftovers) {
-        if (url.toLowerCase().startsWith(`products/${id}/`)) await storageService.deleteFile(url);
-      }
+      // The server always writes canonical lowercase product prefixes. The
+      // explicit uppercase legacy key below also has its own finally block.
+      await cleanGallery(id);
     }
   },
 });
@@ -128,8 +159,8 @@ for (const [locale, labels] of [
     const imageId = randomUUID();
     const key = `products/${id.toUpperCase()}/CoverPhoto.PNG`;
     const remote = `https://images.example.test/${id}/Back.JPG`;
-    await storageService.uploadFile({ key, buffer: png, contentType: "image/png" });
     try {
+      await storageService.uploadFile({ key, buffer: png, contentType: "image/png" });
       await db.insert(productImages).values([
         { id: imageId, productId: id, url: key, sortOrder: 0 },
         { productId: id, url: remote, sortOrder: 1 },

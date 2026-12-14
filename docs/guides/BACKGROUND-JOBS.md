@@ -23,7 +23,7 @@ job result.
 ## Detached product images
 
 `DELETE` writes `product-images` / `delete-detached-image` in the same transaction
-as a private gallery detach. No worker runs on rollback. After commit, the
+as a private gallery detach. A SQL rollback leaves no task. After commit, the
 request tries the exact pending job under `FOR UPDATE SKIP LOCKED`. The normal
 worker skips that row during the attempt. On interruption or failure the job
 remains pending, scheduled 60 seconds after enqueue with the normal three
@@ -36,6 +36,13 @@ For `202 cleanup_pending`, **do not repeat DELETE**. Inspect the queue in
 failed task (`jobs:manage`). A malformed task, mismatched bucket or unowned
 key is terminal. Never repoint a task at a different bucket or normalize the
 saved object name. The admin queue lists status and fixed errors, not payloads.
+
+A build missing this handler cannot retire a committed detach. Guarded
+rollback requires a [verified drain](../operations/DEPLOYMENT.md#rollback-with-private-images),
+including delayed and failed jobs. Private detach transactions wait on the
+same advisory lock as contact claims and check the durable freeze before
+inserting the job. A frozen request rolls back the detach (`503`); it is not
+a queued `202`. Workers can still finish existing tasks.
 
 ## Handler registration
 

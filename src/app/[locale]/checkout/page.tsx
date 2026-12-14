@@ -50,9 +50,11 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
   }
 
   const { payment, consent, error } = await searchParams;
-  const checkoutError = CHECKOUT_DOMAIN_ERROR_CODES.includes(error as CheckoutDomainErrorCode)
-    ? (error as CheckoutDomainErrorCode)
-    : null;
+  const checkoutError = checkout.needsReconciliation
+    ? "checkout_reconciliation_required"
+    : CHECKOUT_DOMAIN_ERROR_CODES.includes(error as CheckoutDomainErrorCode)
+      ? (error as CheckoutDomainErrorCode)
+      : null;
   const currency = checkoutCurrency.data;
   const {
     shippingPolicy,
@@ -152,7 +154,7 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
             {t("paymentUnavailable")}
           </Alert>
         )}
-      {paymentError && (
+      {paymentError && !checkout.needsReconciliation && (
         <Alert
           tone={paymentError === "payment_failed" ? "danger" : "warning"}
           live="assertive"
@@ -171,7 +173,9 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
       <CartReceipt
         locale={locale}
         cart={cart}
-        shippingPolicy={canReuseExistingOrder ? null : shippingPolicy}
+        shippingPolicy={
+          canReuseExistingOrder || checkout.needsReconciliation ? null : shippingPolicy
+        }
       />
       <CheckoutForm
         action={handleCheckout}

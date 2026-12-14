@@ -16,7 +16,7 @@ import {
 import { seedLegalDefaults } from "@/modules/compliance/seed";
 import { stableCheckoutIdempotencyKey } from "@/modules/payments/checkout";
 import { createDisposableDatabase } from "../helpers/disposable-database";
-import { fixtureCategoryId } from "../helpers/catalog-fixtures";
+import { fixtureCategoryId, freshImportReceipt } from "../helpers/catalog-fixtures";
 
 // Real migrations, catalog writers, API handlers, cart, order and inventory services.
 // Eligible checkout requires a configured provider. Only the HTTP session reply
@@ -210,7 +210,11 @@ async function planRetirement(writer: "admin" | "import", { id, product, target,
       expectedPlanHash: preview.planHash,
       confirmDeactivations: true,
     });
-    expect(result).toMatchObject({ ok: true, deactivatedVariants: 1 });
+    expect(freshImportReceipt(result)).toMatchObject({
+      ok: true,
+      deactivatedVariants: 1,
+      issues: [],
+    });
   };
 }
 
@@ -569,21 +573,31 @@ describe("#275 A9: inventory lock order across existing holds and multi-SKU writ
           previewId: randomUUID(),
           expectedPlanHash: preview.planHash,
         });
-        expect(applied).toMatchObject({ ok: true, stockChanges: 2 });
+        expect(freshImportReceipt(applied)).toMatchObject({
+          ok: true,
+          stockChanges: 2,
+          issues: [],
+        });
       };
       const tasks: Promise<unknown>[] = [];
+      const start = (writer: Promise<unknown>) => {
+        // Observe an early rejection while the lock witness is polling. Keep
+        // the original promise for the all-settled join below.
+        void writer.catch(() => {});
+        tasks.push(writer);
+      };
       try {
         await fixture.client.begin(async (gate) => {
           const [barrier] = await gate`select pg_backend_pid() as pid from inventory_levels
             where variant_id = ${low.id} for update`;
-          tasks.push(first());
+          start(first());
           const blocked = await waitingFor(barrier!.pid);
           // A descending writer owns high while it waits for low. Prove the
           // inversion directly instead of relying on a deadlock timeout.
           const unlocked = await gate`select variant_id from inventory_levels
             where variant_id = ${high.id} for update skip locked`;
           expect.soft(unlocked).toHaveLength(1);
-          tasks.push(
+          start(
             operation === "import"
               ? inventoryService.releaseReservation(ordered)
               : inventoryService.reserveStock(ordered),
@@ -591,7 +605,11 @@ describe("#275 A9: inventory lock order across existing holds and multi-SKU writ
           expect((await waitingFor(blocked.pid)).pid).not.toBe(blocked.pid);
         });
       } finally {
-        await Promise.all(tasks);
+        const settled = await Promise.allSettled(tasks);
+        const errors = settled.flatMap((result) =>
+          result.status === "rejected" ? [result.reason] : [],
+        );
+        if (errors.length) throw new AggregateError(errors, "Inventory writers failed");
       }
       const expected =
         operation === "import"

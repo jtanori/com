@@ -77,8 +77,10 @@ STEPS
      npm run theme:check        # deterministic freshness + gzip budget (15 KB + 5 KB per extra pack)
 5. Activate with configuration, not component edits:
    - **required for a pack preset:** add the pack name to `activeThemeConfig.themePacks` in
-     src/config/theme.ts (or the THEME_PACKS env var). This is what registers the pack's
-     preset; without it `getThemePreset()` never sees it.
+     src/config/theme.ts or select it in THEME_PACKS. After trimming, a nonempty
+     THEME_PACKS **replaces** the config list; it never merges. Update the comma-separated
+     environment list (including any other required packs), or unset it to use the config.
+     Blank/whitespace falls back to the config; commas alone select no packs.
    - restart the app. The first selected pack with a preset locks that ID to the deployment.
      Keep `activeThemeConfig.activeTheme` as the fallback for an unlocked deployment.
    Setting `activeTheme` alone does not activate a pack: `BUNDLED_THEME_PRESETS` only supplies CSS
@@ -145,8 +147,23 @@ never show amount-left progress for a saved attempt.
 
 ## Storefront component checks
 
-Exercise `npm run test:e2e:theme:screens` with the conflicting cookie and
-client setter. Test link outlines on default and inverse `Card`, 4:3 fallback media
+`npm run test:e2e:theme:screens` runs only `atelier-sample` and
+`editorial-reference`. Also check the **imported** preset alone. Use the default
+bilingual build, local test database and a free port 3000. Replace `my-pack` with
+its registry key and `my-preset` with the expected `preset.id`:
+
+```bash
+npm run build &&
+  CI=1 PORT=3000 PLAYWRIGHT_TEST_BASE_URL=http://localhost:3000 \
+  THEME_PACKS=my-pack E2E_EXPECTED_THEME_PRESET=my-preset \
+  npx playwright test tests/e2e/theme-override.spec.ts --grep HIGH-01 --retries=0
+```
+
+Check the conflicting cookie, server HTML, hydrated tokens and setter across
+navigation and reload. Add an assertion for each imported slot on its own route;
+a locked preset is not proof of slot registration. For a slots-only pack, omit
+`E2E_EXPECTED_THEME_PRESET` and verify the shopper can still switch themes.
+Test link outlines on default and inverse `Card`, 4:3 fallback media
 and the contact/newsletter notice links separately from their checkboxes.
 
 ## Checkout recovery
@@ -167,7 +184,8 @@ announce queued cleanup without inviting another removal. These are admin
 behaviors, not theme overrides.
 
 Keep `CartDrawer` prop-free and use the existing provider's checked lines.
-Withhold progress during a write or failed read. Keep `PdpBooking` around the
+Withhold progress during a write or failed read. On `needsReconciliation`,
+keep the order-status warning and disable checkout. Keep `PdpBooking` around the
 selected picker so required options and slot eligibility still apply. Test
 keyboard recovery, including Escape while Add is disabled, without changing
 either slot contract.

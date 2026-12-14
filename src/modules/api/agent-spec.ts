@@ -113,6 +113,7 @@ With \`catalog:manage\`, upload to \`POST /api/v1/admin/products/{id}/images\`
 (multipart \`file\` and optional \`altText\` or raw bytes; 5 MiB, 10 per product).
 Use the returned image UUID to DELETE the image under that same gallery. Both 204
 and 202 mean detached; 202 means file cleanup is queued. Do not repeat the DELETE.
+A rollback freeze returns \`503 image_cleanup_frozen\` without detaching the image.
 On product PATCH, omitting \`images\` preserves the gallery; supplying external URLs
 replaces the rows. Sort order defaults to zero. Ties keep input order, then
 positions are numbered from zero. Do not send an upload's public path back as a replacement URL.
@@ -187,10 +188,11 @@ Checkout semantics (ISS-105 contract):
 
 - Without credentials a new attempt returns \`402 payment_not_configured\` before creating an order or reserving stock. Configured but incompatible providers yield \`422 provider_currency_unsupported\`. If the bound provider loses credentials, a pending order keeps its reservation and returns \`402 payment_not_configured\`; restore the same provider.
 - \`409 cart_changed\`: the basket changed before creation or the buyer does not match. Re-read the cart and check the active account or guest email. Do not switch identities to recover an order.
-- \`409 payment_pending\`: another submit is in flight or the outcome is unclear. This includes a provider 2xx with invalid JSON, JSON null, missing fields or an amount/currency mismatch. Session persistence or cleanup may also be unconfirmed. Do not assume success, cancel, clear the cart or automatically resubmit. Reconcile first. With the same buyer and cart unchanged, retrying reuses the bound provider and key. A different basket can start a different order. Resolve \`409 payment_snapshot_conflict\` with the operator before continuing.
+- \`409 checkout_reconciliation_required\`: the changed basket overlaps an earlier checkout. Stop and check the original order with the store. Do not clear and rebuild the cart or automatically retry.
+- \`409 payment_pending\`: another submit is in flight or the outcome is unclear. This includes a provider 2xx with invalid JSON, JSON null, missing fields or an amount/currency mismatch. Session persistence or cleanup may also be unconfirmed. Do not assume success, cancel, clear the cart or automatically resubmit. Reconcile first. With the same buyer and cart unchanged, retrying reuses the bound provider and key. A disjoint basket can start a different order. Resolve \`409 payment_snapshot_conflict\` with the operator before continuing.
 - \`402 payment_failed\`: definitive failure. The reservation is released; the next attempt requires a fresh check. A provider redirect is not evidence of settlement.
 
-After session persistence checkout consumes at most the purchased quantities once, by original line ID. Later increments keep their options under a new line ID. New lines and remove/re-add replacements survive. Refetch the cart before editing it; do not clear it on return. Provider payloads (including client secrets) are never returned by this API.
+After session persistence or settled recovery checkout consumes at most the purchased quantities once, by original line ID. Later increments keep their options under a new line ID. New lines and remove/re-add replacements survive. Refetch the cart before editing it; do not clear it on return. Provider payloads (including client secrets) are never returned by this API.
 
 ## Recipes
 
@@ -243,7 +245,7 @@ inventory, and reassignment endpoints return \`403\` for collaborators.
 | 402 | \`payment_not_configured\` / \`payment_failed\` | No provider configured or definitive provider failure |
 | 403 | \`forbidden\` | Missing RBAC capability |
 | 404 | \`not_found\` / \`*_not_found\` | Missing or non-owned resource |
-| 409 | \`cart_changed\` / \`payment_pending\` / \`insufficient_stock\` / \`booking_conflict\` | Cart snapshot, ambiguous payment, stock, or booking conflict |
+| 409 | \`cart_changed\` / \`checkout_reconciliation_required\` / \`payment_pending\` / \`insufficient_stock\` / \`booking_conflict\` | Cart snapshot, ambiguous payment, stock, or booking conflict |
 | 409 | \`currency_unconfigured\` / \`currency_mismatch\` / \`shipping_unconfigured\` | Missing store policy or incompatible cart denomination |
 | 409 | \`variant_inactive\` | A selected variant was retired before a quantity increase or new order |
 | 409 | \`booking_cart_add_failed\` | Verified cart rollback; inspect \`error.details.holdReleased\` |

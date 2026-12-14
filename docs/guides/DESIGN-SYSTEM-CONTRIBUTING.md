@@ -122,8 +122,10 @@ Use the two `tests/e2e/cart-sync-*.spec.ts` suites. Check a dropped successful
 write, another tab removing the line and a refused increase at the shipping
 threshold against the database, not the drawer's own subtotal. Never show an
 ordinary add for a slot that requires reservation. In `checkout-retry.spec.ts`,
-change the threshold after an ambiguous response: the drawer must not offer
-a fresh discount. In `checkout-confirmation.spec.ts`, preserve a later line
+change the quantity after an ambiguous response: all three surfaces must
+warn rather than offering a new checkout or shipping quote. Restoring the
+original basket can resume that attempt, not claim a fresh discount. Check
+that another tab re-reads before the hosted return. In `checkout-confirmation.spec.ts`, preserve a later line
 on first return, reload and revisit; never clear from a URL flag.
 
 For checkout, reuse `CheckoutForm` rather than building a second address editor.

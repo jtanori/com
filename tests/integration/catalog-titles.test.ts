@@ -12,6 +12,7 @@ import { adminAuditLog, categories, products, users } from "@/infrastructure/db/
 import { commitCatalogImport, previewCatalogImport } from "@/modules/catalog/import/service";
 import { catalogService } from "@/modules/catalog/service";
 import { createSessionToken } from "@/modules/identity/service";
+import { freshImportReceipt } from "../helpers/catalog-fixtures";
 import { testCategoryId } from "./helpers/catalog-fixtures";
 
 const invalid = ["", "    ", "\t", "\r\n", "\u00a0", " \n\t\u00a0\ufeff", "á".repeat(256)];
@@ -47,6 +48,8 @@ afterEach(async () => {
   await db.delete(products).where(inArray(products.slug, [slug, other]));
 });
 afterAll(async () => {
+  if (!actorId) return;
+  await db.delete(adminAuditLog).where(eq(adminAuditLog.actorUserId, actorId));
   await db.delete(users).where(eq(users.id, actorId));
 });
 
@@ -172,7 +175,12 @@ describe("#275 HIGH-08 shared title writes", () => {
       const { preview, result } = await run(padded, padded);
       expect(preview.ok).toBe(true);
       expect(preview.products.map((p) => p.title)).toEqual([name, name]);
-      expect(result).toMatchObject({ ok: true, createdProducts: 1, updatedProducts: 1 });
+      expect(freshImportReceipt(result)).toMatchObject({
+        ok: true,
+        createdProducts: 1,
+        updatedProducts: 1,
+        issues: [],
+      });
       expect((await snapshot()).map((p) => p.title)).toEqual([name, name]);
     },
   );

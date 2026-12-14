@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { testCategoryId } from "./helpers/catalog-fixtures";
 import { eq } from "drizzle-orm";
 import postgres from "postgres";
-import { db } from "../../src/infrastructure/db/client";
+import { db, sql } from "../../src/infrastructure/db/client";
 import { carts, storeCurrencySettings } from "../../src/infrastructure/db/schema";
 import { runtimeDatabaseUrl } from "../../src/infrastructure/db/urls";
 import { identityService } from "../../src/modules/identity/service";
@@ -24,10 +24,13 @@ async function holdCartIdentityLock(
   const released = new Promise<void>((resolve) => {
     signalRelease = resolve;
   });
+  let holderPid!: number;
   let transaction: Promise<void>;
   try {
     transaction = lockConnection.begin(async (tx) => {
-      await tx`select pg_advisory_xact_lock(hashtextextended(${identityKey}, 0))`;
+      const [gate] =
+        await tx`select pg_backend_pid() as pid, pg_advisory_xact_lock(hashtextextended(${identityKey}, 0))`;
+      holderPid = gate!.pid;
       markAcquired();
       await released;
     });
@@ -45,6 +48,17 @@ async function holdCartIdentityLock(
 
   let isReleased = false;
   return {
+    async waitForWriters(count: number) {
+      await vi.waitFor(
+        async () => {
+          const rows = await sql`select distinct pid from pg_stat_activity
+          where datname=current_database() and wait_event='advisory'
+            and ${holderPid}=any(pg_blocking_pids(pid))`;
+          expect(rows).toHaveLength(count);
+        },
+        { timeout: 4000 },
+      );
+    },
     async release() {
       if (isReleased) return;
       isReleased = true;
@@ -210,14 +224,10 @@ describe("Integration: Cart Management and Merging", () => {
     });
     const lock = await holdCartIdentityLock(`cart:user:${user.id}`);
 
+    const lookup = observed(cartService.getOrCreateUserCart(user.id));
+    const firstAdd = observed(cartService.addItemForUser(user.id, { variantId, quantity: 1 }));
     try {
-      const lookup = observed(cartService.getOrCreateUserCart(user.id));
-      const firstAdd = observed(cartService.addItemForUser(user.id, { variantId, quantity: 1 }));
-      const [lookupSettledEarly, addSettledEarly] = await Promise.all([
-        Promise.race([lookup.then(() => true), delay(75)]),
-        Promise.race([firstAdd.then(() => true), delay(75)]),
-      ]);
-      expect([lookupSettledEarly, addSettledEarly]).toEqual([false, false]);
+      await lock.waitForWriters(2);
 
       await lock.release();
       const [lookupResult, addResult] = await Promise.all([lookup, firstAdd]);
@@ -233,6 +243,7 @@ describe("Integration: Cart Management and Merging", () => {
       expect(userCarts).toEqual([{ id: lookupResult.value }]);
     } finally {
       await lock.release();
+      await Promise.all([lookup, firstAdd]);
       await db.delete(carts).where(eq(carts.userId, user.id));
     }
   });
@@ -241,16 +252,12 @@ describe("Integration: Cart Management and Merging", () => {
     const guestSessionId = `guest_lock_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const lock = await holdCartIdentityLock(`cart:guest:${guestSessionId}`);
 
+    const lookup = observed(cartService.getOrCreateGuestCart(guestSessionId));
+    const firstAdd = observed(
+      cartService.addItemForGuestSession(guestSessionId, { variantId, quantity: 1 }),
+    );
     try {
-      const lookup = observed(cartService.getOrCreateGuestCart(guestSessionId));
-      const firstAdd = observed(
-        cartService.addItemForGuestSession(guestSessionId, { variantId, quantity: 1 }),
-      );
-      const [lookupSettledEarly, addSettledEarly] = await Promise.all([
-        Promise.race([lookup.then(() => true), delay(75)]),
-        Promise.race([firstAdd.then(() => true), delay(75)]),
-      ]);
-      expect([lookupSettledEarly, addSettledEarly]).toEqual([false, false]);
+      await lock.waitForWriters(2);
 
       await lock.release();
       const [lookupResult, addResult] = await Promise.all([lookup, firstAdd]);
@@ -266,6 +273,7 @@ describe("Integration: Cart Management and Merging", () => {
       expect(guestCarts).toEqual([{ id: lookupResult.value }]);
     } finally {
       await lock.release();
+      await Promise.all([lookup, firstAdd]);
       await db.delete(carts).where(eq(carts.guestSessionId, guestSessionId));
     }
   });
@@ -288,7 +296,7 @@ describe("Integration: Cart Management and Merging", () => {
       ),
     ];
     try {
-      expect(await Promise.race([Promise.race(tasks).then(() => true), delay(100)])).toBe(false);
+      await lock.waitForWriters(3);
       await lock.release();
       const results = await Promise.all(tasks);
       const [destination] = await db

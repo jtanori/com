@@ -1,7 +1,7 @@
 import type { CartSummary } from "./types";
 
 /** Shared display allowlist. Only v1 adds the possession-based cart ID and user
- * ID. Neither transport may expose the session secret or internal hold ID. */
+ * ID. Never expose a session secret, internal hold ID or checkout claim. */
 export function toCartSnapshot(cart: CartSummary) {
   return {
     currency: cart.currency,

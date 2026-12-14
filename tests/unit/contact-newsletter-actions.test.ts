@@ -1,4 +1,16 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+// These cases assert both languages in the prefixed starter. Pin it before
+// importing the profile singleton and release it for the next suite.
+vi.hoisted(() => {
+  vi.resetModules();
+  vi.stubEnv("NEXT_PUBLIC_STOREFRONT_LOCALES", "en,es-MX");
+  vi.stubEnv("NEXT_PUBLIC_LOCALE_PREFIX", "always");
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+  vi.resetModules();
+});
 
 const mocks = vi.hoisted(() => ({
   user: vi.fn(),

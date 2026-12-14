@@ -1,5 +1,6 @@
 import { aiDeliverableHandler } from "@/modules/ai-deliverables/handler";
-import { deleteDetachedImage, IMAGE_CLEANUP_QUEUE } from "@/modules/catalog/image-cleanup";
+import { IMAGE_CLEANUP_QUEUE } from "@/modules/catalog/gallery";
+import { deleteDetachedImage } from "@/modules/catalog/image-cleanup";
 import { accountDeletionHandler } from "@/modules/privacy/deletion";
 import { retentionHandler } from "@/modules/privacy/retention";
 import { defaultWorker } from "./worker";

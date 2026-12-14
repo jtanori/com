@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { NextRequest } from "next/server";
 import { expect, it, vi } from "vitest";
+import { postgresError } from "../helpers/postgres-error";
 import { providerIdempotencyKey } from "@/modules/payments/checkout";
 import { checkoutFixture, hosted, intercept } from "../helpers/checkout-attempt";
 
@@ -75,17 +77,97 @@ it.each(["success", "decline"])(
   },
 );
 
+it("rejects a second purchase sharing a changed line before two snapshots can consume it", async () => {
+  const shop = await fixture.basket("stripe");
+  const { cartId, lineId } = shop;
+  await fixture.cart.updateItemQuantity(cartId, lineId, 1);
+  // If a second request escapes, hold *both* replies. Complete A before B
+  // so that the regression (both orders accepted, a ghost remainder) is visible.
+  let releaseA!: () => void, releaseB!: () => void, signalB!: () => void;
+  const first = new Promise<void>((resolve) => {
+    releaseA = resolve;
+  });
+  const second = new Promise<void>((resolve) => {
+    releaseB = resolve;
+  });
+  const reachedB = new Promise<void>((resolve) => {
+    signalB = resolve;
+  });
+  const session = (total: number) =>
+    Response.json({
+      id: randomUUID(),
+      amount_total: total,
+      currency: "MXN",
+      url: hosted,
+    });
+  const requests = intercept(
+    "stripe",
+    async () => {
+      await first;
+      return session(6242);
+    },
+    async () => {
+      const quantity = (await shop.lines())[0]!.quantity;
+      signalB();
+      await second;
+      return session(quantity === 2 ? 11984 : 6242);
+    },
+  );
+  const a = shop.submit("web");
+  let b: ReturnType<typeof shop.submit> | undefined;
+  try {
+    await vi.waitFor(() => expect(requests).toHaveLength(1));
+    await fixture.cart.updateItemQuantity(cartId, lineId, 2);
+    b = shop.submit("api");
+    await Promise.race([reachedB, b]);
+  } finally {
+    releaseA();
+    try {
+      await a;
+    } finally {
+      releaseB();
+    }
+  }
+  const result = await b!;
+  expect(await a).toEqual(created);
+  const [line] = await shop.lines();
+  expect({
+    second: result.code,
+    requests: requests.length,
+    purchased: (await shop.saved()).map(({ item }) => item.quantity),
+    reserved: (await shop.stock()).reservedStock,
+    remainder: line?.quantity,
+  }).toEqual({
+    second: "checkout_reconciliation_required",
+    requests: 1,
+    purchased: [1],
+    reserved: 1,
+    remainder: 1,
+  });
+  expect(line!.id).not.toBe(lineId);
+  expect(line!.checkoutOrderId).toBeNull();
+  // That fresh UUID is now an independent, purchasable unit.
+  expect(await shop.submit("api")).toEqual(created);
+  expect(await shop.lines()).toEqual([]);
+  expect(await shop.stock()).toMatchObject({ reservedStock: 2 });
+});
+
 it("keeps a committed redirect even if releasing the dispatch lease fails", async () => {
   const shop = await fixture.basket("conekta");
   const requests = intercept("conekta");
   const db = fixture.client;
+  const { orderService } = await import("@/modules/orders/service");
+  const release = vi.spyOn(orderService, "releaseCheckoutDispatch");
   await db`create function abort_release() returns trigger language plpgsql as $$
-    begin raise exception 'forced dispatch release rollback'; end $$`;
+    begin raise exception 'forced dispatch release rollback' using errcode = 'P0341'; end $$`;
   await db`create trigger fail_release after update on orders for each row
     when (old.metadata ? 'checkoutDispatch' and not (new.metadata ? 'checkoutDispatch'))
     execute function abort_release()`;
   try {
     expect(await shop.submit("api")).toEqual(created);
+    expect(release).toHaveBeenCalledOnce();
+    const failure = await release.mock.results[0]!.value.catch(postgresError);
+    expect(failure).toMatchObject({ code: "P0341" });
   } finally {
     await db`drop trigger fail_release on orders`;
     await db`drop function abort_release()`;
@@ -127,8 +209,23 @@ it("rolls back line consumption if the increment cannot be saved after session p
     await db`drop trigger fail_remainder on cart_items`;
     await db`drop function abort_remainder()`;
   }
+  // A normal resubmit of the changed basket used to dispatch and hold two
+  // more units. Neither transport may turn this into a second purchase.
+  for (const transport of ["web", "api"] as const) {
+    const second = await shop.submit(transport);
+    expect({
+      result: second.code,
+      orders: (await shop.saved()).length,
+      requests: requests.length,
+      reserved: (await shop.stock()).reservedStock,
+    }).toEqual({ result: "checkout_reconciliation_required", orders: 1, requests: 1, reserved: 1 });
+  }
   // Recover only the known snapshot. The changed basket is not a resubmit.
-  const cleanup = () => fixture.cart.clearCheckoutSnapshot(cartId, [{ id: lineId, quantity: 1 }]);
+  const orderId = (await shop.saved())[0]!.order.id;
+  const snapshot = [{ id: lineId, quantity: 1 }];
+  await fixture.cart.clearCheckoutSnapshot(cartId, snapshot, randomUUID());
+  expect(await shop.lines()).toMatchObject([{ id: lineId, quantity: 2, checkoutOrderId: orderId }]);
+  const cleanup = () => fixture.cart.clearCheckoutSnapshot(cartId, snapshot, orderId);
   await cleanup();
   const after = await shop.lines();
   expect(after).toMatchObject([{ quantity: 1 }]);
@@ -139,7 +236,167 @@ it("rolls back line consumption if the increment cannot be saved after session p
   expect(await shop.stock()).toMatchObject({ reservedStock: 1, availableStock: 3 });
 });
 
-it("projects only a replay hint for a pending web basket after retirement and policy removal", async () => {
+it("cancellation permits a changed order; a late cleanup cannot take its claim", async () => {
+  const shop = await fixture.basket("stripe");
+  const { orderService } = await import("@/modules/orders/service");
+  const requests = intercept(
+    "stripe",
+    () => Response.json(null),
+    () => Response.json(null),
+  );
+  expect(await shop.submit("api")).toEqual(pending);
+  const first = (await shop.saved())[0]!.order;
+  await fixture.cart.updateItemQuantity(shop.cartId, shop.lineId, 1);
+  const guest = fixture.cookies.get("commerce_guest_session")!.value;
+  const owner = randomUUID();
+  await fixture.client`insert into users(id,email) values(${owner},${`${owner}@merchant.test`})`;
+  await expect(fixture.cart.mergeGuestCart(guest, owner)).rejects.toMatchObject({
+    code: "checkout_reconciliation_required",
+  });
+  expect(await shop.submit("web")).toEqual({ code: "checkout_reconciliation_required" });
+  expect(requests).toHaveLength(1);
+  expect(await orderService.cancelPendingOrderAndReleaseStock(first.id)).toBe(true);
+  expect(await shop.submit("web")).toEqual(pending);
+  const second = (await shop.saved())[1]!.order;
+  expect(second.id).not.toBe(first.id);
+  await fixture.cart.clearCheckoutSnapshot(
+    shop.cartId,
+    [{ id: shop.lineId, quantity: 2 }],
+    first.id,
+  );
+  expect(await shop.lines()).toMatchObject([
+    { id: shop.lineId, quantity: 1, checkoutOrderId: second.id },
+  ]);
+  expect(await shop.stock()).toMatchObject({ reservedStock: 1, availableStock: 3 });
+  expect(await shop.submit("api")).toEqual(created);
+  expect(await shop.lines()).toEqual([]);
+  expect(requests).toHaveLength(3);
+  expect(requests[1]!.key).toBe(requests[2]!.key);
+});
+
+it.each([
+  "before lookup",
+  "during binding",
+  "retryable decline",
+  "charge decline then delayed event",
+  "legacy paid",
+  "legacy pending",
+])("recovers a persisted Stripe session after interrupted cleanup: %s", async (timing) => {
+  const shop = await fixture.basket("stripe");
+  const { paymentService } = await import("@/modules/payments/service");
+  const { orderService } = await import("@/modules/orders/service");
+  const { emailService } = await import("@/modules/email/service");
+  const { StripeAdapter } = await import("@/modules/payments/stripe");
+  const notify = vi.spyOn(emailService, "sendOrderConfirmation");
+  const intentId = randomUUID();
+  const requests = intercept("stripe", () =>
+    Response.json({
+      id: randomUUID(),
+      payment_intent: intentId,
+      amount_total: 11984,
+      currency: "MXN",
+      url: hosted,
+    }),
+  );
+  vi.spyOn(fixture.cart, "clearCheckoutSnapshot").mockRejectedValueOnce(new Error("interrupted"));
+  expect(await shop.submit("web")).toEqual(pending);
+  expect(await shop.lines()).toMatchObject([{ id: shop.lineId, quantity: 2 }]);
+  const { order } = (await shop.saved())[0]!;
+  const charge = timing === "charge decline then delayed event";
+  const decline = charge || timing === "retryable decline";
+  const replay = decline || timing === "legacy pending";
+  if (timing.startsWith("legacy")) {
+    // Emulate an N-1 session persisted before migration 0030, with no claim.
+    await fixture.client`update cart_items set checkout_order_id=null where id=${shop.lineId}`;
+  }
+  const secret = randomUUID();
+  const rawBody = JSON.stringify({
+    id: randomUUID(),
+    type: charge
+      ? "charge.failed"
+      : decline
+        ? "payment_intent.payment_failed"
+        : "payment_intent.succeeded",
+    data: {
+      object: {
+        ...(charge ? { id: randomUUID(), payment_intent: intentId } : { id: intentId }),
+        amount: 11984,
+        currency: "MXN",
+        metadata: { orderId: order.id },
+      },
+    },
+  });
+  const event = async () => {
+    await paymentService.processWebhook({
+      provider: "stripe",
+      rawBody,
+      signatureHeader: StripeAdapter.generateSignatureHeader(rawBody, secret),
+      secret,
+    });
+    if (!decline)
+      await expect(notify.mock.results[0]!.value).resolves.toMatchObject({ success: true });
+  };
+  if (timing === "during binding") {
+    const bind = orderService.bindPaymentProvider.bind(orderService);
+    vi.spyOn(orderService, "bindPaymentProvider").mockImplementationOnce(async (id, provider) => {
+      await event();
+      return bind(id, provider);
+    });
+  } else if (timing !== "legacy pending") await event();
+  if (timing === "retryable decline") {
+    // Legacy failed aliases only have the signed latestWebhookEvent.
+    await fixture.client`update payments set payload=payload-'lastFailureType' where order_id=${order.id}`;
+  }
+  if (charge) {
+    // A delayed non-terminal event must not erase the cause of the failed
+    // alias. It stays in the audit ledger and never downgrades the order.
+    const delayed = JSON.stringify({
+      id: randomUUID(),
+      type: "payment_intent.created",
+      data: {
+        object: { id: intentId, amount: 11984, currency: "MXN", metadata: { orderId: order.id } },
+      },
+    });
+    await paymentService.processWebhook({
+      provider: "stripe",
+      rawBody: delayed,
+      signatureHeader: StripeAdapter.generateSignatureHeader(delayed, secret),
+      secret,
+    });
+  }
+  if (decline) {
+    const row = (await shop.saved())[0]!.payment!;
+    expect(row.status).toBe("failed");
+    for (const invalid of [
+      { ...row, provider: "conekta" },
+      { ...row, payload: { ...row.payload, redirectUrl: `${hosted}/other` } },
+      { ...row, payload: { ...row.payload, providerSessionExternalId: randomUUID() } },
+    ]) {
+      expect(() => paymentService.savedCheckoutRedirect([row, invalid], "stripe")).toThrow(
+        expect.objectContaining({ code: "payment_snapshot_conflict" }),
+      );
+    }
+  }
+  if (timing === "before lookup") {
+    vi.spyOn(fixture.cart, "clearCheckoutSnapshot").mockRejectedValueOnce(new Error("interrupted"));
+    expect(await shop.submit("api")).toEqual(pending);
+    expect(await shop.lines()).toMatchObject([{ checkoutOrderId: order.id, quantity: 2 }]);
+  }
+  expect(await shop.submit("api")).toEqual(
+    replay ? created : { code: "already_settled", redirectUrl: null },
+  );
+  expect((await shop.lines()).length).toBe(0);
+  expect(requests).toHaveLength(1);
+  expect(await shop.saved()).toMatchObject([
+    {
+      order: { id: order.id, status: replay ? "pending_payment" : "paid" },
+      payment: { status: decline ? "failed" : replay ? "pending" : "succeeded" },
+    },
+  ]);
+  expect(await shop.stock()).toMatchObject({ reservedStock: replay ? 2 : 0, availableStock: 2 });
+});
+
+it("projects only readiness flags for a pending web basket after retirement and policy removal", async () => {
   const shop = await fixture.basket("stripe");
   const requests = intercept("stripe", () => Response.json(null));
   const { readCartAction } = await import("@/app/actions/commerce");
@@ -154,10 +411,26 @@ it("projects only a replay hint for a pending web basket after retirement and po
   });
   expect(Object.keys(receipt).sort()).toEqual(["cart", "ok"]);
   if (!receipt.ok || !receipt.cart) throw Error("Missing checked receipt");
+  const orderId = (await shop.saved())[0]!.order.id;
+  expect(await shop.lines()).toMatchObject([{ checkoutOrderId: orderId }]);
+  const { GET } = await import("@/app/api/v1/cart/route");
+  const response = await GET(
+    new NextRequest("http://localhost/api/v1/cart", {
+      headers: { "X-Cart-Id": shop.cartId },
+    }),
+    { params: Promise.resolve({}) },
+  );
+  expect(response.status).toBe(200);
+  for (const surface of [receipt.cart, (await response.json()).data]) {
+    expect(surface.items).toMatchObject([{ id: shop.lineId }]);
+    expect(surface.items[0]).not.toHaveProperty("checkoutOrderId");
+    expect(JSON.stringify(surface).includes(orderId)).toBe(false);
+  }
   expect(Object.keys(receipt.cart).sort()).toEqual([
     "currency",
     "itemCount",
     "items",
+    "needsReconciliation",
     "replay",
     "shippingPolicy",
     "subtotalInCents",

@@ -1,5 +1,5 @@
 import { DomainError } from "@/infrastructure/errors/domain-error";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db, type Database, type DrizzleTx } from "../../infrastructure/db/client";
 import {
   bookings,
@@ -226,6 +226,7 @@ function summarizeCart(cart: LoadedCart, storeCurrency: StoreCurrency | null): C
     return {
       id: item.id,
       variantId: item.variantId,
+      ...(item.checkoutOrderId ? { checkoutOrderId: item.checkoutOrderId } : {}),
       productType: item.variant.product.productType,
       isActive: item.variant.isActive,
       ...(item.booking
@@ -809,6 +810,62 @@ export class CartService {
     });
   }
 
+  /** Only look up orders referenced by this cart, by primary key. An
+   * increased or decreased quantity does not change the claimed UUID. */
+  async hasUnconsumedCheckoutLines(
+    items: ReadonlyArray<{ checkoutOrderId?: string | null }>,
+    database: CartDatabase = db,
+  ) {
+    const ids = [
+      ...new Set(items.flatMap((line) => (line.checkoutOrderId ? [line.checkoutOrderId] : []))),
+    ];
+    if (!ids.length) return false;
+    const [active] = await database
+      .select({ id: orders.id })
+      .from(orders)
+      .where(and(inArray(orders.id, ids), ne(orders.status, "cancelled")))
+      .limit(1);
+    return Boolean(active);
+  }
+
+  /** New orders already hold the profile/cart locks. A matching pre-0030
+   * replay can adopt its original UUIDs, never replacements or a newer
+   * order's claim. The caller has checked both the attempt key and buyer. */
+  async claimCheckoutLines(
+    cartId: string,
+    snapshot: ReadonlyArray<{ id: string }>,
+    orderId: string,
+    tx?: DrizzleTx,
+  ): Promise<void> {
+    if (!tx) {
+      return db.transaction(async (recovery) => {
+        const currency = await optionalStoreCurrency(recovery);
+        const cart = await this.getCartInTransaction(recovery, cartId, currency);
+        if (!cart) return;
+        const original = new Set(snapshot.map((item) => item.id));
+        const others = cart.items.filter(
+          (item) => original.has(item.id) && item.checkoutOrderId !== orderId,
+        );
+        if (await this.hasUnconsumedCheckoutLines(others, recovery)) {
+          throw new DomainError("checkout_reconciliation_required", "Conflicting checkout claim.");
+        }
+        if (others.length) await this.claimCheckoutLines(cartId, others, orderId, recovery);
+      });
+    }
+    await tx
+      .update(cartItems)
+      .set({ checkoutOrderId: orderId })
+      .where(
+        and(
+          eq(cartItems.cartId, cartId),
+          inArray(
+            cartItems.id,
+            snapshot.map((item) => item.id),
+          ),
+        ),
+      );
+  }
+
   /**
    * Consume at most the purchased units, only from this cart's original UUIDs.
    * An increment is a new line: keeping the old UUID could consume it again
@@ -817,6 +874,7 @@ export class CartService {
   async clearCheckoutSnapshot(
     cartId: string,
     snapshot: ReadonlyArray<{ id: string; quantity: number }>,
+    orderId?: string,
   ) {
     if (snapshot.length === 0) return;
     await db.transaction(async (tx) => {
@@ -829,7 +887,14 @@ export class CartService {
       // are distinct quantity-one lines; their order links survive deletion.
       const removed = await tx
         .delete(cartItems)
-        .where(and(eq(cartItems.cartId, cartId), inArray(cartItems.id, [...purchased.keys()])))
+        .where(
+          and(
+            eq(cartItems.cartId, cartId),
+            inArray(cartItems.id, [...purchased.keys()]),
+            // A legacy/internal unclaimed cleanup cannot remove a live claim.
+            orderId ? eq(cartItems.checkoutOrderId, orderId) : isNull(cartItems.checkoutOrderId),
+          ),
+        )
         .returning();
       if (!removed.length) return;
 
@@ -940,6 +1005,14 @@ export class CartService {
       if (!guestCart || !userCart) throw new DomainError("not_found", "Cart not found");
       validateCartCurrency(guestCart, storeCurrency);
       validateCartCurrency(userCart, storeCurrency);
+      // A merge can replace a guest line with a new account UUID. Do not
+      // strand a live checkout's claim on the deleted source cart.
+      if (await this.hasUnconsumedCheckoutLines(guestCart.items, tx)) {
+        throw new DomainError(
+          "checkout_reconciliation_required",
+          "Cannot move an active checkout.",
+        );
+      }
 
       // Lock existing holds before variants, never one booking/variant pair at
       // a time. Check both sides before transferring any line or deleting the source.

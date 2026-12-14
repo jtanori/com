@@ -7,10 +7,31 @@ import { useCart } from "@/providers/cart-provider";
 import { cartErrorMessageKey } from "./cart-drawer-logic";
 
 /** The drawer and the progressively enhanced page announce the same outcome. */
-export function CartFeedback({ initialCode }: { initialCode?: string }) {
+export function CartFeedback({
+  initialCode,
+  needsReconciliation = false,
+}: {
+  initialCode?: string;
+  needsReconciliation?: boolean;
+}) {
   const t = useTranslations("Cart");
-  const { cartErrorCode, clearCartError, currencyMismatch, needsRefresh, refreshCart, isUpdating } =
-    useCart();
+  const checkout = useTranslations("Checkout");
+  const {
+    cartErrorCode,
+    clearCartError,
+    currencyMismatch,
+    needsRefresh,
+    refreshCart,
+    isUpdating,
+    needsReconciliation: blocked,
+  } = useCart();
+  if (!cartErrorCode && (blocked || needsReconciliation)) {
+    return (
+      <Alert tone="warning" live="assertive" data-testid="cart-reconciliation" className="mb-4">
+        {checkout("reconciliationRequired")}
+      </Alert>
+    );
+  }
   const key = cartErrorMessageKey(cartErrorCode ?? initialCode ?? null, currencyMismatch);
   if (!key) return null;
   return (

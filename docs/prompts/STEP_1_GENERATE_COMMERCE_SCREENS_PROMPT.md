@@ -184,7 +184,9 @@ Show distinct cart states for checking, empty, refused, uncertain and ready.
 Keep the focused close button available even in the checking state.
 A recheck is not a second add. Keep an inactive line removable. For a booking,
 show the selected time, one held unit and a separate release or uncertainty
-notice; no unreserved purchase button.
+notice; no unreserved purchase button. Show a changed basket overlapping an
+earlier order as a separate blocked state: check the order, no normal retry
+or new shipping quote.
 
 Admin-only components such as `CatalogImportWizard` (ISS-213) follow the same
 manifest, semantic-token, and catalog rules. Reuse the registered component

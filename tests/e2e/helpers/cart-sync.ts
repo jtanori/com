@@ -1,7 +1,8 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import type { Locator, Page, Route } from "@playwright/test";
+import { request as apiRequest, type Locator, type Page, type Route } from "@playwright/test";
 import { eq } from "drizzle-orm";
 import { test, expect, type LegalApp } from "../../helpers/legal-app";
+import { signSessionToken } from "../../../src/modules/auth/session-token";
 import { fixtureCategoryId } from "../../helpers/catalog-fixtures";
 import { waitForStreamedContent } from "./streaming";
 import {
@@ -37,6 +38,27 @@ const expectCartCount = (page: Page, count: number) =>
     page.getByTestId("cart-drawer-trigger").getByText(String(count), { exact: true }),
   ).toBeVisible();
 
+// route.fetch() shares the page's cookie jar; even an aborted reply can
+// install a session. Only fulfill() should deliver Set-Cookie to the browser.
+async function isolatedReply(
+  route: Route,
+  use: (response: Awaited<ReturnType<Route["fetch"]>>) => Promise<void>,
+) {
+  const request = route.request();
+  const isolated = await apiRequest.newContext();
+  try {
+    const response = await isolated.fetch(request.url(), {
+      method: request.method(),
+      headers: await request.allHeaders(),
+      data: request.postDataBuffer() ?? undefined,
+      maxRedirects: 0,
+    });
+    await use(response);
+  } finally {
+    await isolated.dispose();
+  }
+}
+
 // Hold only a mutation reply, not the action performing the reconciliation.
 // At this barrier we can assert on durable DB rows independently of React.
 async function intercept(
@@ -53,6 +75,7 @@ async function intercept(
     reached = resolve;
   });
   let intercepted = false;
+  let hadSession = false;
   const handler = async (route: Route) => {
     const request = route.request();
     if (intercepted || !request.headers()["next-action"] || !request.postData()?.includes(field))
@@ -62,14 +85,22 @@ async function intercept(
       reached(500);
       return route.fulfill({ status: 500, body: "Unconfirmed" });
     }
+    if (mode === "drop") {
+      hadSession = /(?:^|;\s*)commerce_guest_session=[^;]+/.test(
+        (await request.allHeaders()).cookie ?? "",
+      );
+      return isolatedReply(route, async (response) => {
+        reached(response.status());
+        await route.abort("failed");
+      });
+    }
     const response = await route.fetch({ maxRedirects: 0 });
     reached(response.status());
-    if (mode === "drop") return route.abort("failed");
     await wait;
     return route.fulfill({ response });
   };
   await page.route("**/*", handler);
-  return { status, release };
+  return { status, release, hadSession: () => hadSession };
 }
 
 export function cartSyncChecks(currency: "USD" | "MXN") {
@@ -93,6 +124,58 @@ export function cartSyncChecks(currency: "USD" | "MXN") {
       const control = (row: Locator, name: string) =>
         row.getByRole("button", { name, exact: true });
 
+      test(`${locale}: leaving status in the same layout loads the cart without a status read`, async ({
+        page,
+        legalApp,
+      }) => {
+        const { base } = await createStore(legalApp, currency);
+        const { cartId } = await ownedCart(page, legalApp, currency);
+        await legalApp.database.insert(cartItems).values({ cartId, variantId: base, quantity: 1 });
+        let reads = 0;
+        page.on("request", (req) => {
+          if (req.headers()["next-action"]) reads++;
+        });
+        await visit(page, "status");
+        await page.evaluate(() => {
+          document.documentElement.dataset.navigationProbe = "shared-layout";
+          window.dispatchEvent(new Event("focus"));
+        });
+        await open(page);
+        await close(page);
+        expect(reads).toBe(0);
+        await page
+          .locator(`header a[href="${url("catalog")}"]`)
+          .first()
+          .click();
+        await expect(page).toHaveURL(`${legalApp.url}${url("catalog")}`);
+        await expect(page.locator("html")).toHaveAttribute(
+          "data-navigation-probe",
+          "shared-layout",
+        );
+        await expectCartCount(page, 1);
+        await open(page);
+        await expect(drawer(page).getByTestId("cart-subtotal")).toHaveText(money(9998));
+      });
+
+      test(`${locale}: a successful drawer write clears the progressive cart refusal`, async ({
+        page,
+        legalApp,
+      }) => {
+        const { base } = await createStore(legalApp, currency);
+        const { cartId } = await ownedCart(page, legalApp, currency);
+        await legalApp.database.insert(cartItems).values({ cartId, variantId: base, quantity: 1 });
+        await visit(page, "cart?error=insufficient_stock");
+        const notice = page.locator("main").getByTestId("cart-error");
+        await expect(notice).toContainText(t.insufficientStock);
+        await open(page);
+        await control(drawer(page), t.increaseQuantity).click();
+        await expect(drawer(page).getByTestId("cart-subtotal")).toHaveText(money(19996));
+        await close(page);
+        await expect(page.locator("main").getByTestId("cart-subtotal")).toHaveText(money(19996));
+        await expect(notice).toHaveCount(0);
+        await expect(page).toHaveURL(`${legalApp.url}${url("cart")}`);
+      });
+
       test(`${locale}: lost committed add, stale storage, reload, explicit repeat and server error`, async ({
         page,
         legalApp,
@@ -103,6 +186,7 @@ export function cartSyncChecks(currency: "USD" | "MXN") {
         const dropped = await intercept(page, "variantId", "drop");
         await add(page).click();
         expect(await dropped.status).toBe(200);
+        expect(dropped.hadSession()).toBe(true);
         const db = legalApp.database;
         const rows = () => db.select().from(cartItems).where(eq(cartItems.variantId, shop.base));
         expect(await rows()).toMatchObject([{ quantity: 1 }]);
@@ -310,6 +394,33 @@ export function cartSyncChecks(currency: "USD" | "MXN") {
           await expect(drawer(tab).getByTestId("cart-subtotal")).toHaveText(money(9998));
         }
         const held = await intercept(page, "itemId", "hold");
+        let resume!: () => void, reading!: () => void;
+        const wait = new Promise<void>((resolve) => {
+          resume = resolve;
+        });
+        const checking = new Promise<void>((resolve) => {
+          reading = resolve;
+        });
+        // Record even a transient application of the stale quantity. Next can
+        // queue the peer-triggered read behind the held mutation in this tab.
+        const monitor = await drawer(page).evaluateHandle((root) => {
+          let stale = false;
+          const observer = new MutationObserver((records) => {
+            if (
+              root.querySelector('[data-quantity="2"]') ||
+              records.some((r) => r.oldValue === "2")
+            )
+              stale = true;
+          });
+          observer.observe(root, {
+            subtree: true,
+            childList: true,
+            attributes: true,
+            attributeFilter: ["data-quantity"],
+            attributeOldValue: true,
+          });
+          return { stale: () => stale, stop: () => observer.disconnect() };
+        });
         try {
           // Dispatch a burst in one task, before React can repaint disabled controls.
           await drawer(page)
@@ -328,10 +439,36 @@ export function cartSyncChecks(currency: "USD" | "MXN") {
           await control(drawer(other), t.remove).click();
           await expect(other.getByTestId("cart-drawer-empty")).toBeVisible();
           expect(await rows()).toEqual([]);
+          const delivered = page.waitForResponse(
+            (response) =>
+              Boolean(response.request().headers()["next-action"]) &&
+              Boolean(response.request().postData()?.includes("itemId")),
+          );
+          // Hold reconciliation open after the old reply is delivered; a
+          // later fresh receipt cannot hide a bad intermediate render.
+          const holdRead = async (route: Route) => {
+            if (!route.request().headers()["next-action"]) return route.fallback();
+            reading();
+            await wait;
+            await route.fallback();
+          };
+          await page.route("**/*", holdRead);
+          held.release();
+          await (await delivered).finished();
+          await checking;
+          await expect(drawer(page).locator('[data-quantity="2"]')).toHaveCount(0);
         } finally {
           held.release();
+          resume();
         }
+        await expect(drawer(page)).toHaveAttribute("aria-busy", "false");
         await expect(page.getByTestId("cart-drawer-empty")).toBeVisible();
+        expect(
+          await monitor.evaluate((m) => {
+            m.stop();
+            return m.stale();
+          }),
+        ).toBe(false);
         await expect(drawer(page).getByTestId("cart-subtotal")).toHaveCount(0);
         // Successful peer invalidation must reach an already open, unfocused drawer.
         await close(other);
@@ -455,11 +592,56 @@ export function cartSyncChecks(currency: "USD" | "MXN") {
             (cookie) => cookie.name === "commerce_guest_session",
           ),
         ).toBe(false);
-        await Promise.all(tabs.map((tab) => add(tab).click()));
+        // Block the first Set-Cookie, not just the click. The second tab must
+        // have entered the Web Locks queue *before* either sees the cookie.
+        const context = page.context();
+        let release!: () => void, captured!: () => void;
+        const wait = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        const first = new Promise<void>((resolve) => {
+          captured = resolve;
+        });
+        let preparations = 0;
+        let action: string | undefined;
+        const holdPreparation = async (route: Route) => {
+          const request = route.request();
+          const id = request.headers()["next-action"];
+          if (!id || request.postData()?.includes("variantId")) return route.fallback();
+          action ??= id;
+          if (action !== id || ++preparations > 1) return route.fallback();
+          await isolatedReply(route, async (response) => {
+            captured();
+            await wait;
+            await route.fulfill({ response });
+          });
+        };
+        await context.route("**/*", holdPreparation);
+        try {
+          await add(page).click();
+          await first;
+          await add(other).click();
+          await expect
+            .poll(() =>
+              other.evaluate(async () => {
+                const { held, pending } = await navigator.locks.query();
+                const session = (lock: LockInfo) => lock.name === "commerce_guest_session";
+                return [held?.filter(session).length, pending?.filter(session).length];
+              }),
+            )
+            .toEqual([1, 1]);
+          expect(preparations).toBe(1);
+          expect((await context.cookies()).some((c) => c.name === "commerce_guest_session")).toBe(
+            false,
+          );
+        } finally {
+          release();
+        }
         for (const tab of tabs) {
           await expect(drawer(tab).getByTestId("cart-subtotal")).toHaveText(money(19996));
           await expect(drawer(tab)).toContainText(t.unlockedFreeShipping);
         }
+        await context.unroute("**/*", holdPreparation);
         const lines = () => db.select().from(cartItems).where(eq(cartItems.variantId, base));
         expect(await lines()).toMatchObject([{ quantity: 2 }]);
         await close(page);
@@ -605,11 +787,14 @@ export function cartSyncChecks(currency: "USD" | "MXN") {
         await signedOut.click();
         await expect(page.locator("main").getByRole("alert")).toContainText(labels.signInRequired);
         expect(await pending()).toEqual([]);
-        await page
-          .context()
-          .addCookies([
-            { name: "commerce_session_user", value: token, url: legalApp.url, httpOnly: true },
-          ]);
+        await page.context().addCookies([
+          {
+            name: "commerce_session_user",
+            value: signSessionToken(token),
+            url: legalApp.url,
+            httpOnly: true,
+          },
+        ]);
         const stale = await showPicker();
         const setActive = (isActive: boolean) =>
           db.update(productVariants).set({ isActive }).where(eq(productVariants.id, base));
@@ -652,6 +837,48 @@ export function cartSyncChecks(currency: "USD" | "MXN") {
           { userId, status: "cancelled", cartItemId: null, cancelReason: "cart_add_failed" },
         ]);
         expect(await rows()).toEqual([line]);
+
+        // Hold the reservation reply while a cart edit starts in this tab.
+        // The confirmed hold must be attached exactly once without reserving again.
+        await setActive(true);
+        const physical = (await createStore(legalApp, currency)).base;
+        await db
+          .insert(cartItems)
+          .values({ cartId: line!.cartId, variantId: physical, quantity: 1 });
+        // Opening the drawer *during* the hold queues another read behind
+        // it in Next. Prime it first and dispatch both component actions
+        // directly so the test does not depend on that network ordering.
+        const book = await (await showPicker()).elementHandle();
+        await open(page);
+        const booking = await intercept(page, "variantId", "hold");
+        try {
+          await book.dispatchEvent("click");
+          expect(await booking.status).toBe(200);
+          const increment = control(drawer(page), t.increaseQuantity);
+          await expect(increment).toBeEnabled();
+          await increment.click();
+          await expect(increment).toBeDisabled();
+        } finally {
+          booking.release();
+        }
+        await expect
+          .poll(async () => ({
+            holds: (await pending())
+              .filter((b) => b.status === "pending")
+              .map((b) => Boolean(b.cartItemId)),
+            quantity: (await rows()).find((r) => r.variantId === physical)?.quantity,
+          }))
+          .toEqual({ holds: [true, true], quantity: 2 });
+        await expect(drawer(page).locator("[data-cart-line]")).toHaveCount(3);
+        const after = await rows();
+        expect(after.find((r) => r.variantId === physical)?.quantity).toBe(2);
+        const added = after.find((r) => r.variantId === base && r.id !== line!.id);
+        expect(added?.selectedOptions).toEqual({ [topic]: { text: "Preview" } });
+        expect(await pending()).toMatchObject([
+          { userId, status: "pending", cartItemId: line!.id },
+          { userId, status: "cancelled", cartItemId: null },
+          { userId, status: "pending", cartItemId: added!.id },
+        ]);
       });
     }
   });

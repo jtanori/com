@@ -9,7 +9,7 @@ import {
 } from "../../infrastructure/db/schema";
 import { inventoryService } from "../inventory/service";
 import { emailService } from "../email/service";
-import { stripeAdapter } from "./stripe";
+import { isRetryableStripeDecline, stripeAdapter } from "./stripe";
 import { conektaAdapter } from "./conekta";
 import {
   PaymentOrderInput,
@@ -151,6 +151,16 @@ function mergeSessionPayload(
   };
 }
 
+// Recover the signed cause even for a session persisted before we started
+// retaining it separately. A delayed pending event can replace the raw latest
+// event, but nextPaymentStatus keeps the existing failure.
+function failureType(payment: PaymentRow): unknown {
+  if (payment.status !== "failed") return undefined;
+  const { lastFailureType, latestWebhookEvent: event } = payment.payload;
+  if (lastFailureType !== undefined) return lastFailureType;
+  return event && typeof event === "object" && "type" in event ? event.type : undefined;
+}
+
 function mergeEventPayload(
   payment: PaymentRow,
   event: ParsedWebhookEvent,
@@ -161,8 +171,10 @@ function mergeEventPayload(
     payload.providerEventIds.forEach((id) => addIdentifier(providerEventIds, id));
   }
   addIdentifier(providerEventIds, event.eventId);
+  const lastFailureType = event.status === "failed" ? event.eventType : failureType(payment);
   return {
     ...payload,
+    ...(lastFailureType ? { lastFailureType } : {}),
     latestWebhookEvent: event.rawPayload,
     providerEventIds: [...providerEventIds],
     externalPaymentAliases: mergeProviderIdentifiers(payment, eventPaymentIdentifiers(event)),
@@ -298,12 +310,15 @@ export class PaymentService {
     for (const row of rows) {
       const { providerSessionExternalId: id, redirectUrl } = row.payload;
       if (id === undefined) continue;
+      // A declined Stripe attempt can share an alias with the open Checkout
+      // Session. The order is still pending; retain the failed event for audit.
+      const retryableDecline = provider === "stripe" && isRetryableStripeDecline(failureType(row));
       if (
         typeof id !== "string" ||
         !id.trim() ||
         !isSecureProviderUrl(redirectUrl) ||
         row.provider !== provider ||
-        row.status !== "pending" ||
+        (row.status !== "pending" && !retryableDecline) ||
         (saved && (saved.id !== id || saved.url !== redirectUrl))
       ) {
         throw new PaymentProviderError({

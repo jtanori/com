@@ -89,7 +89,7 @@ export const componentManifest: ComponentManifestEntry[] = [
     layer: "organism",
     file: "src/components/cart/CartDrawer.tsx",
     purpose:
-      "Confirmed cart totals, recovery and checkout. Quote shipping only for a fresh, eligible basket.",
+      "Confirmed cart totals, recovery and checkout. Withhold shipping and block a changed basket that overlaps a previous order.",
     whenToUse:
       "Storefront shell cart overlay, rendered by the locale layout through the typed CartDrawer slot.",
     whenNotToUse:
@@ -164,7 +164,8 @@ export const componentManifest: ComponentManifestEntry[] = [
     name: "CartFeedback",
     layer: "molecule",
     file: "src/components/cart/cart-feedback.tsx",
-    purpose: "Localized refusal, uncertain outcome and recheck actions for the current basket.",
+    purpose:
+      "Localized refusal, recheck actions and a warning when a changed basket overlaps an earlier checkout.",
     whenToUse:
       "Inside CartProvider in the cart and drawer, and on a failed recheck on the PDP or checkout.",
     whenNotToUse: "Checkout field correction or irreversible account actions.",
@@ -467,7 +468,7 @@ export const componentManifest: ComponentManifestEntry[] = [
     layer: "organism",
     file: "src/components/checkout/checkout-form.tsx",
     purpose:
-      "Checkout contact, address correction, retired-variant recovery, legal consent, receipt subtotal in its explicit currency and guarded submission while rechecking.",
+      "Checkout contact, address correction, retired-variant recovery, legal consent and currency-specific subtotal. Block unsafe retries and notify other tabs on hosted handoff.",
     whenToUse:
       "Default fallback for CheckoutScreen; pass translated labels, a validated currency, subtotal and the server action. Flag known retired SKUs only for new attempts.",
     whenNotToUse:

@@ -92,7 +92,13 @@ export async function createDisposableDatabase() {
           "tsx",
           "tests/helpers/seed-reviewed-storefront.ts",
         ],
-        { env: { ...process.env, DATABASE_URL: url, DATABASE_URL_UNPOOLED: url } },
+        {
+          // Leave room for the 60s server deadline and fixture teardown
+          // inside the 90s worker budget, even if a query never returns.
+          timeout: 15_000,
+          killSignal: "SIGKILL",
+          env: { ...process.env, DATABASE_URL: url, DATABASE_URL_UNPOOLED: url },
+        },
       );
     },
     async close() {
