@@ -15,7 +15,7 @@ export const GET = handleApi<{ orderNumber: string }>(async (request, context) =
   // than the page on purpose: it requires a session, so staff and owner are
   // the only non-owner callers that pass.
   if (!order || !canAccessOrder(order, user).allowed) {
-    throw new ApiError(404, "order_not_found", `Order '${orderNumber}' not found`);
+    throw new ApiError(404, "order_not_found", "Order not found");
   }
 
   return json({ data: toOrderDetail(order, { includeMoney: true }) });

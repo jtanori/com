@@ -175,8 +175,8 @@ rollback checks](docs/guides/DATABASE-MIGRATIONS.md#checkout-line-claims-0030).
 
 ### Storefront language and page URLs
 
-The two public build settings are optional. Leave **both unset** to keep the
-starter. For Spanish without a prefix, for example, set
+The two public build settings are optional. With no locale configuration the
+starter serves both languages. For Spanish without a prefix, for example, set
 `NEXT_PUBLIC_STOREFRONT_LOCALES=es-MX` and `NEXT_PUBLIC_LOCALE_PREFIX=never`.
 
 | `NEXT_PUBLIC_STOREFRONT_LOCALES` | `NEXT_PUBLIC_LOCALE_PREFIX` | Catalog | Language control |
@@ -187,7 +187,11 @@ starter. For Spanish without a prefix, for example, set
 | `es-MX` | `always` | `/es-MX/catalog` | Hidden |
 | `es-MX` | `never` | `/catalog` | Hidden |
 
-- Use exactly these identifiers and order. Surrounding whitespace is trimmed.
+- For older builds using `LOCALES`, its supported entries still apply if the
+  public list is absent (neither recognized means both). `DEFAULT_LOCALE` can
+  select the bilingual fallback; a single-language site uses its own language.
+  These are **build inputs**, not runtime switches. Both API catalogs always ship.
+- For the public settings use exactly these identifiers and order. Surrounding whitespace is trimmed.
   Blank, duplicate or unsupported values, and `never` with two languages,
   fail the build. Use the same values at build and start; **rebuild** after
   changes. This is not an admin setting, currency selector or legal exemption.
@@ -228,12 +232,16 @@ curl -s http://localhost:3000/spec/agent | head -n 20     # agent builder pack
 - Auth: `Authorization: Bearer <sessionToken>` from `/api/v1/auth/login` (cookie optional).
 - Carts: `X-Cart-Id` header; no third-party cookies required.
 - [Product images](docs/guides/HEADLESS-API.md#product-images): use the returned public URL, not a bucket key. UUID casing does not change the gallery or its ten-image limit. DELETE `202` means detached with [file cleanup queued](docs/guides/BACKGROUND-JOBS.md#detached-product-images); do not repeat it.
+- Errors: one `{ error: { code, message, details? } }` envelope in `en`/`es-MX`; pick the language
+  with `?locale=`, `NEXT_LOCALE` or `Accept-Language`, and read the whole catalog from
+  `GET /api/v1/errors`. Branch on `code`, never on `message`.
 - CORS: set `CORS_ALLOWED_ORIGINS` to a comma-separated allowlist.
 - API-only deployment: `HEADLESS_STOREFRONT_ONLY=true` (admin/login/API/spec stay; storefront 404s).
 - Production: set `SPEC_PUBLIC_ENABLED=false` to require an admin token for `/spec*`.
 
-Full guide: [`docs/guides/HEADLESS-API.md`](docs/guides/HEADLESS-API.md); decision record:
-[ADR-031](docs/adr/ADR-031-headless-api-and-spec-contract.md).
+Full guide: [`docs/guides/HEADLESS-API.md`](docs/guides/HEADLESS-API.md); decision records:
+[ADR-031](docs/adr/ADR-031-headless-api-and-spec-contract.md),
+[ADR-046](docs/adr/ADR-046-localized-api-errors.md).
 
 ---
 

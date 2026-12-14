@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 // production matrix also rebuilds; changing a cookie cannot change the profile.
 function profile(locales?: string, prefix?: string) {
   vi.resetModules();
+  vi.stubEnv("LOCALES", undefined);
+  vi.stubEnv("DEFAULT_LOCALE", undefined);
   vi.stubEnv("NEXT_PUBLIC_STOREFRONT_LOCALES", locales);
   vi.stubEnv("NEXT_PUBLIC_LOCALE_PREFIX", prefix);
   vi.stubEnv("APP_URL", "https://shop.test");
@@ -193,3 +195,84 @@ for (const locale of ["en", "es-MX"] as const) {
     });
   }
 }
+
+// Legacy page lists remain a build input only until an explicit public list
+// is supplied. Neither path ever restricts the API's message catalogs.
+async function profileWith(locales: string, defaultLocale: string) {
+  profile();
+  vi.stubEnv("LOCALES", locales);
+  vi.stubEnv("DEFAULT_LOCALE", defaultLocale);
+  const { storefront } = await import("@/i18n/paths");
+  const localesModule = await import("@/i18n/locales");
+  return { storefront, localesModule };
+}
+
+describe("Page profiles and message locales (API-I18N-AC-01)", () => {
+  it("serves both pages and both catalogs in the bilingual profile", async () => {
+    const { storefront, localesModule } = await profileWith("en,es-MX", "en");
+    expect(storefront.locales).toEqual(["en", "es-MX"]);
+    expect(storefront.defaultLocale).toBe("en");
+    expect(localesModule.MESSAGE_LOCALES).toEqual(["en", "es-MX"]);
+  });
+
+  it("keeps both message catalogs available in an es-MX-only page profile", async () => {
+    const { storefront, localesModule } = await profileWith("es-MX", "es-MX");
+    expect(storefront.locales).toEqual(["es-MX"]);
+    expect(storefront.defaultLocale).toBe("es-MX");
+    // The page profile narrowed, the API contract did not.
+    expect(localesModule.MESSAGE_LOCALES).toEqual(["en", "es-MX"]);
+  });
+
+  it("keeps both message catalogs available in an en-only page profile", async () => {
+    const { storefront, localesModule } = await profileWith("en", "en");
+    expect(storefront.locales).toEqual(["en"]);
+    expect(localesModule.MESSAGE_LOCALES).toEqual(["en", "es-MX"]);
+  });
+
+  it("resolves the request locale independently of the page profile", async () => {
+    const { localesModule } = await profileWith("es-MX", "es-MX");
+    // An English API client still gets English even though the storefront is
+    // Spanish-only: page availability must not decide the response language.
+    expect(localesModule.resolveMessageLocale({ acceptLanguage: "en-US,en;q=0.9" })).toBe("en");
+    expect(localesModule.resolveMessageLocale({ query: "en" })).toBe("en");
+    // Nobody asked: the store default applies, so this Spanish-only shop answers
+    // its own language rather than English.
+    expect(localesModule.resolveMessageLocale({})).toBe("es-MX");
+  });
+
+  it("rejects a page profile that names a locale without a catalog", async () => {
+    const { storefront, localesModule } = await profileWith("en,fr", "en");
+    expect(storefront.locales).toEqual(["en"]);
+    expect(localesModule.MESSAGE_LOCALES).toEqual(["en", "es-MX"]);
+  });
+
+  it("falls back to the shipped default when DEFAULT_LOCALE is unknown", async () => {
+    const { storefront, localesModule } = await profileWith("en,es-MX", "fr");
+    expect(localesModule.resolveMessageLocale({})).toBe("en");
+    expect(storefront.defaultLocale).toBe("en");
+  });
+
+  it("keeps a single-language default inside its own profile", async () => {
+    const { storefront, localesModule } = await profileWith("es-MX", "es-MX");
+    expect(storefront.locales).toContain(storefront.defaultLocale);
+    expect(localesModule.resolveMessageLocale({})).toBe(storefront.defaultLocale);
+  });
+});
+
+it.each(["always", "never"])(
+  "uses the compiled default but keeps both API catalogs under %s",
+  async (prefix) => {
+    profile("es-MX", prefix);
+    vi.stubEnv("LOCALES", "en");
+    vi.stubEnv("DEFAULT_LOCALE", "en");
+    const { routing } = await import("@/i18n/routing");
+    const { resolveMessageLocale } = await import("@/i18n/locales");
+    expect(routing).toMatchObject({
+      locales: ["es-MX"],
+      defaultLocale: "es-MX",
+      localePrefix: prefix,
+    });
+    expect(resolveMessageLocale({})).toBe("es-MX");
+    expect(resolveMessageLocale({ query: "en" })).toBe("en");
+  },
+);

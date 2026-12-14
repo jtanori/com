@@ -48,7 +48,7 @@ export const POST = handleApi<{ id: string }>(async (request, context) => {
 
   const product = await catalogService.getProductById(id);
   if (!product) {
-    throw new ApiError(404, "product_not_found", `Product '${id}' not found`);
+    throw new ApiError(404, "product_not_found", "Product not found");
   }
 
   const drafts = buildMarketingPrompts(toPromptInput(product), query.locale as PromptLocale);

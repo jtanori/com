@@ -26,6 +26,7 @@ import {
 import { productGalleryLock } from "../gallery";
 import { isVariantCurrencyWriteAllowed } from "../variant-currency";
 import type { ImportIssue, ParsedCatalog, RawProduct, RawVariant } from "./types";
+import { importIssue, type ImportDiagnosticCode, type ImportDiagnosticParams } from "./diagnostics";
 import { resolveCategoryValue, type CategoryLike } from "../categories";
 import {
   hashPlan,
@@ -113,12 +114,12 @@ interface ExistingInventory {
 
 function pushIssue(
   issues: ImportIssue[],
-  row: number,
+  row: number | null,
   field: string | undefined,
-  message: string,
-  code?: string,
+  code: ImportDiagnosticCode,
+  params?: ImportDiagnosticParams,
 ): void {
-  issues.push({ row, field, message, ...(code ? { code } : {}) });
+  issues.push(importIssue({ row, field, code, params }));
 }
 
 function addZodIssues(
@@ -126,8 +127,16 @@ function addZodIssues(
   row: number,
   error: { issues: Array<{ path: PropertyKey[]; message: string }> },
 ): void {
+  // Zod prose is English and can echo the submitted value; keep the location
+  // and the constraint kind only.
   for (const issue of error.issues) {
-    pushIssue(issues, row, issue.path.join(".") || undefined, issue.message);
+    issues.push(
+      importIssue({
+        row,
+        field: issue.path.join(".") || undefined,
+        code: "field_invalid",
+      }),
+    );
   }
 }
 
@@ -251,12 +260,7 @@ export async function classifyCatalog(
   }
   const storeCurrencyResult = StoreCurrencySchema.safeParse(currencyProfile?.currency);
   if (!storeCurrencyResult.success) {
-    issues.push({
-      row: null,
-      field: "currency",
-      message: "Set the store currency explicitly before previewing or importing prices.",
-      code: "currency_unconfigured",
-    });
+    issues.push(importIssue({ row: null, field: "currency", code: "currency_unconfigured" }));
     return {
       plan: { products: [], hasStockChanges: false, requiresInventoryCapability: false },
       categorySelection: { requiresDefaultCategory: false, unresolved: [] },
@@ -291,27 +295,37 @@ export async function classifyCatalog(
   const oversizedOptions = parsed.products.some(
     (product) => Array.isArray(product.options) && product.options.length > MAX_OPTIONS_PER_PRODUCT,
   );
-  const nestedLimit =
+  const volumeIssue: { code: ImportDiagnosticCode; params: ImportDiagnosticParams } | null =
     imageCount > MAX_IMPORT_IMAGES
-      ? `The file has ${imageCount} images; the limit is ${MAX_IMPORT_IMAGES}`
+      ? { code: "images_limit", params: { count: imageCount, limit: MAX_IMPORT_IMAGES } }
       : optionCount > MAX_IMPORT_OPTIONS
-        ? `The file has ${optionCount} options; the limit is ${MAX_IMPORT_OPTIONS}`
+        ? { code: "options_limit", params: { count: optionCount, limit: MAX_IMPORT_OPTIONS } }
         : optionValueCount > MAX_IMPORT_OPTION_VALUES
-          ? `The file has ${optionValueCount} option values; the limit is ${MAX_IMPORT_OPTION_VALUES}`
+          ? {
+              code: "option_values_limit",
+              params: { count: optionValueCount, limit: MAX_IMPORT_OPTION_VALUES },
+            }
           : oversizedImages
-            ? `Each product may have at most ${MAX_PRODUCT_IMAGES} images`
+            ? { code: "images_per_product_limit", params: { limit: MAX_PRODUCT_IMAGES } }
             : oversizedOptions
-              ? `Each product may have at most ${MAX_OPTIONS_PER_PRODUCT} options`
+              ? { code: "options_per_product_limit", params: { limit: MAX_OPTIONS_PER_PRODUCT } }
               : null;
-  if (parsed.records > MAX_IMPORT_RECORDS || variantCount > MAX_IMPORT_VARIANTS || nestedLimit) {
-    issues.push({
-      row: null,
-      message:
-        nestedLimit ??
-        (variantCount > MAX_IMPORT_VARIANTS
-          ? `The file has ${variantCount} variants; the limit is ${MAX_IMPORT_VARIANTS}`
-          : `The file has ${parsed.records} records; the limit is ${MAX_IMPORT_RECORDS}`),
-    });
+  if (parsed.records > MAX_IMPORT_RECORDS || variantCount > MAX_IMPORT_VARIANTS || volumeIssue) {
+    issues.push(
+      importIssue({
+        row: null,
+        ...(volumeIssue ??
+          (variantCount > MAX_IMPORT_VARIANTS
+            ? {
+                code: "variants_limit",
+                params: { count: variantCount, limit: MAX_IMPORT_VARIANTS },
+              }
+            : {
+                code: "records_limit",
+                params: { count: parsed.records, limit: MAX_IMPORT_RECORDS },
+              })),
+      }),
+    );
     return {
       plan: { products: [], hasStockChanges: false, requiresInventoryCapability: false },
       issues,
@@ -326,13 +340,10 @@ export async function classifyCatalog(
     const slug = product.slug.trim().toLowerCase();
     const previousSlug = slugRows.get(slug);
     if (previousSlug !== undefined) {
-      pushIssue(
-        issues,
-        product.row,
-        "slug",
-        `Duplicate slug "${slug}" (first on row ${previousSlug})`,
-        "slug_conflict",
-      );
+      pushIssue(issues, product.row, "slug", "slug_conflict", {
+        value: slug,
+        otherRow: previousSlug,
+      });
     } else {
       slugRows.set(slug, product.row);
     }
@@ -340,13 +351,10 @@ export async function classifyCatalog(
       const sku = variant.sku.trim().toLowerCase();
       const previousSku = skuRows.get(sku);
       if (previousSku !== undefined) {
-        pushIssue(
-          issues,
-          variant.row,
-          "sku",
-          `Duplicate SKU "${variant.sku}" (first on row ${previousSku})`,
-          "sku_conflict",
-        );
+        pushIssue(issues, variant.row, "sku", "sku_conflict", {
+          value: variant.sku,
+          otherRow: previousSku,
+        });
       } else {
         skuRows.set(sku, variant.row);
       }
@@ -458,21 +466,18 @@ export async function classifyCatalog(
   let requiresDefaultCategory = false;
 
   if (options.defaultCategoryId && !activeCategoryById.has(options.defaultCategoryId)) {
-    issues.push({
-      row: null,
-      field: "defaultCategoryId",
-      message: "The selected default category is missing or inactive",
-      code: "invalid_category",
-    });
+    issues.push(importIssue({ row: null, field: "defaultCategoryId", code: "invalid_category" }));
   }
   for (const [value, categoryId] of Object.entries(options.categoryMap ?? {})) {
     if (!activeCategoryById.has(categoryId)) {
-      issues.push({
-        row: null,
-        field: "categoryMap",
-        message: `The mapping for "${value}" points at a missing or inactive category`,
-        code: "invalid_category",
-      });
+      issues.push(
+        importIssue({
+          row: null,
+          field: "categoryMap",
+          code: "invalid_category_map",
+          params: { value },
+        }),
+      );
     }
   }
   const variantsBySkuMap = new Map<string, ExistingVariant[]>();
@@ -618,26 +623,16 @@ export async function classifyCatalog(
       // A present-but-empty category is an explicit clear request, not an
       // omission. Categories are required, so report it instead of silently
       // preserving the stored value and telling the caller the update worked.
-      pushIssue(
-        issues,
-        product.row,
-        "category",
-        "Category cannot be cleared; choose an active category",
-        "category_required",
-      );
+      pushIssue(issues, product.row, "category", "category_clear_forbidden");
       continue;
     }
     if (product.presence.categorySlug && rawCategory) {
       const mapped = options.categoryMap?.[rawCategory];
       if (mapped) {
         if (!activeCategoryById.has(mapped)) {
-          pushIssue(
-            issues,
-            product.row,
-            "category",
-            `The mapped category for "${rawCategory}" is missing or inactive`,
-            "invalid_category",
-          );
+          pushIssue(issues, product.row, "category", "invalid_category_map", {
+            value: rawCategory,
+          });
           continue;
         }
         categoryId = mapped;
@@ -645,13 +640,9 @@ export async function classifyCatalog(
         const resolution = resolveCategoryValue(rawCategory, categoryRows);
         if (resolution.status === "resolved") {
           if (!resolution.category.isActive) {
-            pushIssue(
-              issues,
-              product.row,
-              "category",
-              `Category "${rawCategory}" is inactive; reactivate it or choose another`,
-              "inactive_category",
-            );
+            pushIssue(issues, product.row, "category", "inactive_category", {
+              value: rawCategory,
+            });
             if (!unresolvedCategories.some((entry) => entry.value === rawCategory)) {
               unresolvedCategories.push({
                 value: rawCategory,
@@ -680,12 +671,11 @@ export async function classifyCatalog(
             issues,
             product.row,
             "category",
-            resolution.status === "ambiguous"
-              ? `Category "${rawCategory}" matches multiple categories; choose one explicitly`
-              : `Unknown category "${rawCategory}"; available categories: ${
-                  available.length > 0 ? available.join(", ") : "none (create one first)"
-                }`,
             resolution.status === "ambiguous" ? "ambiguous_category" : "unknown_category",
+            {
+              value: rawCategory,
+              ...(available.length > 0 ? { available: available.join(", ") } : {}),
+            },
           );
           if (!unresolvedCategories.some((entry) => entry.value === rawCategory)) {
             unresolvedCategories.push({
@@ -704,13 +694,7 @@ export async function classifyCatalog(
       if (existing?.categoryId) {
         const preserved = categoryById.get(existing.categoryId);
         if (!preserved?.isActive) {
-          pushIssue(
-            issues,
-            product.row,
-            "category",
-            "The stored category is missing or inactive; choose an active category",
-            "inactive_category",
-          );
+          pushIssue(issues, product.row, "category", "inactive_category");
           continue;
         }
         // Updates preserve the stored category when the file says nothing.
@@ -719,13 +703,7 @@ export async function classifyCatalog(
         categoryId = options.defaultCategoryId;
       } else {
         requiresDefaultCategory = true;
-        pushIssue(
-          issues,
-          product.row,
-          "category",
-          "Category is required; add a category value or choose a default category",
-          "category_required",
-        );
+        pushIssue(issues, product.row, "category", "category_required");
         continue;
       }
     }
@@ -745,13 +723,7 @@ export async function classifyCatalog(
       continue;
     }
     if (exceedsDepth(metadataResult.data)) {
-      pushIssue(
-        issues,
-        product.row,
-        "metadata",
-        "metadata is nested too deeply",
-        "metadata_too_deep",
-      );
+      pushIssue(issues, product.row, "metadata", "metadata_too_deep");
       continue;
     }
     const imagesResult = CreateProductSchema.shape.images.safeParse(
@@ -788,25 +760,13 @@ export async function classifyCatalog(
       const skuKey = variant.sku.trim().toLowerCase();
       const matches = variantsBySkuMap.get(skuKey) ?? [];
       if (matches.length > 1) {
-        pushIssue(
-          issues,
-          variant.row,
-          "sku",
-          `SKU "${variant.sku}" matches more than one existing variant; resolve the duplicate before importing`,
-          "sku_conflict",
-        );
+        pushIssue(issues, variant.row, "sku", "sku_conflict", { value: variant.sku });
         continue;
       }
       const existingVariant = matches[0];
 
       if (existingVariant && (!existing || existingVariant.productId !== existing.id)) {
-        pushIssue(
-          issues,
-          variant.row,
-          "sku",
-          `SKU "${variant.sku}" belongs to a different product`,
-          "sku_conflict",
-        );
+        pushIssue(issues, variant.row, "sku", "sku_conflict", { value: variant.sku });
         continue;
       }
 
@@ -830,13 +790,10 @@ export async function classifyCatalog(
             : {}),
         })
       ) {
-        pushIssue(
-          issues,
-          variant.row,
-          "currency",
-          `Variant currency ${targetCurrency} does not match store currency ${storeCurrency}`,
-          "currency_mismatch",
-        );
+        pushIssue(issues, variant.row, "currency", "currency_mismatch", {
+          currency: targetCurrency ?? "",
+          storeCurrency,
+        });
         continue;
       }
 
@@ -864,46 +821,28 @@ export async function classifyCatalog(
         if (variant.stockProvided) {
           const inventory = inventoryByVariant.get(existingVariant.id);
           if (!inventory) {
-            pushIssue(
-              issues,
-              variant.row,
-              "stock",
-              `Variant "${existingVariant.sku}" has no inventory record`,
-              "inventory_missing",
-            );
+            pushIssue(issues, variant.row, "stock", "inventory_missing", {
+              value: existingVariant.sku,
+            });
             continue;
           }
           const mode = variant.stockMode ?? "set";
           if (mode === "set" && variant.initialStock < 0) {
-            pushIssue(
-              issues,
-              variant.row,
-              "stock",
-              "Set stock must be a non-negative integer",
-              "stock_mode_invalid",
-            );
+            pushIssue(issues, variant.row, "stock", "field_non_negative_integer", {
+              field: "stock",
+            });
             continue;
           }
           const requestedTotal =
             mode === "set" ? variant.initialStock : inventory.totalStock + variant.initialStock;
           if (requestedTotal > MAX_INT4) {
-            pushIssue(
-              issues,
-              variant.row,
-              "stock",
-              "Stock would exceed the database integer range",
-              "stock_out_of_range",
-            );
+            pushIssue(issues, variant.row, "stock", "stock_out_of_range");
             continue;
           }
           if (requestedTotal < inventory.reservedStock) {
-            pushIssue(
-              issues,
-              variant.row,
-              "stock",
-              `Stock cannot drop below the ${inventory.reservedStock} reserved units`,
-              "stock_below_reserved",
-            );
+            pushIssue(issues, variant.row, "stock", "stock_below_reserved", {
+              reserved: inventory.reservedStock,
+            });
             continue;
           }
           // An explicit set is always applied, even when it matches the
@@ -921,13 +860,7 @@ export async function classifyCatalog(
         }
       } else if (existing) {
         if (variant.stockMode === "delta") {
-          pushIssue(
-            issues,
-            variant.row,
-            "stockMode",
-            "A new variant cannot use stockMode=delta",
-            "stock_mode_invalid",
-          );
+          pushIssue(issues, variant.row, "stockMode", "stock_mode_new_variant");
           continue;
         }
         updateVariants.push({
@@ -947,13 +880,7 @@ export async function classifyCatalog(
         requiresInventoryCapability = true;
       } else {
         if (variant.stockMode === "delta") {
-          pushIssue(
-            issues,
-            variant.row,
-            "stockMode",
-            "A new variant cannot use stockMode=delta",
-            "stock_mode_invalid",
-          );
+          pushIssue(issues, variant.row, "stockMode", "stock_mode_new_variant");
           continue;
         }
         createVariants.push({
@@ -986,13 +913,7 @@ export async function classifyCatalog(
     for (const option of optionsResult.data) {
       const key = option.name.trim();
       if (fileOptionNames.has(key)) {
-        pushIssue(
-          issues,
-          product.row,
-          "options",
-          `Option "${option.name}" appears more than once in the file`,
-          "option_conflict",
-        );
+        pushIssue(issues, product.row, "options", "option_conflict");
       } else {
         fileOptionNames.add(key);
       }
@@ -1002,13 +923,7 @@ export async function classifyCatalog(
     const mappedOptions = optionsResult.data.map((option) => {
       const matching = optionsByName.get(option.name.trim()) ?? [];
       if (matching.length > 1) {
-        pushIssue(
-          issues,
-          product.row,
-          "options",
-          `Option "${option.name}" matches more than one existing option`,
-          "option_conflict",
-        );
+        pushIssue(issues, product.row, "options", "option_conflict");
         return option;
       }
       const existingOption = matching[0];
@@ -1019,22 +934,10 @@ export async function classifyCatalog(
           )
         : [];
       if (option.type === "text" && retained.length > 0) {
-        pushIssue(
-          issues,
-          product.row,
-          "options",
-          `Option "${option.name}" cannot become text while stored values remain`,
-          "option_type_conflict",
-        );
+        pushIssue(issues, product.row, "options", "option_type_conflict");
       }
       if (option.type === "checkbox" && retained.length > 0) {
-        pushIssue(
-          issues,
-          product.row,
-          "options",
-          `Option "${option.name}" cannot keep old checkbox values; remove them first`,
-          "option_type_conflict",
-        );
+        pushIssue(issues, product.row, "options", "option_type_conflict");
       }
       return {
         ...option,
@@ -1093,7 +996,7 @@ export async function classifyCatalog(
       });
     } else {
       if (createVariants.length === 0) {
-        pushIssue(issues, product.row, "variants", "At least one variant is required");
+        pushIssue(issues, product.row, "variants", "variants_required");
         continue;
       }
       const createInput: CreateProductInput = {

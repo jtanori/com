@@ -57,11 +57,9 @@ export const POST = handleApi<{ id: string }>(async (request, context) => {
     rawBody = await readBoundedRequestBytes(request, maxBody);
   } catch (error) {
     if (error instanceof ProductImageBodyTooLargeError) {
-      throw new ApiError(
-        413,
-        "file_too_large",
-        `Images must be ${PRODUCT_IMAGE_MAX_BYTES} bytes or smaller`,
-      );
+      throw new ApiError(413, "file_too_large", "Image file is too large", undefined, {
+        limit: PRODUCT_IMAGE_MAX_BYTES,
+      });
     }
     throw error;
   }
@@ -89,11 +87,9 @@ export const POST = handleApi<{ id: string }>(async (request, context) => {
       throw new ApiError(400, "missing_file", "Attach the image as the `file` field");
     }
     if (entry.size > PRODUCT_IMAGE_MAX_BYTES) {
-      throw new ApiError(
-        413,
-        "file_too_large",
-        `Images must be ${PRODUCT_IMAGE_MAX_BYTES} bytes or smaller`,
-      );
+      throw new ApiError(413, "file_too_large", "Image file is too large", undefined, {
+        limit: PRODUCT_IMAGE_MAX_BYTES,
+      });
     }
     fileBytes = new Uint8Array(await entry.arrayBuffer());
     mime = entry.type;
@@ -107,11 +103,9 @@ export const POST = handleApi<{ id: string }>(async (request, context) => {
       throw new ApiError(400, "missing_file", "Request body is empty");
     }
     if (rawBody.byteLength > PRODUCT_IMAGE_MAX_BYTES) {
-      throw new ApiError(
-        413,
-        "file_too_large",
-        `Images must be ${PRODUCT_IMAGE_MAX_BYTES} bytes or smaller`,
-      );
+      throw new ApiError(413, "file_too_large", "Image file is too large", undefined, {
+        limit: PRODUCT_IMAGE_MAX_BYTES,
+      });
     }
     fileBytes = rawBody;
     fileName = "image";
@@ -119,11 +113,7 @@ export const POST = handleApi<{ id: string }>(async (request, context) => {
   }
 
   if (!isProductImageMime(mime)) {
-    throw new ApiError(
-      422,
-      "unsupported_media_type",
-      `Allowed image types: ${PRODUCT_IMAGE_MIME_TYPES.join(", ")}`,
-    );
+    throw new ApiError(422, "unsupported_media_type", "Unsupported image type");
   }
   if (!matchesMagicNumber(mime, fileBytes)) {
     throw new ApiError(
@@ -158,11 +148,9 @@ export const POST = handleApi<{ id: string }>(async (request, context) => {
       .where(eq(productImages.productId, productId))
       .orderBy(productImages.sortOrder);
     if (existing.length >= PRODUCT_IMAGE_MAX_COUNT) {
-      throw new ApiError(
-        422,
-        "image_limit_reached",
-        `This product already has ${existing.length} images (limit ${PRODUCT_IMAGE_MAX_COUNT})`,
-      );
+      throw new ApiError(422, "image_limit_reached", "Image limit reached", undefined, {
+        limit: PRODUCT_IMAGE_MAX_COUNT,
+      });
     }
 
     if (existing.some((image, index) => image.sortOrder !== index)) {

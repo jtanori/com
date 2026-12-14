@@ -19,6 +19,9 @@ three build recipes. Fetch \`${baseUrl}/spec\` for the full OpenAPI 3.1 document
 - All responses are JSON except \`/spec/agent\` (Markdown).
 - Success bodies are wrapped in \`{ "data": ... }\`; lists add \`{ "meta": ... }\`.
 - Errors use \`{ "error": { "code": string, "message": string, "details"?: unknown } }\`.
+  \`code\` is the contract; \`message\` is localized. Choose the language with
+  \`?locale=en|es-MX\`, the \`NEXT_LOCALE\` cookie, or \`Accept-Language\` (in that order), and
+  fetch \`${baseUrl}/api/v1/errors\` for every code with its status and both messages.
 - Auth accepts **either** \`Authorization: Bearer <sessionToken>\` **or** the existing
   \`commerce_session_user\` cookie. Bearer is the only cross-origin-safe option.
 - Guest carts accept \`X-Cart-Id: <cartUuid>\`. Cart and checkout successes return
@@ -252,11 +255,17 @@ inventory, and reassignment endpoints return \`403\` for collaborators.
 | 422 | \`consent_required\` / \`provider_currency_unsupported\` | Acceptance missing or provider cannot process the currency |
 | 502 | \`payment_provider_error\` | Provider rejected the request |
 | 503 | \`legal_unavailable\` | Legal state unknown or live policies not ready |
+| 410 | \`expired_token\` | Email verification/change link expired |
+
+Every code, its canonical status and its \`en\`/\`es-MX\` text: \`GET /api/v1/errors\`
+(\`?code=<code>\` narrows, \`?format=flat\` returns \`{ locale: { code: message } }\`).
+Validation failures return \`400 validation_error\` with
+\`details: { issues: [{ path, code }], fields: [...] }\` — no prose, no echoed input.
 
 ## CORS
 
 Set \`CORS_ALLOWED_ORIGINS=https://app.example.com,https://www.example.com\`. Allowlisted
-origins are reflected with \`Vary: Origin\` and credentials; wildcard-with-credentials is never
+origins are reflected with \`Vary: Origin, Accept-Language\` and credentials; wildcard-with-credentials is never
 emitted. Requests from non-allowlisted browser origins are rejected. Server-to-server calls
 without an \`Origin\` header are unaffected.
 

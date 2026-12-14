@@ -7,6 +7,7 @@ vi.hoisted(() => {
   vi.resetModules();
   vi.stubEnv("NEXT_PUBLIC_STOREFRONT_LOCALES", "en,es-MX");
   vi.stubEnv("NEXT_PUBLIC_LOCALE_PREFIX", "always");
+  vi.stubEnv("DEFAULT_LOCALE", "en");
 });
 afterAll(() => {
   vi.unstubAllEnvs();

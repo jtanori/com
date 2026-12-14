@@ -1,5 +1,5 @@
 import { isIP } from "node:net";
-import { readLocaleProfile } from "../src/i18n/profile";
+import { readPageProfile } from "../src/i18n/profile";
 import {
   explicitDirectDatabaseUrl,
   explicitRuntimeDatabaseUrl,
@@ -131,7 +131,7 @@ export function checkEnvContract(env: EnvMap = process.env): AuditCheck[] {
   const checks: AuditCheck[] = [];
 
   try {
-    readLocaleProfile(env.NEXT_PUBLIC_STOREFRONT_LOCALES, env.NEXT_PUBLIC_LOCALE_PREFIX);
+    readPageProfile(env);
     checks.push(check("storefront-locales", "block", "pass", "Valid build-time locale profile"));
   } catch (error) {
     const message = error instanceof Error ? error.message : "Invalid storefront locale profile";

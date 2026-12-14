@@ -6,7 +6,98 @@ Server Actions or third-party cookies.
 
 - Contract: `GET /spec` (OpenAPI 3.1 JSON)
 - Agent builder pack: `GET /spec/agent` (Markdown)
-- Decision record: `docs/adr/ADR-031-headless-api-and-spec-contract.md`
+- Machine-readable error catalog: `GET /api/v1/errors`
+- Decision records: `docs/adr/ADR-031-headless-api-and-spec-contract.md`,
+  `docs/adr/ADR-046-localized-api-errors.md`
+
+## Response language and errors (ISS-309 / ADR-046)
+
+Every `/api/v1` error uses one envelope, in the caller's language:
+
+```json
+{ "error": { "code": "product_not_found", "message": "That product is no longer available." } }
+```
+
+- `code` is the contract. Branch on it, never on `message`.
+- `message` is rendered from the shipped `ApiErrors` catalog; it is human text and may be
+  reworded between releases.
+- `details` carries allowlisted structured data (field paths, machine reasons, retry values).
+
+**Locale precedence** — the first of these that names a shipped catalog wins:
+
+1. `?locale=en` or `?locale=es-MX` on the request (case-insensitive, exact: `es` is not accepted
+   here, because writing the parameter means choosing one catalog).
+2. The `NEXT_LOCALE` cookie.
+3. `Accept-Language`, negotiated with primary-subtag fallback (`es`, `es-419` → `es-MX`; `en-*` →
+   `en`; `q=0` is excluded).
+4. The compiled store default (`en` on the starter, the sole language on a single-language site).
+
+An unsupported or malformed value is ignored, never a `400`: a typo in `locale` must not turn a
+readable error into a validation failure. Language is a presentation choice for one response, so
+a single-language storefront still answers both catalogs, and it never changes a status code,
+machine code, field path, retry value, signed input, checkout snapshot or provider code. API
+responses therefore carry `Vary: Origin, Accept-Language`.
+
+```bash
+curl -s -H 'Accept-Language: es-MX' http://localhost:3000/api/v1/catalog/products/unknown
+# {"error":{"code":"product_not_found","message":"Ese producto ya no está disponible."}}
+```
+
+### Validation errors carry paths, not prose
+
+Zod failures return `400 validation_error` with structured details:
+
+```json
+{
+  "error": {
+    "code": "validation_error",
+    "message": "Some of the submitted fields are invalid.",
+    "details": { "issues": [{ "path": "email", "code": "invalid_string" }], "fields": ["email"] }
+  }
+}
+```
+
+`path` and `code` are machine values; no message is returned, and the submitted value is never
+echoed back. `fields` is the de-duplicated path list older clients already consume.
+
+### Retry and consent values are unchanged
+
+`429` still returns `details.retryAfterSeconds`, `422 consent_required` still means "no consent
+recorded", and `422 consent_required` still precedes any order/inventory side effect. Localizing
+a response never re-reads a body or moves work before a consent check.
+
+### `GET /api/v1/errors`
+
+The whole contract, from the same catalogs the routes use:
+
+```bash
+curl -s http://localhost:3000/api/v1/errors
+curl -s 'http://localhost:3000/api/v1/errors?code=cart_not_found'
+curl -s 'http://localhost:3000/api/v1/errors?format=flat'   # { "en": {code: message}, "es-MX": {...} }
+```
+
+```json
+{
+  "locales": ["en", "es-MX"],
+  "codes": [{ "code": "cart_not_found", "status": 404, "messages": { "en": "…", "es-MX": "…" } }]
+}
+```
+
+It is public, reflects no caller input, and is cached for 300 s (`Vary: Accept-Language`). Use it
+to build client-side message tables or to assert parity in your own contract tests.
+
+### Fixed-language protocol exceptions
+
+These deliberately do not localize (ADR-046):
+
+| Surface                                | Shape                                 | Why                                                                                                        |
+| -------------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Webhook and job results                | `{ error: string }`                   | Provider/scheduler contract, not human-facing.                                                             |
+| Maintenance mode (`src/middleware.ts`) | `503` + static HTML                   | Rendered with no request context.                                                                          |
+| `cors_origin_denied`                   | `403 { error: "cors_origin_denied" }` | Must not depend on a request header.                                                                       |
+| `GET /spec`, `GET /spec/agent`         | OpenAPI JSON / Markdown               | Tooling artifacts; they point at `/api/v1/errors`.                                                         |
+| Payment provider payloads              | never forwarded                       | Provider text is not translated — you get `payment_provider_error`, `payment_failed` or `payment_pending`. |
+| `GET /api/health`, `GET /api/ready`    | probes                                | Machine-readable by design.                                                                                |
 
 ## Configuration
 
@@ -20,6 +111,10 @@ make a suppressed page reachable in API-only mode.
 
 | Variable                          | Default                 | Purpose                                                                                                                                                                                                                           |
 | --------------------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_STOREFRONT_LOCALES` | `en,es-MX` | Build-time public page list; never filters the two API catalogs. |
+| `NEXT_PUBLIC_LOCALE_PREFIX` | `always` | `never` is supported only for one page language. API URLs never have a page prefix. |
+| `LOCALES` | unset | Legacy list when the public list is absent. Unsupported entries are ignored; no supported entries means both. |
+| `DEFAULT_LOCALE` | `en` or the only page locale | Enabled language to use by default, chosen at build time. A request preference can still name either API catalog. |
 | `CORS_ALLOWED_ORIGINS`            | empty                   | Comma-separated browser origins allowed to call `/api/v1` and `/spec`. Empty = **no `Origin` check at all**, not "same-origin only": no CORS headers are emitted, but sibling origins can still send state-changing requests.     |
 | `COOKIE_DOMAIN`                   | unset                   | Optional shared cookie domain (e.g. `.mydomain.com`).                                                                                                                                                                             |
 | `HEADLESS_STOREFRONT_ONLY`        | `false`                 | `true` serves only admin/login/API/spec; storefront pages return 404.                                                                                                                                                             |
@@ -222,6 +317,31 @@ secrets are never returned. See [retry semantics](../domains/payments.md#retry-s
   booking sessions list/status/reassign, and
   `POST /api/v1/admin/products/{id}/prompts?locale=en|es-MX` for the five deterministic ISS-116
   marketing drafts (no persistence, no LLM call).
+- Catalog import: `POST /api/v1/admin/products/import/upload` returns a presigned POST policy, then
+  `POST /api/v1/admin/products/import?mode=preview|commit` accepts either `{ "objectKey": ... }`
+  (JSON) or a multipart `file`. See "Catalog import: diagnostics vs. failures" below.
+
+### Catalog import: diagnostics vs. failures
+
+A preview always writes nothing. Diagnostics (fixable rows, expected conflicts) stay `200`; only an
+unexpected persistence failure is a 5xx. The upload transport does not change the status:
+
+| Situation                                                                                                                                                                | Status | Body                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------ | ------------------------------------------------------------------------------------ |
+| Preview read (clean or with bad rows)                                                                                                                                    | `200`  | `{ data: { ok, summary, products, deactivations, issues[] } }`                       |
+| Commit applied                                                                                                                                                           | `200`  | `{ data: { ok: true, createdProducts, ..., } }`                                      |
+| Retry of the same committed preview                                                                                                                                      | `200`  | same receipt with `replayed: true`; no rows are written again                        |
+| Expected conflict (`preview_stale`, `deactivations_unconfirmed`, `sku_conflict`, `slug_conflict`, `stock_out_of_range`, `stock_below_reserved`, category/currency codes) | `200`  | `{ data: { ok: false, issues[] } }` with stable `code`s                              |
+| Unique violation after the committed-audit check                                                                                                                         | `409`  | `{ error: { code: "import_commit_conflict", message } }`                             |
+| Unexpected commit failure / missing transaction result                                                                                                                   | `500`  | `{ error: { code: "import_commit_failed" \| "import_commit_incomplete", message } }` |
+
+A `5xx` means nothing is _reported_ as applied — the server does not claim a rollback because the
+outcome is only proven by the `admin_audit_log` receipt. Re-sending the same `previewToken` after a
+`5xx` is safe: the committed receipt replays once and is never written twice. Error messages never
+contain SQL, raw rows, object keys, signed URLs or tokens. Validation (`objectKey`, `confirm: true`,
+`previewToken`, `categoryMap`/`defaultCategoryId`) happens before any storage read or write; another
+actor's key is `404 object_not_found`, and `inventory:manage` is required when the previewed plan
+changes stock.
 
 Collaborators receive assigned orders only with **no monetary fields**. Product, inventory, and
 reassignment endpoints require admin capabilities and return `403` otherwise. Account resources
@@ -295,8 +415,8 @@ the configured mail transport.
 ## CORS behavior
 
 - Allowlisted origin → reflected `Access-Control-Allow-Origin`, credentials allowed,
-  `Vary: Origin`, `X-Cart-Id` exposed.
-- Non-allowlisted origin (when an allowlist is set) → `403` with `Vary: Origin`.
+  `Vary: Origin, Accept-Language`, `X-Cart-Id` exposed.
+- Non-allowlisted origin (when an allowlist is set) → `403` with `Vary: Origin, Accept-Language`.
 - No `Origin` header (curl/server-to-server) → passes through.
 - `OPTIONS` preflight → `204` with allowed methods/headers.
 - `*` is never emitted with credentials.
@@ -333,15 +453,19 @@ the current basket overlaps it. Do not clear or rebuild the cart.
 
 ## Troubleshooting
 
-| Symptom                   | Check                                                                           |
-| ------------------------- | ------------------------------------------------------------------------------- |
-| Browser preflight fails   | Origin is in `CORS_ALLOWED_ORIGINS` exactly (scheme + host, no trailing slash). |
-| `401 unauthorized`        | Bearer token expired/logged out; call `/auth/login` again.                      |
-| `404` on storefront pages | `HEADLESS_STOREFRONT_ONLY=true`; use the admin/API/spec paths.                  |
-| `402 payment_failed`      | Definitive provider rejection; the order was cancelled and stock released.      |
-| `409 cart_changed`        | Refresh the cart and retry; no new order or reservation was created.            |
-| `409 payment_pending`     | Ambiguous provider outcome; retry or wait for the webhook.                      |
-| `422 consent_required`    | Present both legal controls and send literal true booleans after acceptance.    |
-| `503 legal_unavailable`   | Owner legal readiness/DB availability; do not bypass consent or invent demo.    |
-| `/spec` returns `401`     | `SPEC_PUBLIC_ENABLED=false`; send a staff Bearer token or a session cookie.     |
-| `/spec` returns `403`     | Signed in as a `customer` or `collaborator`; `/spec*` requires `admin`/`owner`. |
+| Symptom                       | Check                                                                                                 |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Browser preflight fails       | Origin is in `CORS_ALLOWED_ORIGINS` exactly (scheme + host, no trailing slash).                       |
+| `401 unauthorized`            | Bearer token expired/logged out; call `/auth/login` again.                                            |
+| `404` on storefront pages     | `HEADLESS_STOREFRONT_ONLY=true`; use the admin/API/spec paths.                                        |
+| `409 import_commit_conflict`  | Concurrent change during commit; nothing reported as applied, retry the same preview.                 |
+| `500 import_commit_failed`    | Unexpected import write failure; check the catalog, then retry the same preview.                      |
+| `402 payment_failed`          | Definitive provider rejection; the order was cancelled and stock released.                            |
+| `409 cart_changed`            | Refresh the cart and retry; no new order or reservation was created.                                  |
+| `409 payment_pending`         | Ambiguous provider outcome; retry or wait for the webhook.                                            |
+| `422 consent_required`        | Present both legal controls and send literal true booleans after acceptance.                          |
+| `503 legal_unavailable`       | Owner legal readiness/DB availability; do not bypass consent or invent demo.                          |
+| `/spec` returns `401`         | `SPEC_PUBLIC_ENABLED=false`; send a staff Bearer token or a session cookie.                           |
+| `/spec` returns `403`         | Signed in as a `customer` or `collaborator`; `/spec*` requires `admin`/`owner`.                       |
+| Message in the wrong language | Send `?locale=es-MX`, or `Accept-Language: es-MX`. Inspect `/api/v1/errors` for the shipped catalogs. |
+| Client shows an old sentence  | `message` is not the contract; branch on `code` (see `/api/v1/errors`).                               |

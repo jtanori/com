@@ -138,7 +138,7 @@ canonical admin path returned 307 to the matching login page, where the
 checks found both fields in the same form. The real local builds and database ran behind a
 **simulated deployment API**. No hosted promotion, DNS/TLS, production
 credentials, data migration or cross-version payment/booking rollback was
-verified. [ADR-046](../adr/ADR-046-non-executing-release-html-checks.md) is
+verified. [ADR-047](../adr/ADR-047-non-executing-release-html-checks.md) is
 still proposed.
 
 ## Email test isolation

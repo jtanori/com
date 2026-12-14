@@ -92,6 +92,30 @@ describe("Unit: headless CORS + storefront toggle middleware", () => {
     expect(response.headers.get("vary")).toContain("Origin");
   });
 
+  it("announces the negotiated message language without dropping Origin variance", () => {
+    vi.stubEnv("CORS_ALLOWED_ORIGINS", ALLOWED);
+
+    const allowlisted = middleware(
+      request("/api/v1/catalog/products", { headers: { origin: ALLOWED } }),
+    );
+    expect(allowlisted.headers.get("vary")).toContain("Origin");
+    expect(allowlisted.headers.get("vary")).toContain("Accept-Language");
+
+    // No allowlist, no Origin header: the language variance still applies.
+    vi.stubEnv("CORS_ALLOWED_ORIGINS", "");
+    const anonymous = middleware(request("/api/v1/catalog/products"));
+    expect(anonymous.headers.get("vary")).toContain("Accept-Language");
+
+    // A denied origin keeps both variances on the 403.
+    vi.stubEnv("CORS_ALLOWED_ORIGINS", ALLOWED);
+    const denied = middleware(
+      request("/api/v1/catalog/products", { headers: { origin: "https://evil.example.com" } }),
+    );
+    expect(denied.status).toBe(403);
+    expect(denied.headers.get("vary")).toContain("Origin");
+    expect(denied.headers.get("vary")).toContain("Accept-Language");
+  });
+
   it("applies CORS to /spec and leaves non-v1 API routes alone", () => {
     vi.stubEnv("CORS_ALLOWED_ORIGINS", ALLOWED);
 

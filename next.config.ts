@@ -1,20 +1,18 @@
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
-import { readLocaleProfile } from "./src/i18n/profile";
+import { readPageProfile } from "./src/i18n/profile";
 
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 
 // Validate before compiling and inline the defaults too: the server must not
 // pick up a runtime-only value different from the browser or Edge bundle.
-const profile = readLocaleProfile(
-  process.env.NEXT_PUBLIC_STOREFRONT_LOCALES,
-  process.env.NEXT_PUBLIC_LOCALE_PREFIX,
-);
+const profile = readPageProfile();
 
 const nextConfig: NextConfig = {
   env: {
     NEXT_PUBLIC_STOREFRONT_LOCALES: profile.locales.join(","),
     NEXT_PUBLIC_LOCALE_PREFIX: profile.localePrefix,
+    DEFAULT_LOCALE: profile.defaultLocale,
   },
   // `next start` reads this switch again. Keep it independent of the runtime
   // profile or a rollback can regroup interleaved query keys before the

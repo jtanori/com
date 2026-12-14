@@ -76,6 +76,17 @@ export const CONTACT_ACKNOWLEDGMENT_DISABLED_VALUE = "disabled";
 export type ContactSubmitStatus =
   "stored" | "stored_notification_failed" | "dropped" | "invalid" | "consent_required";
 
+/** Stable per-field validation codes for the contact form and API (ISS-309). */
+export type ContactFieldErrorCode = "field_required" | "field_too_long" | "field_invalid_email";
+
+function contactFieldErrorCode(issue: { code: string }): ContactFieldErrorCode {
+  if (issue.code === "too_big") return "field_too_long";
+  if (issue.code === "invalid_format" || issue.code === "invalid_string")
+    return "field_invalid_email";
+  if (issue.code === "too_small") return "field_required";
+  return "field_required";
+}
+
 export interface ContactSubmitResult {
   /**
    * `stored` — persisted and the store was notified.
@@ -91,8 +102,12 @@ export interface ContactSubmitResult {
   id?: string;
   /** Present when the caller should back off. */
   retryAfterMs?: number;
-  /** Validation issues, keyed by field, for a form that renders errors. */
-  fieldErrors?: Record<string, string>;
+  /**
+   * Validation issues keyed by field (ISS-309). The value is a stable code —
+   * `field_required`, `field_too_long`, `field_invalid_email` — so the form can
+   * render a localized message instead of English Zod prose.
+   */
+  fieldErrors?: Record<string, ContactFieldErrorCode>;
 }
 
 export interface ContactSubmitOptions {
@@ -236,10 +251,10 @@ export async function submitContactMessage(
   // 2. Validate before opening a connection.
   const parsed = ContactMessageSchema.safeParse(rawInput);
   if (!parsed.success) {
-    const fieldErrors: Record<string, string> = {};
+    const fieldErrors: Record<string, ContactFieldErrorCode> = {};
     for (const issue of parsed.error.issues) {
       const field = String(issue.path[0] ?? "form");
-      fieldErrors[field] ??= issue.message;
+      fieldErrors[field] ??= contactFieldErrorCode(issue);
     }
     return { status: "invalid", fieldErrors };
   }

@@ -90,6 +90,20 @@ describe("#275 release URL profile", () => {
     },
   );
 
+  it("binds the bilingual fallback to the release without relaxing public profile validation", () => {
+    const profile = configuredStorefrontProfile({ LOCALES: "en,es-MX", DEFAULT_LOCALE: "es-MX" });
+    expect(profile.defaultLocale).toBe("es-MX");
+    expect(profileKey(profile)).toBe("en,es-MX:always:es-MX");
+    expect(targetStorefrontProfile(profileKey(profile))).toEqual(profile);
+    expect(() => targetStorefrontProfile("en,es-MX:always", profileKey(profile))).toThrow();
+    for (const key of ["en,es-MX:always:fr", "en,es-MX:always:en", "es-MX:never:en"]) {
+      expect(() => targetStorefrontProfile(key)).toThrow();
+    }
+    expect(() =>
+      configuredStorefrontProfile({ LOCALES: "en", NEXT_PUBLIC_STOREFRONT_LOCALES: "" }),
+    ).toThrow();
+  });
+
   it("treats missing optional production secrets as absent but rejects ambiguous metadata", () => {
     expect(
       configuredStorefrontProfile({

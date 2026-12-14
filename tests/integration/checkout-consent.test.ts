@@ -281,7 +281,10 @@ describe("#275 HIGH-09 country rejection and recovery", () => {
             expect(body).toMatchObject({
               error: {
                 code: "validation_error",
-                details: { fieldErrors: { [target]: expect.any(Array) } },
+                details: {
+                  fields: [`${target}.country`],
+                  issues: [{ path: `${target}.country`, code: expect.any(String) }],
+                },
               },
             });
             expect(JSON.stringify(body)).not.toContain(address.line1);

@@ -25,7 +25,7 @@ export const POST = handleApi<{ bookingNumber: string }>(async (request, context
         "Assignee must be an active user with the collaborator role",
       );
     }
-    throw new ApiError(404, "session_not_found", `Session '${bookingNumber}' not found`);
+    throw new ApiError(404, "session_not_found", "Session not found");
   }
 
   return json({ data: toAdminSessionResponse(result.booking) });

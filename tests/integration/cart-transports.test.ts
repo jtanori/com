@@ -1,3 +1,4 @@
+import enMessages from "../../messages/en.json";
 import { randomBytes, randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { and, eq, inArray } from "drizzle-orm";
@@ -591,7 +592,7 @@ for (const transport of ["web", "api"] as const) {
         const response = await request("POST", input, { user: true });
         expect(response.status).toBe(500);
         expect(await response.json()).toEqual({
-          error: { code: "internal_error", message: "Internal server error" },
+          error: { code: "internal_error", message: enMessages.ApiErrors.internal_error },
         });
       }
       expect(lost).toHaveBeenCalledTimes(1);

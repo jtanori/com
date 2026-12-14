@@ -113,14 +113,14 @@ function maintenanceApiResponse(code: string): NextResponse {
         message: "Service temporarily unavailable for maintenance",
       },
     },
-    { status: 503, headers: MAINTENANCE_HEADERS },
+    { status: 503, headers: { ...MAINTENANCE_HEADERS, Vary: "Accept-Language" } },
   );
 }
 
 function corsDeniedResponse(): NextResponse {
   return NextResponse.json(
     { error: { code: "cors_origin_denied", message: "Origin is not allowlisted" } },
-    { status: 403, headers: { Vary: "Origin" } },
+    { status: 403, headers: { Vary: "Origin, Accept-Language" } },
   );
 }
 
@@ -136,7 +136,9 @@ function handleApiCors(
   if (request.method === "OPTIONS") {
     if (originDenied) return withSecurityHeaders(corsDeniedResponse(), requestId, security);
     const headers =
-      origin && isCorsOriginAllowed(origin) ? corsPreflightHeaders(origin) : { Vary: "Origin" };
+      origin && isCorsOriginAllowed(origin)
+        ? corsPreflightHeaders(origin)
+        : { Vary: corsResponseHeaders(null).Vary! };
     return withSecurityHeaders(
       new NextResponse(null, { status: 204, headers }),
       requestId,

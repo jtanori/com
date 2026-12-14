@@ -114,7 +114,7 @@ describe("#275 HIGH-08 shared title writes", () => {
         expect(await response.json()).toMatchObject({
           error: {
             code: "validation_error",
-            details: { fieldErrors: { title: expect.any(Array) } },
+            details: { fields: ["title"], issues: [{ path: "title", code: expect.any(String) }] },
           },
         });
         expect(await snapshot()).toEqual(before);

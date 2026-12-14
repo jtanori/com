@@ -246,9 +246,24 @@ for (const [locale, other, messages] of [
 
     test("serves canonical pages, preserves legacy queries and rejects disabled paths", async ({
       page,
+      request,
       legalApp,
     }) => {
       const origin = legalApp.url;
+      // The isolated request has no page cookie. Neither a single-language
+      // build nor bare page routing may suppress the other API catalog.
+      const endpoint = `${origin}/api/v1/account/orders`;
+      for (const requested of [undefined, "en", "es-MX"] as const) {
+        const response = await request.get(endpoint + (requested ? `?locale=${requested}` : ""), {
+          headers: { "accept-language": "*" },
+          maxRedirects: 0,
+        });
+        const expected = (requested ?? (single ? locale : "en")) === "en" ? en : es;
+        expect(response.status()).toBe(401);
+        expect(await response.json()).toEqual({
+          error: { code: "unauthorized", message: expected.ApiErrors.unauthorized },
+        });
+      }
       const get = (path: string) => page.request.get(path, { maxRedirects: 0 });
       const query = "?q=tv%2Bhd&sort=newest&q=ni%C3%B1o&blank=&plus=1+2";
       if (omit) {

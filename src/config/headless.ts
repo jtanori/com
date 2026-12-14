@@ -85,8 +85,15 @@ export function isStorefrontPath(pathname: string): boolean {
   return true;
 }
 
+/**
+ * `/api/v1` messages are negotiated from `Accept-Language`, so every API response
+ * must say so in `Vary`. `Origin` keeps its existing meaning; the two are
+ * combined rather than overwritten.
+ */
+export const API_VARY_HEADER = "Origin, Accept-Language";
+
 export function corsResponseHeaders(origin: string | null): Record<string, string> {
-  const headers: Record<string, string> = { Vary: "Origin" };
+  const headers: Record<string, string> = { Vary: API_VARY_HEADER };
   if (origin && isCorsOriginAllowed(origin)) {
     headers["Access-Control-Allow-Origin"] = origin;
     headers["Access-Control-Allow-Credentials"] = "true";

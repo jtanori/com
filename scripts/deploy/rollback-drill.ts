@@ -136,6 +136,7 @@ export function buildDrillSteps(args: DrillArgs, previousMarker?: unknown): Dril
         RELEASE_STATE_DIR: drillStateDir(),
         PROD_NEXT_PUBLIC_STOREFRONT_LOCALES: profile.locales.join(","),
         PROD_NEXT_PUBLIC_LOCALE_PREFIX: profile.localePrefix,
+        DEFAULT_LOCALE: profile.defaultLocale,
       },
     },
   ];

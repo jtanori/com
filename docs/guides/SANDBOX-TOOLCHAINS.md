@@ -461,6 +461,85 @@ does not replicate full MinIO/S3 presigned POST policy enforcement (such as
 and `tests/e2e/admin-product-import.spec.ts` against real MinIO (or CI) to prove
 presigned POST policy enforcement and CORS behavior.
 
+**Bucket CORS for the browser upload path.** Out of the box s3rver sends no
+`Access-Control-Allow-Origin`, so the wizard's direct browser `POST` fails and
+silently takes the multipart fallback — `admin-product-import.spec.ts` then fails
+on `content-type: application/json` while every other import test passes, which
+reads like an app regression and is not one. Give the bucket a CORS config and
+pass it with `--configure-bucket` (this is a local-only launch, not a repo
+script change):
+
+```bash
+mkdir -p /tmp/commerce-s3-stub/config
+cat > /tmp/commerce-s3-stub/config/cors.xml <<'XML'
+<CORSConfiguration>
+    <CORSRule>
+        <AllowedOrigin>http://localhost:3000</AllowedOrigin>
+        <AllowedMethod>POST</AllowedMethod>
+        <AllowedMethod>GET</AllowedMethod>
+        <AllowedMethod>HEAD</AllowedMethod>
+        <AllowedMethod>DELETE</AllowedMethod>
+        <AllowedHeader>*</AllowedHeader>
+        <ExposeHeader>ETag</ExposeHeader>
+    </CORSRule>
+</CORSConfiguration>
+XML
+
+/tmp/commerce-s3-stub/node_modules/.bin/s3rver \
+  --directory /tmp/commerce-s3-stub/data --address 127.0.0.1 --port 9002 \
+  --no-vhost-buckets --silent \
+  --configure-bucket commerce-deliverables /tmp/commerce-s3-stub/config/cors.xml
+```
+
+Verified 2026-12-13: with this config the presigned browser path works and
+`tests/e2e/admin-product-import.spec.ts` + `admin-product-import-fallback.spec.ts`
+pass 7/7 locally. Policy enforcement (oversize and wrong-type rejection) still
+requires real MinIO/CI.
+
+**Three traps this guide's own recipes hit.** Reset the database between full
+integration runs: repeated runs accumulate `catalog-import` fixtures until the
+category list exceeds the 20 it prints in an unknown-category message, and
+`catalog-import.test.ts` then fails on a missing `available-<stamp>` entry.
+A CSV `stock` column on a _new_ variant is its initial stock, so it reports
+`Stock changes 0`, not a stock adjustment.
+
+And **every Playwright launch must source `/tmp/ci-env.sh`**. Spec modules read
+`process.env.DATABASE_URL` at import time; without the block it falls back to
+port 5432 and fails `beforeAll` with a bare `AggregateError` whose cause is
+`ECONNREFUSED ::1:5432` — which reads like a database outage rather than a
+missing variable:
+
+```bash
+. /tmp/ci-env.sh && LD_LIBRARY_PATH=/tmp/libs/lib npx playwright test \
+  --config=playwright.local.config.ts
+```
+
+The **contact form is rate-limited in the database** (5 submissions / 10 min per
+fingerprint, ISS-127), so a third or fourth full E2E run makes
+`storefront.spec.ts` "submits contact form" fail with "Too many messages" —
+a testing artifact, not a regression. Clear it between runs:
+
+There is no `psql` here (§"It ships three binaries"), so clear it with the JS
+client the rest of this guide uses. Run it **from the repository root**, where
+`postgres` resolves (a bare `node -e` in `/tmp` fails with `MODULE_NOT_FOUND`):
+
+```bash
+node -e '
+(async () => {
+  const mod = require("postgres");
+  const sql = (mod.default ?? mod)(process.env.DATABASE_URL);
+  await sql`delete from rate_limit_buckets where key like ${"%contact%"}`;
+  await sql.end();
+})();
+'
+```
+
+The block also needs `EMAIL_ALLOW_MAILPIT_IN_PRODUCTION=true`. `next start` runs
+with `NODE_ENV=production`, where `EMAIL_PROVIDER=mailpit` is blocked by design
+(ADR-036 / ISS-127) unless the staging escape hatch is set. Without it the app
+reports `email: degraded` and `contact-admin.spec.ts` fails on "Reply sent and
+logged." — the code is correct; the capture transport was refused.
+
 ### Point tests at the stubs
 
 Keep the database variables from section 2, and export the service settings:

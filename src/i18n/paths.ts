@@ -1,11 +1,6 @@
-import { pagePrefix, readLocaleProfile, type Locale } from "./profile";
+import { pagePrefix, readPageProfile, type Locale } from "./profile";
 
-// Static property reads are intentional: Next inlines the same profile in the
-// browser, middleware and server. Changing the deployment requires a rebuild.
-export const storefront = readLocaleProfile(
-  process.env.NEXT_PUBLIC_STOREFRONT_LOCALES,
-  process.env.NEXT_PUBLIC_LOCALE_PREFIX,
-);
+export const storefront = readPageProfile();
 
 /** Never interpolate a form field, cookie or disabled locale as a path segment. */
 export function storefrontLocale(requested: unknown): Locale {

@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import type { commitCatalogImport } from "@/modules/catalog/import/service";
+import type { ImportCommitOutcome } from "@/modules/catalog/import/outcome";
 import type { Database } from "@/infrastructure/db/client";
 import { categories } from "@/infrastructure/db/schema";
 
@@ -35,9 +35,8 @@ export async function fixtureCategoryId(db: Database, slug = "test-category"): P
   return raced.id;
 }
 
-/** The service on main (#340) wraps the counts in a typed outcome. Require
- * a new successful commit in either case, then check the actual receipt. */
-export function freshImportReceipt(outcome: Awaited<ReturnType<typeof commitCatalogImport>>) {
-  if (outcome.ok !== true || outcome.replayed) throw new Error("Expected a fresh catalog import");
-  return "result" in outcome ? outcome.result : outcome;
+/** Only a fresh commit can satisfy the catalog writer assertions. */
+export function freshImportReceipt(outcome: ImportCommitOutcome) {
+  if (!outcome.ok || outcome.replayed) throw new Error("Expected a fresh catalog import");
+  return outcome.result;
 }

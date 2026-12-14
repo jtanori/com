@@ -7,7 +7,7 @@ import net from "node:net";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import postgres from "postgres";
-import { readLocaleProfile } from "../../src/i18n/profile";
+import { readPageProfile } from "../../src/i18n/profile";
 import { migrationDatabaseUrl } from "../../src/infrastructure/db/urls";
 import { seedLegalDefaults } from "../../src/modules/compliance/seed";
 import { createDisposableDatabase } from "./disposable-database";
@@ -152,10 +152,7 @@ export const test = base.extend<
         const port = await freePort();
         const url = `http://localhost:${port}`;
         const smoke = appScenario === "release-smoke" || appScenario === "contract-smoke";
-        const buildProfile = readLocaleProfile(
-          process.env.NEXT_PUBLIC_STOREFRONT_LOCALES,
-          process.env.NEXT_PUBLIC_LOCALE_PREFIX,
-        );
+        const buildProfile = readPageProfile();
         const bilingualBuild = buildProfile.locales.length > 1;
         server = spawn(
           process.execPath,

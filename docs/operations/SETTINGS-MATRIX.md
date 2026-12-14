@@ -123,8 +123,10 @@ how the integration works.
 | --- | --- | --- |
 | `NEXT_PUBLIC_STOREFRONT_LOCALES` | `en,es-MX` | The browser, page renderer and middleware must agree on enabled languages before any DB read. |
 | `NEXT_PUBLIC_LOCALE_PREFIX` | `always` | Affects public links, internal rewrites, canonical URLs and signed-link destinations. `never` requires one language. |
+| `LOCALES` | unset | Legacy list filtered to supported entries, used only without the public list. No recognized entries means both. |
+| `DEFAULT_LOCALE` | `en` or sole locale | An enabled default is compiled for both page routing and API fallback. Unsupported defaults are ignored. |
 
-Rebuild and redeploy together. Neither key is editable under Configuration;
+Rebuild and redeploy together. None of these keys is editable under Configuration;
 no override, secret, migration or per-request language choice can change the
 profile. [Release and rollback checks](DEPLOYMENT.md#storefront-language-rollout-275)
 use the verified deployment's profile. Both legal data evaluations stay mandatory.

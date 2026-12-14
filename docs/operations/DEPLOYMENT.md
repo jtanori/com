@@ -230,14 +230,20 @@ privacy notice has no separate page. No setting can disable a public-page check.
   URLs. Resolve each `Location` against the request and require the exact
   path and query on the same verified HTTPS origin. Other verified aliases
   are not interchangeable here.
-- On each legal URL check the [HTML tree](../adr/ADR-046-non-executing-release-html-checks.md):
+- On each legal URL check the [HTML tree](../adr/ADR-047-non-executing-release-html-checks.md):
   one `legal-document`, the matching key, a `legal-version` of the form
   `pack/key/locale@number`, a heading and a section with text inside that
   document. Login HTML, comments, templates and embedded data are not evidence
   of a legal page. This identifies the document, **not** its approval status.
 
 **Bind checks to the build.** Use the [five supported profiles](../../README.md#storefront-language-and-page-urls).
-Omission defaults to `en,es-MX` / `always`. Blank promotion-template entries
+With no locale settings the default is `en,es-MX` / `always`. Migrate legacy
+`LOCALES` to the public pair; when the public list is absent, a supported
+legacy subset still applies. A non-first bilingual `DEFAULT_LOCALE` changes
+the build marker to `en,es-MX:always:es-MX`. The two legacy inputs are not
+copied by the protected workflow. Remove overrides on the build project or
+match the expected profile explicitly before release; a marker mismatch blocks
+promotion. Blank promotion-template entries
 are skipped, not removed remotely. An explicit blank at build time is invalid.
 Rebuild on changes. Keep `NEXT_PUBLIC_STOREFRONT_LOCALES` and
 `NEXT_PUBLIC_LOCALE_PREFIX` in sync with their protected `PROD_` copies;

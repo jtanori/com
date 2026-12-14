@@ -56,6 +56,31 @@ describe("Unit: OpenAPI 3.1 contract coverage", () => {
     expect(missing, `Missing OpenAPI paths:\n${missing.join("\n")}`).toEqual([]);
   });
 
+  it("documents import diagnostics separately from unexpected commit failures (GH-308)", () => {
+    const operation = document.paths["/api/v1/admin/products/import"]!.post as {
+      description: string;
+      responses: Record<string, { description?: string }>;
+    };
+    // Expected validation/conflict outcomes stay 200 with row diagnostics.
+    expect(operation.responses["200"]?.description).toContain("data.ok");
+    expect(operation.responses["200"]?.description).toContain("preview_stale");
+    expect(operation.responses["200"]?.description).toContain("sku_conflict");
+    // Unexpected persistence failures get a documented 5xx instead of 200.
+    expect(operation.responses["500"]?.description).toContain("import_commit_failed");
+    expect(operation.responses["500"]?.description).toContain("import_commit_incomplete");
+    expect(operation.responses["409"]?.description).toContain("import_commit_conflict");
+
+    const schema = document.components.schemas.ProductImportResult as {
+      properties: {
+        data: {
+          properties: Record<string, { description?: string; items?: { properties?: object } }>;
+        };
+      };
+    };
+    expect(schema.properties.data.properties.issues?.items?.properties).toHaveProperty("code");
+    expect(schema.properties.data.properties.replayed?.description).toMatch(/admin_audit_log/);
+  });
+
   it("declares Bearer and cookie security schemes", () => {
     expect(document.components.securitySchemes.bearerAuth).toBeDefined();
     expect(document.components.securitySchemes.cookieAuth).toBeDefined();

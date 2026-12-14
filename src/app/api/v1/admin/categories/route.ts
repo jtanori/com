@@ -62,7 +62,9 @@ export const POST = handleApi(async (request) => {
     return json({ data: created }, { status: 201 });
   } catch (error) {
     if (error instanceof CategorySlugTakenError) {
-      throw new ApiError(409, "category_slug_taken", error.message);
+      throw new ApiError(409, "category_slug_taken", error.message, undefined, {
+        slug: error.slug,
+      });
     }
     if (error instanceof CategoryParentCycleError) {
       throw new ApiError(422, "category_parent_cycle", error.message);
