@@ -8,10 +8,13 @@ import {
   WebhookValidationError,
   PaymentSessionResult,
   requireIdempotencyKey,
+  requireWebhookAmount,
+  requireWebhookCurrency,
   toHttpPaymentError,
   toNetworkPaymentError,
   validatePaymentOrder,
 } from "./types";
+import { resolveWebhookVerificationSecret } from "./webhook-verification";
 
 const STRIPE_CHECKOUT_SESSIONS_URL = "https://api.stripe.com/v1/checkout/sessions";
 const PROVIDER_TIMEOUT_MS = 30_000;
@@ -79,6 +82,195 @@ interface StripeCheckoutSessionResponse {
   payment_status?: string;
 }
 
+/** The provider-object fields the settlement classifier may read. */
+interface StripeWebhookObject {
+  id: string;
+  amount?: number;
+  amount_received?: number;
+  amount_total?: number | null;
+  amount_refunded?: number;
+  refunded?: boolean;
+  currency?: string;
+  payment_status?: string;
+  metadata?: Record<string, string>;
+  client_reference_id?: string;
+  payment_intent?: string | null;
+  latest_charge?: string | null;
+}
+
+interface StripeEventClassification {
+  amountInCents: number;
+  currency: string;
+  status: ParsedWebhookEvent["status"];
+  retryableFailure: boolean;
+}
+
+/**
+ * Explicit settlement classification (FE-SETTLE AC-02/AC-03).
+ *
+ * `succeeded` is produced only by verified settlement evidence:
+ *
+ * - `payment_intent.succeeded` with positive collected funds,
+ * - `checkout.session.async_payment_succeeded` with `payment_status: "paid"`,
+ * - `checkout.session.completed` with `payment_status: "paid"` and positive
+ *   funds, or `payment_status: "no_payment_required"` for the documented
+ *   zero-total policy (`amount_total` must be 0, matching a zero-total order).
+ *
+ * A completed hosted session is a different event from a confirmed payment:
+ * `payment_status: "unpaid"` is recorded as `pending` while async settlement is
+ * outstanding, and a missing or unknown `payment_status` is contradictory
+ * evidence that raises `WebhookValidationError`. Refund events never settle
+ * anything — a partial refund keeps whatever status the payment already holds
+ * (see `nextPaymentStatus`) and a full refund is terminal.
+ *
+ * Unsupported event types map to `pending` with best-effort money: they can
+ * never produce a success transition, and because failed validation is never
+ * recorded in the replay ledger, no rejected or unsupported event can suppress
+ * a later valid one.
+ */
+function classifyStripeEvent(
+  eventType: string,
+  obj: StripeWebhookObject,
+): StripeEventClassification {
+  switch (eventType) {
+    case "payment_intent.succeeded": {
+      // Positive payment evidence: a confirmed PaymentIntent with funds
+      // collected. `amount_received` is authoritative; `amount` is the
+      // attempted fallback. Zero collected funds on a succeeded intent is
+      // contradictory.
+      const amountInCents = requireWebhookAmount(obj.amount_received ?? obj.amount);
+      if (amountInCents <= 0) throw new WebhookValidationError();
+      return {
+        amountInCents,
+        currency: requireWebhookCurrency(obj.currency),
+        status: "succeeded",
+        retryableFailure: false,
+      };
+    }
+    case "payment_intent.payment_failed": {
+      // A failed PaymentIntent has amount_received === 0 even though its
+      // attempted amount is `amount`. Never validate a failed attempt against
+      // zero or borrow the local order total.
+      const amountInCents = requireWebhookAmount(obj.amount);
+      if (amountInCents <= 0) throw new WebhookValidationError();
+      return {
+        amountInCents,
+        currency: requireWebhookCurrency(obj.currency),
+        status: "failed",
+        retryableFailure: true,
+      };
+    }
+    case "charge.failed": {
+      const amountInCents = requireWebhookAmount(obj.amount);
+      if (amountInCents <= 0) throw new WebhookValidationError();
+      return {
+        amountInCents,
+        currency: requireWebhookCurrency(obj.currency),
+        status: "failed",
+        retryableFailure: true,
+      };
+    }
+    case "charge.refunded": {
+      // Stripe emits charge.refunded for partial as well as full refunds. Only
+      // an explicit full-refund signal may make this payment terminally
+      // refunded; a partial refund is not settlement evidence and must never
+      // produce a success transition of its own.
+      const amountInCents = requireWebhookAmount(obj.amount);
+      const amountRefunded = requireWebhookAmount(obj.amount_refunded);
+      if (amountInCents <= 0 || amountRefunded < 0 || amountRefunded > amountInCents) {
+        throw new WebhookValidationError();
+      }
+      const fullRefund = amountRefunded >= amountInCents;
+      if (typeof obj.refunded === "boolean" && obj.refunded !== fullRefund) {
+        throw new WebhookValidationError();
+      }
+      return {
+        amountInCents,
+        currency: requireWebhookCurrency(obj.currency),
+        status: fullRefund ? "refunded" : "pending",
+        retryableFailure: false,
+      };
+    }
+    case "checkout.session.completed": {
+      // A completed hosted session is not a confirmed payment. Settlement
+      // depends on explicit payment evidence in `payment_status`.
+      const amountInCents = requireWebhookAmount(obj.amount_total);
+      if (amountInCents < 0) throw new WebhookValidationError();
+      const currency = requireWebhookCurrency(obj.currency);
+      const paymentStatus = typeof obj.payment_status === "string" ? obj.payment_status.trim() : "";
+      if (!paymentStatus) throw new WebhookValidationError();
+      switch (paymentStatus) {
+        case "paid":
+          // Positive payment evidence: Stripe reports successful collection of
+          // funds. Zero collected funds with a paid status is contradictory.
+          if (amountInCents === 0) throw new WebhookValidationError();
+          return { amountInCents, currency, status: "succeeded", retryableFailure: false };
+        case "no_payment_required":
+          // Explicit policy: a zero-total order needs no funds, so a session
+          // whose amount_total is 0 settles without payment evidence — but only
+          // against a matching zero-total order snapshot. Anything else is
+          // contradictory and rejected.
+          if (amountInCents !== 0) throw new WebhookValidationError();
+          return { amountInCents, currency, status: "succeeded", retryableFailure: false };
+        case "unpaid":
+          // Completion without settlement: record the attempt and wait for
+          // `async_payment_succeeded` / `async_payment_failed`.
+          return { amountInCents, currency, status: "pending", retryableFailure: false };
+        default:
+          // Missing/unknown payment status is unsupported evidence: it cannot
+          // produce a success transition and is rejected before any state
+          // change so a later valid event is never suppressed.
+          throw new WebhookValidationError();
+      }
+    }
+    case "checkout.session.async_payment_succeeded": {
+      const amountInCents = requireWebhookAmount(obj.amount_total);
+      if (amountInCents <= 0) throw new WebhookValidationError();
+      const paymentStatus = typeof obj.payment_status === "string" ? obj.payment_status.trim() : "";
+      if (paymentStatus !== "paid") throw new WebhookValidationError();
+      return {
+        amountInCents,
+        currency: requireWebhookCurrency(obj.currency),
+        status: "succeeded",
+        retryableFailure: false,
+      };
+    }
+    case "checkout.session.async_payment_failed": {
+      const amountInCents = requireWebhookAmount(obj.amount_total);
+      if (amountInCents < 0) throw new WebhookValidationError();
+      return {
+        amountInCents,
+        currency: requireWebhookCurrency(obj.currency),
+        status: "failed",
+        retryableFailure: false,
+      };
+    }
+    case "checkout.session.expired": {
+      const amountInCents = requireWebhookAmount(obj.amount_total);
+      if (amountInCents < 0) throw new WebhookValidationError();
+      return {
+        amountInCents,
+        currency: requireWebhookCurrency(obj.currency),
+        status: "failed",
+        retryableFailure: false,
+      };
+    }
+    default: {
+      // Unsupported evidence: recorded at most as `pending` with best-effort
+      // money. The service still reconciles it against the immutable order
+      // snapshot, so it can neither settle an order nor suppress a later valid
+      // event.
+      const rawAmount = obj.amount_received ?? obj.amount ?? obj.amount_total;
+      return {
+        amountInCents: Number.isSafeInteger(rawAmount) ? (rawAmount as number) : Number.NaN,
+        currency: typeof obj.currency === "string" ? obj.currency.trim().toUpperCase() : "",
+        status: "pending",
+        retryableFailure: false,
+      };
+    }
+  }
+}
+
 export class StripeAdapter implements PaymentProviderAdapter {
   readonly name = "stripe" as const;
 
@@ -98,14 +290,24 @@ export class StripeAdapter implements PaymentProviderAdapter {
 
   /**
    * Validates Stripe-Signature header using HMAC-SHA256 and constant-time comparison.
+   *
+   * The verification secret is resolved through the shared fail-closed policy
+   * (see `webhook-verification.ts`): in deployed environments missing, blank or
+   * development-only material refuses verification instead of falling back to
+   * the public development default. An explicit `secret` argument (isolated
+   * fixtures) wins over environment resolution everywhere except when it is
+   * development-only material in a deployed environment.
    */
   verifyWebhookSignature(
     rawBody: string,
     signatureHeader: string,
-    secret = process.env.STRIPE_WEBHOOK_SECRET || "whsec_default_dev_secret",
+    secret?: string,
     toleranceSeconds = 300,
   ): boolean {
     if (!signatureHeader || !rawBody) return false;
+
+    const resolution = resolveWebhookVerificationSecret("stripe", process.env, secret);
+    if (resolution.status !== "resolved") return false;
 
     const parts = signatureHeader.split(",").reduce(
       (acc, item) => {
@@ -132,7 +334,7 @@ export class StripeAdapter implements PaymentProviderAdapter {
 
     const payload = `${timestamp}.${rawBody}`;
     const computedSignature = crypto
-      .createHmac("sha256", secret)
+      .createHmac("sha256", resolution.secret)
       .update(payload, "utf8")
       .digest("hex");
 
@@ -148,12 +350,17 @@ export class StripeAdapter implements PaymentProviderAdapter {
 
   /**
    * Parses Stripe webhook event payload and extracts domain identifiers.
+   *
+   * The raw body is verified before any parsing (AC-02), and every supported
+   * event is classified by explicit settlement evidence (AC-03):
+   * `checkout.session.completed` alone never settles an order — only `paid`
+   * with positive funds, the documented `no_payment_required` zero-total
+   * policy, a confirmed PaymentIntent, or `async_payment_succeeded` may produce
+   * a `succeeded` status. Missing, malformed, contradictory or unknown
+   * evidence raises `WebhookValidationError` before any state change, so it can
+   * neither settle an order nor suppress a later valid event.
    */
-  parseWebhookEvent(
-    rawBody: string,
-    signatureHeader: string,
-    secret = process.env.STRIPE_WEBHOOK_SECRET || "whsec_default_dev_secret",
-  ): ParsedWebhookEvent {
+  parseWebhookEvent(rawBody: string, signatureHeader: string, secret?: string): ParsedWebhookEvent {
     if (!this.verifyWebhookSignature(rawBody, signatureHeader, secret)) {
       throw new WebhookValidationError();
     }
@@ -180,20 +387,7 @@ export class StripeAdapter implements PaymentProviderAdapter {
       id: string;
       type: string;
       data: {
-        object: {
-          id: string;
-          amount?: number;
-          amount_received?: number;
-          amount_total?: number;
-          amount_refunded?: number;
-          refunded?: boolean;
-          currency?: string;
-          payment_status?: string;
-          metadata?: Record<string, string>;
-          client_reference_id?: string;
-          payment_intent?: string | null;
-          latest_charge?: string | null;
-        };
+        object: StripeWebhookObject;
       };
     };
 
@@ -213,42 +407,11 @@ export class StripeAdapter implements PaymentProviderAdapter {
       throw new WebhookValidationError();
     }
 
-    // Stripe event objects carry different monetary fields. A failed
-    // PaymentIntent has amount_received === 0 even though its attempted amount
-    // is `amount`; Checkout Sessions use amount_total. Never validate a failed
-    // attempt against zero or borrow the local order total.
-    const amountInCents = event.type.startsWith("checkout.session.")
-      ? obj.amount_total
-      : event.type === "payment_intent.succeeded"
-        ? (obj.amount_received ?? obj.amount)
-        : event.type === "payment_intent.payment_failed" || event.type.startsWith("charge.")
-          ? obj.amount
-          : (obj.amount_received ?? obj.amount ?? obj.amount_total);
-    let status: ParsedWebhookEvent["status"] = "pending";
-    if (
-      event.type === "payment_intent.succeeded" ||
-      event.type === "checkout.session.completed" ||
-      event.type === "checkout.session.async_payment_succeeded"
-    ) {
-      status = "succeeded";
-    } else if (
-      event.type === "payment_intent.payment_failed" ||
-      event.type === "charge.failed" ||
-      event.type === "checkout.session.async_payment_failed" ||
-      event.type === "checkout.session.expired"
-    ) {
-      status = "failed";
-    } else if (event.type === "charge.refunded") {
-      // Stripe emits charge.refunded for partial as well as full refunds.
-      // Preserve the settled status after a partial refund; only an explicit
-      // full-refund signal may make this payment terminally refunded.
-      const fullRefund =
-        obj.refunded === true ||
-        (Number.isSafeInteger(obj.amount) &&
-          Number.isSafeInteger(obj.amount_refunded) &&
-          (obj.amount_refunded as number) >= (obj.amount as number));
-      status = fullRefund ? "refunded" : "succeeded";
-    }
+    // Stripe event objects carry different monetary fields per event type, and
+    // settlement requires explicit positive evidence. The classifier validates
+    // each supported event's required monetary fields and payment status and
+    // never borrows a value from the local order or from another event type.
+    const classification = classifyStripeEvent(event.type, obj);
 
     return {
       provider: "stripe",
@@ -264,11 +427,10 @@ export class StripeAdapter implements PaymentProviderAdapter {
           ),
         ),
       ],
-      amountInCents: Number.isSafeInteger(amountInCents) ? (amountInCents as number) : Number.NaN,
-      currency: typeof obj.currency === "string" ? obj.currency.trim().toUpperCase() : "",
-      status,
-      retryableFailure:
-        event.type === "payment_intent.payment_failed" || event.type === "charge.failed",
+      amountInCents: classification.amountInCents,
+      currency: classification.currency,
+      status: classification.status,
+      retryableFailure: classification.retryableFailure,
       rawPayload: event as unknown as Record<string, unknown>,
     };
   }

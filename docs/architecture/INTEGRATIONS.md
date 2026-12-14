@@ -77,6 +77,17 @@ order/provider alone. It preserves external IDs and money snapshots, rejects con
 does not require a one-row-per-order migration in this rollout. The created session and verified
 aliases live in `payments.payload`; that is also the only home for `clientSecret` / `redirectUrl`.
 
+Inbound webhooks verify the raw body with HMAC-SHA256 before parsing. The verification secret is
+resolved per request by `src/modules/payments/webhook-verification.ts` — one fail-closed policy
+shared with the release preflight and env promotion: in deployed environments missing, blank or
+development-only material refuses verification (FE-SETTLE AC-01), with the documented Conekta
+legacy precedence `CONEKTA_WEBHOOK_SECRET` → `CONEKTA_SECRET_KEY` retained (ISS-122). Settlement
+requires verified positive payment evidence per event type; a completed hosted session alone never
+marks an order paid (FE-SETTLE AC-03), and missing/malformed/contradictory evidence is rejected
+before any state change so it cannot suppress a later valid event (FE-SETTLE AC-02). See
+[the payments domain doc](../domains/payments.md) for the classification matrix and the
+zero-total `no_payment_required` policy.
+
 **Implemented:** locked order → provider binding → remote session → `payments.payload` →
 redirect/cancel URL, with definitive failures cancelling/releasing stock and ambiguous failures
 keeping the reservation. The webhook snapshot gate rejects mismatched money before recording the
@@ -102,7 +113,9 @@ product prompt drafts use the ISS-116 deterministic builder. See `docs/guides/HE
 ## Production release audit (ISS-118)
 
 `scripts/release-audit.sh` validates the production env contract for every integration above:
-database/URL/https, Stripe/Conekta webhook secrets when enabled, cron secret, S3 credentials
+database/URL/https, Stripe/Conekta webhook secrets when enabled (evaluated with the same fail-closed
+policy the adapters enforce per request — the preflight is a release gate, not the runtime control),
+cron secret, S3 credentials
 (no dev defaults), an email transport that can actually deliver (ISS-211), and optional
 LLM/analytics warnings. It also checks log hygiene,
 committed credentials, the `OPENAI_*` boundary, migration journal/applied state, destructive-op
