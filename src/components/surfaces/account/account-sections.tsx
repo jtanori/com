@@ -4,9 +4,6 @@ import { AdminEmptyState } from "@/components/surfaces/admin/admin-empty-state";
 import { AdminFormSection } from "@/components/surfaces/admin/admin-form-section";
 import { AdminStatusBadge } from "@/components/surfaces/admin/admin-status-badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Field } from "@/components/ui/field";
-import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,
@@ -17,8 +14,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Money } from "@/components/ui/money";
-import { AccountDeletionPanel, type AccountDeletionPanelProps } from "./account-deletion-panel";
-import { AccountEmailPanel, type AccountEmailPanelProps } from "./account-email-panel";
 
 /**
  * Account page regions (ISS-203, DESIGN-SYSTEM-SPEC.md §5.3 `Account`).
@@ -248,111 +243,6 @@ export function AccountDeliverableList({
         </ul>
       )}
     </AdminFormSection>
-  );
-}
-
-export function AccountSecurityPanel({
-  passwordTitle,
-  passwordLabel,
-  passwordButton,
-  passwordAction,
-  mfaTitle,
-  statusLabel,
-  mfaEnabled,
-  enabledLabel,
-  disabledLabel,
-  mfaSecret,
-  secretLabel,
-  enableLabel,
-  disableLabel,
-  mfaAction,
-  mfaActionValue,
-  dataTitle,
-  dataDescription,
-  dataButton,
-  dataHref,
-  email,
-  deletion,
-}: {
-  passwordTitle: string;
-  passwordLabel: string;
-  passwordButton: string;
-  passwordAction: (formData: FormData) => void | Promise<void>;
-  mfaTitle: string;
-  statusLabel: string;
-  mfaEnabled: boolean;
-  enabledLabel: string;
-  disabledLabel: string;
-  /** The route decides whether a secret may be rendered at all. */
-  mfaSecret?: string | null;
-  secretLabel: string;
-  enableLabel: string;
-  disableLabel: string;
-  mfaAction: (formData: FormData) => void | Promise<void>;
-  mfaActionValue: "enable" | "disable";
-  dataTitle: string;
-  dataDescription: string;
-  dataButton: string;
-  dataHref: string;
-  email: AccountEmailPanelProps;
-  deletion: AccountDeletionPanelProps;
-}) {
-  return (
-    <div className="grid gap-4 sm:grid-cols-2" data-testid="account-security">
-      <AdminFormSection title={passwordTitle}>
-        <form action={passwordAction} className="flex flex-col gap-3">
-          <Field label={passwordLabel} required>
-            <Input
-              type="password"
-              name="newPassword"
-              minLength={8}
-              required
-              autoComplete="new-password"
-            />
-          </Field>
-          <div>
-            <Button type="submit" variant="primary" size="sm">
-              {passwordButton}
-            </Button>
-          </div>
-        </form>
-      </AdminFormSection>
-
-      <AdminFormSection title={mfaTitle}>
-        <p className="flex items-center gap-2 text-sm text-fg-default">
-          <span className="text-fg-muted">{statusLabel}</span>
-          <Badge tone={mfaEnabled ? "success" : "neutral"} size="sm">
-            {mfaEnabled ? enabledLabel : disabledLabel}
-          </Badge>
-        </p>
-        {mfaEnabled && mfaSecret ? (
-          <Alert tone="neutral" live="off" data-slot="account-mfa-secret">
-            <span className="text-xs text-fg-muted">{secretLabel}: </span>
-            <span className="font-mono text-xs text-fg-default">{mfaSecret}</span>
-          </Alert>
-        ) : null}
-        <form action={mfaAction}>
-          <input type="hidden" name="mfaAction" value={mfaActionValue} />
-          <Button type="submit" variant={mfaEnabled ? "outline" : "primary"} size="sm">
-            {mfaEnabled ? disableLabel : enableLabel}
-          </Button>
-        </form>
-      </AdminFormSection>
-
-      <AdminFormSection title={dataTitle}>
-        <p className="text-sm text-fg-muted">{dataDescription}</p>
-        <div>
-          <Button asChild variant="outline" size="sm">
-            <a href={dataHref} download data-testid="account-export">
-              {dataButton}
-            </a>
-          </Button>
-        </div>
-      </AdminFormSection>
-
-      <AccountEmailPanel {...email} />
-      <AccountDeletionPanel {...deletion} />
-    </div>
   );
 }
 

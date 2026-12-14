@@ -4,10 +4,16 @@ import { getTranslations } from "next-intl/server";
 import { db } from "@/infrastructure/db/client";
 import { orders, deliverables, bookings, users } from "@/infrastructure/db/schema";
 import { eq, desc } from "drizzle-orm";
-import { getCurrentUser } from "@/modules/auth/service";
+import { getCurrentSessionLookupKey, getCurrentUser } from "@/modules/auth/service";
 import { can } from "@/modules/auth/permissions";
 import { logoutAction } from "@/app/actions/auth";
-import { changeCustomerPasswordAction, toggleCustomerMfaAction } from "@/app/actions/portal";
+import {
+  beginMfaSetupAction,
+  cancelMfaSetupAction,
+  changeCustomerPasswordAction,
+  confirmMfaSetupAction,
+  disableMfaAction,
+} from "@/app/actions/portal";
 import {
   cancelAccountDeletionAction,
   requestAccountDeletionAction,
@@ -25,9 +31,9 @@ import { AccountSurface } from "@/components/surfaces/account/account-surface";
 import {
   AccountDeliverableList,
   AccountOrderList,
-  AccountSecurityPanel,
   AccountSessionList,
 } from "@/components/surfaces/account/account-sections";
+import { AccountSecurityPanel } from "@/components/surfaces/account/account-security-panel";
 import DeliverableDownloadButton from "../orders/[orderNumber]/download-button";
 
 interface AccountPageProps {
@@ -41,6 +47,9 @@ interface AccountPageProps {
     emailVerificationSent?: string;
     emailChangeSent?: string;
     emailVerified?: string;
+    mfaSetup?: string;
+    securityError?: string;
+    securityNotice?: string;
   }>;
 }
 
@@ -57,11 +66,20 @@ export default async function AccountPage({ params, searchParams }: AccountPageP
   const query = await searchParams;
   const { tab = "overview" } = query;
   const sessionUser = await getCurrentUser();
-  if (!sessionUser) {
-    redirect(`/${locale}/login`);
-  }
-
-  const [dbUser] = await db.select().from(users).where(eq(users.id, sessionUser.id)).limit(1);
+  if (!sessionUser) redirect(`/${locale}/login`);
+  // Projection, not `select()`: the route never needs the password hash or the
+  // active factor secret, so they cannot leak into props or an RSC payload.
+  const [dbUser] = await db
+    .select({
+      emailVerifiedAt: users.emailVerifiedAt,
+      mfaEnabled: users.mfaEnabled,
+      mfaPendingSecret: users.mfaPendingSecret,
+      mfaPendingExpiresAt: users.mfaPendingExpiresAt,
+      mfaPendingSession: users.mfaPendingSession,
+    })
+    .from(users)
+    .where(eq(users.id, sessionUser.id))
+    .limit(1);
   const t = await getTranslations({ locale, namespace: "Account" });
   const tAuth = await getTranslations({ locale, namespace: "Auth" });
   const tBooking = await getTranslations({ locale, namespace: "Booking" });
@@ -88,6 +106,7 @@ export default async function AccountPage({ params, searchParams }: AccountPageP
     .orderBy(desc(bookings.scheduledStartAt));
 
   const activeDeletion = await getActiveAccountDeletion(sessionUser.id);
+  const sessionKey = await getCurrentSessionLookupKey();
   const securityProps = buildAccountSecurityPanelProps({
     locale,
     t,
@@ -96,9 +115,13 @@ export default async function AccountPage({ params, searchParams }: AccountPageP
     query,
     deletion: activeDeletion,
     changePasswordAction: changeCustomerPasswordAction,
-    toggleMfaAction: toggleCustomerMfaAction,
+    beginMfaAction: beginMfaSetupAction,
+    confirmMfaAction: confirmMfaSetupAction,
+    cancelMfaAction: cancelMfaSetupAction,
+    disableMfaAction,
     mfaEnabled: Boolean(dbUser?.mfaEnabled),
-    mfaSecret: dbUser?.mfaEnabled ? (dbUser.mfaSecret ?? null) : null,
+    pendingRow: dbUser,
+    sessionKey,
     requestDeletionAction: requestAccountDeletionAction,
     cancelDeletionAction: cancelAccountDeletionAction,
     sendVerificationAction: sendEmailVerificationAction,

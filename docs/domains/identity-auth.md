@@ -9,7 +9,7 @@ Registration, credential login, session cookie issuance/validation, MFA settings
 
 ## Tables
 
-- `users(id uuid pk, email unique, password_hash, role, is_active, mfa_secret, mfa_enabled, timestamps)`
+- `users(id uuid pk, email unique, password_hash, role, is_active, mfa_secret, mfa_enabled, mfa_pending_secret, mfa_pending_expires_at, mfa_pending_session, mfa_pending_base_hash, timestamps)`
   - `role` is constrained to `customer`, `collaborator`, `admin`, `owner`.
 - `sessions(id uuid pk, user_id -> users cascade, token unique, expires_at, created_at)`
 - `app_settings(key varchar pk, value jsonb, updated_at)` — `owner_governance` is the lock row
@@ -76,6 +76,10 @@ Registration, credential login, session cookie issuance/validation, MFA settings
   best-effort telemetry: it does not count attempts or identify affected users.
 - The cookie contains no identity fields and no role. `getCurrentUser()` is the only authority;
   the admin layout calls it and rejects inactive/expired sessions. There is no trusted cookie JSON.
+- Portal pages call `requirePortalUser()` / `requirePortalPage()` (`modules/auth/page-guard.ts`)
+  rather than trusting the layout: the guard resolves the live session and the page's capability on
+  every request, before any read or write. `notFound()` is the denial response for an authenticated
+  actor; a missing/inactive session redirects to login.
 - The actor's role is never read from a request body, form field, header, JWT claim, or client
   state. The only form-supplied role is the target role in user management, validated against
   `ASSIGNABLE_ROLES` and the actor's capabilities.
@@ -109,9 +113,36 @@ Registration, credential login, session cookie issuance/validation, MFA settings
 
 ## MFA (TOTP)
 
-- `modules/identity/totp.ts`: RFC 6238 HMAC-SHA1, 30-second step, 6 digits, 20-byte secret.
+- `modules/identity/totp.ts`: RFC 6238 HMAC-SHA1, 30-second step, 6 digits. New
+  enrolments generate 20 random bytes encoded as base32 for the setup link; the
+  confirmed factor is stored as **hex** of the same bytes, the format the
+  previous release's verifier reads (rollback-safe). Unprefixed hex rows from
+  before ISS-314 still verify. `buildOtpAuthUri()` produces the `otpauth://`
+  link shown during setup.
 - Verification accepts the current counter +/-1 step (ISS-109), constant-time compare.
-- Enrolment: account page -> `actions/portal.ts` sets `mfa_enabled/mfa_secret`.
+- **Two-step enrolment (ISS-314).** `beginMfaSetupAction` requires the current
+  password (and the current factor when one is active) before writing a *pending*
+  secret with a 10-minute expiry, bound to the session that supplied the proof
+  and to the active factor it started from (a SHA-256 fingerprint, never a copy
+  of the active seed). A code-only rollback clears the pending columns before
+  restoring the older build; see `docs/guides/DATABASE-MIGRATIONS.md`.
+  `confirmMfaSetupAction` requires the same session, an unchanged factor and a
+  valid code, then moves the decoded key into `mfa_secret` with a conditional
+  update, so a replay, a different session, a stale factor (including one changed
+  by a code-only rollback) or a concurrent confirmation cannot enable twice.
+  Cancel names the enrollment it was rendered for, so a late cancel cannot clear
+  a newer setup; expiry and the next confirmation clear the pending pair.
+  Replacing a factor leaves the old one active until confirmed, and enrollment
+  writes require an active account so an in-flight setup cannot repopulate a row
+  after account deletion has anonymized it.
+- The account route projects only verification state and the *pending* secret. The
+  active `mfa_secret` is never selected into props or rendered.
+- **Fresh proof for sensitive changes.** Password changes, disabling and replacing
+  a factor require the current password plus a current code when a factor is
+  enabled (`verifyCurrentCredentials`, which shares the sign-in verifier so a
+  legacy hash can still re-authenticate). The credential write and the other
+  session revocation commit in one transaction; disable is conditional on the
+  same factor the caller proved.
 - Enforcement: `loginAction` requires a valid `totp` field when enabled; the login page exposes it (`Auth.totpLabel`).
 
 ## Known limitations
@@ -123,7 +154,9 @@ Registration, credential login, session cookie issuance/validation, MFA settings
 
 ## Tests
 
-`tests/integration/auth.test.ts` (5), `tests/integration/auth-session.test.ts` (1), `tests/unit/totp.test.ts` (4).
+`tests/integration/auth.test.ts` (5), `tests/integration/auth-session.test.ts` (4),
+`tests/integration/auth-mfa.test.ts` (5), `tests/integration/account-mfa.test.tsx` (7),
+`tests/unit/totp.test.ts` (8).
 
 ## Session transport
 

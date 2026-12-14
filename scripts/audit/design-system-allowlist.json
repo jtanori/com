@@ -240,6 +240,14 @@
     "expires": "2027-03-31"
   },
   {
+    "file": "src/app/[locale]/admin/_time-input.tsx",
+    "rule": "raw-element",
+    "max": 1,
+    "reason": "Native <input type=time> is required; the shared Input is text-family only (ISS-201). Moved verbatim from the allowlisted calendar page for the 250-line route ceiling; reviewed 2026-12-13.",
+    "reviewedAt": "2026-12-13",
+    "expires": "2027-03-31"
+  },
+  {
     "file": "src/app/[locale]/admin/my-orders/page.tsx",
     "rule": "raw-element",
     "max": 1,

@@ -2,7 +2,8 @@ import { withListBoundary } from "../_list-boundary";
 import { PAGE_SIZE, pageNumber, paginationFooter, type ListQuery } from "../_pagination";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { getCurrentUser } from "@/modules/auth/service";
+import { requirePortalPage } from "@/modules/auth/page-guard";
+import type { CurrentUser } from "@/modules/auth/service";
 import { isBookingEnabledForUser } from "@/modules/booking/preference";
 import { collaboratorService } from "@/modules/collaborators/service";
 import {
@@ -23,51 +24,17 @@ import { Select } from "@/components/ui/select";
 // Shared with the server action so the value the page renders and the value the
 // action parses can never drift.
 import { DAY_NAMES, formatClockTime } from "@/modules/collaborators/availability-time";
+import { TimeInput } from "../_time-input";
 
-/**
- * A native time control.
- *
- * `InputType` is deliberately text-family only (ISS-201), so this uses the
- * browser's own `<input type="time">` and borrows the shared control utilities,
- * exactly like the date field below. It MUST stay `type="time"`: a free-text
- * input accepted anything, and a value the action could not parse used to drop
- * that day's window while the action went on to replace the whole schedule.
- */
-function TimeInput({
-  name,
-  defaultValue,
-  ariaLabel,
-}: {
-  name: string;
-  defaultValue: string;
-  ariaLabel: string;
-}) {
-  return (
-    <input
-      type="time"
-      name={name}
-      defaultValue={defaultValue}
-      aria-label={ariaLabel}
-      className="h-control-sm w-28 rounded-control border-control border-border-default bg-surface-card px-control-padding text-sm text-fg-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-focus-offset"
-    />
-  );
-}
-
-async function CollaboratorCalendarPage({
-  params,
-  searchParams,
-}: {
+type MyCalendarProps = {
   params: Promise<{ locale: string }>;
   searchParams: Promise<ListQuery>;
-}) {
-  const { locale } = await params;
-  const user = await getCurrentUser();
-  const t = await getTranslations({ locale, namespace: "Collaborator" });
+  user: CurrentUser;
+};
 
-  if (!user) return null;
-  if (!(await isBookingEnabledForUser(user.id))) {
-    redirect(`/${locale}/admin`);
-  }
+async function CollaboratorCalendarContent({ params, searchParams, user }: MyCalendarProps) {
+  const { locale } = await params;
+  const t = await getTranslations({ locale, namespace: "Collaborator" });
 
   const profile = await collaboratorService.ensureCollaboratorProfile(user.id);
   const windows = await collaboratorService.getWeeklyAvailability(user.id);
@@ -244,4 +211,18 @@ async function CollaboratorCalendarPage({
   );
 }
 
-export default withListBoundary(CollaboratorCalendarPage);
+const MyCalendarBoundary = withListBoundary(CollaboratorCalendarContent);
+
+// Guard and booking-preference redirect run before the Suspense boundary, so a
+// denied or disabled request never bootstraps a profile or reads the schedule.
+export default async function CollaboratorCalendarRoute({
+  params,
+  searchParams,
+}: Omit<MyCalendarProps, "user">) {
+  const { locale } = await params;
+  const user = await requirePortalPage(locale, "bookings:manage_own_schedule");
+  if (!(await isBookingEnabledForUser(user.id))) {
+    redirect(`/${locale}/admin`);
+  }
+  return <MyCalendarBoundary params={params} searchParams={searchParams} user={user} />;
+}

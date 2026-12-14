@@ -505,6 +505,10 @@ export async function executeAccountDeletion(input: {
         passwordHash: null,
         mfaSecret: null,
         mfaEnabled: false,
+        mfaPendingSecret: null,
+        mfaPendingExpiresAt: null,
+        mfaPendingSession: null,
+        mfaPendingBaseHash: null,
         isActive: false,
         updatedAt: now,
       })

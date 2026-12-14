@@ -30,6 +30,23 @@ Evidence lives in the referenced modules and their tests; this document records 
 
 - TOTP (RFC 6238, 30s step, 6 digits) with +/-1 step drift tolerance and constant-time comparison.
 - Enforced in `loginAction` when `users.mfa_enabled` is true.
+- Enrolment is two-step: a password check writes only a pending secret (10-minute expiry) bound to
+  the session that supplied the proof and to a SHA-256 fingerprint of the active factor (never a
+  copy of the seed). The factor becomes
+  active only after a valid code confirms it from that same session while the factor is unchanged.
+  Replays, a different session, a factor changed by a code-only rollback, cancellation and concurrent
+  confirmation cannot enable or rotate a factor, and a confirmation after expiry clears the pending
+  pair. Setup material is base32 for authenticator import; the confirmed factor is stored as hex so
+  the previous release's login verifier can read it after a code-only rollback. Legacy hex rows still
+  verify. Enrollment writes require an active account, so a setup racing deletion cannot repopulate
+  the anonymized row.
+- The active secret is never selected into the account page projection or rendered. Only pending
+  setup material is shown, and only to its initiating session during the bounded lifetime.
+- Password changes and disabling/replacing a factor require the current password and, when enabled,
+  a current code; the credential write and other-session revocation are one transaction. Disable is
+  conditional on the factor that was proved.
+- The security limiter fails closed: a missing decision denies the attempt instead of permitting
+  unbounded password or code guesses.
 - No replay cache: a code remains valid for its whole window (~90s with drift).
 - No forced enrolment for privileged roles yet.
 
@@ -47,7 +64,10 @@ Evidence lives in the referenced modules and their tests; this document records 
 - Collaborators receive **operational-only** data scoped to assigned orders/bookings; no
   financial totals. Owner is staff for financial data; collaborator opacity is unchanged.
 - Admin routes are guarded by `src/app/[locale]/admin/layout.tsx`, and every page/action re-checks
-  its own capability.
+  its own capability. The five personal pages (`/admin`, `/admin/my-profile`, `/admin/my-orders`,
+  `/admin/my-calendar`, `/admin/my-sessions`) call `requirePortalUser()` / `requirePortalPage()`
+  before any read; the collaborator profile bootstrap (a write) runs only after that guard. A
+  missing session redirects to login; an authenticated actor without the capability gets `404`.
 
 ## Input validation
 
@@ -347,6 +367,12 @@ the layout guard (ADR-005):
   `orders:view_all` (its retry control additionally requires `jobs:manage`).
   Unauthenticated visitors are redirected to `/login`, authenticated users
   without the capability are redirected to `/admin`.
+- Personal portal pages: the dashboard requires `orders:view_assigned` for the
+  collaborator view or `orders:view_all` for the staff view; `my-profile` and
+  `my-calendar` require `bookings:manage_own_schedule`; `my-orders` requires
+  `orders:view_assigned`; `my-sessions` requires `bookings:conduct_session`.
+  A denied actor gets `404` before any protected read or profile/availability
+  write.
 - Actions: `updateProductAction` / `archiveProductAction` throw
   `Forbidden: catalog:manage required` before any database access;
   `assignBookingAction` (target must be an active collaborator),

@@ -1,5 +1,5 @@
 import { getTranslations } from "next-intl/server";
-import { getCurrentUser } from "@/modules/auth/service";
+import { requirePortalPage } from "@/modules/auth/page-guard";
 import { collaboratorService } from "@/modules/collaborators/service";
 import { saveCollaboratorProfileAction } from "@/app/actions/portal";
 import { AdminTemplate } from "@/components/surfaces/admin/admin-template";
@@ -17,10 +17,11 @@ export default async function CollaboratorProfilePage({
   params: Promise<{ locale: string }>;
 }) {
   const { locale } = await params;
-  const user = await getCurrentUser();
+  // Authorize before the profile bootstrap, which inserts a profile and seeds
+  // availability rows for an actor that has no collaborator capability.
+  const user = await requirePortalPage(locale, "bookings:manage_own_schedule");
   const t = await getTranslations({ locale, namespace: "Collaborator" });
 
-  if (!user) return null;
   const profile = await collaboratorService.ensureCollaboratorProfile(user.id);
 
   return (
