@@ -77,8 +77,12 @@ curl -s ${baseUrl}/api/v1/cart \\
   -d '{"variantId":"<variant-uuid>","quantity":1,"selectedOptions":{"<option-uuid>":{"valueId":"<value-uuid>"}}}'
 \`\`\`
 
-- \`PATCH /api/v1/cart\` with \`{ itemId, quantity }\` updates a line.
-- \`DELETE /api/v1/cart\` with \`{ itemId }\` removes a line; \`{ clear: true }\` empties the cart.
+- \`PATCH /api/v1/cart\` with \`{ itemId, quantity }\` updates a line. It requires an existing cart
+  and never creates one (\`404 cart_not_found\`).
+- \`DELETE /api/v1/cart\` takes exactly one intent: \`{ itemId }\` removes a line, \`{ clear: true }\`
+  empties the cart. Empty, mixed, \`clear: false\`, or unknown fields are \`400 validation_error\`;
+  a missing cart is \`404\`, and a delete never creates one. Removing one line preserves its siblings.
+- \`GET /api/v1/cart\` still bootstraps a cart when none exists (v1 compatibility); writes do not.
 - Prices are always server-authoritative; client input never carries labels or deltas.
 
 ## Newsletter
