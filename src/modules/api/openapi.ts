@@ -17,11 +17,19 @@ function jsonResponse(ref: string, description = "OK"): JsonObject {
   return { description, content: jsonSchema(ref) };
 }
 
+/**
+ * Error responses share one shape (ISS-309): a stable `code`, a status and
+ * allowlisted `details`. Only `message` is localized, so every error description
+ * carries the same note.
+ */
+const LOCALIZED_ERROR_NOTE =
+  "The `message` is localized from the stable `code` (see `GET /api/v1/errors`); code, status and details do not change with language.";
+
 function errorResponses(...statuses: Array<[string, string]>): JsonObject {
   const responses: JsonObject = {};
   for (const [status, description] of statuses) {
     responses[status] = {
-      description,
+      description: `${description}. ${LOCALIZED_ERROR_NOTE}`,
       content: jsonSchema("Error"),
     };
   }
@@ -47,6 +55,20 @@ const pathParam = (name: string, description: string): JsonObject => ({
   schema: { type: "string" },
 });
 
+/**
+ * Error localization (ISS-309 / ADR-046). `locale`, the `NEXT_LOCALE` cookie and
+ * `Accept-Language` choose the message language; the code, status, `details` and
+ * `retryAfterSeconds` never change with the language.
+ */
+const localeParam = {
+  name: "locale",
+  in: "query",
+  required: false,
+  description:
+    "Message language for this response: `en` or `es-MX`. Ignored when unsupported. Falls back to the NEXT_LOCALE cookie, then Accept-Language, then the store default.",
+  schema: { type: "string", enum: ["en", "es-MX"] },
+};
+
 const authResponses = errorResponses(
   ["401", "Missing or expired session"],
   ["403", "Missing capability"],
@@ -59,7 +81,8 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
       title: "Commerce Starter Headless API",
       version: "1.0.0",
       description:
-        "Versioned JSON transport over the existing commerce services. Auth accepts a Bearer session token or the storefront cookie; carts accept an X-Cart-Id header, so external clients need no cookies.",
+        "Versioned JSON transport over the existing commerce services. Auth accepts a Bearer session token or the storefront cookie; carts accept an X-Cart-Id header, so external clients need no cookies. " +
+        "Errors use a stable machine `code` with a message localized to `?locale=`, the NEXT_LOCALE cookie, Accept-Language (in that order) or the store default; branch on `code`, never on text. `GET /api/v1/errors` lists every code.",
     },
     servers: [{ url: baseUrl }],
     tags: [
@@ -223,6 +246,7 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
         post: {
           tags: ["Content"],
           summary: "Send a contact message",
+          parameters: [localeParam],
           description:
             "Persist-first: 202 means the enquiry is stored, not that mail left the box. " +
             "Explicit acceptance of the privacy notice is required (ISS-127 AC-11); the recorded " +
@@ -250,6 +274,7 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
         post: {
           tags: ["Content"],
           summary: "Subscribe to the newsletter",
+          parameters: [localeParam],
           description:
             "Explicit consent is required (ISS-127 AC-05) and the accepted privacy version is recorded. " +
             "Case-insensitive duplicate protection; a repeat signup returns 200 with status=duplicate, " +
@@ -269,6 +294,37 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
               content: jsonSchema("Error"),
             },
             ...errorResponses(["400", "Invalid email"], ["503", "Newsletter unavailable"]),
+          },
+        },
+      },
+      "/api/v1/errors": {
+        get: {
+          tags: ["Content"],
+          summary: "List the stable error codes and their localized messages",
+          description:
+            "Machine-readable error catalog (ISS-309 / ADR-046). Returns every stable `code` with its canonical status " +
+            "and its message in each shipped locale. `?code=` narrows the list to one code; `?format=flat` returns " +
+            "`{ locale: { code: message } }`. Codes, statuses and structured details never change with the language " +
+            "used for the message.",
+          security: [],
+          parameters: [
+            {
+              name: "code",
+              in: "query",
+              required: false,
+              description: "Return only this code. An unknown code returns an empty list.",
+              schema: { type: "string" },
+            },
+            {
+              name: "format",
+              in: "query",
+              required: false,
+              description: "`flat` returns a code-to-message map per locale.",
+              schema: { type: "string", enum: ["flat"] },
+            },
+          ],
+          responses: {
+            200: { description: "The error catalog. Identical for every locale selection." },
           },
         },
       },
@@ -1211,9 +1267,21 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
               type: "object",
               required: ["code", "message"],
               properties: {
-                code: { type: "string", examples: ["validation_error", "forbidden", "not_found"] },
-                message: { type: "string" },
-                details: {},
+                code: {
+                  type: "string",
+                  description:
+                    "Stable machine code. Branch on this field. The full list is served by `GET /api/v1/errors`.",
+                  examples: ["validation_error", "forbidden", "not_found"],
+                },
+                message: {
+                  type: "string",
+                  description:
+                    "Localized, human-readable text. Presentation only; never parse it for control flow.",
+                },
+                details: {
+                  description:
+                    "Allowlisted structured data: field names, ids, `retryAfterSeconds`, or stock counts. Never exception text.",
+                },
               },
             },
           },

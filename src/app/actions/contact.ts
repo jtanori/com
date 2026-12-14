@@ -42,6 +42,7 @@ export type ContactFormStatus =
 
 export interface ContactFormResult {
   status: ContactFormStatus;
+  /** Stable per-field codes; the form renders localized copy for them. */
   fieldErrors?: Record<string, string>;
   retryAfterMs?: number;
 }

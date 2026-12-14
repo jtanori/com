@@ -4,6 +4,7 @@ import { db } from "@/infrastructure/db/client";
 import { adminAuditLog } from "@/infrastructure/db/schema";
 import { isUniqueViolation } from "../errors";
 import { StockBelowReservedError, StockOutOfRangeError } from "@/modules/inventory/types";
+import { importIssue } from "./diagnostics";
 import { parseImportFile } from "./parser";
 import { classifyCatalog, planHash } from "./validation";
 import { PlanDepthError } from "./plan";
@@ -40,11 +41,7 @@ export async function previewCatalogImport(input: {
     hash = planHash(classified.plan);
   } catch (error) {
     if (!(error instanceof PlanDepthError)) throw error;
-    classified.issues.push({
-      row: null,
-      message: "Nested fields exceed the supported depth",
-      code: "metadata_too_deep",
-    });
+    classified.issues.push(importIssue({ row: null, code: "metadata_too_deep" }));
   }
 
   return {
@@ -193,26 +190,14 @@ export async function commitCatalogImport(input: {
         if (!(error instanceof PlanDepthError)) throw error;
         result = {
           ...emptyCommit(),
-          issues: [
-            {
-              row: null,
-              message: "Nested fields exceed the supported depth",
-              code: "metadata_too_deep",
-            },
-          ],
+          issues: [importIssue({ row: null, code: "metadata_too_deep" })],
         };
         return;
       }
       if (input.expectedPlanHash && currentPlanHash !== input.expectedPlanHash) {
         result = {
           ...emptyCommit(),
-          issues: [
-            {
-              row: null,
-              message: "The catalog changed after this preview; preview the file again.",
-              code: "preview_stale",
-            },
-          ],
+          issues: [importIssue({ row: null, code: "preview_stale" })],
         };
         return;
       }
@@ -223,7 +208,7 @@ export async function commitCatalogImport(input: {
           issues:
             classified.issues.length > 0
               ? classified.issues
-              : [{ row: null, message: "No products to import" }],
+              : [importIssue({ row: null, code: "no_products" })],
         };
         return;
       }
@@ -231,14 +216,7 @@ export async function commitCatalogImport(input: {
       if (classified.summary.deactivate > 0 && input.confirmDeactivations !== true) {
         result = {
           ...emptyCommit(),
-          issues: [
-            {
-              row: null,
-              message:
-                "This import deactivates variants. Confirm the deactivation list before committing.",
-              code: "deactivations_unconfirmed",
-            },
-          ],
+          issues: [importIssue({ row: null, code: "deactivations_unconfirmed" })],
         };
         return;
       }
@@ -280,37 +258,22 @@ export async function commitCatalogImport(input: {
     if (error instanceof StockOutOfRangeError) {
       return {
         ...emptyCommit(),
-        issues: [
-          {
-            row: null,
-            message: "Stock would exceed the supported inventory range; review the file.",
-            code: "stock_out_of_range",
-          },
-        ],
+        issues: [importIssue({ row: null, code: "stock_out_of_range" })],
       };
     }
     if (error instanceof StockBelowReservedError) {
       return {
         ...emptyCommit(),
-        issues: [
-          {
-            row: null,
-            message:
-              "Stock changed and would drop below the reserved quantity; preview the file again.",
-            code: "stock_below_reserved",
-          },
-        ],
+        issues: [importIssue({ row: null, code: "stock_below_reserved" })],
       };
     }
     return {
       ...emptyCommit(),
       issues: [
-        {
+        importIssue({
           row: null,
-          message: isUniqueViolation(error)
-            ? "A slug or SKU was created concurrently; retry after reviewing the file."
-            : "The import could not be committed; no products were written.",
-        },
+          code: isUniqueViolation(error) ? "concurrent_conflict" : "import_failed",
+        }),
       ],
     };
   }
@@ -318,7 +281,7 @@ export async function commitCatalogImport(input: {
   if (!result) {
     return {
       ...emptyCommit(),
-      issues: [{ row: null, message: "The import did not produce a result" }],
+      issues: [importIssue({ row: null, code: "import_no_result" })],
     };
   }
   return result;

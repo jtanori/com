@@ -99,6 +99,7 @@ export function CatalogImportWizard({
         case "invalid_encoding":
           return t("importInvalidEncoding");
         default:
+          // The API already answered in this request's locale; use that text.
           return caught.message || t("importError");
       }
     }

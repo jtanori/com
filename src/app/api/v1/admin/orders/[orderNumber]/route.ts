@@ -14,7 +14,7 @@ export const GET = handleApi<{ orderNumber: string }>(async (request, context) =
     requireCapability(user, "orders:view_assigned");
     const detail = await getAssignedOrderDetailForCollaborator(user.id, orderNumber);
     if (!detail) {
-      throw new ApiError(404, "order_not_found", `Order '${orderNumber}' not found`);
+      throw new ApiError(404, "order_not_found", "Order not found");
     }
     return json({
       data: {
@@ -42,7 +42,7 @@ export const GET = handleApi<{ orderNumber: string }>(async (request, context) =
   requireCapability(user, "orders:view_all");
   const order = await getOrderForAdmin(orderNumber);
   if (!order) {
-    throw new ApiError(404, "order_not_found", `Order '${orderNumber}' not found`);
+    throw new ApiError(404, "order_not_found", "Order not found");
   }
   return json({ data: toOrderDetail(order, { includeMoney: true }) });
 });

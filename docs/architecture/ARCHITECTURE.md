@@ -19,7 +19,7 @@ src/
 │   └── layout.tsx           # returns children; [locale]/layout owns <html>/<body> + providers
 ├── components/              # layout, sections, catalog, cart, pdp, consent, account, booking, portal
 ├── config/                  # store.config.ts (brand/features/nav) + headless.ts (API/CORS toggles)
-├── i18n/                    # routing, request config, navigation
+├── i18n/                    # routing/page profile, message-locale negotiation, catalog access
 ├── infrastructure/db/       # schema.ts (source of truth), client.ts, migrate.ts, seed.ts
 ├── modules/                 # implemented domains (see §2)
 ├── providers/               # cart-provider, cookie-consent-provider

@@ -151,12 +151,16 @@ curl -s http://localhost:3000/spec/agent | head -n 20     # agent builder pack
 
 - Auth: `Authorization: Bearer <sessionToken>` from `/api/v1/auth/login` (cookie optional).
 - Carts: `X-Cart-Id` header; no third-party cookies required.
+- Errors: one `{ error: { code, message, details? } }` envelope in `en`/`es-MX`; pick the language
+  with `?locale=`, `NEXT_LOCALE` or `Accept-Language`, and read the whole catalog from
+  `GET /api/v1/errors`. Branch on `code`, never on `message`.
 - CORS: set `CORS_ALLOWED_ORIGINS` to a comma-separated allowlist.
 - API-only deployment: `HEADLESS_STOREFRONT_ONLY=true` (admin/login/API/spec stay; storefront 404s).
 - Production: set `SPEC_PUBLIC_ENABLED=false` to require an admin token for `/spec*`.
 
-Full guide: [`docs/guides/HEADLESS-API.md`](docs/guides/HEADLESS-API.md); decision record:
-[ADR-031](docs/adr/ADR-031-headless-api-and-spec-contract.md).
+Full guide: [`docs/guides/HEADLESS-API.md`](docs/guides/HEADLESS-API.md); decision records:
+[ADR-031](docs/adr/ADR-031-headless-api-and-spec-contract.md),
+[ADR-046](docs/adr/ADR-046-localized-api-errors.md).
 
 ---
 

@@ -1,4 +1,5 @@
 import type { ImportFormat, ImportIssue, ParsedCatalog, RawProduct, RawVariant } from "./types";
+import { importIssue } from "./diagnostics";
 
 /**
  * Dependency-free catalog parser (ISS-213).
@@ -35,6 +36,27 @@ const MAX_JSON_VARIANTS = 5_000;
 const MAX_NDJSON_LINES = 10_000;
 const MAX_DIAGNOSTICS = 200;
 
+/**
+ * `parseDelimited` raises plain errors for its three structural limits; the code
+ * below maps them so a caller gets a stable diagnostic instead of prose. The
+ * mapping is by exhaustive `if`, not by matching an English message.
+ */
+class DelimitedLimitError extends Error {
+  constructor(
+    readonly diagnostic:
+      "delimited_row_too_wide" | "delimited_too_many_rows" | "delimited_unclosed_quote",
+  ) {
+    super(diagnostic);
+    this.name = "DelimitedLimitError";
+  }
+}
+
+function delimitedErrorCode(
+  error: unknown,
+): "delimited_row_too_wide" | "delimited_too_many_rows" | "delimited_unclosed_quote" {
+  return error instanceof DelimitedLimitError ? error.diagnostic : "delimited_too_many_rows";
+}
+
 /** RFC 4180-style delimited parser; handles quotes, escaped quotes, and CRLF. */
 export function parseDelimited(
   text: string,
@@ -67,18 +89,18 @@ export function parseDelimited(
       row.push(field);
       field = "";
       if (limits.maxColumns && row.length > limits.maxColumns) {
-        throw new Error("A row has too many columns");
+        throw new DelimitedLimitError("delimited_row_too_wide");
       }
     } else if (char === "\n" || char === "\r") {
       if (char === "\r" && input[index + 1] === "\n") index += 1;
       row.push(field);
       field = "";
       if (limits.maxColumns && row.length > limits.maxColumns) {
-        throw new Error("A row has too many columns");
+        throw new DelimitedLimitError("delimited_row_too_wide");
       }
       rows.push(row);
       if (limits.maxRows && rows.length > limits.maxRows) {
-        throw new Error("The file has too many rows");
+        throw new DelimitedLimitError("delimited_too_many_rows");
       }
       row = [];
     } else {
@@ -87,16 +109,16 @@ export function parseDelimited(
   }
 
   if (quoted) {
-    throw new Error("Unclosed quoted field");
+    throw new DelimitedLimitError("delimited_unclosed_quote");
   }
   if (field.length > 0 || row.length > 0) {
     row.push(field);
     if (limits.maxColumns && row.length > limits.maxColumns) {
-      throw new Error("A row has too many columns");
+      throw new DelimitedLimitError("delimited_row_too_wide");
     }
     rows.push(row);
     if (limits.maxRows && rows.length > limits.maxRows) {
-      throw new Error("The file has too many rows");
+      throw new DelimitedLimitError("delimited_too_many_rows");
     }
   }
   return rows;
@@ -139,7 +161,7 @@ function parseJson<T>(
   try {
     return JSON.parse(value) as T;
   } catch {
-    issues.push({ row, field, message: `${field} must be valid JSON` });
+    issues.push(importIssue({ row, field, code: "field_json_invalid", params: { field } }));
     return fallback;
   }
 }
@@ -160,7 +182,7 @@ function parseBoolean(
   if (!normalized) return undefined;
   if (normalized === "true" || normalized === "1" || normalized === "yes") return true;
   if (normalized === "false" || normalized === "0" || normalized === "no") return false;
-  issues.push({ row, field, message: `${field} must be true or false` });
+  issues.push(importIssue({ row, field, code: "field_boolean_invalid", params: { field } }));
   return undefined;
 }
 
@@ -172,7 +194,7 @@ function parseStockMode(
   const normalized = value.trim().toLowerCase();
   if (!normalized) return undefined;
   if (normalized === "set" || normalized === "delta") return normalized;
-  issues.push({ row, field: "stockMode", message: "stockMode must be set or delta" });
+  issues.push(importIssue({ row, field: "stockMode", code: "stock_mode_invalid" }));
   return undefined;
 }
 
@@ -206,11 +228,11 @@ function optionalInteger(
   if (value === undefined) return undefined;
   if (value === null) {
     if (allowNull) return null;
-    issues.push({ row, field, message: `${field} must be a non-negative integer` });
+    issues.push(importIssue({ row, field, code: "field_non_negative_integer", params: { field } }));
     return undefined;
   }
   if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
-    issues.push({ row, field, message: `${field} must be a non-negative integer` });
+    issues.push(importIssue({ row, field, code: "field_non_negative_integer", params: { field } }));
     return undefined;
   }
   return value;
@@ -228,27 +250,21 @@ function parsePriceCents(
   if (cents) {
     const normalized = cents.replace(/,/g, "");
     if (!/^\d+$/.test(normalized)) {
-      issues.push({
-        row: rowNumber,
-        field: "priceInCents",
-        message: "priceInCents must be a non-negative integer",
-      });
+      issues.push(
+        importIssue({ row: rowNumber, field: "priceInCents", code: "price_cents_invalid" }),
+      );
       return undefined;
     }
     return Number(normalized);
   }
   const price = valueAt(row, priceIndex);
   if (!price) {
-    issues.push({
-      row: rowNumber,
-      field: "price",
-      message: "price or priceInCents is required",
-    });
+    issues.push(importIssue({ row: rowNumber, field: "price", code: "price_required" }));
     return undefined;
   }
   const normalized = price.replace(/[$,\s]/g, "");
   if (!/^\d+(?:\.\d{1,2})?$/.test(normalized)) {
-    issues.push({ row: rowNumber, field: "price", message: "price must be a non-negative number" });
+    issues.push(importIssue({ row: rowNumber, field: "price", code: "price_invalid" }));
     return undefined;
   }
   return Math.round(Number(normalized) * 100);
@@ -263,7 +279,9 @@ function required(
   issues: ImportIssue[],
 ): string {
   const value = valueAt(row, headerIndex(header, aliases));
-  if (!value) issues.push({ row: rowNumber, field, message: `${field} is required` });
+  if (!value) {
+    issues.push(importIssue({ row: rowNumber, field, code: "field_required", params: { field } }));
+  }
   return value;
 }
 
@@ -283,13 +301,7 @@ function parseDelimitedCatalog(
     return {
       format,
       products: [],
-      issues: [
-        {
-          row: null,
-          message:
-            error instanceof Error ? error.message : "The delimited file could not be parsed",
-        },
-      ],
+      issues: [importIssue({ row: null, code: delimitedErrorCode(error) })],
       records: 0,
     };
   }
@@ -297,7 +309,7 @@ function parseDelimitedCatalog(
     return {
       format,
       products: [],
-      issues: [{ row: null, message: "The file is empty" }],
+      issues: [importIssue({ row: null, code: "file_empty" })],
       records: 0,
     };
   }
@@ -311,12 +323,12 @@ function parseDelimitedCatalog(
   };
   for (const [field, index] of Object.entries(requiredHeaders)) {
     if (index < 0) {
-      issues.push({ row: 1, field, message: `Missing required column: ${field}` });
+      issues.push(importIssue({ row: 1, field, code: "column_required", params: { field } }));
     }
   }
   if (issues.length > 0) return { format, products: [], issues, records: 0 };
   if (headerIndex(header, ["isArchived", "isarchived"]) >= 0) {
-    issues.push({ row: 1, field: "isArchived", message: "isArchived is not an import field" });
+    issues.push(importIssue({ row: 1, field: "isArchived", code: "field_not_importable" }));
     return { format, products: [], issues, records: 0 };
   }
 
@@ -382,7 +394,9 @@ function parseDelimitedCatalog(
       if (stockText) {
         const parsedStock = parseInteger(stockText);
         if (parsedStock === null) {
-          issues.push({ row: rowNumber, field: "stock", message: "stock must be an integer" });
+          issues.push(
+            importIssue({ row: rowNumber, field: "stock", code: "stock_integer_required" }),
+          );
         } else {
           initialStock = parsedStock;
           stockProvided = true;
@@ -398,22 +412,20 @@ function parseDelimitedCatalog(
       );
     }
     if (stockMode && !stockProvided) {
-      issues.push({ row: rowNumber, field: "stockMode", message: "stockMode requires stock" });
+      issues.push(
+        importIssue({ row: rowNumber, field: "stockMode", code: "stock_mode_requires_stock" }),
+      );
     }
     if (stockProvided && !stockMode) stockMode = "set";
     if (stockProvided && initialStock < 0 && stockMode !== "delta") {
-      issues.push({
-        row: rowNumber,
-        field: "stock",
-        message: "stock must be a non-negative integer unless stockMode is delta",
-      });
+      issues.push(importIssue({ row: rowNumber, field: "stock", code: "stock_negative" }));
     }
 
     let currency: string | undefined;
     if (variantPresence.currency) {
       const currencyValue = valueAt(row, headerIndex(header, ["currency"]));
       if (!currencyValue) {
-        issues.push({ row: rowNumber, field: "currency", message: "currency cannot be blank" });
+        issues.push(importIssue({ row: rowNumber, field: "currency", code: "currency_blank" }));
       } else {
         currency = currencyValue;
       }
@@ -464,11 +476,13 @@ function parseDelimitedCatalog(
       } else {
         const parsed = parseInteger(compareAt);
         if (parsed === null || parsed < 0) {
-          issues.push({
-            row: rowNumber,
-            field: "compareAtPriceInCents",
-            message: "compareAtPriceInCents must be a non-negative integer",
-          });
+          issues.push(
+            importIssue({
+              row: rowNumber,
+              field: "compareAtPriceInCents",
+              code: "compare_at_price_invalid",
+            }),
+          );
         } else {
           variant.compareAtPriceInCents = parsed;
         }
@@ -481,11 +495,9 @@ function parseDelimitedCatalog(
       } else {
         const parsed = parseInteger(weight);
         if (parsed === null || parsed < 0) {
-          issues.push({
-            row: rowNumber,
-            field: "weightGrams",
-            message: "weightGrams must be a non-negative integer",
-          });
+          issues.push(
+            importIssue({ row: rowNumber, field: "weightGrams", code: "weight_invalid" }),
+          );
         } else {
           variant.weightGrams = parsed;
         }
@@ -527,11 +539,9 @@ function parseDelimitedCatalog(
       ? valueAt(row, headerIndex(header, ["productType", "producttype", "type"]))
       : undefined;
     if (productPresence.productType && !productType) {
-      issues.push({
-        row: rowNumber,
-        field: "productType",
-        message: "productType cannot be blank",
-      });
+      issues.push(
+        importIssue({ row: rowNumber, field: "productType", code: "field_non_empty_string" }),
+      );
     }
     const attributes = productPresence.attributes
       ? parseJson<Record<string, string>>(
@@ -591,11 +601,9 @@ function parseDelimitedCatalog(
         };
       } catch (error) {
         if (error instanceof ImportDepthError) {
-          issues.push({
-            row: rowNumber,
-            field: "attributes",
-            message: "Nested product fields exceed the supported comparison depth",
-          });
+          issues.push(
+            importIssue({ row: rowNumber, field: "attributes", code: "nested_too_deep" }),
+          );
           continue;
         }
         throw error;
@@ -604,11 +612,14 @@ function parseDelimitedCatalog(
       let conflict = false;
       for (const [field, left] of Object.entries(existingComparison)) {
         if (String(left) !== String(rowComparison[field])) {
-          issues.push({
-            row: rowNumber,
-            field,
-            message: `${field} conflicts with the product on row ${existing.row}`,
-          });
+          issues.push(
+            importIssue({
+              row: rowNumber,
+              field,
+              code: "duplicate_row_value",
+              params: { field, otherRow: existing.row },
+            }),
+          );
           conflict = true;
         }
       }
@@ -630,11 +641,7 @@ function parseDelimitedCatalog(
       };
     } catch (error) {
       if (error instanceof ImportDepthError) {
-        issues.push({
-          row: rowNumber,
-          field: "attributes",
-          message: "Nested product fields exceed the supported comparison depth",
-        });
+        issues.push(importIssue({ row: rowNumber, field: "attributes", code: "nested_too_deep" }));
         continue;
       }
       throw error;
@@ -663,29 +670,40 @@ function parseDelimitedCatalog(
 
 function parseJsonProduct(value: unknown, row: number, issues: ImportIssue[]): RawProduct | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    issues.push({ row, message: "Each product must be an object" });
+    issues.push(importIssue({ row, code: "product_not_object" }));
     return null;
   }
   const data = value as Record<string, unknown>;
   if ("isArchived" in data) {
-    issues.push({ row, field: "isArchived", message: "isArchived is not an import field" });
+    issues.push(importIssue({ row, field: "isArchived", code: "field_not_importable" }));
     return null;
   }
   const slug = typeof data.slug === "string" ? data.slug.trim() : "";
   const title = typeof data.title === "string" ? data.title.trim() : "";
-  if (!slug) issues.push({ row, field: "slug", message: "slug is required" });
-  if (!title) issues.push({ row, field: "title", message: "title is required" });
+  if (!slug) {
+    issues.push(
+      importIssue({ row, field: "slug", code: "field_required", params: { field: "slug" } }),
+    );
+  }
+  if (!title) {
+    issues.push(
+      importIssue({ row, field: "title", code: "field_required", params: { field: "title" } }),
+    );
+  }
   if (!Array.isArray(data.variants) || data.variants.length === 0) {
-    issues.push({ row, field: "variants", message: "variants must contain at least one variant" });
+    issues.push(importIssue({ row, field: "variants", code: "variants_required" }));
     return null;
   }
 
   if (data.variants.length > MAX_JSON_VARIANTS) {
-    issues.push({
-      row,
-      field: "variants",
-      message: `A product may have at most ${MAX_JSON_VARIANTS} variants`,
-    });
+    issues.push(
+      importIssue({
+        row,
+        field: "variants",
+        code: "variants_limit",
+        params: { limit: MAX_JSON_VARIANTS },
+      }),
+    );
     return null;
   }
 
@@ -695,7 +713,7 @@ function parseJsonProduct(value: unknown, row: number, issues: ImportIssue[]): R
     const variant = data.variants[index];
     const variantRow = row + index;
     if (!variant || typeof variant !== "object") {
-      issues.push({ row: variantRow, message: "Each variant must be an object" });
+      issues.push(importIssue({ row: variantRow, code: "variant_not_object" }));
       continue;
     }
     const item = variant as Record<string, unknown>;
@@ -707,14 +725,28 @@ function parseJsonProduct(value: unknown, row: number, issues: ImportIssue[]): R
         : typeof item.price === "number"
           ? Math.round(item.price * 100)
           : undefined;
-    if (!sku) issues.push({ row: variantRow, field: "sku", message: "sku is required" });
-    if (!name) issues.push({ row: variantRow, field: "name", message: "name is required" });
+    if (!sku) {
+      issues.push(
+        importIssue({
+          row: variantRow,
+          field: "sku",
+          code: "field_required",
+          params: { field: "sku" },
+        }),
+      );
+    }
+    if (!name) {
+      issues.push(
+        importIssue({
+          row: variantRow,
+          field: "name",
+          code: "field_required",
+          params: { field: "name" },
+        }),
+      );
+    }
     if (price === undefined || !Number.isInteger(price) || price < 0) {
-      issues.push({
-        row: variantRow,
-        field: "price",
-        message: "priceInCents must be a non-negative integer",
-      });
+      issues.push(importIssue({ row: variantRow, field: "price", code: "price_cents_invalid" }));
       continue;
     }
     const variantIssuesBefore = issues.length;
@@ -735,18 +767,24 @@ function parseJsonProduct(value: unknown, row: number, issues: ImportIssue[]): R
     if (stockKey) {
       const stockValue = item[stockKey];
       if (stockValue === null) {
-        issues.push({
-          row: variantRow,
-          field: stockKey,
-          message: `${stockKey} must be an integer`,
-        });
-      } else if (stockValue !== undefined) {
-        if (typeof stockValue !== "number" || !Number.isInteger(stockValue)) {
-          issues.push({
+        issues.push(
+          importIssue({
             row: variantRow,
             field: stockKey,
-            message: `${stockKey} must be an integer`,
-          });
+            code: "stock_integer_required",
+            params: { field: stockKey },
+          }),
+        );
+      } else if (stockValue !== undefined) {
+        if (typeof stockValue !== "number" || !Number.isInteger(stockValue)) {
+          issues.push(
+            importIssue({
+              row: variantRow,
+              field: stockKey,
+              code: "stock_integer_required",
+              params: { field: stockKey },
+            }),
+          );
         } else {
           initialStock = stockValue;
           stockProvided = true;
@@ -758,33 +796,25 @@ function parseJsonProduct(value: unknown, row: number, issues: ImportIssue[]): R
       if (item.stockMode === "set" || item.stockMode === "delta") {
         stockMode = item.stockMode;
       } else {
-        issues.push({
-          row: variantRow,
-          field: "stockMode",
-          message: "stockMode must be set or delta",
-        });
+        issues.push(
+          importIssue({ row: variantRow, field: "stockMode", code: "stock_mode_invalid" }),
+        );
       }
     }
     if (stockMode && !stockProvided) {
-      issues.push({ row: variantRow, field: "stockMode", message: "stockMode requires stock" });
+      issues.push(
+        importIssue({ row: variantRow, field: "stockMode", code: "stock_mode_requires_stock" }),
+      );
     }
     if (stockProvided && !stockMode) stockMode = "set";
     if (stockProvided && initialStock < 0 && stockMode !== "delta") {
-      issues.push({
-        row: variantRow,
-        field: "stock",
-        message: "stock must be a non-negative integer unless stockMode is delta",
-      });
+      issues.push(importIssue({ row: variantRow, field: "stock", code: "stock_negative" }));
     }
 
     let currency: string | undefined;
     if (presence.currency) {
       if (typeof item.currency !== "string" || !item.currency.trim()) {
-        issues.push({
-          row: variantRow,
-          field: "currency",
-          message: "currency must be a non-empty string",
-        });
+        issues.push(importIssue({ row: variantRow, field: "currency", code: "currency_invalid" }));
       } else {
         currency = item.currency.trim();
       }
@@ -795,11 +825,14 @@ function parseJsonProduct(value: unknown, row: number, issues: ImportIssue[]): R
       if (item.options === null) {
         options = {};
       } else if (!isRecord(item.options)) {
-        issues.push({
-          row: variantRow,
-          field: "options",
-          message: "options must be a JSON object",
-        });
+        issues.push(
+          importIssue({
+            row: variantRow,
+            field: "options",
+            code: "field_json_object",
+            params: { field: "options" },
+          }),
+        );
       } else {
         options = item.options as Record<string, string>;
       }
@@ -808,11 +841,14 @@ function parseJsonProduct(value: unknown, row: number, issues: ImportIssue[]): R
     let isActive: boolean | undefined;
     if (presence.isActive) {
       if (typeof item.isActive !== "boolean") {
-        issues.push({
-          row: variantRow,
-          field: "isActive",
-          message: "isActive must be a boolean",
-        });
+        issues.push(
+          importIssue({
+            row: variantRow,
+            field: "isActive",
+            code: "field_boolean_invalid",
+            params: { field: "isActive" },
+          }),
+        );
       } else {
         isActive = item.isActive;
       }
@@ -847,11 +883,14 @@ function parseJsonProduct(value: unknown, row: number, issues: ImportIssue[]): R
       if (item.dimensionsJson === null) {
         dimensionsJson = null;
       } else if (!isRecord(item.dimensionsJson)) {
-        issues.push({
-          row: variantRow,
-          field: "dimensionsJson",
-          message: "dimensionsJson must be a JSON object",
-        });
+        issues.push(
+          importIssue({
+            row: variantRow,
+            field: "dimensionsJson",
+            code: "field_json_object",
+            params: { field: "dimensionsJson" },
+          }),
+        );
       } else {
         dimensionsJson = item.dimensionsJson as Record<string, number>;
       }
@@ -899,7 +938,14 @@ function parseJsonProduct(value: unknown, row: number, issues: ImportIssue[]): R
     } else if (typeof data.description === "string") {
       description = data.description;
     } else {
-      issues.push({ row, field: "description", message: "description must be a string or null" });
+      issues.push(
+        importIssue({
+          row,
+          field: "description",
+          code: "field_string_or_null",
+          params: { field: "description" },
+        }),
+      );
     }
   }
 
@@ -912,22 +958,21 @@ function parseJsonProduct(value: unknown, row: number, issues: ImportIssue[]): R
       const trimmed = raw.trim();
       categorySlug = trimmed === "" ? null : trimmed;
     } else {
-      issues.push({
-        row,
-        field: categoryKey ?? "categorySlug",
-        message: "category must be a string or null",
-      });
+      issues.push(
+        importIssue({
+          row,
+          field: categoryKey ?? "categorySlug",
+          code: "field_string_or_null",
+          params: { field: categoryKey ?? "categorySlug" },
+        }),
+      );
     }
   }
 
   let productType: string | undefined;
   if (presence.productType) {
     if (typeof data.productType !== "string" || !data.productType.trim()) {
-      issues.push({
-        row,
-        field: "productType",
-        message: "productType must be a non-empty string",
-      });
+      issues.push(importIssue({ row, field: "productType", code: "field_non_empty_string" }));
     } else {
       productType = data.productType.trim();
     }
@@ -938,7 +983,14 @@ function parseJsonProduct(value: unknown, row: number, issues: ImportIssue[]): R
     if (data.attributes === null) {
       attributes = {};
     } else if (!isRecord(data.attributes)) {
-      issues.push({ row, field: "attributes", message: "attributes must be a JSON object" });
+      issues.push(
+        importIssue({
+          row,
+          field: "attributes",
+          code: "field_json_object",
+          params: { field: "attributes" },
+        }),
+      );
     } else {
       attributes = data.attributes as Record<string, string>;
     }
@@ -949,7 +1001,14 @@ function parseJsonProduct(value: unknown, row: number, issues: ImportIssue[]): R
     if (data.metadata === null) {
       metadata = {};
     } else if (!isRecord(data.metadata)) {
-      issues.push({ row, field: "metadata", message: "metadata must be a JSON object" });
+      issues.push(
+        importIssue({
+          row,
+          field: "metadata",
+          code: "field_json_object",
+          params: { field: "metadata" },
+        }),
+      );
     } else {
       metadata = data.metadata;
     }
@@ -960,7 +1019,14 @@ function parseJsonProduct(value: unknown, row: number, issues: ImportIssue[]): R
     if (data.images === null) {
       images = [];
     } else if (!Array.isArray(data.images)) {
-      issues.push({ row, field: "images", message: "images must be a JSON array" });
+      issues.push(
+        importIssue({
+          row,
+          field: "images",
+          code: "field_json_array",
+          params: { field: "images" },
+        }),
+      );
     } else {
       images = data.images;
     }
@@ -971,7 +1037,14 @@ function parseJsonProduct(value: unknown, row: number, issues: ImportIssue[]): R
     if (data.options === null) {
       options = [];
     } else if (!Array.isArray(data.options)) {
-      issues.push({ row, field: "options", message: "options must be a JSON array" });
+      issues.push(
+        importIssue({
+          row,
+          field: "options",
+          code: "field_json_array",
+          params: { field: "options" },
+        }),
+      );
     } else {
       options = data.options;
     }
@@ -1011,10 +1084,11 @@ function parseJsonCatalog(text: string, format: ImportFormat): ParsedCatalog {
         format,
         products: [],
         issues: [
-          {
+          importIssue({
             row: null,
-            message: `The file has ${list.length} products; the limit is ${MAX_JSON_PRODUCTS}`,
-          },
+            code: "products_limit",
+            params: { count: list.length, limit: MAX_JSON_PRODUCTS },
+          }),
         ],
         records: list.length,
       };
@@ -1032,10 +1106,11 @@ function parseJsonCatalog(text: string, format: ImportFormat): ParsedCatalog {
           format,
           products: [],
           issues: [
-            {
+            importIssue({
               row: null,
-              message: `The file has more than ${MAX_JSON_VARIANTS} variants; the limit is ${MAX_JSON_VARIANTS}`,
-            },
+              code: "variants_limit",
+              params: { limit: MAX_JSON_VARIANTS },
+            }),
           ],
           records: list.length,
         };
@@ -1043,10 +1118,13 @@ function parseJsonCatalog(text: string, format: ImportFormat): ParsedCatalog {
       products.push(product);
     }
     if (issues.length >= MAX_DIAGNOSTICS) {
-      issues.push({
-        row: null,
-        message: `Too many validation errors; fix the first ${MAX_DIAGNOSTICS} and retry.`,
-      });
+      issues.push(
+        importIssue({
+          row: null,
+          code: "too_many_diagnostics",
+          params: { limit: MAX_DIAGNOSTICS },
+        }),
+      );
     }
     return {
       format,
@@ -1058,7 +1136,7 @@ function parseJsonCatalog(text: string, format: ImportFormat): ParsedCatalog {
     return {
       format,
       products: [],
-      issues: [{ row: null, message: "The file is not valid JSON" }],
+      issues: [importIssue({ row: null, code: "file_invalid_json" })],
       records: 0,
     };
   }
@@ -1075,10 +1153,11 @@ function parseNdjsonCatalog(text: string): ParsedCatalog {
           format: "ndjson",
           products: [],
           issues: [
-            {
+            importIssue({
               row: null,
-              message: `The file has too many lines; the limit is ${MAX_NDJSON_LINES}`,
-            },
+              code: "lines_limit",
+              params: { limit: MAX_NDJSON_LINES },
+            }),
           ],
           records: lineCount,
         };
@@ -1104,24 +1183,24 @@ function parseNdjsonCatalog(text: string): ParsedCatalog {
           format: "ndjson",
           products: [],
           issues: [
-            {
+            importIssue({
               row: null,
-              message: `The file has more than ${MAX_JSON_VARIANTS} variants; the limit is ${MAX_JSON_VARIANTS}`,
-            },
+              code: "variants_limit",
+              params: { limit: MAX_JSON_VARIANTS },
+            }),
           ],
           records: products.length,
         };
       }
       products.push(product);
     } catch {
-      issues.push({ row: index + 1, message: "Line is not valid JSON" });
+      issues.push(importIssue({ row: index + 1, code: "file_invalid_json" }));
     }
   }
   if (issues.length >= MAX_DIAGNOSTICS) {
-    issues.push({
-      row: null,
-      message: `Too many validation errors; fix the first ${MAX_DIAGNOSTICS} and retry.`,
-    });
+    issues.push(
+      importIssue({ row: null, code: "too_many_diagnostics", params: { limit: MAX_DIAGNOSTICS } }),
+    );
   }
   return {
     format: "ndjson",
@@ -1141,7 +1220,7 @@ export function parseImportFile(input: {
     return {
       format: null,
       products: [],
-      issues: [{ row: null, message: "Unsupported format; use CSV, TSV, JSON, or NDJSON" }],
+      issues: [importIssue({ row: null, code: "format_unsupported" })],
       records: 0,
     };
   }

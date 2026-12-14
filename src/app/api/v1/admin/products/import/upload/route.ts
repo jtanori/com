@@ -59,11 +59,9 @@ export const POST = handleApi(async (request) => {
 
   const size = record.size;
   if (typeof size !== "number" || !Number.isInteger(size) || size < 1 || size > MAX_IMPORT_BYTES) {
-    throw new ApiError(
-      400,
-      "invalid_size",
-      `File size must be between 1 and ${MAX_IMPORT_BYTES} bytes`,
-    );
+    throw new ApiError(400, "invalid_size", "File size is out of range", undefined, {
+      limit: MAX_IMPORT_BYTES,
+    });
   }
 
   const objectKey = buildImportObjectKey(user.id, sanitized.filename);

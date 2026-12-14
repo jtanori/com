@@ -20,13 +20,13 @@ export const GET = handleApi<{ bookingNumber: string }>(async (request, context)
 
   const booking = await getSessionForAdmin(bookingNumber);
   if (!booking) {
-    throw new ApiError(404, "session_not_found", `Session '${bookingNumber}' not found`);
+    throw new ApiError(404, "session_not_found", "Session not found");
   }
 
   if (user.role === "collaborator") {
     requireCapability(user, "bookings:conduct_session");
     if (booking.collaboratorId !== user.id) {
-      throw new ApiError(404, "session_not_found", `Session '${bookingNumber}' not found`);
+      throw new ApiError(404, "session_not_found", "Session not found");
     }
   } else {
     requireCapability(user, "bookings:manage_all");
@@ -42,7 +42,7 @@ export const PATCH = handleApi<{ bookingNumber: string }>(async (request, contex
 
   const booking = await getSessionForAdmin(bookingNumber);
   if (!booking) {
-    throw new ApiError(404, "session_not_found", `Session '${bookingNumber}' not found`);
+    throw new ApiError(404, "session_not_found", "Session not found");
   }
   if (!isStaff(user.role) && booking.collaboratorId !== user.id) {
     throw new ApiError(403, "forbidden", "Session belongs to another collaborator");
@@ -54,9 +54,11 @@ export const PATCH = handleApi<{ bookingNumber: string }>(async (request, contex
   });
   if ("error" in result) {
     if (result.error === "not_found") {
-      throw new ApiError(404, "session_not_found", `Session '${bookingNumber}' not found`);
+      throw new ApiError(404, "session_not_found", "Session not found");
     }
-    throw new ApiError(422, "transition_denied", result.reason);
+    throw new ApiError(422, "transition_denied", result.reason, {
+      ...(result.code ? { reason: result.code } : {}),
+    });
   }
 
   return json({ data: toAdminSessionResponse(result.booking) });

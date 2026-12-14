@@ -1,4 +1,6 @@
-import { ApiError, handleApi, json, readJson } from "@/app/api/v1/_lib/http";
+import { ApiError, handleApi, json, readJson, requestLocale } from "@/app/api/v1/_lib/http";
+import { loadMessageNamespace } from "@/i18n/catalog";
+import { IMPORT_DIAGNOSTIC_NAMESPACE } from "@/modules/catalog/import/localize";
 import { requireApiUser, requireCapability, type ApiUser } from "@/app/api/v1/_lib/auth";
 import { recordAuditEvent } from "@/modules/authorization/owner-governance";
 import {
@@ -9,6 +11,12 @@ import {
 } from "@/modules/catalog/import/service";
 import { createPreviewToken, decodePreviewToken } from "@/modules/catalog/import/preview-token";
 import { detectFormat } from "@/modules/catalog/import/parser";
+import type {
+  ImportCommitResult,
+  ImportPreview,
+  ImportIssue,
+} from "@/modules/catalog/import/contract";
+import { localizeImportIssues } from "@/modules/catalog/import/localize";
 import { readBoundedRequestBytes } from "@/modules/catalog/image-upload";
 import {
   MAX_IMPORT_BYTES,
@@ -27,6 +35,33 @@ export const runtime = "nodejs";
 
 /** Bound the whole multipart body (file + boundaries) before parsing it. */
 const MAX_IMPORT_REQUEST_BYTES = MAX_IMPORT_BYTES + 1_000_000;
+
+/**
+ * Renders diagnostics in the request's locale (ISS-309). The import service only
+ * produces codes; text is added once, here, and only after the work is done, so
+ * localization cannot reorder validation or add a catalog read before consent.
+ */
+async function localizedIssues(
+  issues: ImportIssue[],
+  locale: Parameters<typeof loadMessageNamespace>[0],
+): Promise<ImportIssue[]> {
+  const [catalog, fallback] = await Promise.all([
+    loadMessageNamespace(locale, IMPORT_DIAGNOSTIC_NAMESPACE),
+    loadMessageNamespace("en", IMPORT_DIAGNOSTIC_NAMESPACE),
+  ]);
+  return localizeImportIssues(issues, catalog ?? {}, fallback ?? {});
+}
+
+async function localizedCommitResult(
+  result: ImportCommitResult,
+  locale: string,
+): Promise<ImportCommitResult> {
+  return { ...result, issues: await localizedIssues(result.issues, locale) };
+}
+
+async function localizePreview(preview: ImportPreview, locale: string): Promise<ImportPreview> {
+  return { ...preview, issues: await localizedIssues(preview.issues, locale) };
+}
 
 function mediaType(request: Request): string {
   return (request.headers.get("content-type") ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
@@ -82,12 +117,14 @@ function multipartCategorySelection(form: FormData): CategorySelection {
   });
 }
 
-async function handleMultipart(request: Request, user: ApiUser, mode: string) {
+async function handleMultipart(request: Request, user: ApiUser, mode: string, locale: string) {
   let bytes: Uint8Array;
   try {
     bytes = await readBoundedRequestBytes(request, MAX_IMPORT_REQUEST_BYTES);
   } catch {
-    throw new ApiError(413, "file_too_large", "The import request must be 10 MB or smaller");
+    throw new ApiError(413, "file_too_large", "The import request is too large", undefined, {
+      limit: MAX_IMPORT_BYTES,
+    });
   }
   if (bytes.byteLength === 0) {
     throw new ApiError(400, "file_required", "A CSV, TSV, JSON, or NDJSON file is required");
@@ -104,7 +141,9 @@ async function handleMultipart(request: Request, user: ApiUser, mode: string) {
     throw new ApiError(400, "file_required", "A CSV, TSV, JSON, or NDJSON file is required");
   }
   if (file.size > MAX_IMPORT_BYTES) {
-    throw new ApiError(413, "file_too_large", "The import file must be 10 MB or smaller");
+    throw new ApiError(413, "file_too_large", "The import file is too large", undefined, {
+      limit: MAX_IMPORT_BYTES,
+    });
   }
 
   const text = await file.text();
@@ -135,6 +174,7 @@ async function handleMultipart(request: Request, user: ApiUser, mode: string) {
     return json({
       data: {
         ...preview,
+        issues: await localizedIssues(preview.issues, locale),
         previewToken: createPreviewToken({
           actorId: user.id,
           fileHash: preview.fileHash,
@@ -180,7 +220,7 @@ async function handleMultipart(request: Request, user: ApiUser, mode: string) {
       transport: "multipart",
       ...selection,
     });
-    return json({ data: result });
+    return json({ data: await localizedCommitResult(result, locale) });
   }
 
   throw new ApiError(400, "invalid_mode", "mode must be preview or commit");
@@ -190,6 +230,7 @@ async function handleJsonObject(
   request: Parameters<typeof readJson>[0],
   user: ApiUser,
   mode: string,
+  locale: string,
 ) {
   if (mode !== "preview" && mode !== "commit") {
     throw new ApiError(400, "invalid_mode", "mode must be preview or commit");
@@ -275,7 +316,9 @@ async function handleJsonObject(
     throw new ApiError(404, "object_not_found", "Import object was not found");
   }
   if (typeof info.contentLength === "number" && info.contentLength > MAX_IMPORT_BYTES) {
-    throw new ApiError(413, "object_too_large", "The import file must be 10 MB or smaller");
+    throw new ApiError(413, "object_too_large", "The import file is too large", undefined, {
+      limit: MAX_IMPORT_BYTES,
+    });
   }
 
   let buffer: Buffer;
@@ -283,7 +326,9 @@ async function handleJsonObject(
     buffer = await storageService.downloadFileBounded(objectKey, MAX_IMPORT_BYTES);
   } catch (err) {
     if (err instanceof StorageObjectTooLargeError) {
-      throw new ApiError(413, "object_too_large", "The import file must be 10 MB or smaller");
+      throw new ApiError(413, "object_too_large", "The import file is too large", undefined, {
+        limit: MAX_IMPORT_BYTES,
+      });
     }
     if (err instanceof StorageObjectNotFoundError) {
       if (mode === "commit") {
@@ -344,6 +389,7 @@ async function handleJsonObject(
     return json({
       data: {
         ...preview,
+        issues: await localizedIssues(preview.issues, locale),
         previewToken: createPreviewToken({
           actorId: user.id,
           fileHash: preview.fileHash,
@@ -382,21 +428,22 @@ async function handleJsonObject(
     await storageService.deleteFile(objectKey).catch(() => {});
   }
 
-  return json({ data: result });
+  return json({ data: await localizedCommitResult(result, locale) });
 }
 
 export const POST = handleApi(async (request) => {
   const user = await requireApiUser(request);
   requireCapability(user, "catalog:manage");
+  const locale = requestLocale(request);
 
   const mode = new URL(request.url).searchParams.get("mode") ?? "preview";
   const type = mediaType(request);
 
   if (type === "multipart/form-data") {
-    return handleMultipart(request, user, mode);
+    return handleMultipart(request, user, mode, locale);
   }
   if (type === "application/json") {
-    return handleJsonObject(request, user, mode);
+    return handleJsonObject(request, user, mode, locale);
   }
 
   throw new ApiError(

@@ -204,7 +204,7 @@ export function resolveCategoryValue(
 }
 
 export class CategorySlugTakenError extends Error {
-  constructor(slug: string) {
+  constructor(public readonly slug: string) {
     super(`Category slug already exists: ${slug}`);
     this.name = "CategorySlugTakenError";
   }
