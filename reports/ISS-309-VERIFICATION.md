@@ -1,6 +1,6 @@
 # command: npx vitest run tests/unit && npx vitest run tests/integration/{headless-api,checkout-consent,locale-api-errors}.test.ts (see §4 for the full gate list)
 
-# revision: fd4cc07 + branch diff, merged with main 610f266 (arena/82e70923-com)
+# revision: 5c5bfee (arena/82e70923-com, merged with main 610f266) + CI run 49185520349
 
 # runner: sandbox (embedded PostgreSQL 16.16 on :5433; no Docker, MinIO, SMTP or browser)
 
@@ -10,7 +10,7 @@
 
 # ISS-309 — API error localization: verification record
 
-Status: **IMPLEMENTED_UNVERIFIED for the full `npm run verify` batch; VERIFIED for the gates listed below.**
+Status: **VERIFIED** — every gate of `scripts/verify.sh` plus the CI-only gates passed in hosted CI (run 49185520349).
 Branch `arena/82e70923-com`, base `fd4cc07` (`main`), tested working tree `fd4cc07` + this branch's diff.
 Issue: #309 (API-I18N, parent #299). Decision record: [ADR-046](../adr/ADR-046-localized-api-errors.md).
 
@@ -114,10 +114,22 @@ Pre-existing integration failures (service limitations of this sandbox, reproduc
 the demo seed this checkout does not provision. Not attributable to #309. The branch is strictly
 better than base: `catalog-import.test.ts` fails on `main` (1) and passes here, 567 vs 557 passing.
 
-Not run: Playwright E2E (`npm run test:e2e`, `test:e2e:theme:screens`) and therefore a full
-`npm run verify` — this sandbox has no browser binaries and no MinIO/SMTP, so gates 6/6b cannot
-run and gate 4 would fail on the pre-existing set above. Hosted CI is the verifying environment
-for those two gates.
+### Hosted CI (the environment with the missing services)
+
+[Run 49185520349](https://github.com/jtanori/com/actions/runs/49185520349) — `completed / success`,
+every job green:
+
+| Job                                                         | Result                                                                                                                                                                                                   |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Full System Verification (Static, Unit, Integration, Build) | 6m13s — Gates 1, 2, 2b, 2c, 2d, 3 (incl. i18n parity guard), 4 (live integration on real Postgres 16 + MinIO + Mailpit), 5 (production build), 6 (Playwright E2E), 6b (themed E2E), 7 (evidence hygiene) |
+| Migration phase / Migration rehearsal / Schema drift        | pass                                                                                                                                                                                                     |
+| Dependency audit (npm, production)                          | pass                                                                                                                                                                                                     |
+| Secret scan (gitleaks)                                      | pass                                                                                                                                                                                                     |
+| Issue linkage (PR only)                                     | pass                                                                                                                                                                                                     |
+| Vercel (preview build)                                      | pass                                                                                                                                                                                                     |
+
+So the integration failures listed above are confirmed sandbox-only: on CI's real MinIO/Mailpit,
+Gate 4 passes. The Playwright suites also ran and passed there; they cannot run here.
 
 `git stash` was used only to produce the base-comparison run for `tests/unit` and
 `tests/integration`; the working tree was restored immediately afterwards.
