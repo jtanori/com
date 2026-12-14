@@ -7,6 +7,7 @@ import {
   sanitizeImportFilename,
 } from "@/modules/catalog/import/object-key";
 import { storageService } from "@/modules/storage/service";
+import { ImportUploadIntentSchema } from "@/modules/catalog/import/contract";
 
 export const runtime = "nodejs";
 
@@ -20,7 +21,32 @@ export const POST = handleApi(async (request) => {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     throw new ApiError(400, "invalid_request", "Expected a JSON object");
   }
-  const record = body as Record<string, unknown>;
+  // Validate the intent shape before signing anything (GH-308 AC-03). The
+  // schema owns the size range; the checks below own the error codes and the
+  // filename/content-type canonicalization, so responses are unchanged.
+  const intent = ImportUploadIntentSchema.safeParse(body);
+  if (!intent.success) {
+    if (intent.error.issues.some((issue) => issue.path[0] === "size")) {
+      throw new ApiError(
+        400,
+        "invalid_size",
+        `File size must be between 1 and ${MAX_IMPORT_BYTES} bytes`,
+      );
+    }
+    if (intent.error.issues.some((issue) => issue.path[0] === "contentType")) {
+      throw new ApiError(
+        400,
+        "invalid_content_type",
+        "Content type is not supported for this catalog file",
+      );
+    }
+    throw new ApiError(
+      400,
+      "invalid_filename",
+      "Filename must be a valid .csv, .tsv, .json, .ndjson, or .jsonl name",
+    );
+  }
+  const record = intent.data as Record<string, unknown>;
 
   if (typeof record.filename !== "string") {
     throw new ApiError(

@@ -702,6 +702,9 @@
     "importSuccess": "Se importaron {products} productos y {variants} variantes.",
     "importReplayed": "Este archivo ya se importó; el resultado guardado es {products} productos y {variants} variantes.",
     "importError": "La importación falló.",
+    "importCommitFailed": "La importación no se pudo completar, así que no se aplicó nada. Tu vista previa sigue igual y el archivo sigue disponible; revisa el catálogo y vuelve a importar.",
+    "importCommitConflict": "La importación tuvo un conflicto con otro cambio, así que no se aplicó nada. Revisa el catálogo y vuelve a importar; reutilizar esta vista previa nunca duplica registros.",
+    "importCommitIncomplete": "La importación no terminó correctamente, así que no se reporta nada como aplicado. Revisa el catálogo antes de volver a importar.",
     "importFileRequired": "Elige un archivo primero.",
     "importActionSummary": "Crear: {create} · Actualizar: {update} · Desactivar: {deactivate}",
     "importDeactivationsTitle": "Variantes que se desactivarán",
@@ -1353,7 +1356,10 @@
     "import_failed": "No se pudo aplicar la importación; no se escribió ningún producto.",
     "import_no_result": "La importación no produjo ningún resultado.",
     "stock_out_of_range": "El inventario superaría el rango admitido. Revisa el archivo.",
-    "stock_below_reserved": "El inventario quedaría por debajo de la cantidad reservada. Genera la vista previa otra vez."
+    "stock_below_reserved": "El inventario quedaría por debajo de la cantidad reservada. Genera la vista previa otra vez.",
+    "import_commit_conflict": "No se pudo completar la importación porque chocó con un cambio simultáneo. No se informa nada como aplicado; revisa el catálogo antes de reintentar.",
+    "import_commit_incomplete": "La importación no produjo un resultado. No se informa nada como aplicado; revisa el catálogo antes de reintentar.",
+    "import_commit_failed": "No se pudo completar la importación. No se informa nada como aplicado; revisa el catálogo antes de reintentar."
   },
   "Setup": {
     "title": "Configura tu tienda",

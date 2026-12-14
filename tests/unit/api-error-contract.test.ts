@@ -5,6 +5,7 @@ import enMessages from "../../messages/en.json";
 import esMxMessages from "../../messages/es-MX.json";
 import { API_ERROR_CODES } from "@/modules/api/error-codes";
 import { IMPORT_DIAGNOSTIC_CODES } from "@/modules/catalog/import/diagnostics";
+import { IMPORT_COMMIT_FAILURE_CODES } from "@/app/api/v1/admin/products/import/_lib/respond";
 
 /**
  * Route-level regression for the error contract (ISS-309 / ADR-046).
@@ -108,6 +109,15 @@ describe("Route-level error contract (API-I18N-AC-02, AC-04)", () => {
     expect(missingEs).toEqual([]);
     expect(enImport.unknown).toBeTypeOf("string");
     expect(esImport.unknown).toBeTypeOf("string");
+  });
+
+  it("catalogs every import commit failure the outcome envelope can return", () => {
+    const enImport = enMessages.ApiImport as Record<string, string>;
+    const esImport = esMxMessages.ApiImport as Record<string, string>;
+    for (const code of IMPORT_COMMIT_FAILURE_CODES) {
+      expect(enImport[code], `en.${code}`).toBeTypeOf("string");
+      expect(esImport[code], `es-MX.${code}`).toBeTypeOf("string");
+    }
   });
 
   it("does not leave orphaned import diagnostic keys behind", () => {

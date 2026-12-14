@@ -702,6 +702,9 @@
     "importSuccess": "Imported {products} products and {variants} variants.",
     "importReplayed": "This file was already imported; the stored result is {products} products and {variants} variants.",
     "importError": "The import failed.",
+    "importCommitFailed": "The import could not be completed, so nothing was applied. Your preview is unchanged and the file is still available; review the catalog, then import again.",
+    "importCommitConflict": "The import conflicted with another change, so nothing was applied. Review the catalog and import again; reusing this preview never duplicates rows.",
+    "importCommitIncomplete": "The import did not finish cleanly, so nothing is reported as applied. Review the catalog before importing again.",
     "importFileRequired": "Choose a file first.",
     "importActionSummary": "Create: {create} · Update: {update} · Deactivate: {deactivate}",
     "importDeactivationsTitle": "Variants that will be deactivated",
@@ -1353,7 +1356,10 @@
     "import_failed": "The import could not be committed; no products were written.",
     "import_no_result": "The import did not produce a result.",
     "stock_out_of_range": "Stock would exceed the supported inventory range. Review the file.",
-    "stock_below_reserved": "Stock would drop below the reserved quantity. Preview the file again."
+    "stock_below_reserved": "Stock would drop below the reserved quantity. Preview the file again.",
+    "import_commit_conflict": "The import could not be completed because it conflicted with a concurrent change. Nothing is reported as applied; check the catalog before retrying.",
+    "import_commit_incomplete": "The import did not produce a result. Nothing is reported as applied; check the catalog before retrying.",
+    "import_commit_failed": "The import could not be completed. Nothing is reported as applied; check the catalog before retrying."
   },
   "Setup": {
     "title": "Set up your store",

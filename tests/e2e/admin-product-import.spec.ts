@@ -90,6 +90,91 @@ test.describe("admin product import (ISS-213)", () => {
     }
   });
 
+  test("shows a real failure, keeps the preview, and imports on manual retry when the commit fails", async ({
+    page,
+  }) => {
+    // GH-308 AC-04: an unexpected commit failure is a failure, not a receipt.
+    // The preview (and its actionable rows) must survive, the UI must not
+    // resubmit on its own, and the operator must be able to retry manually.
+    const stamp = Date.now();
+    const slug = `import-e2e-retry-${stamp}`;
+    const sku = `E2E-RETRY-${stamp}`;
+    await login(page);
+    await gotoImportPage(page);
+
+    const csv = [
+      "slug,title,category,sku,variantName,price,currency,stock",
+      `${slug},Retry Product,apparel,${sku},One,19.00,USD,2`,
+    ].join("\n");
+    await page.setInputFiles('[data-testid="catalog-import-file"]', {
+      name: "retry.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from(csv),
+    });
+
+    await page.getByRole("button", { name: "Preview" }).click();
+    await expect(page.getByTestId("catalog-import-preview")).toBeVisible();
+
+    // Fail exactly one commit with the safe 5xx envelope the server returns.
+    let commitAttempts = 0;
+    await page.route("**/api/v1/admin/products/import?mode=commit", async (route) => {
+      commitAttempts += 1;
+      if (commitAttempts === 1) {
+        await route.fulfill({
+          status: 500,
+          contentType: "application/json",
+          body: JSON.stringify({
+            error: {
+              code: "import_commit_failed",
+              message:
+                "The import could not be completed. Nothing is reported as applied; check the catalog before retrying.",
+            },
+          }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+
+    await page.getByRole("button", { name: "Import products" }).click();
+
+    // The localized failure is shown; no success receipt is claimed.
+    await expect(page.getByText(/nothing was applied/i)).toBeVisible();
+    await expect(page.getByText(/^Created \d+/)).toHaveCount(0);
+    // The preview and row details stay available for the operator.
+    await expect(page.getByTestId("catalog-import-preview")).toBeVisible();
+    await expect(page.getByText(slug)).toBeVisible();
+    // No unsafe automatic resubmission.
+    expect(commitAttempts).toBe(1);
+
+    // Nothing was written, and a manual retry succeeds.
+    const sql = postgres(DB_URL, { max: 1, prepare: false, connect_timeout: 10 });
+    try {
+      const before = await sql`select id from products where slug = ${slug}`;
+      expect(before).toHaveLength(0);
+
+      await page.getByRole("button", { name: "Import products" }).click();
+      // A stock column on a NEW variant is its initial stock, so this is the
+      // create path, not a stock adjustment.
+      await expect(
+        page.getByText("Created 1 · Updated 0 · Deactivated 0 · Stock changes 0"),
+      ).toBeVisible();
+      expect(commitAttempts).toBe(2);
+
+      const after = await sql`
+        select p.slug, v.sku, i.available_stock
+        from products p
+        join product_variants v on v.product_id = p.id
+        join inventory_levels i on i.variant_id = v.id
+        where p.slug = ${slug}
+      `;
+      expect(after).toMatchObject([{ slug, sku, available_stock: 2 }]);
+      await sql`delete from products where slug = ${slug}`;
+    } finally {
+      await sql.end({ timeout: 2 });
+    }
+  });
+
   test("requires confirmation before deactivating an omitted variant", async ({ page }) => {
     const stamp = Date.now();
     const slug = `import-e2e-upsert-${stamp}`;

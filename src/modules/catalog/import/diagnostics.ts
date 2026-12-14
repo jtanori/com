@@ -76,6 +76,10 @@ export const IMPORT_DIAGNOSTIC_CODES = [
   "unknown_category",
   "ambiguous_category",
   "inactive_category",
+  // Commit failure codes (GH-308 outcome envelope; localized by the route)
+  "import_commit_conflict",
+  "import_commit_incomplete",
+  "import_commit_failed",
   // Commit lifecycle
   "preview_stale",
   "deactivations_unconfirmed",

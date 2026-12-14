@@ -98,6 +98,15 @@ export function CatalogImportWizard({
           return t("importInvalidContentType");
         case "invalid_encoding":
           return t("importInvalidEncoding");
+        // GH-308: a failed commit is a server fault with a generic envelope, so
+        // the wizard owns operator-facing copy instead of echoing the API text.
+        // The preview and the uploaded object stay intact for a safe retry.
+        case "import_commit_failed":
+          return t("importCommitFailed");
+        case "import_commit_conflict":
+          return t("importCommitConflict");
+        case "import_commit_incomplete":
+          return t("importCommitIncomplete");
         default:
           // The API already answered in this request's locale; use that text.
           return caught.message || t("importError");

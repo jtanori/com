@@ -1,6 +1,6 @@
 # command: npx vitest run tests/unit && npx vitest run tests/integration/{headless-api,checkout-consent,locale-api-errors}.test.ts (see §4 for the full gate list)
 
-# revision: fd4cc07 + working tree (arena/82e70923-com, uncommitted at capture time)
+# revision: fd4cc07 + branch diff, merged with main 610f266 (arena/82e70923-com)
 
 # runner: sandbox (embedded PostgreSQL 16.16 on :5433; no Docker, MinIO, SMTP or browser)
 
@@ -56,6 +56,22 @@ es-MX Categoría desconocida "nope-such-category"; categorías disponibles: appa
 
 `row`, `field`, `params`, `previewToken` and `planHash` are identical in both renderings.
 
+Import commit failures (GH-308 envelope now localized, statuses unchanged):
+
+```
+en    [409] {"error":{"code":"import_commit_conflict","message":"The import could not be completed because it conflicted with a concurrent change. Nothing is reported as applied; check the catalog before retrying."}}
+es-MX [409] {"error":{"code":"import_commit_conflict","message":"No se pudo completar la importación porque chocó con un cambio simultáneo. No se informa nada como aplicado; revisa el catálogo antes de reintentar."}}
+en    [500] {"error":{"code":"import_commit_failed","message":"The import could not be completed. Nothing is reported as applied; check the catalog before retrying."}}
+es-MX [500] {"error":{"code":"import_commit_failed","message":"No se pudo completar la importación. No se informa nada como aplicado; revisa el catálogo antes de reintentar."}}
+```
+
+Preview through the real route (multipart, real handler):
+
+```
+en    [200] issues=[{"code":"column_required","row":1,"message":"Missing required column: slug."}, …]
+es-MX [200] issues=[{"code":"column_required","row":1,"message":"Falta una columna obligatoria: slug."}, …]
+```
+
 ## 3. Coverage matrix per source group
 
 | Source group             | Codes covered (catalog + status table)                                                                                                                                                                                                                                                                                             | Tests                                                                                                                          |
@@ -90,11 +106,13 @@ seeded; `node_modules` installed with `npm ci`; no Docker, no MinIO, no SMTP, no
 | `npx vitest run tests/integration`                                                                                      | 1    | 29 failed / 559 passed in 13 files — **identical failure set on a stashed (base) tree**, so pre-existing |
 | `npm run build`                                                                                                         | 0    | production build passes; `/api/v1/errors` present                                                        |
 
-Pre-existing integration failures (service limitations of this sandbox, reproduced at base
-`fd4cc07` with the same 29 failures): `catalog-import-upload` (MinIO/S3), `storage`,
-`seeded-users`, `newsletter-lifecycle`, `contact-helpdesk`, `booking-email`, `email`,
-`deliverables`, `ai-deliverables*`, `worker-route`, `booking-reminders` — all need S3/MinIO, SMTP,
-provider keys or the demo seed that this checkout does not provision. Not attributable to #309.
+Pre-existing integration failures (service limitations of this sandbox, reproduced on a clean
+`origin/main` (`610f266`) worktree with the identical 13-file list): `catalog-import-upload`
+(MinIO/S3, now 12 tests after GH-308 added coverage), `storage`, `seeded-users`,
+`newsletter-lifecycle`, `contact-helpdesk`, `booking-email`, `email`, `deliverables`,
+`ai-deliverables*`, `worker-route`, `booking-reminders` — all need S3/MinIO, SMTP, provider keys or
+the demo seed this checkout does not provision. Not attributable to #309. The branch is strictly
+better than base: `catalog-import.test.ts` fails on `main` (1) and passes here, 567 vs 557 passing.
 
 Not run: Playwright E2E (`npm run test:e2e`, `test:e2e:theme:screens`) and therefore a full
 `npm run verify` — this sandbox has no browser binaries and no MinIO/SMTP, so gates 6/6b cannot

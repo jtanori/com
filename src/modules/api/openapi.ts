@@ -1010,13 +1010,24 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             },
           },
           responses: {
-            200: jsonResponse("ProductImportResult"),
+            200: jsonResponse(
+              "ProductImportResult",
+              "Preview or commit completed. A preview and an expected commit conflict both keep this status: `data.ok` is false and `data.issues` carries row/field diagnostics with stable codes (`preview_stale`, `stock_below_reserved`, `stock_out_of_range`, `sku_conflict`, `slug_conflict`, `deactivations_unconfirmed`, `category_required`, `currency_mismatch`, ...). A failed commit (`status: failed`) never uses 200.",
+            ),
             ...authResponses,
             ...errorResponses(
-              ["400", "Invalid file, key, or missing confirmation"],
-              ["404", "Import object not found"],
+              ["400", "Invalid file, key, request shape, or missing confirmation"],
+              ["404", "Import object not found (including another actor's key)"],
+              [
+                "409",
+                "Commit conflicted with a concurrent change (`import_commit_conflict`); nothing is reported as applied",
+              ],
               ["413", "Import object exceeds 10 MB limit"],
               ["415", "Unsupported media type"],
+              [
+                "500",
+                "Unexpected commit failure or missing transaction result (`import_commit_failed`, `import_commit_incomplete`); nothing is reported as applied",
+              ],
               ["503", "Object storage unavailable"],
             ),
           },
@@ -1325,6 +1336,8 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
         ProductImportResult: {
           type: "object",
           required: ["data"],
+          description:
+            "Preview: 200 with `ok` plus the plan, deactivations and `issues`. Commit: 200 with a receipt when committed, or 200 with `ok: false` and `issues` when the file has an expected conflict. An unexpected commit failure returns the Error envelope with `import_commit_failed` (500) or `import_commit_conflict` (409); `import_commit_incomplete` (500) means the transaction produced no receipt.",
           properties: {
             data: {
               type: "object",
@@ -1333,12 +1346,47 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
                 ok: { type: "boolean" },
                 format: { type: ["string", "null"] },
                 fileHash: { type: "string" },
-                previewToken: { type: "string" },
+                previewToken: {
+                  type: "string",
+                  description:
+                    "Signed preview token; bound to actor, file hash, format and plan hash.",
+                },
+                planHash: { type: "string" },
+                mode: { type: "string", enum: ["sync", "job"] },
+                requiresInventoryCapability: { type: "boolean" },
                 summary: { type: "object", additionalProperties: true },
                 products: { type: "array", items: { type: "object", additionalProperties: true } },
-                issues: { type: "array", items: { type: "object", additionalProperties: true } },
+                deactivations: {
+                  type: "array",
+                  items: { type: "object", additionalProperties: true },
+                },
+                issues: {
+                  type: "array",
+                  description:
+                    "Row/field diagnostics with stable codes; `row` is null for file-level issues.",
+                  items: {
+                    type: "object",
+                    required: ["row", "message"],
+                    properties: {
+                      row: { type: ["integer", "null"] },
+                      field: { type: "string" },
+                      message: { type: "string" },
+                      code: { type: "string" },
+                    },
+                  },
+                },
+                replayed: {
+                  type: "boolean",
+                  description:
+                    "True when the receipt was recovered from admin_audit_log for the same committed preview; no rows were written again.",
+                },
                 createdProducts: { type: "integer" },
+                updatedProducts: { type: "integer" },
+                skippedProducts: { type: "integer" },
                 createdVariants: { type: "integer" },
+                updatedVariants: { type: "integer" },
+                deactivatedVariants: { type: "integer" },
+                stockChanges: { type: "integer" },
               },
             },
           },
