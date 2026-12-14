@@ -218,7 +218,11 @@ reservation. If configured providers cannot process the store currency, checkout
 `422 provider_currency_unsupported`. A cart change between the initial read and locked order
 snapshot returns `409 cart_changed` before order creation or reservation; refresh the cart and retry.
 Definitive provider failures return `402 payment_failed` and release the order reservation, while
-ambiguous failures return `409 payment_pending` and keep it. Failed attempts leave current cart
+ambiguous failures return `409 payment_pending` and keep it. This includes successful HTTP replies
+with malformed JSON, JSON `null`, invalid shapes, missing fields, or mismatched amount/currency.
+No unverified payment or redirect is returned. Retry the unchanged cart with the same bound order
+and provider key, or await a verified webhook; do not start another order to resolve ambiguity.
+Failed attempts leave current cart
 contents available. After a provider session is persisted, checkout removes only unchanged lines
 captured by its snapshot; later additions or edits remain in the cart. Provider payloads/client
 secrets are never returned.
