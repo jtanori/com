@@ -1,5 +1,8 @@
 # #275 — Combined storefront acceptance
 
+**Historical run.** See the [PR review follow-up](GH-341-REVIEW.md) for
+later failures, the checkout line migration and the resulting verification.
+
 **Local decision: APPROVE. Verified 20/20 application criteria on `8a76b41`.**
 This supersedes the [earlier local request for changes][old]. The starter
 and both bundled packs were tested together. The verifier, independent

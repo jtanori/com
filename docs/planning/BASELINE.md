@@ -4,6 +4,16 @@ Purpose: distinguish pre-existing failures from failures introduced by later
 changes. Any new failure must be attributable; any failure recorded here must
 not be silently absorbed by later work.
 
+## #341 review follow-up
+
+On `7c55faa`, [negative controls](GH-341-REVIEW.md#three-reproduced-data-integrity-failures)
+reproduced an unattached booking, overlapping purchases and a duplicate
+order on retry after interrupted cleanup. During the review, failures also included a stale
+worker budget, rollback with an unfinished private object, and an outdated
+payment banner check. [Verification on `e368abd`](GH-341-REVIEW.md#verification-record)
+includes the failed runs and limits. This is later than the original
+20-criterion check; it does not extend that result to live payment accounts.
+
 ## #275 combined acceptance and sender test isolation
 
 The [integration through #336](../../reports/gh-275-recheck/2122aa3/context/GH-275-LOCAL-EVIDENCE.md)

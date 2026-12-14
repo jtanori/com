@@ -2,6 +2,12 @@
 
 ## Current acceptance
 
+See [the 38 findings and integrated verification on `e368abd`](GH-341-REVIEW.md).
+Three data-integrity failures reproduced after the original acceptance.
+The result below applies only to the named earlier revision.
+
+## Original combined acceptance
+
 **APPROVE locally — 20/20 application criteria verified on `8a76b41`.**
 See the [combined matrix](GH-275-COMBINED-ACCEPTANCE.md#acceptance-matrix),
 [all eight cart checks](GH-275-COMBINED-ACCEPTANCE.md#cart-synchronization) and
