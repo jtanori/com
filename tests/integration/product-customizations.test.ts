@@ -3,6 +3,9 @@ import { testCategoryId } from "./helpers/catalog-fixtures";
 import { catalogService } from "../../src/modules/catalog/service";
 import { cartService } from "../../src/modules/cart/service";
 import { orderService } from "../../src/modules/orders/service";
+import { identityService } from "../../src/modules/identity/service";
+import { inventoryService } from "../../src/modules/inventory/service";
+import { InsufficientStockError } from "../../src/modules/inventory/types";
 import { InvalidOptionSelectionError } from "../../src/modules/catalog/customizations";
 
 /**
@@ -227,6 +230,160 @@ describe("Integration: Purchase-Time Customizations (ISS-115)", () => {
 
     // Subtotal includes deltas: (5900 + 500) * 3.
     expect(cart!.subtotalInCents).toBe(19200);
+  });
+
+  it("preserves distinct customization siblings while merging into an existing user cart", async () => {
+    const user = await identityService.register({
+      email: `custom_merge_${stamp}@commerce.local`,
+      password: "Password123!",
+    });
+    const userCartId = await cartService.getOrCreateUserCart(user.id);
+    const guestSessionId = `cust_merge_${stamp}`;
+    const guestCartId = await cartService.getOrCreateGuestCart(guestSessionId);
+    const sameSelection = { [engravingOptionId]: { text: "For A.G." } };
+    const otherSelection = { [engravingOptionId]: { text: "For B.G." } };
+
+    const userCart = await cartService.addItem(userCartId, {
+      variantId,
+      quantity: 1,
+      selectedOptions: sameSelection,
+    });
+    const userLine = userCart.items[0];
+    if (!userLine) throw new Error("Expected the user cart customization line");
+    await cartService.addItem(guestCartId, {
+      variantId,
+      quantity: 1,
+      selectedOptions: sameSelection,
+    });
+    const guestWithSibling = await cartService.addItem(guestCartId, {
+      variantId,
+      quantity: 1,
+      selectedOptions: otherSelection,
+    });
+    const guestSibling = guestWithSibling.items.find((item) =>
+      item.selectedOptions.some((option) => option.text === "For B.G."),
+    );
+    if (!guestSibling) throw new Error("Expected a distinct guest customization sibling");
+
+    const destinationId = await cartService.mergeGuestCart(guestSessionId, user.id);
+    const merged = await cartService.getCart(destinationId);
+    expect(destinationId).toBe(userCartId);
+    expect(
+      merged?.items.find((item) => item.selectedOptions[0]?.text === "For A.G."),
+    ).toMatchObject({ id: userLine.id, quantity: 2 });
+    expect(
+      merged?.items.find((item) => item.selectedOptions[0]?.text === "For B.G."),
+    ).toMatchObject({ quantity: 1 });
+    expect(merged?.items.map((item) => item.selectedOptions[0]?.text).sort()).toEqual([
+      "For A.G.",
+      "For B.G.",
+    ]);
+    expect(guestSibling.id).not.toBe(userLine.id);
+  });
+
+  it("updates and removes one customized sibling without changing its neighbor", async () => {
+    const cartId = await cartService.getOrCreateGuestCart(`cust_sibling_edits_${stamp}`);
+    const first = await cartService.addItem(cartId, {
+      variantId,
+      quantity: 1,
+      selectedOptions: { [engravingOptionId]: { text: "For A.G." } },
+    });
+    const firstLine = first.items[0];
+    if (!firstLine) throw new Error("Expected the first customized sibling");
+
+    const second = await cartService.addItem(cartId, {
+      variantId,
+      quantity: 1,
+      selectedOptions: { [engravingOptionId]: { text: "For B.G." } },
+    });
+    const secondLine = second.items.find((item) => item.id !== firstLine.id);
+    if (!secondLine) throw new Error("Expected the second customized sibling");
+    expect(second.items.map((item) => item.quantity)).toEqual([1, 1]);
+
+    const incremented = await cartService.updateItemQuantity(cartId, firstLine.id, 2);
+    expect(incremented?.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: firstLine.id, quantity: 2 }),
+        expect.objectContaining({ id: secondLine.id, quantity: 1 }),
+      ]),
+    );
+
+    const decremented = await cartService.updateItemQuantity(cartId, firstLine.id, 1);
+    expect(decremented?.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: firstLine.id, quantity: 1 }),
+        expect.objectContaining({ id: secondLine.id, quantity: 1 }),
+      ]),
+    );
+
+    const removed = await cartService.removeItem(cartId, firstLine.id);
+    expect(removed?.items).toEqual([expect.objectContaining({ id: secondLine.id, quantity: 1 })]);
+    expect(removed?.itemCount).toBe(1);
+  });
+
+  it("enforces aggregate stock across customized siblings and preserves both lines on rejection", async () => {
+    await inventoryService.setStock(variantId, 3);
+    const cartId = await cartService.getOrCreateGuestCart(`cust_stock_${stamp}`);
+
+    try {
+      const first = await cartService.addItem(cartId, {
+        variantId,
+        quantity: 1,
+        selectedOptions: { [engravingOptionId]: { text: "For A.G." } },
+      });
+      const firstLine = first.items[0];
+      if (!firstLine) throw new Error("Expected first customized cart line");
+
+      const second = await cartService.addItem(cartId, {
+        variantId,
+        quantity: 1,
+        selectedOptions: { [engravingOptionId]: { text: "For B.G." } },
+      });
+      const secondLine = second.items.find((item) => item.id !== firstLine.id);
+      if (!secondLine) throw new Error("Expected a distinct customized sibling line");
+
+      await expect(
+        cartService.addItem(cartId, {
+          variantId,
+          quantity: 2,
+          selectedOptions: { [engravingOptionId]: { text: "For C.G." } },
+        }),
+      ).rejects.toBeInstanceOf(InsufficientStockError);
+
+      const updated = await cartService.updateItemQuantity(cartId, firstLine.id, 2);
+      expect(updated?.items).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: firstLine.id, quantity: 2 }),
+          expect.objectContaining({ id: secondLine.id, quantity: 1 }),
+        ]),
+      );
+
+      await expect(cartService.updateItemQuantity(cartId, secondLine.id, 2)).rejects.toBeInstanceOf(
+        InsufficientStockError,
+      );
+      const afterRejectedUpdate = await cartService.getCart(cartId);
+      expect(afterRejectedUpdate?.revision).toBe(updated?.revision);
+      expect(afterRejectedUpdate?.items).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: firstLine.id,
+            quantity: 2,
+            selectedOptions: expect.arrayContaining([
+              expect.objectContaining({ text: "For A.G." }),
+            ]),
+          }),
+          expect.objectContaining({
+            id: secondLine.id,
+            quantity: 1,
+            selectedOptions: expect.arrayContaining([
+              expect.objectContaining({ text: "For B.G." }),
+            ]),
+          }),
+        ]),
+      );
+    } finally {
+      await inventoryService.setStock(variantId, 50);
+    }
   });
 
   it("snapshots selections immutably at checkout and prices deltas server-side", async () => {

@@ -232,6 +232,13 @@
       "when": 1797206843481,
       "tag": "0032_user_mfa_pending_base_hash",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797229406583,
+      "tag": "0033_cart_revision",
+      "breakpoints": true
     }
   ]
 }

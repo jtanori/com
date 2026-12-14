@@ -164,10 +164,7 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
           requestBody: { required: true, content: jsonSchema("UpdateCartItem") },
           responses: {
             200: jsonResponse("CartEnvelope"),
-            ...errorResponses(
-              ["400", "Validation error"],
-              ["404", "Cart or cart item not found"],
-            ),
+            ...errorResponses(["400", "Validation error"], ["404", "Cart or cart item not found"]),
           },
         },
         delete: {
@@ -180,10 +177,7 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
           requestBody: { required: true, content: jsonSchema("RemoveCartItem") },
           responses: {
             200: jsonResponse("CartEnvelope"),
-            ...errorResponses(
-              ["400", "Validation error"],
-              ["404", "Cart or cart item not found"],
-            ),
+            ...errorResponses(["400", "Validation error"], ["404", "Cart or cart item not found"]),
           },
         },
       },
@@ -1638,14 +1632,25 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             currency: { type: "string" },
             availableStock: { type: "integer" },
             selectedOptions: { type: "array", items: { type: "object" } },
+            selectedOptionRefs: {
+              $ref: "#/components/schemas/SelectedOptions",
+              description:
+                "Validated option-id references retained for future cart edits; no prices.",
+            },
           },
         },
         Cart: {
           type: "object",
-          required: ["cartId", "itemCount", "subtotalInCents", "items"],
+          required: ["cartId", "revision", "itemCount", "subtotalInCents", "items"],
           properties: {
             cartId: { type: "string", format: "uuid" },
             userId: { type: ["string", "null"], format: "uuid" },
+            revision: {
+              type: "integer",
+              minimum: 0,
+              description:
+                "Monotonic server version; clients must ignore lower revisions for the same cart.",
+            },
             currency: { type: ["string", "null"] },
             itemCount: { type: "integer" },
             subtotalInCents: { type: "integer" },

@@ -1,6 +1,6 @@
 import { db } from "@/infrastructure/db/client";
 import { bookings, cartItems, carts, orders } from "@/infrastructure/db/schema";
-import { and, eq, gt, isNull, lt, lte, or } from "drizzle-orm";
+import { and, eq, gt, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { BOOKING_PROVISIONAL_HOLD_TTL_MS } from "./constants";
 import { sendBookingEmail, BookingEmailNotification } from "./email";
 
@@ -15,9 +15,7 @@ export interface ExpirySweepHooks {
   afterSelect?: (bookingId: string) => Promise<void>;
 }
 
-export async function processExpiredPendingBookings(
-  hooks: ExpirySweepHooks = {},
-): Promise<number> {
+export async function processExpiredPendingBookings(hooks: ExpirySweepHooks = {}): Promise<number> {
   const expirationThreshold = new Date(Date.now() - BOOKING_PROVISIONAL_HOLD_TTL_MS);
   const expired = await db
     .select({
@@ -42,6 +40,7 @@ export async function processExpiredPendingBookings(
     const cancelled = await db.transaction(async (tx) => {
       // Match checkout's cart → booking lock order. If checkout links the hold
       // to an order first, its cart line and booking survive this expiry pass.
+      let lockedCartId: string | null = null;
       if (item.cartItemId) {
         const [cartItem] = await tx
           .select({ cartId: cartItems.cartId })
@@ -49,12 +48,13 @@ export async function processExpiredPendingBookings(
           .where(eq(cartItems.id, item.cartItemId))
           .limit(1);
         if (cartItem) {
-          await tx
+          const [lockedCart] = await tx
             .select({ id: carts.id })
             .from(carts)
             .where(eq(carts.id, cartItem.cartId))
             .for("update")
             .limit(1);
+          lockedCartId = lockedCart?.id ?? null;
         }
       }
 
@@ -83,7 +83,16 @@ export async function processExpiredPendingBookings(
       }
 
       if (booking.cartItemId) {
-        await tx.delete(cartItems).where(eq(cartItems.id, booking.cartItemId));
+        const [deletedCartItem] = await tx
+          .delete(cartItems)
+          .where(eq(cartItems.id, booking.cartItemId))
+          .returning({ id: cartItems.id });
+        if (deletedCartItem && lockedCartId) {
+          await tx
+            .update(carts)
+            .set({ revision: sql`${carts.revision} + 1`, updatedAt: new Date() })
+            .where(eq(carts.id, lockedCartId));
+        }
       }
       const [updated] = await tx
         .update(bookings)

@@ -28,6 +28,9 @@ export function CartDrawer() {
     cartErrorCode,
     clearCartError,
     isUpdating,
+    isSynchronized,
+    canMutate,
+    refreshCart,
     updateItem,
     removeItem,
     drawerReturnFocusRef,
@@ -53,11 +56,13 @@ export function CartDrawer() {
   }, [isCartDrawerOpen, drawerReturnFocusRef]);
 
   const progress = freeShippingProgress(subtotalInCents, shippingPolicy);
+  const pricesAvailable = isSynchronized && !currencyMismatch && currency !== null;
   const checkoutDisabled = isCartCheckoutDisabled({
     currencyMismatch,
     hasCurrency: currency !== null,
     hasShippingPolicy: shippingPolicy !== null,
     hasItems: items.length > 0,
+    isSynchronized,
   });
   const errorMessageKey = cartErrorMessageKey(cartErrorCode, currencyMismatch);
 
@@ -112,7 +117,7 @@ export function CartDrawer() {
           </div>
 
           <div className="border-b border-border-subtle bg-surface-muted px-6 py-3">
-            {progress && currency && !currencyMismatch ? (
+            {isSynchronized && progress && currency && !currencyMismatch ? (
               <>
                 <div className="flex justify-between text-xs font-medium text-fg-default">
                   <span>{t("freeShipping")}</span>
@@ -129,6 +134,18 @@ export function CartDrawer() {
                   />
                 </div>
               </>
+            ) : !isSynchronized ? (
+              <div className="flex items-center justify-between gap-3 text-xs text-fg-muted">
+                <p role="status">{t("cartSyncing")}</p>
+                <button
+                  type="button"
+                  disabled={canMutate}
+                  onClick={() => void refreshCart()}
+                  className="shrink-0 font-semibold underline disabled:opacity-50"
+                >
+                  {t("refreshCart")}
+                </button>
+              </div>
             ) : (
               <p className="text-xs text-fg-muted">
                 {currencyMismatch ? t("currencyMismatch") : t("shippingPolicyUnavailable")}
@@ -143,6 +160,8 @@ export function CartDrawer() {
             cartErrorCode={cartErrorCode}
             clearCartError={clearCartError}
             isUpdating={isUpdating}
+            canMutate={canMutate}
+            pricesAvailable={pricesAvailable}
             updateItem={updateItem}
             removeItem={removeItem}
             closeCartDrawer={closeCartDrawer}
@@ -152,7 +171,7 @@ export function CartDrawer() {
             <div className="flex justify-between text-base font-bold text-fg-default">
               <p>{t("subtotal")}</p>
               <p>
-                {currencyMismatch || !currency
+                {!isSynchronized || currencyMismatch || !currency
                   ? t("subtotalUnavailable")
                   : formatMoney(subtotalInCents, currency as CurrencyCode, locale)}
               </p>

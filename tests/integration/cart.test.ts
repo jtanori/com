@@ -4,7 +4,7 @@ import { testCategoryId } from "./helpers/catalog-fixtures";
 import { eq } from "drizzle-orm";
 import postgres from "postgres";
 import { db } from "../../src/infrastructure/db/client";
-import { carts, storeCurrencySettings } from "../../src/infrastructure/db/schema";
+import { cartItems, carts, storeCurrencySettings } from "../../src/infrastructure/db/schema";
 import { runtimeDatabaseUrl } from "../../src/infrastructure/db/urls";
 import { identityService } from "../../src/modules/identity/service";
 import { catalogService } from "../../src/modules/catalog/service";
@@ -13,7 +13,11 @@ import { requireStoreCurrency } from "../../src/modules/store-currency/service";
 import type { StoreCurrency } from "../../src/modules/store-currency/types";
 
 async function holdCartIdentityLock(identityKey: string) {
-  const lockConnection = postgres(runtimeDatabaseUrl(), { max: 1, prepare: false });
+  const lockConnection = postgres(runtimeDatabaseUrl(), {
+    max: 1,
+    prepare: false,
+    connect_timeout: 5,
+  });
   let markAcquired!: () => void;
   let signalRelease!: () => void;
   const acquired = new Promise<void>((resolve) => {
@@ -27,19 +31,88 @@ async function holdCartIdentityLock(identityKey: string) {
     markAcquired();
     await released;
   });
-  await acquired;
+  // Attach the rejection handler immediately so a failed connection/begin/lock
+  // races acquisition instead of becoming an unhandled rejection or a hang.
+  const settled = transaction.then(
+    () => ({ status: "fulfilled" as const }),
+    (reason: unknown) => ({ status: "rejected" as const, reason }),
+  );
+  let acquisitionTimer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const acquiredOrFailed = await Promise.race([
+      acquired.then(() => "acquired" as const),
+      settled.then((result) => {
+        if (result.status === "rejected") throw result.reason;
+        throw new Error("Cart identity lock transaction ended before acquiring its lock");
+      }),
+      new Promise<never>((_, reject) => {
+        acquisitionTimer = setTimeout(
+          () => reject(new Error("Timed out acquiring cart identity lock in integration test")),
+          5_000,
+        );
+      }),
+    ]);
+    if (acquiredOrFailed !== "acquired") {
+      throw new Error("Unexpected cart identity lock acquisition result");
+    }
+  } catch (error) {
+    signalRelease();
+    let cleanupTimer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        settled,
+        new Promise<void>((resolve) => {
+          cleanupTimer = setTimeout(resolve, 5_000);
+        }),
+      ]);
+    } finally {
+      if (cleanupTimer) clearTimeout(cleanupTimer);
+      await lockConnection.end({ timeout: 5 }).catch(() => undefined);
+    }
+    throw error;
+  } finally {
+    if (acquisitionTimer) clearTimeout(acquisitionTimer);
+  }
 
-  let isReleased = false;
+  let releasePromise: Promise<void> | null = null;
   return {
-    async release() {
-      if (isReleased) return;
-      isReleased = true;
+    release(): Promise<void> {
+      if (releasePromise) return releasePromise;
       signalRelease();
-      try {
-        await transaction;
-      } finally {
-        await lockConnection.end({ timeout: 5 });
-      }
+      releasePromise = (async () => {
+        let transactionError: unknown;
+        let hasTransactionError = false;
+        let cleanupTimer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          const result = await Promise.race([
+            settled,
+            new Promise<{ status: "timeout" }>((resolve) => {
+              cleanupTimer = setTimeout(() => resolve({ status: "timeout" }), 5_000);
+            }),
+          ]);
+          if (result.status === "rejected") {
+            transactionError = result.reason;
+            hasTransactionError = true;
+          } else if (result.status === "timeout") {
+            transactionError = new Error(
+              "Timed out releasing cart identity lock in integration test",
+            );
+            hasTransactionError = true;
+          }
+        } finally {
+          if (cleanupTimer) clearTimeout(cleanupTimer);
+          try {
+            await lockConnection.end({ timeout: 5 });
+          } catch (error) {
+            if (!hasTransactionError) {
+              transactionError = error;
+              hasTransactionError = true;
+            }
+          }
+        }
+        if (hasTransactionError) throw transactionError;
+      })();
+      return releasePromise;
     },
   };
 }
@@ -90,6 +163,99 @@ describe("Integration: Cart Management and Merging", () => {
     expect(updated?.itemCount).toBe(2);
     expect(updated?.items[0]?.unitPriceInCents).toBe(5900);
     expect(updated?.subtotalInCents).toBe(11800);
+  });
+
+  it("increments the server revision only for committed mutations and preserves checkout snapshots", async () => {
+    const guestSessionId = `cart_revision_${randomUUID()}`;
+    const cartId = await cartService.getOrCreateGuestCart(guestSessionId);
+    const initial = await cartService.getCart(cartId);
+    if (!initial) throw new Error("Expected the revision test cart");
+    expect(initial.revision).toBe(0);
+
+    const added = await cartService.addItem(cartId, { variantId, quantity: 1 });
+    const line = added.items[0];
+    if (!line) throw new Error("Expected a cart line after add");
+    expect(added.revision).toBe(initial.revision + 1);
+
+    const updated = await cartService.updateItemQuantity(cartId, line.id, 2);
+    expect(updated?.revision).toBe(added.revision + 1);
+    const removed = await cartService.removeItem(cartId, line.id);
+    expect(removed?.revision).toBe(updated!.revision + 1);
+
+    await cartService.clearCart(cartId);
+    const cleared = await cartService.getCart(cartId);
+    expect(cleared?.revision).toBe(removed!.revision + 1);
+    await cartService.clearCheckoutSnapshot(cartId, [{ id: line.id, quantity: 2 }]);
+    expect((await cartService.getCart(cartId))?.revision).toBe(cleared?.revision);
+  });
+
+  it("canonicalizes UUID casing before matching variant lines", async () => {
+    const guestSessionId = `cart_uuid_case_${randomUUID()}`;
+    const first = await cartService.addItemForGuestSession(guestSessionId, {
+      variantId,
+      quantity: 1,
+    });
+    const second = await cartService.addItemForGuestSession(guestSessionId, {
+      variantId: variantId.toUpperCase(),
+      quantity: 1,
+    });
+
+    expect(second.cartId).toBe(first.cartId);
+    expect(second.cart.items).toHaveLength(1);
+    expect(second.cart.items[0]).toMatchObject({ id: first.cartItemId, variantId, quantity: 2 });
+  });
+
+  it("keeps independent guest sessions isolated and refuses a populated currency relabel", async () => {
+    const firstSession = `cart_session_a_${randomUUID()}`;
+    const secondSession = `cart_session_b_${randomUUID()}`;
+    const first = await cartService.addItemForGuestSession(firstSession, {
+      variantId,
+      quantity: 1,
+    });
+    const secondCartId = await cartService.getOrCreateGuestCart(secondSession);
+
+    expect(secondCartId).not.toBe(first.cartId);
+    expect(await cartService.getCart(secondCartId)).toMatchObject({ items: [], itemCount: 0 });
+
+    const alternateCurrency = storeCurrency === "USD" ? "MXN" : "USD";
+    await db.update(carts).set({ currency: alternateCurrency }).where(eq(carts.id, first.cartId));
+    await expect(cartService.getCart(first.cartId)).rejects.toMatchObject({
+      code: "currency_mismatch",
+    });
+    const [stillMislabeled] = await db
+      .select({ currency: carts.currency })
+      .from(carts)
+      .where(eq(carts.id, first.cartId));
+    expect(stillMislabeled?.currency).toBe(alternateCurrency);
+
+    const beforeRejectedMutation = await db
+      .select({ revision: carts.revision })
+      .from(carts)
+      .where(eq(carts.id, first.cartId));
+    const linesBeforeRejectedMutation = await db
+      .select({ id: cartItems.id, quantity: cartItems.quantity })
+      .from(cartItems)
+      .where(eq(cartItems.cartId, first.cartId));
+    await expect(
+      cartService.addItem(first.cartId, { variantId, quantity: 1 }),
+    ).rejects.toMatchObject({
+      code: "currency_mismatch",
+    });
+    expect(
+      await db.select({ revision: carts.revision }).from(carts).where(eq(carts.id, first.cartId)),
+    ).toEqual(beforeRejectedMutation);
+    expect(
+      await db
+        .select({ id: cartItems.id, quantity: cartItems.quantity })
+        .from(cartItems)
+        .where(eq(cartItems.cartId, first.cartId)),
+    ).toEqual(linesBeforeRejectedMutation);
+
+    await cartService.clearCart(first.cartId);
+    expect(await cartService.getCart(first.cartId)).toMatchObject({
+      currency: storeCurrency,
+      items: [],
+    });
   });
 
   it("keeps empty-cart persistence readable by N-1 without treating its fallback as store truth", async () => {
@@ -257,6 +423,54 @@ describe("Integration: Cart Management and Merging", () => {
     expect(await cartService.getCart(current.cartId)).toMatchObject({
       items: [{ id: currentLineId, quantity: 1 }],
     });
+  });
+
+  it("serializes concurrent guest merges and first user-cart creation to one destination", async () => {
+    const stamp = randomUUID();
+    const firstGuestSession = `guest_merge_a_${stamp}`;
+    const secondGuestSession = `guest_merge_b_${stamp}`;
+    const user = await identityService.register({
+      email: `merge_race_${stamp}@commerce.local`,
+      password: "Password123!",
+    });
+    await cartService.addItemForGuestSession(firstGuestSession, { variantId, quantity: 1 });
+    await cartService.addItemForGuestSession(secondGuestSession, { variantId, quantity: 1 });
+
+    try {
+      const [firstMergeId, secondMergeId, firstUserAdd] = await Promise.all([
+        cartService.mergeGuestCart(firstGuestSession, user.id),
+        cartService.mergeGuestCart(secondGuestSession, user.id),
+        cartService.addItemForUser(user.id, { variantId, quantity: 1 }),
+      ]);
+
+      expect(firstMergeId).toBe(secondMergeId);
+      expect(firstUserAdd.cartId).toBe(firstMergeId);
+      expect(await cartService.getCart(firstMergeId)).toMatchObject({
+        itemCount: 3,
+        items: [expect.objectContaining({ variantId, quantity: 3 })],
+      });
+      const userCarts = await db
+        .select({ id: carts.id })
+        .from(carts)
+        .where(eq(carts.userId, user.id));
+      expect(userCarts).toEqual([{ id: firstMergeId }]);
+      expect(
+        await db
+          .select({ id: carts.id })
+          .from(carts)
+          .where(eq(carts.guestSessionId, firstGuestSession)),
+      ).toEqual([]);
+      expect(
+        await db
+          .select({ id: carts.id })
+          .from(carts)
+          .where(eq(carts.guestSessionId, secondGuestSession)),
+      ).toEqual([]);
+    } finally {
+      await db.delete(carts).where(eq(carts.userId, user.id));
+      await db.delete(carts).where(eq(carts.guestSessionId, firstGuestSession));
+      await db.delete(carts).where(eq(carts.guestSessionId, secondGuestSession));
+    }
   });
 
   it("merges guest cart into authenticated user cart upon login", async () => {

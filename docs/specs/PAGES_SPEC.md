@@ -21,7 +21,7 @@ Every public and customer-facing route is wrapped in the localized root shell:
 | `NextIntlClientProvider`              | `next-intl`                                           | Supplies bilingual translations (`en`, `es-MX`)                                                                                                                                                                |
 | Generated theme CSS + `ThemeProvider` | `src/app/layout.tsx`, `src/themes/theme-provider.tsx` | Root layout loads the checked-in preset CSS; the locale layout server-renders allowlisted `data-theme`, `data-mode`, and `data-density`. The client provider is switcher context only and does not inject CSS. |
 | `CookieConsentProvider`               | `src/components/consent/*`                            | Manages GDPR/Privacy consent state (`commerce_cookie_consent`)                                                                                                                                                 |
-| `CartProvider`                        | `src/providers/cart-provider.tsx`                     | Manages display-only drawer state; persisted lines require an explicit currency and legacy unconfirmed storage is discarded                                                                                    |
+| `CartProvider`                        | `src/providers/cart-provider.tsx`                     | Renders server-owned cart snapshots; serializes mutations, rejects stale revisions, blocks checkout while unsynchronized, and broadcasts same-session refresh signals across tabs. Legacy unconfirmed storage is discarded |
 | `PromoBar` (Slot)                     | `Header` top bar                                      | Receives nullable store currency and its shipping policy; hides the threshold when either is unavailable                                                                                                       |
 | `Header` (Slot)                       | `src/components/layout/header.tsx`                    | `[BrandLogo] <-> [Nav Menu] <-> [Search, Locale, Cart, AccountPopover]`                                                                                                                                        |
 | `CartDrawer`                          | `src/components/cart/CartDrawer.tsx`                  | Slide-over cart with free-shipping progress bar & checkout trigger                                                                                                                                             |
@@ -174,8 +174,13 @@ Every public and customer-facing route is wrapped in the localized root shell:
   query errors are notices only when a fresh cart read succeeds. Only a current currency validation
   failure replaces the lines with recovery UI. Clearing an incompatible cart clears the server rows,
   resets drawer/session storage only after success, and navigates back to the clean localized cart URL.
-  Drawer storage is versioned and entries without an explicit supported currency are discarded, never
-  relabelled from the current profile.
+  Legacy drawer storage is discarded and never rehydrated as a cart; the server cookie-scoped
+  snapshot is the only cart source. The drawer consumes authoritative cart snapshots: server
+  revision orders updates for the same cart, client mutations are serialized, and an uncertain write
+  is reconciled with a fresh read before checkout is enabled. BroadcastChannel plus a storage-event
+  fallback asks other tabs in the same browser session to refresh; it never shares cart contents or
+  guest-session identifiers. Displayed line and subtotal amounts come from the server summary, and
+  free-shipping progress uses the policy for the active store currency only.
 
 ### 3.4 Checkout & Order Confirmation (`/[locale]/checkout` & `/[locale]/orders/[orderNumber]`)
 

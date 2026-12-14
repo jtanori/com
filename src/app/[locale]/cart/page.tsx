@@ -1,16 +1,17 @@
 import { cookies } from "next/headers";
 import { getTranslations } from "next-intl/server";
-import { Link } from "@/i18n/navigation";
 import { cartService } from "@/modules/cart/service";
 import { formatMoney } from "@/modules/pricing/calculator";
 import { StoreCurrencySchema } from "@/modules/store-currency/types";
-import { removeCartItemFormAction, updateCartItemFormAction } from "@/app/actions/commerce";
 import { CartEmptyState } from "@/components/cart/cart-empty-state";
+import {
+  CartPageCheckoutButton,
+  CartPageFeedback,
+  CartPageLineControls,
+} from "@/components/cart/cart-page-controls";
 import { CartRecoveryButton } from "@/components/cart/cart-recovery-button";
 import { clearCartAction } from "@/app/actions/commerce";
 import { Alert } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { DomainError } from "@/infrastructure/errors/domain-error";
 
 export const dynamic = "force-dynamic";
@@ -107,6 +108,7 @@ export default async function CartPage({
             {t(messageKey)}
           </Alert>
         )}
+        <CartPageFeedback locale={locale} />
         <CartEmptyState
           title={t("empty")}
           description={t("emptyHint")}
@@ -129,6 +131,7 @@ export default async function CartPage({
           {t(messageKey)}
         </Alert>
       )}
+      <CartPageFeedback locale={locale} />
 
       <div className="bg-surface-card border border-border-subtle rounded-card p-card shadow-card divide-y divide-border-subtle">
         {items.map((item) => {
@@ -161,7 +164,12 @@ export default async function CartPage({
                 {/* F-S04: `totalPriceInCents` already includes per-unit option
                   deltas × quantity (ISS-115). Showing the unit price here made
                   the line disagree with the cart subtotal. */}
-                <p className="mt-1 text-sm font-bold text-fg-default">
+                <p
+                  className="mt-1 text-sm font-bold text-fg-default"
+                  data-testid="cart-line-total"
+                  data-amount-in-cents={item.totalPriceInCents}
+                  data-currency={item.currency}
+                >
                   {itemCurrency.success
                     ? formatMoney(item.totalPriceInCents, itemCurrency.data)
                     : t("subtotalUnavailable")}
@@ -173,44 +181,12 @@ export default async function CartPage({
                 </p>
               </div>
 
-              <div className="flex items-center space-x-4">
-                {item.productType === "booking" ? (
-                  <span
-                    className="text-xs font-medium text-fg-muted"
-                    aria-label={t("bookingQuantityFixed")}
-                  >
-                    {t("bookingQuantityFixed")}
-                  </span>
-                ) : (
-                  <form action={updateCartItemFormAction} className="flex items-center space-x-2">
-                    <input type="hidden" name="itemId" value={item.id} />
-                    <Input
-                      type="number"
-                      size="sm"
-                      name="quantity"
-                      min="1"
-                      max={item.availableStock}
-                      defaultValue={item.quantity}
-                      className="w-16 text-center"
-                    />
-                    <Button type="submit" variant="link" size="sm" className="text-xs">
-                      {t("update")}
-                    </Button>
-                  </form>
-                )}
-
-                <form action={removeCartItemFormAction}>
-                  <input type="hidden" name="itemId" value={item.id} />
-                  <Button
-                    type="submit"
-                    variant="link"
-                    size="sm"
-                    className="text-xs text-status-error hover:text-status-error"
-                  >
-                    {t("remove")}
-                  </Button>
-                </form>
-              </div>
+              <CartPageLineControls
+                itemId={item.id}
+                title={item.productTitle}
+                quantity={item.quantity}
+                isBooking={item.productType === "booking"}
+              />
             </div>
           );
         })}
@@ -219,22 +195,23 @@ export default async function CartPage({
       <div className="bg-surface-card border border-border-subtle rounded-card p-card shadow-card flex items-center justify-between">
         <div>
           <span className="text-sm text-fg-muted">{t("subtotal")}:</span>
-          <div className="text-2xl font-extrabold text-fg-default">
+          <div
+            className="text-2xl font-extrabold text-fg-default"
+            data-testid="cart-subtotal"
+            data-amount-in-cents={cart.subtotalInCents}
+            data-currency={cart.currency}
+          >
             {cartCurrency.success
               ? formatMoney(cart.subtotalInCents, cartCurrency.data)
               : t("subtotalUnavailable")}
           </div>
         </div>
 
-        {cartCurrency.success ? (
-          <Button asChild variant="primary" size="lg">
-            <Link href="/checkout">{t("checkout")}</Link>
-          </Button>
-        ) : (
-          <Button type="button" variant="primary" size="lg" disabled>
-            {t("checkout")}
-          </Button>
-        )}
+        <CartPageCheckoutButton
+          label={t("checkout")}
+          currencyAvailable={cartCurrency.success}
+          showShippingNotice={messageKey !== "shippingPolicyUnavailable"}
+        />
       </div>
     </div>
   );

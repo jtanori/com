@@ -102,6 +102,23 @@ describe("Unit: OpenAPI 3.1 contract coverage", () => {
     expect(buildAgentSpec("https://api.example.com")).toContain("currency: string | null;");
   });
 
+  it("documents server-owned cart revisions and safe customization references", () => {
+    const cart = document.components.schemas.Cart as {
+      required: string[];
+      properties: Record<string, { description?: string }>;
+    };
+    const cartItem = document.components.schemas.CartItem as {
+      properties: Record<string, { $ref?: string }>;
+    };
+    expect(cart.required).toContain("revision");
+    expect(cart.properties.revision?.description).toContain("ignore lower revisions");
+    expect(cart.properties.guestSessionId).toBeUndefined();
+    expect(cartItem.properties.selectedOptionRefs?.$ref).toBe(
+      "#/components/schemas/SelectedOptions",
+    );
+    expect(buildAgentSpec("https://api.example.com")).toContain("revision: number;");
+  });
+
   it("keeps shipping and tax out of the checkout request contract (F1)", () => {
     const checkoutRequest = document.components.schemas["CheckoutRequest"] as {
       properties: Record<string, { enum?: string[] }>;

@@ -247,15 +247,15 @@ describe("PR #280 store-currency owner workflow", () => {
       });
 
       const [updatedCart] = await tx
-        .select({ currency: carts.currency })
+        .select({ currency: carts.currency, revision: carts.revision })
         .from(carts)
         .where(eq(carts.id, cart.id));
       const [unchangedPopulatedCart] = await tx
-        .select({ currency: carts.currency })
+        .select({ currency: carts.currency, revision: carts.revision })
         .from(carts)
         .where(eq(carts.id, populatedCart.id));
-      expect(updatedCart?.currency).toBe(targetCurrency);
-      expect(unchangedPopulatedCart?.currency).toBeNull();
+      expect(updatedCart).toEqual({ currency: targetCurrency, revision: 1 });
+      expect(unchangedPopulatedCart).toEqual({ currency: null, revision: 0 });
     }));
 
   it("requires an audited owner override and price review while preserving historical order/payment money", async () =>

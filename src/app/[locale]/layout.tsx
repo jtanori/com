@@ -13,6 +13,10 @@ import { getMessages, getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 import { routing } from "@/i18n/routing";
 import { CartProvider } from "@/providers/cart-provider";
+import { cartService } from "@/modules/cart/service";
+import { toCartResponse } from "@/modules/api/projections";
+import type { CartResponseSnapshot } from "@/modules/cart/types";
+import { DomainError } from "@/infrastructure/errors/domain-error";
 import { CookieConsentProvider } from "@/providers/cookie-consent-provider";
 import { Header } from "@/components/layout/header";
 import { OfflineNotice } from "@/components/layout/offline-notice";
@@ -122,6 +126,28 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
       shippingPolicy = configuredShippingPolicy(currencyProfile, parsedCurrency.data);
     }
   }
+  let initialCart: CartResponseSnapshot | null = null;
+  let initialCartErrorCode: string | null = null;
+  const initialCartLoaded = !statusRoute;
+  if (!statusRoute) {
+    const guestSessionId = cookieStore.get("commerce_guest_session")?.value;
+    if (guestSessionId) {
+      try {
+        const cartId = await cartService.getOrCreateGuestCart(guestSessionId);
+        const cart = await cartService.getCart(cartId);
+        initialCart = cart ? toCartResponse(cart) : null;
+      } catch (error) {
+        initialCartErrorCode = error instanceof DomainError ? error.code : "cart_sync_failed";
+        logger.warn(
+          "Cart snapshot unavailable; client will keep checkout blocked until reconciliation",
+          {
+            code: initialCartErrorCode,
+          },
+        );
+      }
+    }
+  }
+
   const tLegal = await getTranslations({ locale, namespace: "Legal" });
 
   const HeaderFallback = (_props: NavbarSlotProps) => <Header user={user} />;
@@ -143,7 +169,14 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
             defaultDensity={themeSettings.density}
           >
             <CookieConsentProvider>
-              <CartProvider storeCurrency={storeCurrency} shippingPolicy={shippingPolicy}>
+              <CartProvider
+                storeCurrency={storeCurrency}
+                shippingPolicy={shippingPolicy}
+                initialCart={initialCart}
+                initialCartErrorCode={initialCartErrorCode}
+                initialCartLoaded={initialCartLoaded}
+                enabled={!statusRoute}
+              >
                 <StoreSlot
                   name="PromoBar"
                   fallback={PromoBar}

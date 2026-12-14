@@ -228,7 +228,11 @@ export async function updateStoreCurrencyProfile(input: {
       // are never relabeled here.
       await tx
         .update(carts)
-        .set({ currency: configuredCurrency.data, updatedAt: new Date() })
+        .set({
+          currency: configuredCurrency.data,
+          revision: sql`${carts.revision} + 1`,
+          updatedAt: new Date(),
+        })
         .where(
           sql`${carts.currency} IS DISTINCT FROM ${configuredCurrency.data}
             AND NOT EXISTS (
