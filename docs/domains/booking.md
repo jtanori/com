@@ -34,13 +34,14 @@ so an inactive-only schedule contributes no slots and cannot create a hold (ISS-
   order, and rechecks status, order link and age inside the transaction. A confirmation that lands
   between selection and write therefore survives; a hold linked to a `pending_payment` order is not
   released (ISS-301).
-- **Rollback gate:** the pre-ISS-280 expiry worker updated by id alone and could release an aged hold
-  linked to a payable order. Keep booking maintenance (the `/api/jobs/process` trigger) **disabled
-  for the whole rollback**, not just until the existing attempts drain: checkout can link a new hold
-  to a `pending_payment` order after the drain, and the legacy worker would release it later. Resume
-  the trigger only when the order-aware worker is redeployed. While it is paused, run the retention
-  CLI and `scripts/privacy-deletions.ts --enforce` out-of-band so deletion and retention obligations
-  are not delayed; see `docs/guides/BACKGROUND-JOBS.md`.
+- **Rollback gate:** the pre-ISS-280 worker updated by id alone and could release an aged hold
+  linked to a payable order. Before restoring it: (1) fence new booking purchase by setting every
+  `collaborator_profiles.is_accepting_bookings` to false (slot listing and explicit reservation both
+  reject); (2) drain pending holds and their linked payment attempts to terminal outcomes; (3) leave
+  the shared `/api/jobs/process` trigger running so privacy deletion and retention are not delayed —
+  with booking fenced, no new linked hold can appear; (4) restore the profiles only after the
+  order-aware worker is redeployed. Fencing is required: a one-time drain alone is not enough,
+  because checkout could link a new hold afterwards. See `docs/guides/BACKGROUND-JOBS.md`.
 - Reminders: `processUpcomingBookingReminders` sweeps confirmed bookings entering the 24h and 1h windows,
   stamped via `reminder_24h_sent_at` / `reminder_1h_sent_at` (idempotent). Bookings created inside the 1h
   window receive only the 1h reminder.

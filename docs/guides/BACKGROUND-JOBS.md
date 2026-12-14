@@ -7,13 +7,13 @@
    cart → booking lock order, rechecks status/order/age and updates conditionally. A confirmation
    between the candidate read and the write survives; aged holds linked to a `pending_payment` order
    are not released. **Rollback gate:** a build predating the linked-order exclusion updated by id
-   alone and could release such a hold. Keep the `/api/jobs/process` trigger disabled for the entire
-   rollback — not only until existing attempts finish — because checkout can link a new hold to a
-   `pending_payment` order after any one-time drain. Resume booking maintenance only after the
-   order-aware worker is redeployed; a released hold is not recovered by restoring the safe worker.
-   While the shared trigger is paused, run the privacy work out-of-band so 30-day deletions and
-   retention are not delayed: `npx tsx scripts/privacy-deletions.ts --enforce` for due deletions and
-   `npx tsx scripts/privacy-retention.ts --enforce` per the approved retention policy.
+   alone and could release such a hold. Before restoring it, fence new booking purchase (set every
+   `collaborator_profiles.is_accepting_bookings` to false), drain pending holds and linked payment
+   attempts, and only then run the legacy build. Leave the shared `/api/jobs/process` trigger running
+   so privacy deletion and retention keep working; with booking fenced, no new linked hold can
+   appear. Restore the profiles only after the order-aware worker is redeployed. A one-time drain
+   without the fence is not sufficient.
+
 2. `processUpcomingBookingReminders()` — sends 24h and 1h reminders once, stamped via
    `bookings.reminder_24h_sent_at` / `reminder_1h_sent_at`.
 3. `executeDueAccountDeletions()` — the safety net for account-deletion requests whose 30-day
