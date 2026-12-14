@@ -12,17 +12,9 @@ import {
   resolveProviderCredentialState,
 } from "../src/modules/ai-deliverables/local-endpoint";
 import { envValueSource } from "../src/modules/ai-deliverables/llm-config";
+import { resolveWebhookVerificationSecret } from "../src/modules/payments/webhook-verification";
 
 export type EnvMap = Record<string, string | undefined>;
-
-const STRIPE_DEV_SECRETS = new Set([
-  "whsec_default_dev_secret",
-  "whsec_test_ci_secret",
-  "whsec_test",
-  "test",
-]);
-
-const CONEKTA_DEV_SECRETS = new Set(["key_default_dev_secret", "whsec_conekta_ci_secret", "test"]);
 
 const S3_DEV_VALUES = new Set(["commerce", "commerce-dev"]);
 
@@ -217,64 +209,66 @@ export function checkEnvContract(env: EnvMap = process.env): AuditCheck[] {
     checks.push(check("public-app-url", "block", "pass", "public URL is https"));
   }
 
-  // --- Payment webhook secrets (only when the provider is enabled) -------
+  // --- Payment webhook secrets --------------------------------------------
+  // Resolved through the same pure policy the adapters enforce per request
+  // (`src/modules/payments/webhook-verification.ts`), evaluated as a deployed
+  // environment so the gate and the runtime cannot disagree about what
+  // production verifies with (FE-SETTLE AC-01). This preflight is a release
+  // gate only — it is **not** the runtime control: the adapters fail closed on
+  // every inbound request even when this check was skipped or its values
+  // changed after release. An unconfigured provider is reported as `skip`
+  // (a release without that provider is legitimate), but its inbound route
+  // still fails closed at runtime rather than accepting development material.
+  const stripeWebhookSecret = resolveWebhookVerificationSecret("stripe", {
+    ...env,
+    NODE_ENV: "production",
+  });
   if (!present(env, "STRIPE_SECRET_KEY")) {
     checks.push(
       check(
         "stripe-webhook-secret",
         "block",
         "skip",
-        "Stripe is not enabled (STRIPE_SECRET_KEY unset)",
+        "Stripe is not enabled (STRIPE_SECRET_KEY unset); inbound Stripe webhooks still fail closed at runtime",
       ),
     );
-  } else if (!present(env, "STRIPE_WEBHOOK_SECRET")) {
+  } else if (stripeWebhookSecret.status === "refused") {
     checks.push(
       check(
         "stripe-webhook-secret",
         "block",
         "fail",
-        "Stripe is enabled but STRIPE_WEBHOOK_SECRET is missing",
-      ),
-    );
-  } else if (STRIPE_DEV_SECRETS.has(value(env, "STRIPE_WEBHOOK_SECRET"))) {
-    checks.push(
-      check(
-        "stripe-webhook-secret",
-        "block",
-        "fail",
-        "STRIPE_WEBHOOK_SECRET is a development/CI default",
+        stripeWebhookSecret.reason === "development-only"
+          ? "STRIPE_WEBHOOK_SECRET is a development/CI default"
+          : "Stripe is enabled but STRIPE_WEBHOOK_SECRET is missing",
       ),
     );
   } else {
     checks.push(check("stripe-webhook-secret", "block", "pass", "Stripe webhook secret is set"));
   }
 
-  const conektaSecret = value(env, "CONEKTA_WEBHOOK_SECRET") || value(env, "CONEKTA_SECRET_KEY");
+  const conektaWebhookSecret = resolveWebhookVerificationSecret("conekta", {
+    ...env,
+    NODE_ENV: "production",
+  });
   if (!present(env, "CONEKTA_PRIVATE_KEY")) {
     checks.push(
       check(
         "conekta-webhook-secret",
         "block",
         "skip",
-        "Conekta is not enabled (CONEKTA_PRIVATE_KEY unset)",
+        "Conekta is not enabled (CONEKTA_PRIVATE_KEY unset); inbound Conekta webhooks still fail closed at runtime",
       ),
     );
-  } else if (!conektaSecret) {
+  } else if (conektaWebhookSecret.status === "refused") {
     checks.push(
       check(
         "conekta-webhook-secret",
         "block",
         "fail",
-        "Conekta is enabled but CONEKTA_WEBHOOK_SECRET is missing",
-      ),
-    );
-  } else if (CONEKTA_DEV_SECRETS.has(conektaSecret)) {
-    checks.push(
-      check(
-        "conekta-webhook-secret",
-        "block",
-        "fail",
-        "CONEKTA_WEBHOOK_SECRET is a development/CI default",
+        conektaWebhookSecret.reason === "development-only"
+          ? "CONEKTA_WEBHOOK_SECRET is a development/CI default"
+          : "Conekta is enabled but CONEKTA_WEBHOOK_SECRET is missing",
       ),
     );
   } else {

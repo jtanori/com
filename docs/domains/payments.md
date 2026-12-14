@@ -7,12 +7,21 @@ Payment-triggered emails use the shared email service: production selects Resend
 
 ## What is implemented
 
-- HMAC-SHA256 signature generation/verification for Stripe and Conekta (webhook secrets from env;
-  Conekta resolves `CONEKTA_WEBHOOK_SECRET` first with `CONEKTA_SECRET_KEY` as a legacy fallback,
-  development defaults only when neither is set — ISS-122).
+- HMAC-SHA256 signature generation/verification for Stripe and Conekta over the raw body, verified
+  **before** parsing. The verification secret is resolved through one fail-closed policy shared with
+  the release preflight and env promotion (see [Webhook verification material](#webhook-verification-material-fail-closed)):
+  in deployed environments missing, blank or development-only material refuses verification instead
+  of accepting a public development default (FE-SETTLE AC-01). Conekta resolves
+  `CONEKTA_WEBHOOK_SECRET` first with `CONEKTA_SECRET_KEY` as a legacy fallback (ISS-122).
 - Replay protection: each `(provider, event_id)` is recorded once in `processed_webhook_events`;
-  duplicates are ignored.
-- On successful payment: order status update, `payments` row update, inventory commit.
+  duplicates are ignored. Only fully validated events enter the ledger, so a rejected event can be
+  corrected and resent without being hidden by an idempotency record.
+- Settlement requires verified positive payment evidence (see
+  [Settlement classification](#inbound-event-settlement-classification)): a completed hosted session
+  alone never marks an order `paid` (FE-SETTLE AC-03).
+- On verified settlement: order status update, `payments` row update, inventory commit, linked
+  booking confirmation and order confirmation dispatch — exactly once, even under duplicate,
+  reordered or concurrent deliveries (FE-SETTLE AC-04).
 - A definitive, non-retryable failure cancels a pending order and releases its reservation. A retryable Stripe decline is recorded without cancelling; delayed failures cannot downgrade a success/refund.
 - Checkout creates orders as `pending_payment`; webhooks are the source of truth and must match the immutable order amount/currency snapshot.
 - Provider support is explicit: Stripe accepts USD and MXN; Conekta accepts MXN only. New checkout validates support against the currency profile locked with the order before inventory or order writes.
@@ -92,6 +101,90 @@ Stripe USD/MXN and Conekta MXN threshold/rounding cases. Replies are synthetic;
 this does not prove provider acceptance. `payments-checkout.test.ts` and
 `webhooks.test.ts` separately exercise signed-event settlement and late session
 persistence under the existing order lock.
+## Webhook verification material (fail closed)
+
+FE-SETTLE AC-01. The verification secret is resolved per request by
+`src/modules/payments/webhook-verification.ts`, the single source of truth used by the adapters, the
+release preflight (`scripts/check-env-contract.ts`) and env promotion (`scripts/deploy/push-env.ts`).
+Resolution order per provider:
+
+| Precedence   | Stripe                                               | Conekta                                                              |
+| ------------ | ---------------------------------------------------- | -------------------------------------------------------------------- |
+| 1 (explicit) | call-site `secret` argument (isolated fixtures)      | same                                                                 |
+| 2            | `STRIPE_WEBHOOK_SECRET`                              | `CONEKTA_WEBHOOK_SECRET`, then legacy `CONEKTA_SECRET_KEY` (ISS-122) |
+| 3            | development default (non-deployed environments only) | same                                                                 |
+
+Rules:
+
+- **Deployed environments (`NODE_ENV=production`)** fail closed on missing, blank or
+  development-only material: verification refuses and the event is rejected with
+  `WebhookValidationError` (HTTP 400). This applies whether or not the provider is otherwise
+  enabled — an unconfigured provider's inbound route must not become a forgery path. A
+  development-only secret passed explicitly is refused too.
+- **Development-only secrets** (`STRIPE_WEBHOOK_DEV_SECRETS`, `CONEKTA_WEBHOOK_DEV_SECRETS`:
+  the dev/CI fixture values) are public constants; anyone can compute a valid signature with them.
+  They exist only so a fresh clone, CI hermetic tests and isolated signed-event fixtures work
+  without real credentials.
+- **Outside deployed environments** a missing/blank resolution falls back to the development
+  default and development-only values verify as-is, keeping local fixtures and CI hermetic.
+- **Explicit fixtures:** tests may pass the verification secret directly. An explicit
+  non-development secret works in every environment; the adapters and routes never pass one at
+  runtime.
+
+Conekta legacy precedence (ISS-122) is preserved. **Safe migration:** provision
+`CONEKTA_WEBHOOK_SECRET` first (it takes precedence at runtime, in the release checks and in
+promotion), confirm webhooks still verify, then retire the legacy `CONEKTA_SECRET_KEY` value that
+doubles as a webhook secret. Environment documentation for these variables is coordinated with
+ISS-235.
+
+The release preflight (block on missing/dev-default webhook secrets when the provider is enabled,
+`skip` when unconfigured) is a **release gate, not the runtime control**: it cannot see a value
+changed after release, so the adapters enforce the same policy on every inbound request. The
+preflight asks the same pure resolver with `NODE_ENV=production`, so the gate and the runtime cannot
+disagree.
+
+## Inbound event settlement classification
+
+FE-SETTLE AC-02/AC-03. Each supported event type is classified by explicit evidence
+(`classifyStripeEvent` / `classifyConektaEvent`). Required monetary fields are validated as safe
+integers and the currency as an explicit code — nothing is ever inferred from the local order or
+another event type. Missing, malformed, contradictory or unknown evidence raises
+`WebhookValidationError` **before any state change**, so it can neither settle an order nor suppress
+a later valid event; deduplication is preserved (only validated events enter
+`processed_webhook_events`).
+
+Stripe:
+
+| Event type                                 | Required evidence                                               | Verdict                                                                                                                                                                                      |
+| ------------------------------------------ | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `payment_intent.succeeded`                 | positive collected funds (`amount_received`, fallback `amount`) | `succeeded` (settlement)                                                                                                                                                                     |
+| `payment_intent.payment_failed`            | attempted `amount`                                              | `failed`, retryable                                                                                                                                                                          |
+| `charge.failed`                            | attempted `amount`                                              | `failed`, retryable                                                                                                                                                                          |
+| `charge.refunded`                          | `amount` + `amount_refunded`, consistent with `refunded` flag   | full → `refunded` (terminal); partial → non-settling (`pending`; keeps an existing settled status)                                                                                           |
+| `checkout.session.completed`               | `payment_status` + `amount_total`                               | `paid` (positive funds) → `succeeded`; `unpaid` → `pending` awaiting async settlement; `no_payment_required` → `succeeded` **only** for `amount_total: 0`; missing/unknown status → rejected |
+| `checkout.session.async_payment_succeeded` | `payment_status: "paid"` + positive `amount_total`              | `succeeded` (settlement)                                                                                                                                                                     |
+| `checkout.session.async_payment_failed`    | `amount_total`                                                  | `failed`, definitive                                                                                                                                                                         |
+| `checkout.session.expired`                 | `amount_total`                                                  | `failed`, definitive                                                                                                                                                                         |
+| anything else (unsupported)                | —                                                               | `pending` at most; never settles                                                                                                                                                             |
+
+Contradictory combinations are rejected: `paid` with zero funds, `no_payment_required` with funds,
+async success without `paid`, `amount_refunded` outside `[0, amount]`, or a `refunded` flag that
+disagrees with the amounts.
+
+**No-payment-required policy:** a zero-total order needs no funds. `checkout.session.completed`
+with `payment_status: "no_payment_required"` settles only when `amount_total` is `0`, and the
+service still reconciles it against a matching zero-total order snapshot. A positive-amount
+session can never claim `no_payment_required`.
+
+Conekta: `order.paid` / `charge.paid` are the positive controls (`succeeded`, explicit positive
+funds required); `order.canceled` / `order.expired` are definitive failures; everything else is
+`pending` at most. A `paid` claim with zero funds is contradictory and rejected.
+
+Order-level effects (mark `paid`, commit inventory, confirm linked bookings, dispatch the order
+confirmation) run only on the verified `succeeded` transition of a `pending_payment` order, in the
+same transaction as the event-ledger insert, and only once. A payment row that reached a terminal
+negative state (`refunded`) can never settle its order, even if a valid success event arrives later.
+A return URL or browser result is never treated as proof of payment.
 
 ## Persistence contract
 
@@ -196,10 +289,19 @@ placed order.
 
 ## Tests
 
-`tests/unit/payments-outbound.test.ts`, `tests/unit/payments.test.ts`,
-`tests/integration/payments.test.ts`, `tests/integration/webhooks.test.ts`,
-`tests/integration/payments-checkout.test.ts` (checkout-persist → webhook upsert, and
-cancel → fresh order retry). Integration suites run in CI Gate 4; the checkout journey runs in Gate 6.
+`tests/unit/payments-outbound.test.ts`, `tests/unit/payments.test.ts` (signature, fail-closed
+verification material, and the settlement classification matrix above),
+`tests/unit/release-audit-checks.test.ts` (release-preflight alignment with the runtime policy),
+`tests/integration/payments.test.ts`, `tests/integration/webhooks.test.ts` (route-level settlement
+gating and production fail-closed), `tests/integration/conekta-webhook-secret.test.ts`,
+`tests/integration/post-payment-jobs.test.ts` (confirmation eligibility),
+`tests/integration/payments-checkout.test.ts` (checkout-persist → webhook upsert, cancel → fresh
+order retry, and FE-SETTLE AC-04: exactly-once settlement under duplicate/reordered signed events
+and concurrent session persistence, with inventory, linked-booking and confirmation checks plus a
+terminal negative control). Integration suites run in CI Gate 4; the checkout journey runs in Gate 6.
+
+Signed local fixtures prove application handling only; provider behavior (async payment methods,
+`payment_status` values) can only be proven in authorized Stripe/Conekta test environments.
 
 ## Legal acceptance at checkout (ISS-126)
 

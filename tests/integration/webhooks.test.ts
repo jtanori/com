@@ -6,7 +6,8 @@ import { POST as conektaWebhookHandler } from "../../src/app/api/webhooks/conekt
 import { StripeAdapter } from "../../src/modules/payments/stripe";
 import { ConektaAdapter } from "../../src/modules/payments/conekta";
 import { db } from "../../src/infrastructure/db/client";
-import { orders } from "../../src/infrastructure/db/schema";
+import { orders, processedWebhookEvents } from "../../src/infrastructure/db/schema";
+import { inArray, eq } from "drizzle-orm";
 import { catalogService } from "../../src/modules/catalog/service";
 import { cartService } from "../../src/modules/cart/service";
 import { orderService } from "../../src/modules/orders/service";
@@ -170,5 +171,209 @@ describe("Integration: Live Webhook HTTP Route Handlers", () => {
     const data = await response.json();
     expect(data.status).toBe("processed");
     expect(data.orderId).toBe(order.id);
+  });
+
+  async function createStripeRouteOrder(label: string) {
+    const token = `${label}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const cartId = await cartService.getOrCreateGuestCart(`wh_route_${token}`);
+    await cartService.addItem(cartId, { variantId: testVariantId, quantity: 1 });
+    const address = {
+      fullName: "Test User",
+      line1: "123 Main St",
+      city: "Austin",
+      state: "TX",
+      postalCode: "78701",
+      country: "US",
+    };
+    const order = await orderService.checkout({
+      cartId,
+      guestEmail: `${token}@commerce.local`,
+      idempotencyKey: `idem_wh_route_${token}`,
+      shippingAddress: address,
+      billingAddress: address,
+    });
+    return order;
+  }
+
+  function stripeRouteRequest(rawBody: string, secretForSigning: string) {
+    return new NextRequest("http://localhost:3000/api/webhooks/stripe", {
+      method: "POST",
+      headers: {
+        "stripe-signature": StripeAdapter.generateSignatureHeader(rawBody, secretForSigning),
+        "content-type": "application/json",
+      },
+      body: rawBody,
+    });
+  }
+
+  it("does not settle an order from a completed-but-unpaid session (FE-SETTLE AC-03)", async () => {
+    const order = await createStripeRouteOrder("unpaid_completion");
+    const sessionId = `cs_unpaid_${Date.now()}`;
+    const paymentIntentId = `pi_unpaid_${Date.now()}`;
+
+    const completedUnpaid = JSON.stringify({
+      id: `evt_unpaid_${Date.now()}`,
+      type: "checkout.session.completed",
+      data: {
+        object: {
+          id: sessionId,
+          payment_intent: paymentIntentId,
+          amount_total: order.totalInCents,
+          payment_status: "unpaid",
+          currency: "usd",
+          metadata: { orderId: order.id },
+        },
+      },
+    });
+
+    const unpaidResponse = await stripeWebhookHandler(
+      stripeRouteRequest(completedUnpaid, STRIPE_FIXTURE_SECRET),
+    );
+    expect(unpaidResponse.status).toBe(200);
+    expect((await unpaidResponse.json()).status).toBe("processed");
+
+    // A completed hosted session without settlement must not mark paid.
+    const [afterUnpaid] = await db.select().from(orders).where(eq(orders.id, order.id));
+    expect(afterUnpaid?.status).toBe("pending_payment");
+
+    // The async settlement event then settles exactly once.
+    const asyncSuccess = JSON.stringify({
+      id: `evt_async_success_${Date.now()}`,
+      type: "checkout.session.async_payment_succeeded",
+      data: {
+        object: {
+          id: sessionId,
+          payment_intent: paymentIntentId,
+          amount_total: order.totalInCents,
+          payment_status: "paid",
+          currency: "usd",
+          metadata: { orderId: order.id },
+        },
+      },
+    });
+    const settledResponse = await stripeWebhookHandler(
+      stripeRouteRequest(asyncSuccess, STRIPE_FIXTURE_SECRET),
+    );
+    expect(settledResponse.status).toBe(200);
+
+    const [afterSettled] = await db.select().from(orders).where(eq(orders.id, order.id));
+    expect(afterSettled?.status).toBe("paid");
+  });
+
+  it("rejects missing/unknown payment status without suppressing a later valid event (AC-02)", async () => {
+    const order = await createStripeRouteOrder("unknown_status");
+    const sessionId = `cs_unknown_${Date.now()}`;
+    const paymentIntentId = `pi_unknown_${Date.now()}`;
+
+    const badEventIds: string[] = [];
+    for (const paymentStatus of [undefined, "requires_action"]) {
+      const eventId = `evt_unknown_status_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      badEventIds.push(eventId);
+      const completedBad = JSON.stringify({
+        id: eventId,
+        type: "checkout.session.completed",
+        data: {
+          object: {
+            id: sessionId,
+            payment_intent: paymentIntentId,
+            amount_total: order.totalInCents,
+            currency: "usd",
+            metadata: { orderId: order.id },
+            ...(paymentStatus ? { payment_status: paymentStatus } : {}),
+          },
+        },
+      });
+      const response = await stripeWebhookHandler(
+        stripeRouteRequest(completedBad, STRIPE_FIXTURE_SECRET),
+      );
+      expect(response.status).toBe(400);
+    }
+
+    // Unsupported evidence never entered the replay ledger and never changed
+    // the order.
+    const [orderAfterBad] = await db.select().from(orders).where(eq(orders.id, order.id));
+    expect(orderAfterBad?.status).toBe("pending_payment");
+    const ledgerRows = await db
+      .select()
+      .from(processedWebhookEvents)
+      .where(inArray(processedWebhookEvents.eventId, badEventIds));
+    expect(ledgerRows).toHaveLength(0);
+
+    // A later valid settlement event is processed normally.
+    const success = JSON.stringify({
+      id: `evt_valid_after_unknown_${Date.now()}`,
+      type: "payment_intent.succeeded",
+      data: {
+        object: {
+          id: paymentIntentId,
+          amount_received: order.totalInCents,
+          currency: "usd",
+          metadata: { orderId: order.id },
+        },
+      },
+    });
+    const response = await stripeWebhookHandler(stripeRouteRequest(success, STRIPE_FIXTURE_SECRET));
+    expect(response.status).toBe(200);
+    const [afterValid] = await db.select().from(orders).where(eq(orders.id, order.id));
+    expect(afterValid?.status).toBe("paid");
+  });
+
+  it("fails closed on development-only verification material in deployed environments (AC-01)", async () => {
+    const order = await createStripeRouteOrder("prod_fail_closed");
+    vi.stubEnv("NODE_ENV", "production");
+    // The provider is unconfigured and only the public development secret is
+    // set: the route must refuse instead of verifying with it.
+    vi.stubEnv("STRIPE_SECRET_KEY", "");
+    vi.stubEnv("STRIPE_WEBHOOK_SECRET", STRIPE_FIXTURE_SECRET);
+    vi.stubEnv("CONEKTA_PRIVATE_KEY", "");
+    vi.stubEnv("CONEKTA_SECRET_KEY", "");
+    vi.stubEnv("CONEKTA_WEBHOOK_SECRET", CONEKTA_FIXTURE_SECRET);
+
+    const signedWithDevSecret = JSON.stringify({
+      id: `evt_prod_fail_closed_${Date.now()}`,
+      type: "payment_intent.succeeded",
+      data: {
+        object: {
+          id: `pi_prod_fail_closed_${Date.now()}`,
+          amount_received: order.totalInCents,
+          currency: "usd",
+          metadata: { orderId: order.id },
+        },
+      },
+    });
+    const stripeResponse = await stripeWebhookHandler(
+      stripeRouteRequest(signedWithDevSecret, STRIPE_FIXTURE_SECRET),
+    );
+    expect(stripeResponse.status).toBe(400);
+
+    const conektaBody = JSON.stringify({
+      id: `evt_prod_fail_closed_conekta_${Date.now()}`,
+      type: "order.paid",
+      data: {
+        object: {
+          id: `ord_prod_fail_closed_${Date.now()}`,
+          amount: order.totalInCents,
+          currency: "mxn",
+          metadata: { orderId: order.id },
+        },
+      },
+    });
+    const conektaResponse = await conektaWebhookHandler(
+      new NextRequest("http://localhost:3000/api/webhooks/conekta", {
+        method: "POST",
+        headers: {
+          "x-conekta-signature": ConektaAdapter.generateSignatureHeader(
+            conektaBody,
+            CONEKTA_FIXTURE_SECRET,
+          ),
+          "content-type": "application/json",
+        },
+        body: conektaBody,
+      }),
+    );
+    expect(conektaResponse.status).toBe(400);
+
+    const [orderAfter] = await db.select().from(orders).where(eq(orders.id, order.id));
+    expect(orderAfter?.status).toBe("pending_payment");
   });
 });
