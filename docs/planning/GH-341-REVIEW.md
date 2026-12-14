@@ -77,27 +77,48 @@ individual retests.
 
 ## Verification record
 
-### Integrated through #342
+### Integrated through #338
 
-`e368abd` combines the review fixes on `ea8a344` with `main` through
-`a90bf1e` (#340 and #342). [Command 1][identity] records the tested index
-`81de1817d7988a6168bfb6dd9204390e73aee601` and the two input commits. The dirty
-count is the staged integration
-plus one existing, untracked issue draft. The code commit uses that exact
-index. The evidence and planning notes are separate. Dates in transcripts
-come from the runner clock.
+`be142c9` combines `50afaf6` with `main` at `937931e` (#338, after #340 and
+#342). The [commit, tree and parents][revision] match the [staged tree][identity]
+`2aa43d1c6381bcf824782f50c6c7ec9adf5f58d0` used for the verifier and all five
+profile builds. The dirty count includes that staged integration and one
+untracked issue draft, not part of the commit. The follow-up evidence commit
+changes planning and reports only. Timestamps use the runner clock.
 
 | Level | Observed result | Reproduction |
 | --- | --- | --- |
-| Local verifier | [9/9 passed][after]. 2,268 unit and 846 integration tests, production build and both packs. | `npm run verify` on a fresh DB, verified [gate summary][summary] and [post-check][post]. |
-| Browser | Starter 228 passed / 3 skipped, Atelier 34 / 2, Editorial 35 / 1. No retries or flaky results. Six conditional skips: slot test off without its pack, two screen tests off without theirs, including opposite packs. | Chromium, one worker. The default run covers both cart currencies and both languages. See [the actual skipped names][after]. |
-| Build profiles | [39/39][profiles], including canonical product alternates, auth, two API message catalogs on single-language sites, build/runtime drift and release smoke. | `npm run test:e2e:locales` (five builds, retries off). |
-| Ambient settings | 95/95 under each outer profile. New API-default tests failed 3/95 with Spanish-only pages; two contact redirects failed with a Spanish fallback. Pin the starter before importing dependent modules. | [English pages][outer-en] and [bare Mexican Spanish pages][outer-es] with opposite legacy defaults. |
-| Database | 31 applied; valid nullable FK with `ON DELETE SET NULL`. Migration phase, journal, applied count, booking constraints and generation drift checked. | `npm run db:generate -- --name ci-drift-check`, `npx tsx scripts/migrations/plan.ts --json`, `npx tsx scripts/check-migration-safety.ts`, `npx tsx scripts/deploy/verify-booking-0021.ts`. |
+| Local verifier | [9/9 passed][after]. 2,272 unit and 861 integration tests, production build and both packs. | `npm run verify` on a fresh DB. See [gate summary][summary] and [post-check][post]. |
+| Browser | Starter 228 passed / 3 skipped, Atelier 34 / 2, Editorial 35 / 1. No retries or flaky results. All six skips were pack-specific. | Chromium, one worker. The default run covers both cart currencies and both languages. See [the actual skipped names][after]. |
+| Build profiles | [39/39][profiles], including single-hop login redirects for the account and all five personal portal pages, product alternates, both API message catalogs, build/runtime drift and release smoke. | `npm run test:e2e:locales` (five builds, retries off). |
+| Portal and checkout | [248/248 tests in 19 files][together]. Also 15/15 each for the account and portal under both Spanish-only profiles. | See the exact commands for [bare][bare] and [prefixed][prefixed] paths with `DEFAULT_LOCALE=en` (the single enabled language wins). |
+| Database | [All 34 applied][applied]. Ordered SQL checksums and timestamps, four nullable MFA columns, nullable checkout FK with `ON DELETE SET NULL`, booking constraints and [no drift][drift]. | `npm run db:generate -- --name ci-drift-check`, [phase plans][phase], `npx tsx scripts/check-migration-safety.ts`, `npx tsx scripts/deploy/verify-booking-0021.ts`. |
 
-The locale builds used staged tree `3aea300`; its only differences from the
-integrated code were four unit files pinning the assumed language profile.
-The final gate also ran the default bilingual browser checks after that edit.
+### Why the integration was repeated
+
+The [first nine-stage pass][previous] on `e368abd` included `main` through
+`a90bf1e` (#340 and #342), 2,268 unit and 846 integration tests. The
+[profile matrix][earlier-profiles] passed 39/39 on `3aea300`, before four
+unit-only changes. In those suites, three API-default checks failed with
+Spanish-only pages; two contact redirects failed with a Spanish fallback.
+Pinning the assumed starter before imports yielded 95/95 with both
+[English pages][outer-en] and [bare Spanish pages][outer-es].
+
+That [earlier database][earlier-db] had 31 migrations. Before the push, #338
+landed on `main` and used indices 30–32 for MFA. Keep those three migrations
+unchanged. The claim was regenerated from the combined schema as `0033` and
+verified on **new** databases, not layered on the private test journal. For
+an up-to-date `main` database, the [pending plan][phase] contains only the
+checkout expand migration.
+
+The new guard and security actions also bypassed the page profile. On a
+bare Spanish site they returned `/es-MX/login` or included the submitted
+locale in the path. [Two tests failed][redirects] before applying the canonical
+helper. Keep authorization ahead of data access and treat the locale as a hint.
+The [page-size gate][size] then measured 251 lines against a 250-line limit.
+The account route and its security panel now share the same query type;
+the gate is unchanged. The migration checker also correctly refused an
+invocation without a database URL. The [connected check][applied] passed.
 
 ### Failed and partial runs
 
@@ -112,8 +133,8 @@ The final gate also ran the default bilingual browser checks after that edit.
   interceptor only after the assertions. Check `pg_locks` and the blocking
   backend for the rollback writer. The repeated fence suite passed 95/95.
   A fresh `THEME_PACKS=atelier-sample` run passed. The first shell also left
-  test-only profile variables set at the health
-  check; scoping them to a child restored the check. The final run used neither
+  test-only profile variables set at the health check; scoping them to a child
+  restored the check. The final run used neither
   a pack override nor a preset override for the default site.
 - A checkout fixture used a whole-table exclusive lock. The new FK made an
   unrelated insert wait behind that same test, causing three timeouts before
@@ -143,15 +164,16 @@ and Chromium 158.0.8127.0 (video disabled). The pre-existing DB on 5433 was
 not the verification target. No disposable DBs remained on the verification
 cluster, which was stopped after the run.
 
-Use an empty, isolated `commerce` database only. Both DB variables must point
-to that cluster, with `U` set to the parent of its `data` directory. With the
+Use an empty, isolated `commerce` database only. Point both `DATABASE_URL`
+and `DATABASE_URL_UNPOOLED` to it. Set `U` to the parent of its `data` directory. With the
 local capture services healthy and no provider keys, follow the [CI seed order](../../.github/workflows/ci.yml).
 Run `npm run db:migrate`, then run the [guarded USD script][seed] saved as
 `currency.cjs` with Node from the repo root, **before** `npm run db:seed`,
 `node_modules/.bin/tsx scripts/seed.ts` and `npm run db:seed:legal`. Stop at
-any nonzero exit. Never change an existing catalog to fit a test. The older
-#275 instructions check 30 migrations, not this schema. Run the [health
-check][health] before and after; serialize profile builds and verification
+any nonzero exit. Never change an existing catalog to fit a test. Use the
+34-migration helpers linked here, not the 30- or 31-migration scripts from
+earlier captures. Run the [health check][health] before and after; serialize
+profile builds and verification
 (ports 3000, 3100 and isolated test ports). The paths in the verifier's first
 two commands are scratch files: `PRECHECK` holds that health output,
 `VERIFY_TRANSCRIPT` is a new log and `CHECK_HEALTH` points to the saved script.
@@ -160,26 +182,34 @@ with recorded commands, start times and exit codes. ANSI and trailing spaces
 were removed from captured output.
 
 **Not release approval.** No hosted rollback, deployment, real provider calls
-or account verification. Signed events, simulated provider HTTP and local
+or merchant-account verification. Signed events, simulated provider HTTP and local
 rollback dry runs cannot establish merchant capabilities. #288 R-01.4 / #276
 W5 still needs authorized Stripe and Conekta sandbox or staging evidence.
-The first run through #342 used an isolated database with the unpublished
-checkout migration at index 30. Then #338 landed on `main` at `937931e`.
-Its MFA migrations retain `0030`–`0032`; the checkout change was regenerated
-from the combined schema as `0033`, not applied on top of that old test DB.
 
-[identity]: ../../reports/gh-341-review/GH-341-VERIFICATION.md#command-1
-[summary]: ../../reports/gh-341-review/GH-341-VERIFICATION.md#command-3
-[post]: ../../reports/gh-341-review/GH-341-VERIFICATION.md#command-4
-[profiles]: ../../reports/gh-341-review/GH-341-LOCAL-EVIDENCE.md#command-1
+[revision]: ../../reports/gh-341-review/through-338/context/GH-341-LOCAL-EVIDENCE.md#command-1
+[applied]: ../../reports/gh-341-review/through-338/GH-341-LOCAL-EVIDENCE.md#command-1
+[bare]: ../../reports/gh-341-review/through-338/GH-341-LOCAL-EVIDENCE.md#command-2
+[prefixed]: ../../reports/gh-341-review/through-338/GH-341-LOCAL-EVIDENCE.md#command-3
+[together]: ../../reports/gh-341-review/through-338/GH-341-LOCAL-EVIDENCE.md#command-4
+[phase]: ../../reports/gh-341-review/through-338/context/GH-341-LOCAL-EVIDENCE.md#command-5
+[drift]: ../../reports/gh-341-review/through-338/context/GH-341-LOCAL-EVIDENCE.md#command-7
+[redirects]: ../../reports/gh-341-review/through-338/GH-341-REVIEW.md#command-1
+[size]: ../../reports/gh-341-review/through-338/GH-341-REVIEW.md#command-2
+[previous]: ../../reports/gh-341-review/GH-341-VERIFICATION.md#command-2
+[earlier-profiles]: ../../reports/gh-341-review/GH-341-LOCAL-EVIDENCE.md#command-1
+[earlier-db]: ../../reports/gh-341-review/GH-341-VERIFICATION.md#command-1
+[identity]: ../../reports/gh-341-review/through-338/GH-341-VERIFICATION.md#command-1
+[summary]: ../../reports/gh-341-review/through-338/GH-341-VERIFICATION.md#command-3
+[post]: ../../reports/gh-341-review/through-338/GH-341-VERIFICATION.md#command-4
+[profiles]: ../../reports/gh-341-review/through-338/GH-341-LOCAL-EVIDENCE.md#command-5
 [outer-en]: ../../reports/gh-341-review/GH-341-LOCAL-EVIDENCE.md#command-2
 [outer-es]: ../../reports/gh-341-review/GH-341-LOCAL-EVIDENCE.md#command-3
 [drawer]: ../../reports/gh-341-review/before/GH-341-REVIEW.md#command-4
 [registry]: ../../reports/gh-341-review/registry/GH-341-VERIFICATION.md#command-2
 [banner]: ../../reports/gh-341-review/banner/GH-341-VERIFICATION.md#command-2
-[doctor]: ../../reports/gh-341-review/context/GH-341-LOCAL-EVIDENCE.md#command-2
-[seed]: ../../reports/gh-341-review/context/GH-341-LOCAL-EVIDENCE.md#command-3
-[health]: ../../reports/gh-341-review/context/GH-341-LOCAL-EVIDENCE.md#command-4
+[doctor]: ../../reports/gh-341-review/through-338/context/GH-341-LOCAL-EVIDENCE.md#command-2
+[seed]: ../../reports/gh-341-review/through-338/context/GH-341-LOCAL-EVIDENCE.md#command-3
+[health]: ../../reports/gh-341-review/through-338/context/GH-341-LOCAL-EVIDENCE.md#command-4
 
 [review]: https://github.com/jtanori/com/pull/341#pullrequestreview-6323090608
 [before]: ../../reports/gh-341-review/before/GH-341-REVIEW.md
@@ -192,7 +222,7 @@ from the combined schema as `0033`, not applied on top of that old test DB.
 [rollback]: ../../reports/gh-341-review/iteration/GH-341-REVIEW.md#command-2
 [theme]: ../../reports/gh-341-review/iteration/GH-341-REVIEW.md#command-3
 [delayed]: ../../reports/gh-341-review/iteration/GH-341-REVIEW.md#command-5
-[after]: ../../reports/gh-341-review/GH-341-VERIFICATION.md#command-2
+[after]: ../../reports/gh-341-review/through-338/GH-341-VERIFICATION.md#command-2
 [1]: https://github.com/jtanori/com/pull/341#discussion_r4906989946
 [2]: https://github.com/jtanori/com/pull/341#discussion_r4906989952
 [3]: https://github.com/jtanori/com/pull/341#discussion_r4906989962

@@ -2,7 +2,7 @@
 
 ## Current acceptance
 
-See [the 38 findings and integrated verification on `e368abd`](GH-341-REVIEW.md).
+See [the 38 findings and integrated verification on `be142c9`](GH-341-REVIEW.md).
 Three data-integrity failures reproduced after the original acceptance.
 The result below applies only to the named earlier revision.
 

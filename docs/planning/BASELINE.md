@@ -8,11 +8,12 @@ not be silently absorbed by later work.
 
 On `7c55faa`, [negative controls](GH-341-REVIEW.md#three-reproduced-data-integrity-failures)
 reproduced an unattached booking, overlapping purchases and a duplicate
-order on retry after interrupted cleanup. During the review, failures also included a stale
-worker budget, rollback with an unfinished private object, and an outdated
-payment banner check. [Verification on `e368abd`](GH-341-REVIEW.md#verification-record)
-includes the failed runs and limits. This is later than the original
-20-criterion check; it does not extend that result to live payment accounts.
+order on retry after interrupted cleanup. Other failures included a stale
+worker budget, rollback with an unfinished private object and an outdated
+payment banner check. Integrating #338 also exposed two redirect failures
+and an account page over the size limit. [Verification on `be142c9`](GH-341-REVIEW.md#verification-record)
+includes these failures and the reruns. The earlier 20-criterion result is
+not a claim about live payment accounts.
 
 ## #275 combined acceptance and sender test isolation
 

@@ -7,11 +7,10 @@ before each batch. Keep partial PRs as **Refs #275**, not **Closes #275**.
 
 ## Current handoff
 
-[PR #341 review and verification](GH-341-REVIEW.md) covers the fixes through
-`e368abd` and the subsequent integration of `main` through `937931e`
-(#340, #342 and #338). Check hosted CI and
-review against the actual PR head. Before any rollout, recheck the migration
-sequence and follow the [0033 cutover rules](../guides/DATABASE-MIGRATIONS.md#checkout-line-claims-0033).
+[PR #341 review and verification](GH-341-REVIEW.md) covers all 38 findings
+on `be142c9`, including `main` through `937931e` (#340, #342 and #338).
+Check hosted CI and review against the actual PR head. Before any rollout,
+recheck the migration sequence and follow the [0033 cutover rules](../guides/DATABASE-MIGRATIONS.md#checkout-line-claims-0033).
 Do not infer release readiness or merchant support. Keep issue references non-closing.
 
 ## Original acceptance handoff
