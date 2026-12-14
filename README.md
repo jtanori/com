@@ -15,6 +15,11 @@ catalog freshness is wired as Gate 2b/2c. Details:
 
 ---
 
+For authorized Stripe/Conekta test-account verification, use the guarded local
+[payment sandbox acceptance kit](docs/guides/PAYMENT-SANDBOX-ACCEPTANCE.md).
+It creates dedicated disposable fixtures and redacted snapshots; it never loads
+or requests your payment credentials or claims provider acceptance by itself.
+
 ## 🏛 Architecture & Engineering Standards
 
 - **Deployment**: Single-store per deployment, Vercel-ready, containerized local infrastructure.

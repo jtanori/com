@@ -4,6 +4,20 @@ Purpose: distinguish pre-existing failures from failures introduced by later
 changes. Any new failure must be attributable; any failure recorded here must
 not be silently absorbed by later work.
 
+## #288 provider-test handoff baseline (`8bf1412`, 2026-12-14)
+
+- Branch `arena/3044c27e-com`, initially clean. No local secrets/config copied.
+- `npm run setup` exit 1: Docker absent; `npm run doctor` exit 1: seven
+  missing Docker/environment/service failures. No `.env.local` written.
+- `npm ci` passed. Baseline `npm run verify` passed static/catalog/design-system
+  and unit gates, then integration attempts without a DB failed; the background
+  run was stopped before starting the owned PostgreSQL fallback.
+- Followed SANDBOX-TOOLCHAINS: npm-packaged PostgreSQL 16.16 under
+  `/tmp/gh288-handoff`, port 5433, fresh owned databases. Provider credentials
+  remain on the operator's machine; this environment cannot reach provider hosts.
+- GitHub issue-comment update was rejected (`Resource not accessible by integration`).
+  Handoff scope and final evidence are recorded in this batch's report/runbook.
+
 ## #288 baseline (`5da4d79`, 2026-12-14)
 
 - Branch `arena/9dfcdb04-com`; initially clean. Node 22.22.3 / npm 10.9.8.

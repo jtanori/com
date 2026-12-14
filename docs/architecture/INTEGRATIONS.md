@@ -37,6 +37,15 @@ variables live in Vercel; deploy/migration credentials live in the protected Git
 
 ---
 
+## Local provider acceptance tooling
+
+See [PAYMENT-SANDBOX-ACCEPTANCE](../guides/PAYMENT-SANDBOX-ACCEPTANCE.md) for the
+credential-owning operator handoff: dedicated local USD/MXN databases, capture-only
+email, app :3000, webhook-only loopback relay :3101 and an operator-managed HTTPS
+tunnel. Fixtures and snapshots never call a provider. Only genuine test-provider
+deliveries through the unchanged signature validation plus dashboard observations
+establish remote acceptance; synthetic HTTP/signed regression events do not.
+
 ## Outbound Payment Endpoints
 
 Payment adapters create payment sessions server-side with native `fetch`; no provider SDKs are

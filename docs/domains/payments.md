@@ -23,6 +23,16 @@ Payment-triggered emails use the shared email service: production selects Resend
   frozen per-item breakdown lives in `order_items.options_snapshot`. Providers never see raw
   client customization input.
 
+## Authorized provider-test acceptance
+
+The [local acceptance kit](../guides/PAYMENT-SANDBOX-ACCEPTANCE.md) prepares isolated
+USD/MXN fixtures and allowlisted, read-only DB snapshots for an authorized operator.
+It neither calls providers nor substitutes for real signed webhook and dashboard
+evidence. The webhook-only relay preserves bytes/signatures and forwards only the
+two payment webhook POST routes; application validation is unchanged. Never use
+production credentials/data or a shared DB. Record actual results with the linked
+worksheet; a successful snapshot is only local DB evidence, not provider acceptance.
+
 ## Outbound payment sessions
 
 Adapters expose `createPaymentSession(order, idempotencyKey)` using native `fetch` (no provider SDKs).
