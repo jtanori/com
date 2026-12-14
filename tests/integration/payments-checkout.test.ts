@@ -451,6 +451,11 @@ describe("Integration: checkout session persistence then webhook update", () => 
 
   it("reconciles a webhook that wins the race with session persistence and serializes concurrent replays", async () => {
     const order = await createStripePendingOrder("early-webhook");
+    const [stockBefore] = await db
+      .select()
+      .from(inventoryLevels)
+      .where(eq(inventoryLevels.variantId, testVariantId));
+    if (!stockBefore) throw new Error("Missing race-test inventory fixture");
     const sessionId = `cs_early_${Date.now()}`;
     const paymentIntentId = `pi_early_${Date.now()}`;
     const eventId = `evt_early_${Date.now()}`;
@@ -515,6 +520,14 @@ describe("Integration: checkout session persistence then webhook update", () => 
       .from(processedWebhookEvents)
       .where(eq(processedWebhookEvents.eventId, eventId));
     expect(events).toHaveLength(1);
+    const [stockAfter] = await db
+      .select()
+      .from(inventoryLevels)
+      .where(eq(inventoryLevels.variantId, testVariantId));
+    expect(stockAfter).toMatchObject({
+      totalStock: stockBefore.totalStock - 1,
+      reservedStock: stockBefore.reservedStock - 1,
+    });
   });
 
   it("reconciles historical session and intent rows using only explicit provider aliases", async () => {

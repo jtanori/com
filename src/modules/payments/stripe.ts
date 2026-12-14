@@ -351,6 +351,9 @@ export class StripeAdapter implements PaymentProviderAdapter {
     }
 
     if (
+      !payload ||
+      typeof payload !== "object" ||
+      Array.isArray(payload) ||
       typeof payload.id !== "string" ||
       !payload.id.trim() ||
       !Number.isSafeInteger(payload.amount_total) ||
