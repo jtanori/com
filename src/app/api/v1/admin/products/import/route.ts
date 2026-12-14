@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { ApiError, handleApi, json, readJson } from "@/app/api/v1/_lib/http";
 import { requireApiUser, requireCapability, type ApiUser } from "@/app/api/v1/_lib/auth";
 import { recordAuditEvent } from "@/modules/authorization/owner-governance";
@@ -22,11 +23,43 @@ import {
   StorageObjectTooLargeError,
   storageService,
 } from "@/modules/storage/service";
+import {
+  ImportCategorySelectionSchema,
+  ImportCommitFlagsSchema,
+  ImportJsonCommitSchema,
+  ImportObjectKeySchema,
+} from "@/modules/catalog/import/contract";
+import { importCommitResponse, importPreviewResponse } from "./_lib/respond";
 
 export const runtime = "nodejs";
 
 /** Bound the whole multipart body (file + boundaries) before parsing it. */
 const MAX_IMPORT_REQUEST_BYTES = MAX_IMPORT_BYTES + 1_000_000;
+
+/**
+ * JSON request shapes are declared in `contract.ts` (GH-308 AC-03). A malformed
+ * body is rejected before any storage read, preview or write; upload limits
+ * (10 MB) and the storage protocol are unchanged (ADR-045).
+ *
+ * The route keeps its existing `400` codes and messages: a missing `objectKey`
+ * is `object_key_required`, a blank/invalid `previewToken` is `preview_required`,
+ * and malformed category selections are `invalid_category_map` /
+ * `invalid_category`. Zod only decides *whether* the shape is valid.
+ */
+function readSelection(raw: unknown): CategorySelection {
+  const parsed = ImportCategorySelectionSchema.safeParse(raw);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    if (issue?.message === "categoryMap has too many entries") {
+      throw new ApiError(400, "invalid_category_map", "categoryMap has too many entries");
+    }
+    if (issue?.path[0] === "defaultCategoryId") {
+      throw new ApiError(400, "invalid_category", "defaultCategoryId must be a category id");
+    }
+    throw new ApiError(400, "invalid_category_map", "categoryMap must be an object");
+  }
+  return parsed.data;
+}
 
 function mediaType(request: Request): string {
   return (request.headers.get("content-type") ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
@@ -38,31 +71,16 @@ interface CategorySelection {
 }
 
 function readCategorySelection(source: Record<string, unknown>): CategorySelection {
-  const rawMap = source.categoryMap;
-  let categoryMap: Record<string, string> | undefined;
-  if (rawMap !== undefined && rawMap !== null && rawMap !== "") {
-    if (typeof rawMap !== "object" || Array.isArray(rawMap)) {
-      throw new ApiError(400, "invalid_category_map", "categoryMap must be an object");
-    }
-    const entries = Object.entries(rawMap as Record<string, unknown>);
-    if (entries.length > 500) {
-      throw new ApiError(400, "invalid_category_map", "categoryMap has too many entries");
-    }
-    categoryMap = {};
-    for (const [value, categoryId] of entries) {
-      if (typeof categoryId !== "string" || categoryId.trim() === "") {
-        throw new ApiError(400, "invalid_category_map", "categoryMap values must be category ids");
-      }
-      categoryMap[value] = categoryId.trim();
-    }
-  }
-  const rawDefault = source.defaultCategoryId;
-  if (rawDefault !== undefined && rawDefault !== null && typeof rawDefault !== "string") {
-    throw new ApiError(400, "invalid_category", "defaultCategoryId must be a category id");
-  }
-  const defaultCategoryId =
-    typeof rawDefault === "string" && rawDefault.trim() !== "" ? rawDefault.trim() : undefined;
-  return { categoryMap, defaultCategoryId };
+  // `null`/"" historically mean "no selection"; normalise them away so Zod sees
+  // the same absence the manual checks did.
+  return readSelection({
+    categoryMap:
+      source.categoryMap === null || source.categoryMap === "" ? undefined : source.categoryMap,
+    defaultCategoryId:
+      source.defaultCategoryId === null || source.defaultCategoryId === ""
+        ? undefined
+        : source.defaultCategoryId,
+  });
 }
 
 function multipartCategorySelection(form: FormData): CategorySelection {
@@ -132,17 +150,15 @@ async function handleMultipart(request: Request, user: ApiUser, mode: string) {
         transport: "multipart",
       },
     });
-    return json({
-      data: {
-        ...preview,
-        previewToken: createPreviewToken({
-          actorId: user.id,
-          fileHash: preview.fileHash,
-          format: preview.format,
-          planHash: preview.planHash,
-          requiresInventory: preview.requiresInventoryCapability,
-        }),
-      },
+    return importPreviewResponse({
+      ...preview,
+      previewToken: createPreviewToken({
+        actorId: user.id,
+        fileHash: preview.fileHash,
+        format: preview.format,
+        planHash: preview.planHash,
+        requiresInventory: preview.requiresInventoryCapability,
+      }),
     });
   }
 
@@ -180,7 +196,7 @@ async function handleMultipart(request: Request, user: ApiUser, mode: string) {
       transport: "multipart",
       ...selection,
     });
-    return json({ data: result });
+    return importCommitResponse(result);
   }
 
   throw new ApiError(400, "invalid_mode", "mode must be preview or commit");
@@ -202,10 +218,14 @@ async function handleJsonObject(
   const body = raw as Record<string, unknown>;
   const selection = readCategorySelection(body);
 
-  if (typeof body.objectKey !== "string" || body.objectKey.trim().length === 0) {
+  // Shape before side effects (GH-308 AC-03): a malformed key or confirmation
+  // flag is rejected here, before storage is touched. Ownership and preview
+  // binding are checked immediately after, in the same order as before.
+  const keyShape = ImportObjectKeySchema.safeParse(body);
+  if (!keyShape.success) {
     throw new ApiError(400, "object_key_required", "objectKey is required");
   }
-  const objectKey = body.objectKey;
+  const objectKey = keyShape.data.objectKey;
   const parsedKey = parseImportObjectKey(objectKey);
   if (!parsedKey) {
     throw new ApiError(400, "invalid_object_key", "objectKey is malformed or unsupported");
@@ -218,23 +238,50 @@ async function handleJsonObject(
   }
   const keyHash = hashObjectKey(objectKey);
 
+  if (mode === "commit") {
+    // Validate the whole commit body once, before storage or replay checks.
+    const parsed = ImportJsonCommitSchema.safeParse(body);
+    if (!parsed.success) {
+      const paths = new Set(parsed.error.issues.map((issue) => String(issue.path[0])));
+      if (paths.has("objectKey")) {
+        throw new ApiError(400, "object_key_required", "objectKey is required");
+      }
+      if (paths.has("confirm")) {
+        throw new ApiError(400, "confirm_required", "Confirm the preview before committing");
+      }
+      throw new ApiError(
+        400,
+        "preview_required",
+        "Preview this exact file before committing the import",
+      );
+    }
+  }
+
   let decodedToken: ReturnType<typeof decodePreviewToken> = null;
   async function tryReplayCommit() {
     if (!decodedToken) return null;
-    return recoverCommittedImport({
+    const receipt = await recoverCommittedImport({
       actorId: user.id,
       fileHash: decodedToken.fileHash,
       format: decodedToken.format,
       previewId: decodedToken.jti,
     });
+    return receipt ? { ok: true as const, replayed: true, result: receipt } : null;
   }
 
   if (mode === "commit") {
-    if (body.confirm !== true) {
-      throw new ApiError(400, "confirm_required", "Confirm the preview before committing");
+    const flags = ImportCommitFlagsSchema.safeParse(body);
+    if (!flags.success) {
+      if (flags.error.issues[0]?.path[0] === "confirm") {
+        throw new ApiError(400, "confirm_required", "Confirm the preview before committing");
+      }
+      throw new ApiError(
+        400,
+        "preview_required",
+        "Preview this exact file before committing the import",
+      );
     }
-    const previewToken = typeof body.previewToken === "string" ? body.previewToken : "";
-    decodedToken = previewToken ? decodePreviewToken(previewToken) : null;
+    decodedToken = decodePreviewToken(flags.data.previewToken);
     if (
       !decodedToken ||
       decodedToken.actorId !== user.id ||
@@ -255,7 +302,7 @@ async function handleJsonObject(
     // lost-response retry succeeds even after commit cleanup deleted the object.
     const replayed = await tryReplayCommit();
     if (replayed) {
-      return json({ data: replayed });
+      return importCommitResponse(replayed);
     }
   }
 
@@ -269,7 +316,7 @@ async function handleJsonObject(
     if (mode === "commit") {
       const replayed = await tryReplayCommit();
       if (replayed) {
-        return json({ data: replayed });
+        return importCommitResponse(replayed);
       }
     }
     throw new ApiError(404, "object_not_found", "Import object was not found");
@@ -289,7 +336,7 @@ async function handleJsonObject(
       if (mode === "commit") {
         const replayed = await tryReplayCommit();
         if (replayed) {
-          return json({ data: replayed });
+          return importCommitResponse(replayed);
         }
       }
       throw new ApiError(404, "object_not_found", "Import object was not found");
@@ -341,17 +388,15 @@ async function handleJsonObject(
         objectKeyHash: keyHash,
       },
     });
-    return json({
-      data: {
-        ...preview,
-        previewToken: createPreviewToken({
-          actorId: user.id,
-          fileHash: preview.fileHash,
-          format: preview.format,
-          planHash: preview.planHash,
-          requiresInventory: preview.requiresInventoryCapability,
-        }),
-      },
+    return importPreviewResponse({
+      ...preview,
+      previewToken: createPreviewToken({
+        actorId: user.id,
+        fileHash: preview.fileHash,
+        format: preview.format,
+        planHash: preview.planHash,
+        requiresInventory: preview.requiresInventoryCapability,
+      }),
     });
   }
 
@@ -382,7 +427,7 @@ async function handleJsonObject(
     await storageService.deleteFile(objectKey).catch(() => {});
   }
 
-  return json({ data: result });
+  return importCommitResponse(result);
 }
 
 export const POST = handleApi(async (request) => {

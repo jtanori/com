@@ -133,6 +133,31 @@ secrets are never returned.
   booking sessions list/status/reassign, and
   `POST /api/v1/admin/products/{id}/prompts?locale=en|es-MX` for the five deterministic ISS-116
   marketing drafts (no persistence, no LLM call).
+- Catalog import: `POST /api/v1/admin/products/import/upload` returns a presigned POST policy, then
+  `POST /api/v1/admin/products/import?mode=preview|commit` accepts either `{ "objectKey": ... }`
+  (JSON) or a multipart `file`. See "Catalog import: diagnostics vs. failures" below.
+
+### Catalog import: diagnostics vs. failures
+
+A preview always writes nothing. Diagnostics (fixable rows, expected conflicts) stay `200`; only an
+unexpected persistence failure is a 5xx. The upload transport does not change the status:
+
+| Situation                                                                                                                                                                | Status | Body                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------ | ------------------------------------------------------------------------------------ |
+| Preview read (clean or with bad rows)                                                                                                                                    | `200`  | `{ data: { ok, summary, products, deactivations, issues[] } }`                       |
+| Commit applied                                                                                                                                                           | `200`  | `{ data: { ok: true, createdProducts, ..., } }`                                      |
+| Retry of the same committed preview                                                                                                                                      | `200`  | same receipt with `replayed: true`; no rows are written again                        |
+| Expected conflict (`preview_stale`, `deactivations_unconfirmed`, `sku_conflict`, `slug_conflict`, `stock_out_of_range`, `stock_below_reserved`, category/currency codes) | `200`  | `{ data: { ok: false, issues[] } }` with stable `code`s                              |
+| Unique violation after the committed-audit check                                                                                                                         | `409`  | `{ error: { code: "import_commit_conflict", message } }`                             |
+| Unexpected commit failure / missing transaction result                                                                                                                   | `500`  | `{ error: { code: "import_commit_failed" \| "import_commit_incomplete", message } }` |
+
+A `5xx` means nothing is _reported_ as applied — the server does not claim a rollback because the
+outcome is only proven by the `admin_audit_log` receipt. Re-sending the same `previewToken` after a
+`5xx` is safe: the committed receipt replays once and is never written twice. Error messages never
+contain SQL, raw rows, object keys, signed URLs or tokens. Validation (`objectKey`, `confirm: true`,
+`previewToken`, `categoryMap`/`defaultCategoryId`) happens before any storage read or write; another
+actor's key is `404 object_not_found`, and `inventory:manage` is required when the previewed plan
+changes stock.
 
 Collaborators receive assigned orders only with **no monetary fields**. Product, inventory, and
 reassignment endpoints require admin capabilities and return `403` otherwise. Account resources
@@ -191,15 +216,17 @@ prompt drafts.
 
 ## Troubleshooting
 
-| Symptom                   | Check                                                                           |
-| ------------------------- | ------------------------------------------------------------------------------- |
-| Browser preflight fails   | Origin is in `CORS_ALLOWED_ORIGINS` exactly (scheme + host, no trailing slash). |
-| `401 unauthorized`        | Bearer token expired/logged out; call `/auth/login` again.                      |
-| `404` on storefront pages | `HEADLESS_STOREFRONT_ONLY=true`; use the admin/API/spec paths.                  |
-| `402 payment_failed`      | Definitive provider rejection; the order was cancelled and stock released.      |
-| `409 cart_changed`        | Refresh the cart and retry; no new order or reservation was created.            |
-| `409 payment_pending`     | Ambiguous provider outcome; retry or wait for the webhook.                      |
-| `422 consent_required`    | Present both legal controls and send literal true booleans after acceptance.    |
-| `503 legal_unavailable`   | Owner legal readiness/DB availability; do not bypass consent or invent demo.    |
-| `/spec` returns `401`     | `SPEC_PUBLIC_ENABLED=false`; send a staff Bearer token or a session cookie.     |
-| `/spec` returns `403`     | Signed in as a `customer` or `collaborator`; `/spec*` requires `admin`/`owner`. |
+| Symptom                      | Check                                                                                 |
+| ---------------------------- | ------------------------------------------------------------------------------------- |
+| Browser preflight fails      | Origin is in `CORS_ALLOWED_ORIGINS` exactly (scheme + host, no trailing slash).       |
+| `401 unauthorized`           | Bearer token expired/logged out; call `/auth/login` again.                            |
+| `404` on storefront pages    | `HEADLESS_STOREFRONT_ONLY=true`; use the admin/API/spec paths.                        |
+| `409 import_commit_conflict` | Concurrent change during commit; nothing reported as applied, retry the same preview. |
+| `500 import_commit_failed`   | Unexpected import write failure; check the catalog, then retry the same preview.      |
+| `402 payment_failed`         | Definitive provider rejection; the order was cancelled and stock released.            |
+| `409 cart_changed`           | Refresh the cart and retry; no new order or reservation was created.                  |
+| `409 payment_pending`        | Ambiguous provider outcome; retry or wait for the webhook.                            |
+| `422 consent_required`       | Present both legal controls and send literal true booleans after acceptance.          |
+| `503 legal_unavailable`      | Owner legal readiness/DB availability; do not bypass consent or invent demo.          |
+| `/spec` returns `401`        | `SPEC_PUBLIC_ENABLED=false`; send a staff Bearer token or a session cookie.           |
+| `/spec` returns `403`        | Signed in as a `customer` or `collaborator`; `/spec*` requires `admin`/`owner`.       |

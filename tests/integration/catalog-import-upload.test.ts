@@ -1,13 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { testCategoryId } from "./helpers/catalog-fixtures";
 import { NextRequest } from "next/server";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/infrastructure/db/client";
 import { adminAuditLog, products, users } from "@/infrastructure/db/schema";
 import { POST as loginPOST } from "@/app/api/v1/auth/login/route";
 import { POST as importUploadPOST } from "@/app/api/v1/admin/products/import/upload/route";
 import { POST as importPOST } from "@/app/api/v1/admin/products/import/route";
 import { buildImportObjectKey, hashObjectKey } from "@/modules/catalog/import/object-key";
+import { decodePreviewToken } from "@/modules/catalog/import/preview-token";
 import { registerCustomerAccount } from "@/modules/identity/auth-session";
 import { registerUser } from "@/modules/identity/service";
 import { StorageUnavailableError, storageService } from "@/modules/storage/service";
@@ -580,6 +581,503 @@ describe("Integration: presigned catalog import upload transport (GH-213b)", () 
     expect(((await unsupportedRes.json()) as { error: { code: string } }).error.code).toBe(
       "unsupported_media_type",
     );
+  });
+
+  describe("HTTP semantics for both transports (GH-308)", () => {
+    /** Uploads a CSV through the presigned POST policy and returns the object key. */
+    async function uploadCsv(filename: string, csv: string): Promise<string> {
+      const intentRes = await importUploadPOST(
+        new NextRequest(`${BASE}/api/v1/admin/products/import/upload`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+          body: JSON.stringify({
+            filename,
+            contentType: "text/csv",
+            size: Buffer.byteLength(csv),
+          }),
+        }),
+        emptyContext,
+      );
+      expect(intentRes.status).toBe(200);
+      const intent = (await intentRes.json()) as {
+        data: { objectKey: string; upload: { url: string; fields: Record<string, string> } };
+      };
+      cleanupKeys.push(intent.data.objectKey);
+      const form = new FormData();
+      for (const [key, value] of Object.entries(intent.data.upload.fields)) form.append(key, value);
+      form.append("file", new Blob([Buffer.from(csv)], { type: "text/csv" }), filename);
+      const upload = await fetch(intent.data.upload.url, { method: "POST", body: form });
+      expect(upload.ok).toBe(true);
+      return intent.data.objectKey;
+    }
+
+    function multipartPreview(csv: string): Promise<Response> {
+      const form = new FormData();
+      form.set("file", new File([csv], "catalog.csv", { type: "text/csv" }));
+      return importPOST(
+        new NextRequest(`${BASE}/api/v1/admin/products/import?mode=preview`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${adminToken}` },
+          body: form,
+        }),
+        emptyContext,
+      );
+    }
+
+    function multipartCommit(csv: string, previewToken: string): Promise<Response> {
+      const form = new FormData();
+      form.set("file", new File([csv], "catalog.csv", { type: "text/csv" }));
+      form.set("confirm", "1");
+      form.set("previewToken", previewToken);
+      return importPOST(
+        new NextRequest(`${BASE}/api/v1/admin/products/import?mode=commit`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${adminToken}` },
+          body: form,
+        }),
+        emptyContext,
+      );
+    }
+
+    function jsonPreview(objectKey: string): Promise<Response> {
+      return importPOST(
+        new NextRequest(`${BASE}/api/v1/admin/products/import?mode=preview`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+          body: JSON.stringify({ objectKey }),
+        }),
+        emptyContext,
+      );
+    }
+
+    function jsonCommit(objectKey: string, previewToken: string): Promise<Response> {
+      return importPOST(
+        new NextRequest(`${BASE}/api/v1/admin/products/import?mode=commit`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+          body: JSON.stringify({ objectKey, previewToken, confirm: true }),
+        }),
+        emptyContext,
+      );
+    }
+
+    it("keeps 200 + row diagnostics for a preview with bad rows on both transports", async () => {
+      // AC-01: expected file problems are data, not transport failures.
+      const stamp = Date.now();
+      const badRowCsv = [
+        "slug,title,category,sku,variantName,price",
+        `diagnostic-${stamp},Diagnostic,test-category,DIAG-${stamp},One,not-a-price`,
+      ].join("\n");
+
+      const multipartRes = await multipartPreview(badRowCsv);
+      expect(multipartRes.status).toBe(200);
+      const multipartBody = (await multipartRes.json()) as {
+        data: { ok: boolean; issues: Array<{ row: number | null; field?: string }> };
+      };
+      expect(multipartBody.data.ok).toBe(false);
+      expect(multipartBody.data.issues.length).toBeGreaterThan(0);
+
+      const key = await uploadCsv("diagnostic.csv", badRowCsv);
+      const jsonRes = await jsonPreview(key);
+      expect(jsonRes.status).toBe(200);
+      const jsonBody = (await jsonRes.json()) as {
+        data: { ok: boolean; issues: Array<{ row: number | null; field?: string }> };
+      };
+      expect(jsonBody.data.ok).toBe(false);
+      // Parity: the same file yields the same diagnostics through either transport.
+      expect(jsonBody.data.issues).toEqual(multipartBody.data.issues);
+    });
+
+    it("returns the same safe 5xx envelope for an unexpected commit failure on both transports", async () => {
+      // AC-02: a persistence fault is a transport failure, never `200 ok:false`.
+      const stamp = Date.now();
+      const csv = [
+        "slug,title,category,sku,variantName,price,currency,stock",
+        `failure-${stamp},Failure,test-category,FAIL-${stamp},One,12.00,USD,1`,
+      ].join("\n");
+      createdSlugs.push(`failure-${stamp}`);
+
+      const key = await uploadCsv("failure.csv", csv);
+      const previewRes = await jsonPreview(key);
+      expect(previewRes.status).toBe(200);
+      const preview = (await previewRes.json()) as { data: { previewToken: string } };
+
+      const spy = vi
+        .spyOn(catalogService, "createProduct")
+        .mockRejectedValue(new Error("simulated SQL: insert into products values (secret)"));
+      try {
+        const jsonRes = await jsonCommit(key, preview.data.previewToken);
+        expect(jsonRes.status).toBe(500);
+        const jsonBody = (await jsonRes.json()) as {
+          data?: unknown;
+          error: { code: string; message: string };
+        };
+        expect(jsonBody.data).toBeUndefined();
+        expect(jsonBody.error.code).toBe("import_commit_failed");
+        // Generic copy: no SQL, raw rows or driver text.
+        expect(JSON.stringify(jsonBody)).not.toMatch(/insert into|simulated|SQL/i);
+
+        const multipartRes = await multipartCommit(csv, preview.data.previewToken);
+        expect(multipartRes.status).toBe(500);
+        const multipartBody = (await multipartRes.json()) as {
+          data?: unknown;
+          error: { code: string; message: string };
+        };
+        expect(multipartBody.data).toBeUndefined();
+        expect(multipartBody.error.code).toBe(jsonBody.error.code);
+        expect(multipartBody.error.message).toBe(jsonBody.error.message);
+      } finally {
+        spy.mockRestore();
+      }
+
+      // Nothing was written, so a retry with the same preview can still succeed.
+      const retryRes = await jsonCommit(key, preview.data.previewToken);
+      expect(retryRes.status).toBe(200);
+      const retry = (await retryRes.json()) as { data: { ok: boolean; replayed?: boolean } };
+      expect(retry.data).toMatchObject({ ok: true });
+      expect(retry.data.replayed).toBeUndefined();
+    });
+
+    it("maps a concurrent unique violation to 409 import_commit_conflict on both transports", async () => {
+      const stamp = Date.now();
+      const csv = [
+        "slug,title,category,sku,variantName,price,currency,stock",
+        `conflict-${stamp},Conflict,test-category,CONFLICT-${stamp},One,12.00,USD,1`,
+      ].join("\n");
+      createdSlugs.push(`conflict-${stamp}`);
+      const key = await uploadCsv("conflict.csv", csv);
+      const preview = (await (await jsonPreview(key)).json()) as {
+        data: { previewToken: string };
+      };
+
+      const spy = vi
+        .spyOn(catalogService, "createProduct")
+        .mockRejectedValueOnce(Object.assign(new Error("duplicate key value"), { code: "23505" }));
+      try {
+        const res = await jsonCommit(key, preview.data.previewToken);
+        expect(res.status).toBe(409);
+        const body = (await res.json()) as { error: { code: string } };
+        expect(body.error.code).toBe("import_commit_conflict");
+      } finally {
+        spy.mockRestore();
+      }
+
+      // The object is kept because the commit was not proven successful.
+      expect(await storageService.getObjectInfo(key)).not.toBeNull();
+    });
+
+    it("keeps 200 for an expected commit conflict and removes the object only after success", async () => {
+      // AC-04 + AC-02: an expected conflict stays a 200 diagnostic and the
+      // uploaded object survives so the operator can fix and retry.
+      const stamp = Date.now();
+      const existingSku = `EXPECTED-CONFLICT-${stamp}`;
+      await catalogService.createProduct({
+        categoryId: await testCategoryId(),
+        title: `Expected conflict ${stamp}`,
+        slug: `expected-conflict-seed-${stamp}`,
+        variants: [
+          {
+            name: "One",
+            sku: existingSku,
+            priceInCents: 1000,
+            currency: "USD",
+            options: {},
+            initialStock: 1,
+          },
+        ],
+      });
+      const csv = [
+        "slug,title,category,sku,variantName,price",
+        `expected-conflict-${stamp},Conflict,test-category,${existingSku},One,10.00`,
+      ].join("\n");
+      const key = await uploadCsv("conflict.csv", csv);
+      const preview = (await (await jsonPreview(key)).json()) as {
+        data: { previewToken: string };
+      };
+
+      const res = await jsonCommit(key, preview.data.previewToken);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as {
+        data: { ok: boolean; issues: Array<{ code?: string }> };
+      };
+      expect(body.data.ok).toBe(false);
+      expect(body.data.issues.map((issue) => issue.code)).toContain("sku_conflict");
+      expect(await storageService.getObjectInfo(key)).not.toBeNull();
+
+      await db
+        .delete(products)
+        .where(eq(products.slug, `expected-conflict-seed-${stamp}`))
+        .catch(() => {});
+    });
+
+    it("rejects malformed bodies and bad flags before any side effect (AC-03)", async () => {
+      // Validation must precede *storage*, not just the audit write: an object
+      // metadata read (or a download) before the body is validated would let a
+      // malformed request probe the bucket while still returning the expected
+      // 400. Assert on the storage calls, then on the commit audit separately.
+      const metadataSpy = vi.spyOn(storageService, "getObjectInfo");
+      const downloadSpy = vi.spyOn(storageService, "downloadFileBounded");
+      const cases: Array<{
+        label: string;
+        mode: "preview" | "commit";
+        init: { headers: Record<string, string>; body: string };
+        status: number;
+        code: string;
+      }> = [
+        {
+          label: "malformed JSON",
+          mode: "preview",
+          init: { headers: { "Content-Type": "application/json" }, body: "{not json" },
+          status: 400,
+          code: "invalid_json",
+        },
+        {
+          label: "missing objectKey",
+          mode: "preview",
+          init: { headers: { "Content-Type": "application/json" }, body: "{}" },
+          status: 400,
+          code: "object_key_required",
+        },
+        {
+          label: "blank objectKey",
+          mode: "preview",
+          init: { headers: { "Content-Type": "application/json" }, body: '{"objectKey":"   "}' },
+          status: 400,
+          code: "object_key_required",
+        },
+        {
+          label: "commit without confirm",
+          mode: "commit",
+          init: {
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              objectKey: buildImportObjectKey(adminId, "no-confirm.csv"),
+              previewToken: "not-a-token",
+            }),
+          },
+          status: 400,
+          code: "confirm_required",
+        },
+        {
+          label: "commit without a preview token",
+          mode: "commit",
+          init: {
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              objectKey: buildImportObjectKey(adminId, "no-token.csv"),
+              confirm: true,
+            }),
+          },
+          status: 400,
+          code: "preview_required",
+        },
+        {
+          label: "commit with a forged preview token",
+          mode: "commit",
+          init: {
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              objectKey: buildImportObjectKey(adminId, "forged.csv"),
+              previewToken: "forged.token",
+              confirm: true,
+            }),
+          },
+          status: 400,
+          code: "preview_required",
+        },
+        {
+          label: "commit with non-boolean confirm",
+          mode: "commit",
+          init: {
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              objectKey: buildImportObjectKey(adminId, "string-confirm.csv"),
+              previewToken: "not-a-token",
+              confirm: "true",
+            }),
+          },
+          status: 400,
+          code: "confirm_required",
+        },
+        {
+          label: "categoryMap that is not an object",
+          mode: "preview",
+          init: {
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              objectKey: buildImportObjectKey(adminId, "map.csv"),
+              categoryMap: ["nope"],
+            }),
+          },
+          status: 400,
+          code: "invalid_category_map",
+        },
+        {
+          label: "defaultCategoryId that is not a string",
+          mode: "preview",
+          init: {
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              objectKey: buildImportObjectKey(adminId, "default.csv"),
+              defaultCategoryId: 42,
+            }),
+          },
+          status: 400,
+          code: "invalid_category",
+        },
+      ];
+
+      const commitAuditsBefore = await db
+        .select({ id: adminAuditLog.id })
+        .from(adminAuditLog)
+        .where(
+          and(
+            eq(adminAuditLog.action, "catalog.import.commit"),
+            eq(adminAuditLog.actorUserId, adminId),
+          ),
+        );
+
+      for (const testCase of cases) {
+        const res = await importPOST(
+          new NextRequest(`${BASE}/api/v1/admin/products/import?mode=${testCase.mode}`, {
+            method: "POST",
+            headers: { ...testCase.init.headers, Authorization: `Bearer ${adminToken}` },
+            body: testCase.init.body,
+          }),
+          emptyContext,
+        );
+        const body = (await res.json()) as {
+          data?: unknown;
+          error?: { code: string; message: string };
+        };
+        expect({ label: testCase.label, status: res.status }).toEqual({
+          label: testCase.label,
+          status: testCase.status,
+        });
+        expect({ label: testCase.label, code: body.error?.code }).toEqual({
+          label: testCase.label,
+          code: testCase.code,
+        });
+        expect(body.data).toBeUndefined();
+        expect(JSON.stringify(body)).not.toMatch(/imports\/|signed|X-Amz/i);
+      }
+
+      // No side effects. Storage was never touched: the rejected bodies were
+      // refused by validation rather than by the bucket, so none of the 400s
+      // above could have been produced by a storage probe.
+      expect(metadataSpy).not.toHaveBeenCalled();
+      expect(downloadSpy).not.toHaveBeenCalled();
+      metadataSpy.mockRestore();
+      downloadSpy.mockRestore();
+
+      // And no commit audit was written: validation happens before preview or
+      // commit, so the audit count is unchanged for this actor.
+      const commitAuditsAfter = await db
+        .select({ id: adminAuditLog.id })
+        .from(adminAuditLog)
+        .where(
+          and(
+            eq(adminAuditLog.action, "catalog.import.commit"),
+            eq(adminAuditLog.actorUserId, adminId),
+          ),
+        );
+      expect(commitAuditsAfter).toHaveLength(commitAuditsBefore.length);
+    });
+
+    it("keeps the actor-safe 404 and the conditional inventory capability (AC-03)", async () => {
+      // Another actor's key stays 404 (never 403) so the API does not become a
+      // probe for other actors' import objects.
+      const otherKey = buildImportObjectKey(secondAdminId, "owned.csv");
+      const crossActor = await importPOST(
+        new NextRequest(`${BASE}/api/v1/admin/products/import?mode=preview`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+          body: JSON.stringify({ objectKey: otherKey }),
+        }),
+        emptyContext,
+      );
+      expect(crossActor.status).toBe(404);
+      expect(((await crossActor.json()) as { error: { code: string } }).error.code).toBe(
+        "object_not_found",
+      );
+
+      // The upload intent is still catalog:manage only, and its shape is
+      // validated before signing.
+      const badIntent = await importUploadPOST(
+        new NextRequest(`${BASE}/api/v1/admin/products/import/upload`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+          body: JSON.stringify({ filename: "catalog.csv", contentType: "text/csv", size: 0 }),
+        }),
+        emptyContext,
+      );
+      expect(badIntent.status).toBe(400);
+      expect(((await badIntent.json()) as { error: { code: string } }).error.code).toBe(
+        "invalid_size",
+      );
+
+      const customerIntent = await importUploadPOST(
+        new NextRequest(`${BASE}/api/v1/admin/products/import/upload`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${customerToken}`,
+          },
+          body: JSON.stringify({ filename: "catalog.csv", contentType: "text/csv", size: 10 }),
+        }),
+        emptyContext,
+      );
+      expect(customerIntent.status).toBe(403);
+    });
+
+    it("retries a committed preview once without duplicating rows or the receipt", async () => {
+      const stamp = Date.now();
+      const csv = [
+        "slug,title,category,sku,variantName,price,currency,stock",
+        `retry-once-${stamp},Retry Once,test-category,RETRY-ONCE-${stamp},One,19.00,USD,2`,
+      ].join("\n");
+      createdSlugs.push(`retry-once-${stamp}`);
+      const key = await uploadCsv("retry-once.csv", csv);
+      const preview = (await (await jsonPreview(key)).json()) as {
+        data: { previewToken: string };
+      };
+
+      const first = await jsonCommit(key, preview.data.previewToken);
+      expect(first.status).toBe(200);
+      const firstBody = (await first.json()) as { data: Record<string, unknown> };
+      expect(firstBody.data).toMatchObject({ ok: true, createdProducts: 1 });
+      expect(firstBody.data.replayed).toBeUndefined();
+
+      const second = await jsonCommit(key, preview.data.previewToken);
+      expect(second.status).toBe(200);
+      const secondBody = (await second.json()) as { data: Record<string, unknown> };
+      expect(secondBody.data).toMatchObject({
+        ok: true,
+        replayed: true,
+        createdProducts: 1,
+        createdVariants: 1,
+      });
+
+      const rows = await db
+        .select()
+        .from(products)
+        .where(eq(products.slug, `retry-once-${stamp}`));
+      expect(rows).toHaveLength(1);
+      // Exactly one commit audit row for this preview nonce, however many
+      // retries replay it.
+      const previewId = decodePreviewToken(preview.data.previewToken)!.jti;
+      const commits = await db
+        .select({ id: adminAuditLog.id })
+        .from(adminAuditLog)
+        .where(
+          and(
+            eq(adminAuditLog.action, "catalog.import.commit"),
+            eq(adminAuditLog.actorUserId, adminId),
+            sql`${adminAuditLog.after}->>'previewId' = ${previewId}`,
+          ),
+        );
+      expect(commits).toHaveLength(1);
+    });
   });
 
   it("keeps the multipart branch working and maps storage outages to 503", async () => {
