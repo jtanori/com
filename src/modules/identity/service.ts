@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { db } from "@/infrastructure/db/client";
 import { users, sessions } from "@/infrastructure/db/schema";
 import { type UserRole } from "@/modules/auth/permissions";
@@ -205,6 +205,47 @@ export async function invalidateSession(token: string): Promise<void> {
   // An unverifiable token names no row we issued, so there is nothing to delete.
   if (!sid) return;
   await db.delete(sessions).where(eq(sessions.token, sid));
+}
+
+type IdentityTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * Revoke every session for this account except the one making the request
+ * (ISS-314), inside the caller's transaction so a credential write and its
+ * session cleanup commit together. A failed cleanup cannot leave a changed
+ * password with live sessions, and a retry sees the committed state.
+ */
+export async function revokeOtherSessionsInTransaction(
+  tx: IdentityTransaction,
+  userId: string,
+  currentToken: string | null,
+): Promise<number> {
+  const keep = currentToken ? sessionLookupKey(currentToken) : null;
+  const deleted = await tx
+    .delete(sessions)
+    .where(
+      keep
+        ? and(eq(sessions.userId, userId), ne(sessions.token, keep))
+        : eq(sessions.userId, userId),
+    )
+    .returning({ id: sessions.id });
+  return deleted.length;
+}
+
+/** Password write and other-session revocation in one transaction. */
+export async function changePasswordAndRevokeOtherSessions(input: {
+  userId: string;
+  passwordHash: string;
+  currentToken: string | null;
+  now?: Date;
+}): Promise<void> {
+  await db.transaction(async (tx) => {
+    await tx
+      .update(users)
+      .set({ passwordHash: input.passwordHash, updatedAt: input.now ?? new Date() })
+      .where(eq(users.id, input.userId));
+    await revokeOtherSessionsInTransaction(tx, input.userId, input.currentToken);
+  });
 }
 
 export const identityService = {

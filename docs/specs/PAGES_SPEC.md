@@ -22,7 +22,9 @@ and rejects the disabled prefix. `never` rewrites canonical bare pages internall
 and redirects the enabled legacy prefix and any trailing page slash together
 in one same-origin 308. Keep the raw query, including order and duplicates.
 Eligibility checks (empty cart → cart, signed-out account/admin → login)
-still run on the canonical destination.
+still run on the canonical destination. Personal portal pages check the live
+session and capability before loading protected data. Password and MFA forms
+return to the canonical security tab with a bounded status flag, not a secret.
 
 Use `localePath(locale, "/catalog")` from `@/i18n/paths` for `next/link`,
 router destinations, actions, email and SEO. Pass an **unprefixed** path and
@@ -497,7 +499,7 @@ owner editor/consent scope.
   2. `sessions`: Upcoming & past 1-on-1 consultations with **Join Video Room**, **Voice-Only Mode**, and self-serve **Cancel** (enforcing the 24-hour cutoff rule).
   3. `orders`: Order history list with status badges and totals.
   4. `deliverables`: Generated AI PDF digital deliverables ready for download.
-  5. `security`: Password update form, TOTP Two-Factor Authentication controls, **Download my data** (`GET /api/v1/account/export`, session-scoped JSON attachment), the email-verification/change panel (single-use token; the address changes only after confirmation), and the account-deletion request/cancel flow (`POST/DELETE /api/v1/account/deletion`; 30-day grace, open-commerce blockers, re-authentication). The emailed link lands on `/[locale]/account/verify-email` and confirms with a POST.
+  5. `security`: Password update (current password plus a current code when a factor is enabled), two-step TOTP enrollment/replacement (password proof → bounded pending secret and `otpauth://` link → code confirmation) and disable with fresh proof, **Download my data** (`GET /api/v1/account/export`, session-scoped JSON attachment), the email-verification/change panel (single-use token; the address changes only after confirmation), and the account-deletion request/cancel flow (`POST/DELETE /api/v1/account/deletion`; 30-day grace, open-commerce blockers, re-authentication). The emailed link lands on `/[locale]/account/verify-email` and confirms with a POST.
 
 ### 4.2 Shared Admin & Collaborator Portal (`/[locale]/admin/*`)
 

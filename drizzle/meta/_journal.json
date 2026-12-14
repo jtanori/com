@@ -215,8 +215,29 @@
     {
       "idx": 30,
       "version": "7",
-      "when": 1797207736918,
-      "tag": "0030_checkout_line_claim",
+      "when": 1797196811887,
+      "tag": "0030_user_mfa_enrollment",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797202610845,
+      "tag": "0031_user_mfa_pending_session",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797206843481,
+      "tag": "0032_user_mfa_pending_base_hash",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797211752280,
+      "tag": "0033_checkout_line_claim",
       "breakpoints": true
     }
   ]

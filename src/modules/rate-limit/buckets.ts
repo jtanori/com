@@ -38,6 +38,12 @@ export const RATE_LIMIT_WINDOWS = {
   email_verification: { windowMs: 60 * 60 * 1000, max: 3 },
   /** Verification emails for a requested new address. */
   email_change: { windowMs: 60 * 60 * 1000, max: 3 },
+  /** Sensitive account changes that re-authenticate the signed-in actor. */
+  password_change: { windowMs: 60 * 60 * 1000, max: 5 },
+  /** Starting or replacing an MFA enrollment (password proof). */
+  mfa_setup: { windowMs: 15 * 60 * 1000, max: 5 },
+  /** Confirming or disabling a factor (code proof). */
+  mfa_verify: { windowMs: 15 * 60 * 1000, max: 10 },
 } as const;
 
 export type RateLimitScope = keyof typeof RATE_LIMIT_WINDOWS;

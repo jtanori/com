@@ -22,7 +22,7 @@ allowlisted migration work, see:
 - **Concurrency-Safe Inventory & Booking Slots**: Pessimistic row locking (`SELECT FOR UPDATE`) for stock reservations; bookings require positive time windows and PostgreSQL prevents overlapping `pending` / `confirmed` sessions for the same collaborator (half-open intervals allow back-to-back sessions).
 - **Role-Based Access Control (RBAC)**:
   - `customer`: 5-tab self-service account portal (`overview`, `sessions`, `orders`, `deliverables`, `security`).
-  - `collaborator`: Operational-only specialist portal scoped strictly to assigned orders and consultation sessions with **zero revenue exposure**. Assigned-order and session lists are filtered, searched, paged, and counted in SQL (backed by `idx_orders_assigned_created_id`), so a portal page never loads the full table.
+  - `collaborator`: Operational-only specialist portal scoped strictly to assigned orders and consultation sessions with **zero revenue exposure**. Assigned-order and session lists are filtered, searched, paged, and counted in SQL (backed by `idx_orders_assigned_created_id`), so a portal page never loads the full table. Each personal page (`dashboard`, `my-profile`, `my-orders`, `my-calendar`, `my-sessions`) authorizes in the page before reading or bootstrapping a profile; the layout is presentation only.
   - `admin`: Store backoffice, catalog, inventory, order, booking, and specialist management.
   - `owner`: All admin capabilities plus owner governance and legal/compliance management.
 - **[Runtime configuration](docs/operations/SETTINGS-MATRIX.md)**: Admins and owners can edit `/{locale}/admin/settings/configuration`. Only edited settings are submitted. If someone else changed the same setting, reload and review their change. If the save succeeded but refresh failed, retry the refresh, not the save.
@@ -167,11 +167,11 @@ uses the confirmed server subtotal and withholds progress during updates and
 order replay. On return, [refresh the basket](docs/domains/payments.md#consuming-a-checkout-snapshot-290):
 checkout consumes the purchased units, not the shopper's later additions.
 
-Migration `0030_checkout_line_claim` adds the nullable internal
+Migration `0033_checkout_line_claim` adds the nullable internal
 `cart_items.checkout_order_id`. A different quantity is a new attempt key,
 not permission to reserve the same line twice. On `409 checkout_reconciliation_required`,
 check the original order before taking another payment. See the [cutover and
-rollback checks](docs/guides/DATABASE-MIGRATIONS.md#checkout-line-claims-0030).
+rollback checks](docs/guides/DATABASE-MIGRATIONS.md#checkout-line-claims-0033).
 
 ### Storefront language and page URLs
 
@@ -201,6 +201,9 @@ starter serves both languages. For Spanish without a prefix, for example, set
   redirect once to `/catalog?q=tv` (308), preserving repeated and encoded
   query parameters. Disabled prefixes return 404. API, spec and
   asset URLs do not change. Examples elsewhere use the bilingual default.
+- Account security actions and personal portal pages use the same profile for
+  login and return paths. An invalid form locale selects the configured default;
+  it cannot add a path segment or change the destination host.
 - Run `npm run test:e2e:locales` separately on the isolated starter stack
   (PostgreSQL, Mailpit, production Next and Chromium). It rebuilds each profile,
   runs the locale journeys plus normal and maintenance storefront probes with
@@ -611,6 +614,8 @@ Verified through **Batch 19** (`typecheck`, `lint`, unit suites including bookin
 _Never trust a claim without evidence._
 
 ## Sessions
+
+Two-factor authentication is optional per account and enrolled in two steps: a password check creates a pending base32 key with a 10-minute expiry, bound to that session, and a valid authenticator code from the same session confirms it (stored as hex, so a code-only rollback can still verify it). Password changes and disabling or replacing the factor require the current password (and the current code when enabled); the write and other-session revocation commit together. The active secret is never selected into the account page or rendered; only pending setup material is shown. See `docs/domains/identity-auth.md`.
 
 Authentication uses DB-backed session tokens stored in the `commerce_session_user` cookie (30-day TTL, rotated on login, inactive users rejected). Issuance is a single `INSERT … SELECT` gated on `users.is_active = true`, so a deactivated account cannot obtain a session even if the deactivation lands between the credential check and issuance; login surfaces report the same generic credentials error. Administrators with `users:manage` can revoke a user's sessions or all sessions from the users page; both operations are audited. Revocation is serialized against containment and revalidates the presented session, current role, active state, and expiry inside the transaction; stale actions fail closed without a success audit. Rejected credentials generate a bounded per-reason security signal, not a count of attempts. See `docs/security/SECURITY.md` for limits and `docs/specs/ADMIN_SPEC.md` for the admin access matrix.
 

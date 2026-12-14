@@ -828,7 +828,7 @@ export class CartService {
     return Boolean(active);
   }
 
-  /** New orders already hold the profile/cart locks. A matching pre-0030
+  /** New orders already hold the profile/cart locks. A matching pre-0033
    * replay can adopt its original UUIDs, never replacements or a newer
    * order's claim. The caller has checked both the attempt key and buyer. */
   async claimCheckoutLines(

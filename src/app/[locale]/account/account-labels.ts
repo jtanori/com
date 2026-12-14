@@ -1,7 +1,10 @@
+import { brandConfig } from "@/config/brand";
+import { pendingMfaSecret } from "@/modules/identity/mfa-enrollment";
+import { buildOtpAuthUri, displaySecret } from "@/modules/identity/totp";
 import type { AccountDeletionRow, AccountDeletionStatus } from "@/modules/privacy/deletion";
 import type { AccountDeletionPanelProps } from "@/components/surfaces/account/account-deletion-panel";
 import type { AccountEmailPanelProps } from "@/components/surfaces/account/account-email-panel";
-import { AccountSecurityPanel } from "@/components/surfaces/account/account-sections";
+import { AccountSecurityPanel } from "@/components/surfaces/account/account-security-panel";
 
 type Translate = (key: string) => string;
 
@@ -57,6 +60,45 @@ export function deletionPanelState(
     blocked: active ? isBlockedDeletion(active.status) : false,
     executing: active?.status === "executing",
   };
+}
+
+/** Security-tab failures; all are generic enough not to distinguish secret values. */
+export function securityErrorMessage(code: string | undefined, t: Translate): string | null {
+  if (!code) return null;
+  switch (code) {
+    case "reauth":
+      return t("securityErrorReauth");
+    case "code":
+      return t("securityErrorCode");
+    case "expired":
+      return t("securityErrorExpired");
+    case "session":
+      return t("securityErrorSession");
+    case "password":
+      return t("securityErrorPassword");
+    case "rate_limited":
+      return t("securityErrorRateLimited");
+    default:
+      return t("securityErrorGeneric");
+  }
+}
+
+export function resolveSecurityNotice(
+  query: { securityNotice?: string },
+  t: Translate,
+): string | null {
+  switch (query.securityNotice) {
+    case "password":
+      return t("securityNoticePassword");
+    case "mfa_enabled":
+      return t("securityNoticeMfaEnabled");
+    case "mfa_disabled":
+      return t("securityNoticeMfaDisabled");
+    case "mfa_cancelled":
+      return t("securityNoticeMfaCancelled");
+    default:
+      return null;
+  }
 }
 
 export function emailErrorMessage(code: string | undefined, t: Translate): string | null {
@@ -166,26 +208,79 @@ export function buildEmailPanelProps(input: {
 
 type AccountSecurityPanelProps = Parameters<typeof AccountSecurityPanel>[0];
 
+/** Pending enrollment material for the security tab; null outside its lifetime. */
+export function buildPendingMfaSetup(input: {
+  email: string;
+  row:
+    | {
+        mfaPendingSecret: string | null;
+        mfaPendingExpiresAt: Date | null;
+        mfaPendingSession?: string | null;
+      }
+    | undefined;
+  sessionKey: string | null;
+  locale: string;
+}): { secret: string; otpauthUri: string; expiresAt: string } | null {
+  const pending = input.row ? pendingMfaSecret(input.row, input.sessionKey) : null;
+  if (!pending || !input.row?.mfaPendingExpiresAt) return null;
+  return {
+    secret: displaySecret(pending),
+    otpauthUri: buildOtpAuthUri({
+      issuer: brandConfig.name,
+      account: input.email,
+      secret: pending,
+    }),
+    expiresAt: formatSetupExpiry(input.row.mfaPendingExpiresAt, input.locale),
+  };
+}
+
+/** A ten-minute window needs minutes, not just a date, and an explicit zone. */
+export function formatSetupExpiry(value: Date, locale: string): string {
+  return new Intl.DateTimeFormat(locale, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "UTC",
+    timeZoneName: "short",
+  }).format(value);
+}
+
+export interface AccountSecurityQuery {
+  deletionError?: string;
+  emailError?: string;
+  deletionRequested?: string;
+  deletionCancelled?: string;
+  emailVerificationSent?: string;
+  emailChangeSent?: string;
+  emailVerified?: string;
+  mfaSetup?: string;
+  securityError?: string;
+  securityNotice?: string;
+}
+
 /** One route-owned object for the whole security tab, keeping the page a route. */
 export function buildAccountSecurityPanelProps(input: {
   locale: string;
   t: Translate;
   email: string;
   verified: boolean;
-  query: {
-    deletionError?: string;
-    emailError?: string;
-    deletionRequested?: string;
-    deletionCancelled?: string;
-    emailVerificationSent?: string;
-    emailChangeSent?: string;
-    emailVerified?: string;
-  };
+  query: AccountSecurityQuery;
   deletion: AccountDeletionRow | null;
   changePasswordAction: AccountSecurityPanelProps["passwordAction"];
-  toggleMfaAction: AccountSecurityPanelProps["mfaAction"];
+  beginMfaAction: AccountSecurityPanelProps["beginMfaAction"];
+  confirmMfaAction: AccountSecurityPanelProps["confirmMfaAction"];
+  cancelMfaAction: AccountSecurityPanelProps["cancelMfaAction"];
+  disableMfaAction: AccountSecurityPanelProps["disableMfaAction"];
   mfaEnabled: boolean;
-  mfaSecret: string | null;
+  pendingRow:
+    | {
+        mfaPendingSecret: string | null;
+        mfaPendingExpiresAt: Date | null;
+        mfaPendingSession?: string | null;
+      }
+    | undefined;
+  sessionKey: string | null;
   requestDeletionAction: AccountSecurityPanelProps["deletion"]["requestAction"];
   cancelDeletionAction: AccountSecurityPanelProps["deletion"]["cancelAction"];
   sendVerificationAction: AccountSecurityPanelProps["email"]["sendAction"];
@@ -193,9 +288,19 @@ export function buildAccountSecurityPanelProps(input: {
 }): AccountSecurityPanelProps {
   const { locale, t, query } = input;
   const deletionState = deletionPanelState(input.deletion, locale);
+  const pendingSetup = buildPendingMfaSetup({
+    email: input.email,
+    row: input.pendingRow,
+    sessionKey: input.sessionKey,
+    locale,
+  });
   return {
+    locale,
     passwordTitle: t("changePassword"),
     passwordLabel: t("newPassword"),
+    currentPasswordLabel: t("emailPasswordLabel"),
+    totpLabel: t("deletionTotpLabel"),
+    passwordRequiresTotp: input.mfaEnabled,
     passwordButton: t("updatePasswordButton"),
     passwordAction: input.changePasswordAction,
     mfaTitle: t("mfaTitle"),
@@ -203,12 +308,27 @@ export function buildAccountSecurityPanelProps(input: {
     mfaEnabled: input.mfaEnabled,
     enabledLabel: t("mfaEnabled"),
     disabledLabel: t("mfaDisabled"),
-    mfaSecret: input.mfaSecret,
-    secretLabel: t("mfaSecretLabel"),
+    mfaDescription: t("mfaDescription"),
     enableLabel: t("enableMfa"),
+    replaceLabel: t("replaceMfa"),
     disableLabel: t("disableMfa"),
-    mfaAction: input.toggleMfaAction,
-    mfaActionValue: input.mfaEnabled ? "disable" : "enable",
+    beginMfaAction: input.beginMfaAction,
+    confirmMfaAction: input.confirmMfaAction,
+    cancelMfaAction: input.cancelMfaAction,
+    disableMfaAction: input.disableMfaAction,
+    setupTitle: t("mfaSetupTitle"),
+    setupDescription: t("mfaSetupDescription"),
+    setupSecretLabel: t("mfaSecretLabel"),
+    setupUriLabel: t("mfaSetupUriLabel"),
+    setupExpiresLabel: t("mfaSetupExpiresLabel"),
+    setupCodeLabel: t("deletionTotpLabel"),
+    setupConfirmLabel: t("mfaSetupConfirm"),
+    setupCancelLabel: t("mfaSetupCancel"),
+    setupSecret: pendingSetup?.secret ?? null,
+    setupUri: pendingSetup?.otpauthUri ?? null,
+    setupExpiresAt: pendingSetup?.expiresAt ?? null,
+    securityError: securityErrorMessage(query.securityError, t),
+    securityNotice: resolveSecurityNotice(query, t),
     dataTitle: t("dataTitle"),
     dataDescription: t("dataDescription"),
     dataButton: t("dataButton"),

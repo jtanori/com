@@ -44,6 +44,11 @@ release that exact unlinked hold, not the specialist's other appointments.
 does not cancel the appointment or assign a later hold to that order. Do not
 expose shopper cart receipts in the collaborator portal.
 
+`ensureCollaboratorProfile()` is a write path: it inserts the profile and seeds
+five Mon–Fri availability windows when none exist. Portal pages call it only
+after `requirePortalPage()` has checked `bookings:manage_own_schedule`, so a
+denied request creates no rows (ISS-315).
+
 ## Tests
 
 `tests/unit/permissions.test.ts` (3), `tests/integration/collaborators.test.ts` (2).

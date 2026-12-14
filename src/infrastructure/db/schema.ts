@@ -34,6 +34,20 @@ export const users = pgTable(
     isActive: boolean("is_active").notNull().default(true),
     mfaSecret: varchar("mfa_secret", { length: 255 }),
     mfaEnabled: boolean("mfa_enabled").notNull().default(false),
+    // ISS-314: enrollment is two-step. A new factor is written here only after a
+    // password check, and becomes the active `mfa_secret` only when a valid code
+    // confirms it from the same session. Success and cancellation clear the
+    // pending pair; an expired pair is unusable and the next confirmation for it
+    // clears the row.
+    mfaPendingSecret: varchar("mfa_pending_secret", { length: 255 }),
+    mfaPendingExpiresAt: timestamp("mfa_pending_expires_at", { withTimezone: true }),
+    // The session that supplied the password proof. Only that session may see
+    // or confirm the pending secret; a different stolen session cannot adopt it.
+    mfaPendingSession: varchar("mfa_pending_session", { length: 255 }),
+    // The active factor at the moment enrollment began. Confirmation requires
+    // it to be unchanged, so a rollback to the previous release (whose toggle
+    // does not know these columns) cannot be superseded by a stale pending key.
+    mfaPendingBaseHash: varchar("mfa_pending_base_hash", { length: 255 }),
     // ISS-163: set only after a token sent to the address is confirmed. The
     // newsletter/export ownership rules depend on this, never on the typed email.
     emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),

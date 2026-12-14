@@ -152,7 +152,7 @@ Checkout uses two different keys:
 ## Consuming a checkout snapshot (#290)
 
 Web and API checkout use `clearCart: false`. On a new order the service
-assigns its ID to the locked cart lines (`checkout_order_id`, expand 0030)
+assigns its ID to the locked cart lines (`checkout_order_id`, expand 0033)
 in the same transaction as the reservation. Changing the quantity preserves
 the UUID and the claim. A different basket that still includes a line claimed
 by a non-cancelled order returns `409 checkout_reconciliation_required` before
@@ -182,7 +182,7 @@ A new remainder is unclaimed. An unconfigured attempt, a decline or an
 unknown provider reply does not consume the cart. A cleanup rollback leaves
 the prior lines and claims intact and reports `payment_pending`; a changed,
 overlapping basket needs reconciliation, not a new order. See [retry semantics](#retry-semantics)
-and [legacy order recovery](../guides/DATABASE-MIGRATIONS.md#checkout-line-claims-0030). The
+and [legacy order recovery](../guides/DATABASE-MIGRATIONS.md#checkout-line-claims-0033). The
 separate internal `clearCart: true` path still clears in the order transaction
 and rolls back with it. Explicit shopper clearing is independent of both.
 

@@ -1,5 +1,5 @@
 {
-  "id": "c1b696ac-cd30-493c-81a8-23f8cc25a93c",
+  "id": "72bd724a-7045-4105-8010-0ad8bfed6578",
   "prevId": "54e3dd75-1cf8-4067-a4c0-a139e9fa323d",
   "version": "7",
   "dialect": "postgresql",
@@ -976,12 +976,6 @@
           "notNull": true,
           "default": 1
         },
-        "checkout_order_id": {
-          "name": "checkout_order_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "selected_options": {
           "name": "selected_options",
           "type": "jsonb",
@@ -1061,19 +1055,6 @@
             "id"
           ],
           "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "cart_items_checkout_order_id_orders_id_fk": {
-          "name": "cart_items_checkout_order_id_orders_id_fk",
-          "tableFrom": "cart_items",
-          "tableTo": "orders",
-          "columnsFrom": [
-            "checkout_order_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -5159,6 +5140,18 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "mfa_pending_secret": {
+          "name": "mfa_pending_secret",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "mfa_pending_expires_at": {
+          "name": "mfa_pending_expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "email_verified_at": {
           "name": "email_verified_at",

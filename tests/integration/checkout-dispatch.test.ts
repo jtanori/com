@@ -306,7 +306,7 @@ it.each([
   const decline = charge || timing === "retryable decline";
   const replay = decline || timing === "legacy pending";
   if (timing.startsWith("legacy")) {
-    // Emulate an N-1 session persisted before migration 0030, with no claim.
+    // Emulate an N-1 session persisted before migration 0033, with no claim.
     await fixture.client`update cart_items set checkout_order_id=null where id=${shop.lineId}`;
   }
   const secret = randomUUID();

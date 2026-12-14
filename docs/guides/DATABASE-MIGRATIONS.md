@@ -63,6 +63,40 @@ export `DATABASE_URL_UNPOOLED` in the shell (or run through the release workflow
    Rollback is redeploying the previous code against the expanded schema. A Neon
    branch/snapshot is the recovery point for data loss.
 
+### Pending MFA enrollment rollback gate (0030–0032)
+
+The pending-enrollment columns (`mfa_pending_secret`, `mfa_pending_expires_at`,
+`mfa_pending_session`, `mfa_pending_base_hash`) are owned by the ISS-314 release.
+A code-only rollback to a build that predates them leaves the columns in place;
+the older code cannot read, expire, or clear them, and its account-deletion path
+does not know to erase them.
+
+Before restoring such a build:
+
+1. **Block new enrollment** (take the account security actions out of service)
+   and let already-admitted setup requests drain. `beginMfaEnrollment` writes all
+   four pending columns; cleanup that races an admitted write can be repopulated.
+2. Run the cleanup once against the serving database and confirm the count is
+   zero:
+
+```sql
+update users
+   set mfa_pending_secret = null,
+       mfa_pending_expires_at = null,
+       mfa_pending_session = null,
+       mfa_pending_base_hash = null;
+select count(*) from users where mfa_pending_secret is not null;
+```
+
+3. **Keep enrollment blocked until the older build is serving.** The previous
+   release's MFA toggle does not know these columns, so it cannot clear them, and
+   an admitted begin request could otherwise leave a pending key behind.
+
+The pending key is never active and expires in ten minutes, but this sequence
+keeps an anonymized row from retaining enrollment material written after the
+rollback target was built. The fingerprint (`mfa_pending_base_hash`) is a SHA-256
+digest, not a copy of the active seed.
+
 ### Store-currency rollout (0025–0027)
 
 Migrations `0025_store_currency_profile`, `0026_nullable_legacy_cart_currency`, and
@@ -121,13 +155,19 @@ hold even while its order is payable. Drain incompatible workers and reconcile o
 holds and payments before reverting. Do not rely on the 15-minute window alone. See the
 [booking lifecycle](../domains/booking.md#reservation-and-lifecycle) and rollback follow-up #301.
 
-### Checkout line claims (0030)
+### Checkout line claims (0033)
 
-`0030_checkout_line_claim` is **expand**: `cart_items.checkout_order_id`
+`0033_checkout_line_claim` is **expand**: `cart_items.checkout_order_id`
 is a nullable FK to `orders.id` (`ON DELETE SET NULL`). It does not rewrite
 existing lines or change what older binaries must supply on insert. Rehearse
 on a recent copy: adding the column and validating the FK require table locks.
 Apply before launching new writers. Do not drop the column on code rollback.
+
+On a database current through `0032_user_mfa_pending_base_hash`, the only
+pending change here is `0033_checkout_line_claim` (journal index 33). The
+private, pre-integration test run with checkout at index 30 is **not** an
+upgrade source. Verify the journal and checksums against `main` before rollout;
+stop on a mismatch rather than editing an applied migration or its ledger.
 
 **Operator cutover, not a schema guarantee:** pause checkout on both transports,
 drain old writers and reconcile pending attempts and interrupted cleanup with

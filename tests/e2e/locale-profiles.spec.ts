@@ -376,7 +376,16 @@ for (const [locale, other, messages] of [
     });
 
     test("keeps admin and account authorization on canonical URLs", async ({ page, legalApp }) => {
-      for (const area of ["admin", "account"]) {
+      // Personal pages guard themselves before rendering; neither their own
+      // redirect nor the layout's should need a second hop to fix the prefix.
+      for (const area of [
+        "account",
+        "admin",
+        "admin/my-profile",
+        "admin/my-orders",
+        "admin/my-calendar",
+        "admin/my-sessions",
+      ]) {
         const anon = await page.request.get(`${prefix}/${area}`, { maxRedirects: 0 });
         expect(anon.status()).toBe(307);
         expect(new URL(anon.headers().location!, legalApp.url).href).toBe(

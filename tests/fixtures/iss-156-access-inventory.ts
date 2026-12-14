@@ -55,7 +55,7 @@ export const iss156QueryInventory = [
     tables: ["orders", "bookings"],
   },
   {
-    file: "src/app/[locale]/admin/page.tsx",
+    file: "src/app/[locale]/admin/_dashboard-sessions.ts",
     entrypoint: "countTodaySessions",
     access: ["S"],
     tables: ["bookings"],
@@ -484,6 +484,12 @@ export const iss156QueryInventory = [
   {
     file: "src/modules/identity/service.ts",
     entrypoint: "invalidateSession",
+    access: ["A"],
+    tables: ["sessions"],
+  },
+  {
+    file: "src/modules/identity/service.ts",
+    entrypoint: "revokeOtherSessionsInTransaction",
     access: ["A"],
     tables: ["sessions"],
   },

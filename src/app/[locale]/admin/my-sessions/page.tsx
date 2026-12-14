@@ -3,9 +3,10 @@ import { withListBoundary } from "../_list-boundary";
 import { PAGE_SIZE, pageNumber, paginationFooter, type ListQuery } from "../_pagination";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { getCurrentUser } from "@/modules/auth/service";
+import { requirePortalPage } from "@/modules/auth/page-guard";
 import { isBookingEnabledForUser } from "@/modules/booking/preference";
 import { isStaff } from "@/modules/auth/permissions";
+import type { CurrentUser } from "@/modules/auth/service";
 import { collaboratorService } from "@/modules/collaborators/service";
 import { updateCollaboratorBookingSessionStatusAction } from "@/app/actions/portal";
 import { AdminTemplate } from "@/components/surfaces/admin/admin-template";
@@ -16,22 +17,17 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 
-async function CollaboratorSessionsPage({
-  params,
-  searchParams,
-}: {
+type MySessionsProps = {
   params: Promise<{ locale: string }>;
   searchParams: Promise<ListQuery>;
-}) {
+  user: CurrentUser;
+};
+
+async function CollaboratorSessionsContent({ params, searchParams, user }: MySessionsProps) {
   const { locale } = await params;
-  const user = await getCurrentUser();
   const t = await getTranslations({ locale, namespace: "Collaborator" });
   const tBooking = await getTranslations({ locale, namespace: "Booking" });
 
-  if (!user) return null;
-  if (!(await isBookingEnabledForUser(user.id))) {
-    redirect(localePath(locale, "/admin"));
-  }
   const query = await searchParams;
   const page = pageNumber(query.page);
   const result = await collaboratorService.getCollaboratorSessions(user.id, {
@@ -147,4 +143,18 @@ async function CollaboratorSessionsPage({
   );
 }
 
-export default withListBoundary(CollaboratorSessionsPage);
+const MySessionsBoundary = withListBoundary(CollaboratorSessionsContent);
+
+// Guard and booking-preference redirect run before the Suspense boundary, so a
+// denied or disabled request never starts the session read.
+export default async function CollaboratorSessionsRoute({
+  params,
+  searchParams,
+}: Omit<MySessionsProps, "user">) {
+  const { locale } = await params;
+  const user = await requirePortalPage(locale, "bookings:conduct_session");
+  if (!(await isBookingEnabledForUser(user.id))) {
+    redirect(localePath(locale, "/admin"));
+  }
+  return <MySessionsBoundary params={params} searchParams={searchParams} user={user} />;
+}

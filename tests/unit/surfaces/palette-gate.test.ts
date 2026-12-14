@@ -385,18 +385,19 @@ describe("route responsibilities stay in the route (§5.7)", () => {
   const PAGE_FILES = walk(ADMIN_APP).filter((file) => file.endsWith("page.tsx"));
 
   it("keeps the session/authorization decision in every admin page", () => {
-    // Three shapes are legitimate and all of them are *route* decisions:
-    // - `redirect(` for a capability gate (staff pages);
+    // Legitimate shapes, all of them *route* decisions:
+    // - `redirect(` for a capability/session gate (staff pages);
     // - `notFound()` for an owner-only surface (legal editor);
-    // - `getCurrentUser()` + a null guard for the collaborator pages, whose
-    //   hard gate is `admin/layout.tsx` — the page still resolves the session
-    //   itself rather than trusting anything the shell passes down.
-    const unguarded = PAGE_FILES.filter((file) => rel(file) !== "src/app/[locale]/admin/page.tsx")
-      .filter((file) => {
-        const source = fs.readFileSync(file, "utf8");
-        return !/redirect\(|notFound\(|getCurrentUser\(/.test(source);
-      })
-      .map(rel);
+    // - `requirePortalPage()` / `requireDashboardPage()` for the personal pages,
+    //   which resolve the live session and the page capability before any read;
+    // - `getCurrentUser()` + a null guard for pages that still resolve the
+    //   session inline.
+    const unguarded = PAGE_FILES.filter((file) => {
+      const source = fs.readFileSync(file, "utf8");
+      return !/redirect\(|notFound\(|getCurrentUser\(|requirePortal(?:User|Page)\(|requireDashboardPage\(/.test(
+        source,
+      );
+    }).map(rel);
     expect(unguarded).toEqual([]);
   });
 

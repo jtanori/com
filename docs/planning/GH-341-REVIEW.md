@@ -15,12 +15,12 @@ concerns are in the review body. Numbers follow intake order, not severity.
 | **5. Overlapping checkout snapshots** | [Pause the web provider reply][orders] for quantity 1, increase the original UUID to 2, submit via API, complete the first reply first. Two dispatches bought `[1, 2]`, reserved 3, yet left 1 in the cart. | Reject the overlap with `409 checkout_reconciliation_required` before a second order, hold or provider call. Preserve the genuine increment as 1 under a fresh UUID. |
 | **24. Changed-basket retry after cleanup failure** | [Force the remainder insert to roll back][orders] **after** session persistence and retry the changed basket. Previously: 2 orders, 2 requests and 3 reserved units. | Block that retry and withhold checkout and new shipping quotes on all three shopping surfaces. One order, one request, one reservation. The unchanged original attempt can recover the saved redirect. |
 
-The [expand migration](../../drizzle/0030_checkout_line_claim.sql) adds an
+The [expand migration](../../drizzle/0033_checkout_line_claim.sql) adds an
 internal nullable FK, not a client idempotency parameter. The profile/cart
 lock protects the check and claim through order and stock commit. It does
 **not** span HTTP. An expired dispatch lease is not a release of the line.
 Cancellation permits a new attempt; cleanup by an older attempt cannot
-consume its successor's claim. Read the [cutover and rollback requirements](../guides/DATABASE-MIGRATIONS.md#checkout-line-claims-0030)
+consume its successor's claim. Read the [cutover and rollback requirements](../guides/DATABASE-MIGRATIONS.md#checkout-line-claims-0033)
 before switching writers. In particular, the nullable migration cannot assign
 ownership retrospectively to arbitrary pre-upgrade, changed carts.
 
@@ -77,7 +77,7 @@ individual retests.
 
 ## Verification record
 
-### What ran together
+### Integrated through #342
 
 `e368abd` combines the review fixes on `ea8a344` with `main` through
 `a90bf1e` (#340 and #342). [Command 1][identity] records the tested index
@@ -163,8 +163,10 @@ were removed from captured output.
 or account verification. Signed events, simulated provider HTTP and local
 rollback dry runs cannot establish merchant capabilities. #288 R-01.4 / #276
 W5 still needs authorized Stripe and Conekta sandbox or staging evidence.
-Recheck the migration sequence if another change lands first: #338 also
-proposed a `0030` on its own branch and was **not** integrated.
+The first run through #342 used an isolated database with the unpublished
+checkout migration at index 30. Then #338 landed on `main` at `937931e`.
+Its MFA migrations retain `0030`–`0032`; the checkout change was regenerated
+from the combined schema as `0033`, not applied on top of that old test DB.
 
 [identity]: ../../reports/gh-341-review/GH-341-VERIFICATION.md#command-1
 [summary]: ../../reports/gh-341-review/GH-341-VERIFICATION.md#command-3
