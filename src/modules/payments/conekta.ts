@@ -259,6 +259,9 @@ export class ConektaAdapter implements PaymentProviderAdapter {
     }
 
     if (
+      !body ||
+      typeof body !== "object" ||
+      Array.isArray(body) ||
       typeof body.id !== "string" ||
       !body.id.trim() ||
       !Number.isSafeInteger(body.amount) ||

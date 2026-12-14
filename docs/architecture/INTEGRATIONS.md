@@ -58,16 +58,20 @@ selected provider against the store currency profile locked in the order transac
 writes the order or reserves stock. An order is bound to that provider before the remote request; a
 retry cannot switch provider midway through a pending attempt.
 
-Checkout still binds a pending order and reserves stock when the selected provider is unconfigured,
-but skips the outbound call and returns `not_configured`. The cart remains intact for a retry with the
-same provider and idempotency key after credentials are configured; it is cleared only after a session
-is persisted. Local development and CI therefore need no fake provider keys.
+A new checkout with no configured provider fails before creating an order or reserving stock.
+An existing pending order whose bound provider becomes unconfigured retains its reservation and
+original provider/key for recovery; it cannot switch providers. The cart is cleared only after a
+verified session is persisted. Local development and CI therefore need no fake provider keys.
 
 Provider idempotency is scoped per order (`checkout_<orderId>`). A definitive failure cancels the
 order and releases stock, and the next submit creates a fresh order attempt and provider key.
-Ambiguous failures—including timeout/network/5xx/429, incomplete 2xx responses, or a response whose
+Ambiguous failures—including timeout/network/5xx/429, incomplete 2xx responses (including malformed JSON, JSON `null`, arrays or primitives), or a response whose
 amount/currency cannot be reconciled—keep the order pending and reservation intact; retry with the
-same order and key rather than creating another session or releasing stock.
+same order and key rather than creating another session or releasing stock. The web action emits
+typed `payment_pending`; the headless endpoint maps it to HTTP 409 without creating an unverified
+payment row or returning a redirect.
+Serialization regressions use intercepted HTTP with real PostgreSQL; signed webhook regressions and
+authorized provider sandbox acceptance are separate evidence, not implied by a synthetic 2xx.
 
 Checkout and webhooks lock the order and validate provider plus amount/currency against its immutable
 snapshot. `payments.external_id` is unique globally; historical orders may retain separate rows for
