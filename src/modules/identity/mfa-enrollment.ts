@@ -91,7 +91,6 @@ export async function confirmMfaEnrollment(
   userId: string,
   code: string,
   context: MfaEnrollmentContext,
-  now: Date = new Date(),
 ): Promise<ConfirmMfaResult> {
   return db.transaction(async (tx) => {
     const [user] = await tx
@@ -108,6 +107,10 @@ export async function confirmMfaEnrollment(
       .for("update")
       .limit(1);
 
+    // Read the deadline after the row lock is held. A request admitted just
+    // before expiry can otherwise wait on the lock and activate past the bound.
+    const checkedAt = new Date();
+
     if (!user?.pendingSecret || !user.expiresAt) return "expired";
     if (!user.isActive) return "expired";
     if ((user.pendingSession ?? null) !== context.sessionKey) return "session";
@@ -115,7 +118,7 @@ export async function confirmMfaEnrollment(
     // not clear pending rows) invalidates this enrollment.
     if ((user.pendingBaseHash ?? null) !== factorFingerprint(user.activeSecret)) return "expired";
 
-    if (user.expiresAt.getTime() <= now.getTime()) {
+    if (user.expiresAt.getTime() <= checkedAt.getTime()) {
       // Clear only the expired pair we just read, so a newer enrollment started
       // in the meantime is not erased.
       await tx
@@ -143,7 +146,7 @@ export async function confirmMfaEnrollment(
         mfaPendingExpiresAt: null,
         mfaPendingSession: null,
         mfaPendingBaseHash: null,
-        updatedAt: now,
+        updatedAt: checkedAt,
       })
       .where(and(eq(users.id, userId), eq(users.mfaPendingSecret, user.pendingSecret)))
       .returning({ id: users.id });

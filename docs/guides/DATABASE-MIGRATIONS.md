@@ -71,8 +71,13 @@ A code-only rollback to a build that predates them leaves the columns in place;
 the older code cannot read, expire, or clear them, and its account-deletion path
 does not know to erase them.
 
-Before restoring such a build, run once against the serving database and confirm
-the count is zero:
+Before restoring such a build:
+
+1. **Block new enrollment** (take the account security actions out of service)
+   and let already-admitted setup requests drain. `beginMfaEnrollment` writes all
+   four pending columns; cleanup that races an admitted write can be repopulated.
+2. Run the cleanup once against the serving database and confirm the count is
+   zero:
 
 ```sql
 update users
@@ -83,10 +88,14 @@ update users
 select count(*) from users where mfa_pending_secret is not null;
 ```
 
-The pending key is never active and expires in ten minutes, but this step keeps
-an anonymized row from retaining enrollment material written after the rollback
-target was built. The fingerprint (`mfa_pending_base_hash`) is a SHA-256 digest,
-not a copy of the active seed.
+3. **Keep enrollment blocked until the older build is serving.** The previous
+   release's MFA toggle does not know these columns, so it cannot clear them, and
+   an admitted begin request could otherwise leave a pending key behind.
+
+The pending key is never active and expires in ten minutes, but this sequence
+keeps an anonymized row from retaining enrollment material written after the
+rollback target was built. The fingerprint (`mfa_pending_base_hash`) is a SHA-256
+digest, not a copy of the active seed.
 
 ### Store-currency rollout (0025–0027)
 
