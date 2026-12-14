@@ -224,6 +224,8 @@ export function AccountSecurityPanel({
             </form>
             <form action={cancelMfaAction}>
               <input type="hidden" name="locale" value={locale} />
+              {/* Identifies the enrollment this tab is cancelling, not just the session. */}
+              <input type="hidden" name="pendingSecret" value={pendingSetup.setupSecret} />
               <Button type="submit" variant="ghost" size="sm">
                 {setupCancelLabel}
               </Button>

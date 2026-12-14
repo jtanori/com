@@ -20,6 +20,7 @@ import {
   disableMfa,
   type MfaEnrollmentContext,
 } from "@/modules/identity/mfa-enrollment";
+import { storedBase32Secret } from "@/modules/identity/totp";
 import { consumeRateLimit } from "@/modules/rate-limit/service";
 import { assertCan, isStaff, ASSIGNABLE_ROLES, type UserRole } from "@/modules/auth/permissions";
 import {
@@ -534,7 +535,10 @@ export async function beginMfaSetupAction(formData: FormData): Promise<void> {
     accountSecurityRedirect(locale, { securityError: "reauth" });
   }
 
-  await beginMfaEnrollment(actor.id, await enrollmentContext());
+  const started = await beginMfaEnrollment(actor.id, await enrollmentContext());
+  if (!started) {
+    accountSecurityRedirect(locale, { securityError: "reauth" });
+  }
   revalidateAccountSecurity();
   accountSecurityRedirect(locale, { mfaSetup: "1" });
 }
@@ -575,7 +579,20 @@ export async function cancelMfaSetupAction(formData: FormData): Promise<void> {
   const actor = await getCurrentUser();
   if (!actor) redirect(`/${locale}/login`);
 
-  await clearPendingMfaEnrollment(actor.id, await enrollmentContext());
+  const submitted = String(formData.get("pendingSecret") || "").trim();
+  const expected = submitted
+    ? submitted.startsWith("base32:")
+      ? submitted
+      : storedBase32Secret(submitted)
+    : null;
+  const cleared = await clearPendingMfaEnrollment(
+    actor.id,
+    await enrollmentContext(),
+    expected,
+  );
+  if (!cleared) {
+    accountSecurityRedirect(locale, { securityError: "expired" });
+  }
   revalidateAccountSecurity();
   accountSecurityRedirect(locale, { securityNotice: "mfa_cancelled" });
 }

@@ -9,7 +9,7 @@ Registration, credential login, session cookie issuance/validation, MFA settings
 
 ## Tables
 
-- `users(id uuid pk, email unique, password_hash, role, is_active, mfa_secret, mfa_enabled, mfa_pending_secret, mfa_pending_expires_at, mfa_pending_session, timestamps)`
+- `users(id uuid pk, email unique, password_hash, role, is_active, mfa_secret, mfa_enabled, mfa_pending_secret, mfa_pending_expires_at, mfa_pending_session, mfa_pending_base_secret, timestamps)`
   - `role` is constrained to `customer`, `collaborator`, `admin`, `owner`.
 - `sessions(id uuid pk, user_id -> users cascade, token unique, expires_at, created_at)`
 - `app_settings(key varchar pk, value jsonb, updated_at)` — `owner_governance` is the lock row
@@ -122,12 +122,17 @@ Registration, credential login, session cookie issuance/validation, MFA settings
 - Verification accepts the current counter +/-1 step (ISS-109), constant-time compare.
 - **Two-step enrolment (ISS-314).** `beginMfaSetupAction` requires the current
   password (and the current factor when one is active) before writing a *pending*
-  secret with a 10-minute expiry, bound to the session that supplied the proof.
-  `confirmMfaSetupAction` requires that same session and a valid code, then moves
-  the decoded key into `mfa_secret` with a conditional update, so a replay, a
-  different session or a concurrent confirmation cannot enable twice. Cancel and
-  a confirmation after expiry clear the pending pair; replacing a factor leaves
-  the old one active until confirmed.
+  secret with a 10-minute expiry, bound to the session that supplied the proof
+  and to the active factor it started from.
+  `confirmMfaSetupAction` requires the same session, an unchanged factor and a
+  valid code, then moves the decoded key into `mfa_secret` with a conditional
+  update, so a replay, a different session, a stale factor (including one changed
+  by a code-only rollback) or a concurrent confirmation cannot enable twice.
+  Cancel names the enrollment it was rendered for, so a late cancel cannot clear
+  a newer setup; expiry and the next confirmation clear the pending pair.
+  Replacing a factor leaves the old one active until confirmed, and enrollment
+  writes require an active account so an in-flight setup cannot repopulate a row
+  after account deletion has anonymized it.
 - The account route projects only verification state and the *pending* secret. The
   active `mfa_secret` is never selected into props or rendered.
 - **Fresh proof for sensitive changes.** Password changes, disabling and replacing

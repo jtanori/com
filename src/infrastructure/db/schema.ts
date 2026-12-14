@@ -44,6 +44,10 @@ export const users = pgTable(
     // The session that supplied the password proof. Only that session may see
     // or confirm the pending secret; a different stolen session cannot adopt it.
     mfaPendingSession: varchar("mfa_pending_session", { length: 255 }),
+    // The active factor at the moment enrollment began. Confirmation requires
+    // it to be unchanged, so a rollback to the previous release (whose toggle
+    // does not know these columns) cannot be superseded by a stale pending key.
+    mfaPendingBaseSecret: varchar("mfa_pending_base_secret", { length: 255 }),
     // ISS-163: set only after a token sent to the address is confirmed. The
     // newsletter/export ownership rules depend on this, never on the typed email.
     emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),

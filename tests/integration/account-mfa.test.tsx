@@ -346,18 +346,71 @@ describe("ISS-314 account MFA and re-authentication", () => {
     expect((await row(id)).mfaSecret).toBe(secretHex(pending.mfaPendingSecret!));
   });
 
-  it("cancels a pending enrollment without touching the active factor", async () => {
+  it("cancels only the enrollment the form was rendered for", async () => {
     const { id } = await newAccount();
     expect(
       await captureRedirect(beginMfaSetupAction(securityForm({ currentPassword: accountSecret }))),
     ).toContain("mfaSetup=1");
+    const pending = await row(id);
+    const submitted = pending.mfaPendingSecret!.replace(/^base32:/u, "");
 
-    expect(await captureRedirect(cancelMfaSetupAction(form({ locale: "en" })))).toContain(
-      "securityNotice=mfa_cancelled",
-    );
+    // A stale or forged enrollment value cannot clear the current one.
+    expect(
+      await captureRedirect(
+        cancelMfaSetupAction(form({ locale: "en", pendingSecret: "NOT-THE-CURRENT-SETUP" })),
+      ),
+    ).toContain("securityError=expired");
+    expect((await row(id)).mfaPendingSecret).toBe(pending.mfaPendingSecret);
+
+    expect(
+      await captureRedirect(cancelMfaSetupAction(form({ locale: "en", pendingSecret: submitted }))),
+    ).toContain("securityNotice=mfa_cancelled");
 
     const cancelled = await row(id);
     expect(cancelled.mfaPendingSecret).toBeNull();
     expect(cancelled.mfaEnabled).toBe(false);
+  });
+
+  it("invalidates a pending setup when the factor changes or the account is deactivated", async () => {
+    const { id } = await newAccount();
+    expect(
+      await captureRedirect(beginMfaSetupAction(securityForm({ currentPassword: accountSecret }))),
+    ).toContain("mfaSetup=1");
+    const pending = await row(id);
+
+    // A rollback to the previous release can change the factor without knowing
+    // the pending columns; the stale pending key must not supersede it.
+    const newerFactor = "a".repeat(64);
+    await db
+      .update(users)
+      .set({ mfaEnabled: true, mfaSecret: newerFactor })
+      .where(eq(users.id, id));
+
+    expect(
+      await captureRedirect(
+        confirmMfaSetupAction(
+          form({ locale: "en", totpCode: generateTOTPCode(pending.mfaPendingSecret!) }),
+        ),
+      ),
+    ).toContain("securityError=expired");
+    const unchanged = await row(id);
+    expect(unchanged.mfaSecret).toBe(newerFactor);
+    expect(unchanged.mfaEnabled).toBe(true);
+
+    // A setup that raced account deactivation also cannot be confirmed.
+    const second = await newAccount();
+    expect(
+      await captureRedirect(beginMfaSetupAction(securityForm({ currentPassword: accountSecret }))),
+    ).toContain("mfaSetup=1");
+    const secondPending = await row(second.id);
+    await db.update(users).set({ isActive: false }).where(eq(users.id, second.id));
+    expect(
+      await captureRedirect(
+        confirmMfaSetupAction(
+          form({ locale: "en", totpCode: generateTOTPCode(secondPending.mfaPendingSecret!) }),
+        ),
+      ),
+    ).toContain("securityError=expired");
+    expect((await row(second.id)).mfaEnabled).toBe(false);
   });
 });

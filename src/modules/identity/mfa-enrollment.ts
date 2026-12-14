@@ -13,11 +13,13 @@ import {
  * Two-step MFA enrollment (ISS-314 / FE-MFA-AC-02).
  *
  * Beginning enrollment only writes a **pending** secret bound to the session
- * that supplied the password proof. Confirmation requires that same session and
- * a valid code, and moves the decoded key into the active column as hex (the
- * format the previous release reads) with a conditional update. Success,
- * cancellation, or a confirmation after expiry clears the pending pair, so a
- * replay or concurrent confirmation cannot revive or double-enable it.
+ * that supplied the password proof and to the active factor it started from.
+ * Confirmation requires the same session, an unchanged factor, and a valid
+ * code, then moves the decoded key into the active column as hex (the format
+ * the previous release reads) with a conditional update. Success, cancellation,
+ * or a confirmation after expiry clears the pending pair. Writes require an
+ * active account, so a setup that raced account deletion cannot repopulate the
+ * anonymized row.
  */
 export const MFA_PENDING_TTL_MS = 10 * 60 * 1000;
 
@@ -48,19 +50,31 @@ export async function beginMfaEnrollment(
   userId: string,
   context: MfaEnrollmentContext,
   now: Date = new Date(),
-): Promise<{ pendingSecret: string; expiresAt: Date }> {
+): Promise<{ pendingSecret: string; expiresAt: Date } | null> {
   const pendingSecret = storedBase32Secret(generateBase32Secret());
   const expiresAt = new Date(now.getTime() + MFA_PENDING_TTL_MS);
-  await db
-    .update(users)
-    .set({
-      mfaPendingSecret: pendingSecret,
-      mfaPendingExpiresAt: expiresAt,
-      mfaPendingSession: context.sessionKey,
-      updatedAt: now,
-    })
-    .where(eq(users.id, userId));
-  return { pendingSecret, expiresAt };
+
+  return db.transaction(async (tx) => {
+    const [current] = await tx
+      .select({ isActive: users.isActive, mfaSecret: users.mfaSecret })
+      .from(users)
+      .where(eq(users.id, userId))
+      .for("update")
+      .limit(1);
+    if (!current?.isActive) return null;
+
+    await tx
+      .update(users)
+      .set({
+        mfaPendingSecret: pendingSecret,
+        mfaPendingExpiresAt: expiresAt,
+        mfaPendingSession: context.sessionKey,
+        mfaPendingBaseSecret: current.mfaSecret,
+        updatedAt: now,
+      })
+      .where(and(eq(users.id, userId), eq(users.isActive, true)));
+    return { pendingSecret, expiresAt };
+  });
 }
 
 export async function confirmMfaEnrollment(
@@ -72,8 +86,11 @@ export async function confirmMfaEnrollment(
   return db.transaction(async (tx) => {
     const [user] = await tx
       .select({
+        isActive: users.isActive,
+        activeSecret: users.mfaSecret,
         pendingSecret: users.mfaPendingSecret,
         pendingSession: users.mfaPendingSession,
+        pendingBaseSecret: users.mfaPendingBaseSecret,
         expiresAt: users.mfaPendingExpiresAt,
       })
       .from(users)
@@ -82,7 +99,11 @@ export async function confirmMfaEnrollment(
       .limit(1);
 
     if (!user?.pendingSecret || !user.expiresAt) return "expired";
+    if (!user.isActive) return "expired";
     if ((user.pendingSession ?? null) !== context.sessionKey) return "session";
+    // A factor change after the setup began (the previous release's toggle does
+    // not clear pending rows) invalidates this enrollment.
+    if ((user.pendingBaseSecret ?? null) !== (user.activeSecret ?? null)) return "expired";
 
     if (user.expiresAt.getTime() <= now.getTime()) {
       // Clear only the expired pair we just read, so a newer enrollment started
@@ -106,35 +127,51 @@ export async function confirmMfaEnrollment(
         mfaPendingSecret: null,
         mfaPendingExpiresAt: null,
         mfaPendingSession: null,
+        mfaPendingBaseSecret: null,
         updatedAt: now,
       })
       .where(and(eq(users.id, userId), eq(users.mfaPendingSecret, user.pendingSecret)))
       .returning({ id: users.id });
 
-    if (updated.length !== 1) return "expired";
+    if (updated.length === 0) return "expired";
 
     await revokeOtherSessionsInTransaction(tx, userId, context.currentToken);
     return "confirmed";
   });
 }
 
-/** Cancel only this session's pending enrollment; the active factor is untouched. */
+/**
+ * Cancel only the enrollment the form was rendered for, in this session. A late
+ * cancel from an older tab cannot clear a newer setup.
+ */
 export async function clearPendingMfaEnrollment(
   userId: string,
   context: MfaEnrollmentContext,
+  expectedStoredSecret: string | null,
   now: Date = new Date(),
-): Promise<void> {
-  await db
+): Promise<boolean> {
+  if (!expectedStoredSecret) return false;
+  const cleared = await db
     .update(users)
-    .set({ mfaPendingSecret: null, mfaPendingExpiresAt: null, mfaPendingSession: null, updatedAt: now })
+    .set({
+      mfaPendingSecret: null,
+      mfaPendingExpiresAt: null,
+      mfaPendingSession: null,
+      mfaPendingBaseSecret: null,
+      updatedAt: now,
+    })
     .where(
       and(
         eq(users.id, userId),
+        eq(users.isActive, true),
+        eq(users.mfaPendingSecret, expectedStoredSecret),
         context.sessionKey === null
           ? isNull(users.mfaPendingSession)
           : eq(users.mfaPendingSession, context.sessionKey),
       ),
-    );
+    )
+    .returning({ id: users.id });
+  return cleared.length > 0;
 }
 
 /**
@@ -157,18 +194,20 @@ export async function disableMfa(
         mfaPendingSecret: null,
         mfaPendingExpiresAt: null,
         mfaPendingSession: null,
+        mfaPendingBaseSecret: null,
         updatedAt: now,
       })
       .where(
         and(
           eq(users.id, userId),
+          eq(users.isActive, true),
           eq(users.mfaEnabled, true),
           expectedSecret ? eq(users.mfaSecret, expectedSecret) : isNull(users.mfaSecret),
         ),
       )
       .returning({ id: users.id });
 
-    if (updated.length !== 1) return false;
+    if (updated.length === 0) return false;
 
     await revokeOtherSessionsInTransaction(tx, userId, context.currentToken);
     return true;
