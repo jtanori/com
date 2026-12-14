@@ -100,6 +100,23 @@ describe("Outbound payment session creation", () => {
     },
   );
 
+  it.each([-1, 5900.5, Number.MAX_SAFE_INTEGER + 1, 5901])(
+    "rejects invalid outbound total %s before sending to either provider",
+    async (totalInCents) => {
+      vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_guard");
+      vi.stubEnv("CONEKTA_PRIVATE_KEY", "test_guard");
+      for (const [provider, order] of [
+        ["stripe", stripeOrder],
+        ["conekta", conektaOrder],
+      ] as const) {
+        await expect(
+          paymentService.createPaymentSession(provider, { ...order, totalInCents }, "guard-key"),
+        ).rejects.toMatchObject({ code: "invalid_order_amount", retryable: false });
+      }
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
   it("reports Stripe not_configured without calling fetch when the key is absent", async () => {
     const result = await stripe.createPaymentSession(stripeOrder, "idem_stripe_unconfigured");
 

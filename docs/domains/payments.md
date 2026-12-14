@@ -186,6 +186,21 @@ and [legacy order recovery](../guides/DATABASE-MIGRATIONS.md#checkout-line-claim
 separate internal `clearCart: true` path still clears in the order transaction
 and rolls back with it. Explicit shopper clearing is independent of both.
 
+A 2xx status alone is not success: malformed JSON, JSON `null`, arrays/primitives,
+missing required fields, and amount/currency mismatches are retryable
+`invalid_response` failures. The web action throws typed `payment_pending`; the
+headless endpoint returns `409 payment_pending`. Neither redirects, persists an
+unverified payment, cancels the order, nor clears the cart. Retry with the original
+order/provider key; a definitive rejection remains `402 payment_failed` and
+releases the pending order's reservation.
+
+Regression evidence is separated by fidelity: `payments-ambiguity.test.ts` compares
+real saved orders, serialized HTTP requests and saved payments across the 12
+Stripe USD/MXN and Conekta MXN threshold/rounding cases. Replies are synthetic;
+this does not prove provider acceptance. `payments-checkout.test.ts` and
+`webhooks.test.ts` separately exercise signed-event settlement and late session
+persistence under the existing order lock.
+
 ## Persistence contract
 
 `payments.external_id` is UNIQUE globally, but this release does **not** enforce one payment row per

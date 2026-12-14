@@ -4,6 +4,21 @@ Purpose: distinguish pre-existing failures from failures introduced by later
 changes. Any new failure must be attributable; any failure recorded here must
 not be silently absorbed by later work.
 
+## #288 baseline (`5da4d79`, 2026-12-14)
+
+- Branch `arena/9dfcdb04-com`; initially clean. Node 22.22.3 / npm 10.9.8.
+- `npm run setup`: exit 1 (Docker absent); `npm run doctor`: exit 1, seven
+  missing-stack/environment failures. No `.env.local` created or overwritten.
+- `npm ci`: exit 0. Baseline `npm run verify` passed static/catalog/design-system
+  and unit gates, then integration failures without a database exceeded the 180s
+  command window. Remaining processes were stopped before fallback setup.
+- Followed SANDBOX-TOOLCHAINS: owned PostgreSQL 16.16 under `/tmp/gh288`,
+  database `gh288`, port 5433; migrations and explicit USD shipping-policy
+  fixture followed by demo seed. No existing database was migrated/reset.
+- Added regression on unchanged adapters: unit JSON-null test fails with
+  `TypeError`; integrated null probes fail in both providers through web and API
+  (API 500 rather than 409). See `reports/gh-288/VERIFICATION.md` for results.
+
 ## #341 review follow-up
 
 On `7c55faa`, [negative controls](GH-341-REVIEW.md#three-reproduced-data-integrity-failures)

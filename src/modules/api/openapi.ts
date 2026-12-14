@@ -265,7 +265,8 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             "After session persistence or settled recovery checkout consumes at most the purchased quantities once, by original line ID. " +
             "Later increments have a new line ID. Refetch the cart before editing it; do not clear it on return. " +
             "For 409 checkout_reconciliation_required stop: this changed basket overlaps an earlier order. Check that order before continuing. " +
-            "For 409 payment_pending keep the same buyer and cart unchanged. Reconcile before retrying; the same attempt reuses the bound provider and key.",
+            "Ambiguous provider replies, including malformed JSON, JSON null, invalid shapes, missing fields or amount/currency mismatches in a 2xx response, return 409 payment_pending: keep the same buyer and cart unchanged and retain the cart, order, reservation and original provider key. " +
+            "Reconcile before retrying; the same attempt reuses the bound provider and key.",
           security: cookieOrBearerSecurity,
           parameters: [cartHeader],
           requestBody: { required: true, content: jsonSchema("CheckoutRequest") },

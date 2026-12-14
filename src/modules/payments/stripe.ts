@@ -326,6 +326,9 @@ export class StripeAdapter implements PaymentProviderAdapter {
 
     const payload = await readSessionResponse("stripe", response);
     if (
+      !payload ||
+      typeof payload !== "object" ||
+      Array.isArray(payload) ||
       typeof payload.id !== "string" ||
       !payload.id.trim() ||
       typeof payload.amount_total !== "number" ||

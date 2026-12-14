@@ -78,7 +78,7 @@ Pending orders retain their provider binding and reservation even if credentials
 
 Provider idempotency is scoped per order (`checkout_<orderId>`). A definitive failure cancels the
 order and releases stock, and the next submit creates a fresh order attempt and provider key.
-Ambiguous failures—including timeout/network/5xx/429, incomplete 2xx responses, or a response whose
+Ambiguous failures—including timeout/network/5xx/429, incomplete 2xx responses (including malformed JSON, JSON `null`, arrays or primitives), or a response whose
 amount/currency cannot be reconciled—keep the order pending and reservation intact; retry with the
 same order and key rather than creating another attempt or releasing stock. Even a
 provider 2xx containing JSON `null` maps to `409 payment_pending`. The cart stays

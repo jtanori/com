@@ -234,6 +234,9 @@ export class ConektaAdapter implements PaymentProviderAdapter {
     const body = await readSessionResponse("conekta", response);
     const checkout = body.checkout;
     if (
+      !body ||
+      typeof body !== "object" ||
+      Array.isArray(body) ||
       typeof body.id !== "string" ||
       !body.id.trim() ||
       typeof body.amount !== "number" ||
