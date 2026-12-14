@@ -164,18 +164,27 @@ describe("ISS-304 explicit cart DELETE intent", () => {
   it("does not create a cart for an invalid or uninitialized write", async () => {
     const missing = randomUUID();
 
-    for (const [method, body] of [
-      ["DELETE", { clear: true }],
-      ["DELETE", {}],
-      ["PATCH", { itemId: randomUUID(), quantity: 1 }],
-    ] as const) {
+    const cases = [
+      // Malformed intent is rejected before the lookup, even with no cart.
+      { method: "DELETE", body: {}, status: 400, code: "validation_error" },
+      // A valid command on a missing cart is 404, not a creation.
+      { method: "DELETE", body: { clear: true }, status: 404, code: "cart_not_found" },
+      {
+        method: "PATCH",
+        body: { itemId: randomUUID(), quantity: 1 },
+        status: 404,
+        code: "cart_not_found",
+      },
+    ] as const;
+
+    for (const entry of cases) {
       const response =
-        method === "DELETE"
-          ? await cartDELETE(cartRequest("DELETE", body, { "x-cart-id": missing }), context)
-          : await cartPATCH(cartRequest("PATCH", body, { "x-cart-id": missing }), context);
-      // A malformed body is 400 before the lookup; a valid body on a missing
-      // cart is 404. Neither may insert the header id.
-      expect([400, 404]).toContain(response.status);
+        entry.method === "DELETE"
+          ? await cartDELETE(cartRequest("DELETE", entry.body, { "x-cart-id": missing }), context)
+          : await cartPATCH(cartRequest("PATCH", entry.body, { "x-cart-id": missing }), context);
+      expect(response.status, `${entry.method} ${JSON.stringify(entry.body)}`).toBe(entry.status);
+      const payload = (await response.json()) as { error: { code: string } };
+      expect(payload.error.code).toBe(entry.code);
     }
 
     const rows = await db.select({ id: carts.id }).from(carts).where(eq(carts.id, missing));

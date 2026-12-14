@@ -82,7 +82,8 @@ curl -s ${baseUrl}/api/v1/cart \\
 - \`DELETE /api/v1/cart\` takes exactly one intent: \`{ itemId }\` removes a line, \`{ clear: true }\`
   empties the cart. Empty, mixed, \`clear: false\`, or unknown fields are \`400 validation_error\`;
   a missing cart is \`404\`, and a delete never creates one. Removing one line preserves its siblings.
-- \`GET /api/v1/cart\` still bootstraps a cart when none exists (v1 compatibility); writes do not.
+- \`GET /api/v1/cart\` still bootstraps a cart when none exists (v1 compatibility), and \`POST\` may
+  create one on the first add. \`PATCH\` and \`DELETE\` never initialize a cart.
 - Prices are always server-authoritative; client input never carries labels or deltas.
 
 ## Newsletter
