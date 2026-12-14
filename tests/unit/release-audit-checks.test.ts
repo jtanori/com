@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { checkEnvContract } from "../../scripts/check-env-contract";
 import {
+  CONEKTA_WEBHOOK_DEV_SECRETS,
+  STRIPE_WEBHOOK_DEV_SECRETS,
+} from "../../src/modules/payments/webhook-verification";
+import {
   scanCommittedCredentials,
   scanLocalhostConfig,
   scanLogHygiene,
@@ -180,6 +184,106 @@ describe("Unit: release audit env-contract severity matrix (REL-AC-01/02)", () =
         "conekta-webhook-secret",
       )?.status,
     ).toBe("fail");
+  });
+
+  /**
+   * FE-SETTLE AC-01. The release preflight refuses exactly the material the
+   * runtime fail-closed policy refuses: it asks the same
+   * `resolveWebhookVerificationSecret` rule with NODE_ENV=production, so the
+   * gate and the adapters cannot drift. It also covers both states of each
+   * provider — enabled and unconfigured — and it stays a release gate only:
+   * the runtime enforces per request whether or not this check ran.
+   */
+  it("blocks every development-only webhook secret shared with the runtime policy", () => {
+    for (const secretValue of STRIPE_WEBHOOK_DEV_SECRETS) {
+      expect(
+        blocking(
+          checkEnvContract({ ...validEnv, STRIPE_WEBHOOK_SECRET: secretValue }),
+          "stripe-webhook-secret",
+        )?.status,
+      ).toBe("fail");
+    }
+    for (const secretValue of CONEKTA_WEBHOOK_DEV_SECRETS) {
+      const conektaOverrides: Record<string, string | undefined> = {
+        CONEKTA_WEBHOOK_SECRET: undefined,
+        CONEKTA_SECRET_KEY: undefined,
+      };
+      if (secretValue.startsWith("key_")) {
+        conektaOverrides.CONEKTA_SECRET_KEY = secretValue;
+      } else {
+        conektaOverrides.CONEKTA_WEBHOOK_SECRET = secretValue;
+      }
+      expect(
+        blocking(checkEnvContract({ ...validEnv, ...conektaOverrides }), "conekta-webhook-secret")
+          ?.status,
+      ).toBe("fail");
+    }
+  });
+
+  it("blocks blank webhook secret material when the provider is enabled", () => {
+    expect(
+      blocking(
+        checkEnvContract({ ...validEnv, STRIPE_WEBHOOK_SECRET: "   " }),
+        "stripe-webhook-secret",
+      )?.status,
+    ).toBe("fail");
+    expect(
+      blocking(
+        checkEnvContract({
+          ...validEnv,
+          CONEKTA_WEBHOOK_SECRET: "   ",
+          CONEKTA_SECRET_KEY: "   ",
+        }),
+        "conekta-webhook-secret",
+      )?.status,
+    ).toBe("fail");
+  });
+
+  it("reports unconfigured providers as skip while the runtime still fails closed", () => {
+    // A release without a provider is legitimate, so the check skips — but the
+    // skip detail records that inbound webhooks fail closed at runtime. The
+    // runtime control is `resolveWebhookVerificationSecret`, not this gate.
+    const checks = checkEnvContract({
+      ...validEnv,
+      STRIPE_SECRET_KEY: undefined,
+      STRIPE_WEBHOOK_SECRET: "whsec_default_dev_secret",
+      CONEKTA_PRIVATE_KEY: undefined,
+    });
+    const stripeSkip = checks.find((entry) => entry.check === "stripe-webhook-secret");
+    const conektaSkip = checks.find((entry) => entry.check === "conekta-webhook-secret");
+    expect(stripeSkip?.status).toBe("skip");
+    expect(stripeSkip?.detail).toContain("fail closed at runtime");
+    expect(conektaSkip?.status).toBe("skip");
+    expect(conektaSkip?.detail).toContain("fail closed at runtime");
+    expect(isBlockingFailure(checks)).toBe(false);
+  });
+
+  it("keeps the Conekta legacy fallback at the release check (ISS-122 precedence)", () => {
+    // The documented name wins: a development-only CONEKTA_WEBHOOK_SECRET is
+    // refused even when a real legacy CONEKTA_SECRET_KEY is also present.
+    expect(
+      blocking(
+        checkEnvContract({
+          ...validEnv,
+          CONEKTA_WEBHOOK_SECRET: "key_default_dev_secret",
+          CONEKTA_SECRET_KEY: "key_live_legacy_value",
+        }),
+        "conekta-webhook-secret",
+      )?.status,
+    ).toBe("fail");
+    // A real legacy fallback value is accepted when the documented name is
+    // absent; migration is to provision CONEKTA_WEBHOOK_SECRET first, then
+    // retire the legacy value.
+    expect(
+      blocking(
+        checkEnvContract({
+          ...validEnv,
+          CONEKTA_WEBHOOK_SECRET: undefined,
+          CONEKTA_SECRET_KEY: "key_live_legacy_value",
+        }),
+        "conekta-webhook-secret",
+      )?.status,
+    ).toBe("pass");
   });
 
   it("blocks dev-default S3 credentials and a missing cron secret", () => {

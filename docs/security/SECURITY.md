@@ -101,11 +101,22 @@ Evidence lives in the referenced modules and their tests; this document records 
 
 ## Payments
 
-- Stripe and Conekta webhooks verified with HMAC-SHA256 over the raw body.
-- Replay protection ledger `processed_webhook_events(unique provider,event_id)`.
-- **Known risk:** webhook secret defaults exist for development; production must set
-  `STRIPE_WEBHOOK_SECRET` / `CONEKYA_WEBHOOK_SECRET` (fail-closed guard is recommended when unset).
-- Checkout currently creates `pending_payment` orders; outbound intents are pending ISS-105.
+- Stripe and Conekta webhooks verified with HMAC-SHA256 over the raw body before parsing.
+- Replay protection ledger `processed_webhook_events(unique provider,event_id)`; only fully
+  validated events enter the ledger.
+- **Fail-closed verification material (FE-SETTLE AC-01):** in deployed environments
+  (`NODE_ENV=production`) missing, blank or development-only webhook secrets refuse verification —
+  the public development defaults are never accepted at runtime, whether or not the provider is
+  enabled. Outside deployed environments the development defaults keep local fixtures and CI
+  hermetic. The shared policy lives in `src/modules/payments/webhook-verification.ts` and is the
+  same rule the release preflight and env promotion apply; the preflight is a release gate, not the
+  runtime control. Conekta keeps the documented legacy precedence
+  (`CONEKTA_WEBHOOK_SECRET` → `CONEKTA_SECRET_KEY`) with a documented safe migration.
+- **Verified settlement before fulfillment (FE-SETTLE AC-03):** an order is marked `paid`, inventory
+  committed, bookings confirmed and success notifications dispatched only on verified positive
+  payment evidence — never on a completed hosted session alone, a return URL, or a browser result.
+  Missing, malformed or contradictory evidence is rejected before any state change and cannot
+  suppress a later valid event. See [payments domain doc](../domains/payments.md) for the matrix.
 
 ## Background endpoints
 
