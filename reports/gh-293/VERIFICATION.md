@@ -1,7 +1,10 @@
 # #293 — reconcile refund and historical payment terminal states (PAY-TERM)
 
 Date: 2026-12-15. Branch: `arena/3c0a215d-com`.
-Tested revision: `ce5f896c4bff968e44fc1dc906222a9c17818c07`
+Tested revision: `ee8e5a63acc9570a38b41c75594cd98a41effd98`
+(`test(orders): isolate order-page mocks under shared unit module registry`, a test-only
+follow-up fixing a `next/headers` mock leak in `cart-quantity-action.test.ts` under the shared
+`isolate: false` unit registry), on top of `ce5f896c4bff968e44fc1dc906222a9c17818c07`
 (`fix(payments,orders,docs): address PR #354 round-3 review — legacy refund-ack recovery, in-flight refund handoff, persisted-status order-page notice`),
 which builds on `04772e8cfc65dfda9daa5dccdc5003f6dfa79cbe`
 (`fix(payments,checkout,docs): address PR #354 re-review — refunded replay outcome, advisory-lock ordering`),
