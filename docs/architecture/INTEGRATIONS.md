@@ -91,9 +91,13 @@ historical session/intent rows are reconciled transitively to one terminal statu
 they are the same payment (#293). Checkout replay of a `refunded` order keeps it closed and returns
 the distinct `paymentStatus=refunded` outcome instead of `already_settled`; a refund that commits
 while a checkout's provider request is in flight yields the same outcome without binding the session
-or clearing the cart, and redelivery of a refund event acknowledged by a pre-#293 handler completes
-the terminal transition once. Readers that predate the `refunded` replay outcome are not eligible
-rollback targets once an order is closed this way.
+or clearing the cart — whether the provider call then fails definitively, times out, or returns
+another error — and redelivery of a refund event acknowledged by a pre-#293 handler completes the
+terminal transition once. Readers that predate the `refunded` replay outcome are not eligible
+rollback targets once an order is closed this way; if a rollback happens before the first refund, the
+refund-aware webhook must stay active (or refund events must be paused and replayed) because the old
+handler acknowledges a refund without closing the order and redeploying this build only repairs that
+state if the event is redelivered.
 
 Inbound webhooks verify the raw body with HMAC-SHA256 before parsing. The verification secret is
 resolved per request by `src/modules/payments/webhook-verification.ts` — one fail-closed policy

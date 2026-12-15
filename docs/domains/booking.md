@@ -46,7 +46,11 @@ so an inactive-only schedule contributes no slots and cannot create a hold (ISS-
   classifies a `refunded` order as settled and would return `already_settled` for its checkout
   replay. Once this release has written `refunded` for a `pending_payment` order, the pre-#293
   build is **not an eligible rollback target**; roll forward or keep the refund-aware reader
-  deployed.
+  deployed. This gate does not make rollback safe before the first refund is written: a pre-#293
+  webhook acknowledges a refund event but leaves its order, stock reservation and booking hold
+  pending, and restoring the new build repairs that state only if the refund event is redelivered.
+  Keeping the refund-aware webhook active during rollback (or pausing and later replaying refund
+  events) is therefore required; restoring the new build alone is not a repair path.
 - **Rollback gate:** the pre-ISS-280 expiry worker updated by id alone and could release an aged hold
   linked to a payable order, including a hold created after any one-time drain. No fence that the
   legacy build respects exists (the per-collaborator preference is user-editable), so that build is

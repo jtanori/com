@@ -283,10 +283,12 @@ the original session instead of duplicating it. A `refunded` order (PAY-TERM-AC-
 order closed — no new attempt, no reopened provider session — and returns the distinct
 `paymentStatus=refunded` outcome, never `already_settled`, so no storefront or API client presents a
 refunded order as a paid confirmation. The same outcome is returned when a full refund commits while
-the checkout's provider request is in flight (including when a definitive provider failure races that
-refund): session persistence reports the order's locked status, the session is not bound as a new
-pending payment for the closed order, the buyer gets `refunded` with no `redirectUrl`, and the cart
-is not cleared.
+the checkout's provider request is in flight — whether the provider then fails definitively, times
+out, or returns any other error (the order's locked status is checked before `payment_pending` or
+`payment_failed`): session persistence reports the order's locked status, the session is not bound as
+a new pending payment for the closed order, the buyer gets `refunded` with no `redirectUrl`, and the
+cart is not cleared. Genuinely pending ambiguous attempts keep their existing `payment_pending`
+path.
 
 Redelivering a signed full-refund event that a pre-#293 handler recorded in
 `processed_webhook_events` (and whose payment rows are already `refunded`) completes the terminal
@@ -306,7 +308,12 @@ Checkout errors use stable message keys for the UI:
 **Rollback gate:** a build whose `planCheckoutReplay` predates #293 reads a `refunded` order as
 settled and would answer its checkout replay with `already_settled`. Once any order has been closed
 as `refunded` by this release, rolling checkout back to such a build is not allowed; roll forward
-or keep the refund-aware reader deployed.
+or keep the refund-aware reader deployed. Rolling back before the first refund is written is not a
+safe default either: the pre-#293 webhook acknowledges a refund event while leaving the order,
+reservation and booking hold pending, and restoring this build repairs it only when the event is
+redelivered, so the refund-aware webhook must stay active during rollback or refund events must be
+paused and replayed afterwards. Never rely on redeploying this build alone to repair an
+acknowledged refund.
 
 ## Failure codes
 

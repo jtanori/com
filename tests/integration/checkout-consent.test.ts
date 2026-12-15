@@ -539,6 +539,55 @@ describe("ISS-126 web/API consent persistence on real PostgreSQL", () => {
     }
   });
 
+  it("returns the refunded outcome when a retryable provider timeout races a refund", async () => {
+    const cartId = await cart();
+    const suffix = randomUUID();
+    let orderIdInFlight = "";
+    const sessionImpl = (
+      paymentService.createPaymentSession as unknown as {
+        getMockImplementation: () => (
+          provider: "stripe",
+          order: { id: string; totalInCents: number; currency: string },
+        ) => Promise<PaymentSessionCreated>;
+      }
+    ).getMockImplementation()!;
+    (
+      paymentService.createPaymentSession as unknown as {
+        mockImplementationOnce: (fn: typeof sessionImpl) => void;
+      }
+    ).mockImplementationOnce(async (_provider, order) => {
+      orderIdInFlight = order.id;
+      // The refund commits before a retryable provider timeout: the attempt is
+      // ambiguous, but the order is already terminally refunded.
+      await orderService.updateOrderStatus(order.id, "refunded");
+      const { PaymentProviderError } = await import("@/modules/payments/types");
+      throw new PaymentProviderError({
+        provider: "stripe",
+        code: "timeout",
+        message: `retryable timeout ${suffix}`,
+        retryable: true,
+      });
+    });
+    try {
+      const result = await web(form(true));
+      if (!orderIdInFlight) throw new Error("provider session stub did not run");
+      orderIds.push(orderIdInFlight);
+      expect(result).toMatchObject({
+        paymentStatus: "refunded",
+        redirectUrl: null,
+      });
+      expect(await orderService.getOrderById(orderIdInFlight)).toMatchObject({
+        status: "refunded",
+      });
+    } finally {
+      (
+        paymentService.createPaymentSession as unknown as {
+          mockImplementation: (fn: typeof sessionImpl) => void;
+        }
+      ).mockImplementation(sessionImpl);
+    }
+  });
+
   it("idempotent order replays never rewrite acceptance; legacy/internal rows remain nullable", async () => {
     const cartId = await cart();
     const input = {
