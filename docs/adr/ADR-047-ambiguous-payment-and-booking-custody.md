@@ -124,12 +124,20 @@ pending; only a provably-never-sent request skips provider reconciliation.
 
 ### 4. Cancellation is fail-closed against a payable order, and keeps the audit row
 
-`cancelBooking` is the single writer for customer, staff and system cancellation, in the
-fixed lock order `order → cart → booking`:
+`cancelBooking` is the single writer for _direct_ cancellations (customer, staff and the
+collaborator assigned to the session), in the fixed lock order `order → cart → booking`:
 
 - A booking linked to a `pending_payment` order is refused with `409
 booking_payment_pending` and an actionable message; nothing changes. Freeing a slot
-  whose payment may still settle is worse than a support conversation.
+  whose payment may still settle is worse than a support conversation. This refusal is a
+  **customer** rule: `admin`/`owner` (and `system`) may cancel such a hold deliberately,
+  and the settlement path then records the divergence instead of re-confirming it.
+- Two paths deliberately do not go through `cancelBooking`: the terminal payment
+  outcomes call `releasePendingBookingHoldsForOrder` / `cancelPendingBookingHoldsForOrder`
+  inside the payment transaction (already holding the order lock), and the 15-minute
+  expiry sweep flips `status`/`updatedAt` directly. Their guarantees are the ones stated
+  in `docs/domains/booking.md`; the lock order above is a property of the direct path
+  only.
 - An unordered hold that owns a cart line deletes **exactly that line** inside the
   status-flip transaction (the FK nulls, the cart revision bumps). Unrelated lines and
   the cart currency are untouched; a cart left empty stays an empty cart.
@@ -140,10 +148,16 @@ booking_payment_pending` and an actionable message; nothing changes. Freeing a s
 ### 5. Late settlement evidence is recorded, never acted on
 
 A signed event proving funds after a release records
-`orders.metadata.settlementConflict = { reason: "paid_after_cancellation" }` (or
-`paid_without_confirmable_booking`) once, keeps the `payments` row's money evidence,
-and logs an error. The order stays `cancelled`; the hold is not re-confirmed and the
-slot is not re-reserved. Reconciliation is operator work.
+`orders.metadata.settlementConflict = { reason: "paid_after_cancellation" }` once, keeps
+the `payments` row's money evidence, and logs an error. The order stays `cancelled`; the
+hold is not re-confirmed and the slot is not re-reserved.
+
+A different conflict covers the opposite order state: when a payment settles normally
+(the order becomes `paid`) but **some** linked session could not be confirmed — one hold
+was cancelled before payment landed, say, while its sibling confirmed — the same field
+records `paid_without_confirmable_booking`. So operators should look for
+`paid_after_cancellation` on cancelled orders and `paid_without_confirmable_booking` on
+paid ones. Reconciliation is operator work in both cases.
 
 ### 6. The cart link is required at checkout, and never inferred
 
@@ -186,14 +200,17 @@ booking_payment_pending` with its recovery (complete or abandon the payment), an
 
 ## Evidence
 
-- `tests/integration/payment-recovery.test.ts` (24) — marker before network call,
-  byte-identical replay, heal-missing-row, unavailable lookup, quiet-window release with
-  the booking hold, definitive rejection, marker-less pre/post epoch (and no-epoch),
-  settlement race with a duplicate webhook, paid-session escalation, minimum-age gate,
-  verification gating, quiet-window continuity, lease-before-budget, retry snapshot
-  preservation, explicit-null epoch, per-order batch isolation, marker hygiene.
-- `tests/integration/booking-cancellation.test.ts` (8) — single-line removal, payable
-  refusal, terminal cancellation, settlement confirmation, late success, definitive
+- `tests/integration/payment-recovery.test.ts` (26) — marker before network call,
+  replay with the original key (the test asserts the key, one lookup and the stored
+  session; serialized bodies are not compared), heal-missing-row, unavailable lookup,
+  quiet-window release with the booking hold, definitive rejection, marker-less
+  pre/post epoch (and no-epoch), settlement race with a duplicate webhook, paid-session
+  escalation, minimum-age gate, verification gating, quiet-window continuity,
+  lease-before-budget, retry snapshot preservation, explicit-null epoch, replay-age
+  bound, per-order batch isolation, marker hygiene.
+- `tests/integration/booking-cancellation.test.ts` (9) — single-line removal, payable
+  refusal, terminal cancellation, settlement confirmation, mixed-session settlement
+  (one confirmed sibling, one cancelled → operator flag), late success, definitive
   failure, ownership isolation, and staff/assigned-collaborator authority (a
   non-customer role is not authority; staff does not edit the customer's cart).
 - `tests/integration/booking-cart-cutover.test.ts` (3) and the `#291` case in

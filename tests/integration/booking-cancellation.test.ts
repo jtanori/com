@@ -425,6 +425,54 @@ describe("Integration: booking cancellation coordination (#292)", () => {
     expect((orderRow!.metadata as Record<string, unknown>).settlementConflict).toBeUndefined();
   });
 
+  it("flags a paid order whose cancelled sibling could not be confirmed", async () => {
+    const fixture = await holdWithCartLine();
+    // A second hold on the same cart/order, cancelled before payment landed.
+    slotOffset += 1;
+    const secondStart = new Date(Date.now() + (3 + slotOffset) * 24 * 60 * 60 * 1000);
+    secondStart.setUTCHours(16, 0, 0, 0);
+    const secondHold = await reserveSlotForCheckout({
+      variantId,
+      customerId,
+      scheduledStartAt: secondStart,
+      scheduledEndAt: new Date(secondStart.getTime() + 30 * 60 * 1000),
+    });
+    await cartService.addItem(
+      fixture.cartId,
+      { variantId, quantity: 1 },
+      { bookingNumber: secondHold.bookingNumber, userId: customerId },
+    );
+
+    const order = await checkedOutOrder(fixture);
+
+    // The second hold is cancelled while the order is still awaiting payment: staff
+    // may cancel past the payable-order guard, which is exactly the divergence the
+    // settlement check has to surface later.
+    const [admin] = await db
+      .insert(users)
+      .values({ email: `cancel-sibling-admin-${randomUUID()}@example.com`, role: "admin" })
+      .returning();
+    await cancelBooking({
+      bookingNumber: secondHold.bookingNumber,
+      userId: admin!.id,
+      role: "admin",
+    });
+    await db.delete(users).where(eq(users.id, admin!.id));
+
+    const result = await paymentService.processWebhook(signedSuccess(order));
+    expect(result.status).toBe("processed");
+
+    const [orderRow] = await db.select().from(orders).where(eq(orders.id, order.id));
+    expect(orderRow!.status).toBe("paid");
+    // The surviving hold confirms...
+    expect(await bookingRow(fixture.booking.bookingNumber)).toMatchObject({ status: "confirmed" });
+    // ...and the cancelled sibling is *not* masked by its confirmed sibling.
+    expect(await bookingRow(secondHold.bookingNumber)).toMatchObject({ status: "cancelled" });
+    expect((orderRow!.metadata as Record<string, unknown>).settlementConflict).toMatchObject({
+      reason: "paid_without_confirmable_booking",
+    });
+  });
+
   it("flags a late success after a definitive release instead of resurrecting the hold", async () => {
     const fixture = await holdWithCartLine();
     const order = await checkedOutOrder(fixture);

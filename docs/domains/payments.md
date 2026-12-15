@@ -156,7 +156,11 @@ replay rejection useless as evidence, and each of them stops a release:
 2. A 401/403 rejects the credentials the worker uses _now_; the original request may
    have been accepted with credentials that were valid then.
 3. A marker written before the fingerprint existed cannot prove equivalence, so it is
-   never released on a replay rejection.
+   never released on a replay rejection. It is still _replayed_ (that is how a lost reply
+   is healed); only a **mismatched** fingerprint blocks the create. Key reuse therefore
+   means "same request as far as we can prove", not "guaranteed replay": a buyer retry
+   reuses the per-order key without the sweep's age check, so past the provider's
+   idempotency retention a reuse can create a new session rather than replay the old one.
 
 **A replay has an age limit.** Identifying the original request depends on the provider
 still remembering the idempotency key. Stripe documents pruning those keys after at least
@@ -208,9 +212,12 @@ as `failed`, and the pass continues with the next candidate. The failing record 
 its claim, so a later pass retries it and the run budget eventually hands it to an
 operator — the alternative, aborting the sweep, delays every unrelated reservation.
 
-**Bounded, twice.** A pass claims at most 10 orders and stops after a 60-second
-wall-clock budget (`PAYMENT_RECOVERY_BUDGET_MS`), because `/api/jobs/process` still has
-to run booking maintenance, deletion and retention. Unclaimed orders stay eligible for
+**Bounded, twice.** A pass claims at most 10 orders and stops _starting_ new candidates
+after a 60-second wall-clock budget (`PAYMENT_RECOVERY_BUDGET_MS`), because
+`/api/jobs/process` still has to run booking maintenance, deletion and retention. The
+budget is a start cutoff, not a maximum duration: a candidate claimed at second 59 can
+still await its create and its verification lookup, each with its own timeout, so size
+the worker against that worst case rather than against 60 s. Unclaimed orders stay eligible for
 the next pass. When the run budget is spent without a terminal outcome, the record gets
 a durable `requiresOperator` flag and leaves the batch entirely — a final interrupted
 run cannot loop forever or silently drop out of the sweep. Selection excludes
@@ -260,8 +267,10 @@ auto-released. An explicit `markerEpoch: null` on a targeted run wins over the
 environment default, and the lease/quiet-window/run-budget values remain separately
 overridable — a calendar constant would silently release orders created by a
 pre-marker release that is still serving checkout. With the epoch set, an order created
-after it and carrying no marker provably never sent a request and is released through
-the quiet window.
+after it and carrying no marker provably never sent a request, so it is the one release
+that does **not** wait for the quiet window: the first pass cancels it, releases stock
+and the hold, and records `released_no_request_sent`. (`markPaymentAttemptTerminal` is a
+no-op there — an order with no marker gets no marker written into it.)
 
 A settlement event that arrives after a release is recorded once as
 `orders.metadata.settlementConflict = { reason: "paid_after_cancellation" }` with an

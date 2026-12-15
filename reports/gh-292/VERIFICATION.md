@@ -22,7 +22,7 @@ cannot deadlock against checkout (`cart → booking`) or the recovery sweep.
 
 ## AC evidence
 
-`tests/integration/booking-cancellation.test.ts` — 8 tests, real PostgreSQL, real
+`tests/integration/booking-cancellation.test.ts` — 9 tests, real PostgreSQL, real
 `cartService`/`orderService`/`bookingService`/`paymentService`; the only synthetic part is a
 signed Stripe webhook body generated with `StripeAdapter.generateSignatureHeader`.
 
@@ -54,7 +54,7 @@ Assertions worth calling out:
 
 Commands:
 
-- `npx vitest run tests/integration/booking-cancellation.test.ts` → **8 passed (8)**, exit 0.
+- `npx vitest run tests/integration/booking-cancellation.test.ts` → **9 passed (9)**, exit 0.
 - Combined with #296/#291/headless: **35 passed (35) / 4 files**, exit 0.
 - `npx vitest run tests/unit` → **172 files / 2,115 tests** passed (includes the error-code
   catalog contract, locale parity and the OpenAPI spec contract).
@@ -93,6 +93,13 @@ booking is an idempotent no-op (`completed` is refused for customers and allowed
 `admin`/`owner`), and an administrator cancelling an unordered linked hold **does**
 remove the customer's matching cart line because `mayEditCart` admits owner and
 `admin`/`owner`.
+
+The mixed-session settlement case is now covered by a two-hold regression: one hold is
+cancelled (by staff, past the payable-order guard) while the order is still awaiting
+payment, its sibling confirms on the signed success event, and the order records
+`settlementConflict = { reason: "paid_without_confirmable_booking" }`. The webhook now
+evaluates `hasUnfulfilledLinkedBooking` on **every** settlement rather than only when
+nothing could be confirmed, so a confirmed sibling can no longer mask a cancelled one.
 
 A fourth review asked for one more nuance: an **assigned collaborator** passes the
 ownership check but is then refused by the transition validator for a `pending` hold

@@ -210,6 +210,34 @@ integration 726 passed / 19 known failures, CI run `49538527411` green
 | A repeat cancellation re-sent `booking_cancelled`                      | **Fixed.** Dispatch is skipped when the booking was already `cancelled`; the test spies on `sendBookingEmail`.                                                                                                                                                                                                               |
 | Docs: assigned-collaborator cancellation                               | **Fixed.** Documented that the assigned collaborator passes ownership and is then refused by the transition validator (`pending` hold), so neither the booking nor the cart changes.                                                                                                                                         |
 
+## Fifth review (#353) follow-up
+
+This round was documentation accuracy plus one real caller gap. The caller gap: the
+settlement path only asked `hasUnfulfilledLinkedBooking` when _nothing_ could be
+confirmed, so a confirmed sibling still masked a cancelled one — it now asks on every
+settlement, proven by a two-hold regression in `booking-cancellation.test.ts`.
+
+The documentation corrections (all verified against the code):
+
+- `cancelBooking` is the writer for _direct_ cancellation only; terminal payment
+  outcomes use the hold-release helpers inside the payment transaction, and the expiry
+  sweep flips `status`/`updatedAt` directly. The lock order is a property of the direct
+  path, not a universal deadlock guarantee.
+- The `409 booking_payment_pending` refusal is a **customer** rule (`admin`/`owner` may
+  cancel such a hold), and "abandon the payment" is not a release guarantee: ambiguous
+  outcomes keep the hold until definitive evidence or an operator.
+- `paid_after_cancellation` leaves the order `cancelled`; `paid_without_confirmable_booking`
+  is recorded on a `paid` order. Operators look for them in opposite places.
+- Audit reasons are listed as written: the expiry sweep leaves `cancelReason` null (it
+  does not write `checkout_expired`), and the refund path writes `payment_refunded`.
+- Key reuse is not a guaranteed replay: a missing fingerprint does not block the replay
+  (only a mismatch does), and a buyer retry reuses the key without the sweep's 24 h age
+  check.
+- `PAYMENT_RECOVERY_BUDGET_MS` is a cutoff for _starting_ candidates, not a maximum
+  sweep duration — a candidate claimed at second 59 still awaits its own timeouts.
+- With an epoch set, a marker-less post-epoch order is released immediately as
+  `released_no_request_sent` (no quiet window, no marker written).
+
 ## Known limits
 
 - The quiet window, lease and run budget are exercised with injected clock values, not by

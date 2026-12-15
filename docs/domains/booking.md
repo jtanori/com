@@ -77,10 +77,14 @@ so an inactive-only schedule contributes no slots and cannot create a hold (ISS-
 
 ## Cancellation coordinate with cart and payment (#292)
 
-`cancelBooking` is the single writer for every cancellation path (customer, staff,
-system). It locks in the fixed order **order → cart → booking**, so it can never
-deadlock against checkout (`cart → booking`) or against the payment recovery sweep
-(`order → …`), and it decides in this sequence:
+`cancelBooking` is the single writer for _direct_ cancellation (customer, staff, or the
+collaborator assigned to the session). It locks in the fixed order
+**order → cart → booking**, matching checkout (`cart → booking`) and the payment sweep
+(`order → …`), and it decides in this sequence. Two paths deliberately bypass it and have
+their own guarantees: terminal payment outcomes call
+`releasePendingBookingHoldsForOrder` / `cancelPendingBookingHoldsForOrder` inside the
+payment transaction (order lock already held, no cart-line edit in the refund helper),
+and the 15-minute expiry sweep flips `status`/`updatedAt` directly under its own lock.
 
 1. **Ownership and terminal check.** `assertBookingOwnership` grants exactly three
    principals: the booking's owner, an `admin`/`owner`, and the collaborator the
@@ -98,8 +102,13 @@ deadlock against checkout (`cart → booking`) or against the payment recovery s
    actionable message. The public message tells the customer to complete or
    abandon that payment; nothing is changed (hold stays `pending`, the cart line
    stays, the reservation stays). This is fail-closed: we never free a slot whose
-   payment may still settle. Once the order is paid, cancelled, or released, the
-   guard no longer applies.
+   payment may still settle. Once the order is paid, cancelled, refunded or released,
+   the guard no longer applies. The guard is a **customer** rule — `admin`/`owner` may
+   cancel such a hold deliberately, and settlement then records
+   `paid_without_confirmable_booking` instead of re-confirming it. A customer inside the
+   24-hour cutoff is refused earlier, with `booking_conflict`. And "abandon the payment"
+   is not a release guarantee: an ambiguous payment outcome keeps the hold until there is
+   definitive evidence or an operator resolves it.
 3. **Cart-line removal (AC-01).** An unordered hold that owns a cart line
    (`bookings.cart_item_id`) has exactly that line deleted inside the same
    transaction, which nulls the FK and bumps the cart revision. The delete is gated by
@@ -122,11 +131,16 @@ still `pending` (or otherwise unfulfilled) — a confirmed sibling never masks a
 cancelled one, which is what makes `paid_without_confirmable_booking` fire when part of
 a multi-session order could not be booked.
 
-Holds cancelled by the system carry a stable `cancelReason`:
+Audit reasons are written by the path that ends the hold, and only those paths:
 `payment_not_completed` (a definitive no-payment outcome for the linked order),
-`cart_add_failed` (provisional hold compensated after a cart write failed),
-`checkout_expired` (the 15-minute sweep). Terminal payment states and the sweep share
-the same guard: a hold linked to a `pending_payment` order is never released.
+`payment_refunded` (a verified full refund of a pending order, written by
+`releasePendingBookingHoldsForOrder`), `cart_add_failed` (provisional hold compensated
+after a cart write failed), and `customer_cancelled` /
+`customer_cancelled_with_cart_line` from `cancelBooking`. The 15-minute expiry sweep
+sets `status` and `updatedAt` only, so an expired hold with no prior reason keeps a
+**null** `cancelReason` — do not expect `checkout_expired` there. Terminal payment
+states and the sweep share the same guard: a hold linked to a `pending_payment` order is
+never released.
 
 **Late payment evidence (AC-04).** If a signed provider event proves funds were
 collected _after_ the hold was released, the order keeps its `cancelled` status, the

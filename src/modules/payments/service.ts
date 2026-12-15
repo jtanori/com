@@ -863,8 +863,10 @@ export class PaymentService {
         confirmedBookings = await confirmPendingBookingsForOrder(order.id, tx);
         // #292 AC-03: a paid order must not silently end up without a valid
         // session. Never re-confirm a cancelled hold (its slot may already be
-        // resold); record the divergence for operator recovery instead.
-        if (confirmedBookings.length === 0 && (await hasUnfulfilledLinkedBooking(order.id, tx))) {
+        // resold); record the divergence for operator recovery instead. This
+        // applies to *every* unfulfilled linked session, not only when nothing
+        // could be confirmed: one confirmed sibling must not mask a cancelled one.
+        if (await hasUnfulfilledLinkedBooking(order.id, tx)) {
           settlementConflict = "paid_without_confirmable_booking";
           await recordSettlementConflict(tx, {
             orderId: order.id,
