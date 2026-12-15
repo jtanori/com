@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { DomainError } from "@/infrastructure/errors/domain-error";
 import { db, type Database, type DrizzleTx } from "../../infrastructure/db/client";
 import {
@@ -80,6 +80,42 @@ function addIdentifier(ids: Set<string>, value: unknown): void {
   if (typeof value === "string" && value.trim()) ids.add(value.trim());
 }
 
+const PROVIDER_OBJECT_IDENTIFIER_FIELDS = ["id", "payment_intent", "latest_charge"] as const;
+
+/**
+ * Payload locations that may hold a provider session or signed-event object.
+ * Shared by the in-memory matcher and the SQL ownership claim lookup so a
+ * stored alias can never be seen by one and missed by the other (PAY-ALIAS-AC-01).
+ */
+const PAYLOAD_PROVIDER_OBJECT_PATHS: readonly (readonly string[])[] = [
+  ["session"],
+  ["data", "object"],
+  ["latestWebhookEvent", "data", "object"],
+];
+
+/** Scalar payload keys that hold an identifier directly. */
+const PAYLOAD_SCALAR_IDENTIFIER_PATHS: readonly (readonly string[])[] = [
+  ["externalId"],
+  ["providerSessionExternalId"],
+];
+
+/** Every payload path the ownership lookup must inspect, in a stable order. */
+const PAYLOAD_IDENTIFIER_PATHS: readonly (readonly string[])[] = [
+  ...PAYLOAD_SCALAR_IDENTIFIER_PATHS,
+  ...PAYLOAD_PROVIDER_OBJECT_PATHS.flatMap((objectPath) =>
+    PROVIDER_OBJECT_IDENTIFIER_FIELDS.map((field) => [...objectPath, field]),
+  ),
+];
+
+function readPayloadPath(payload: unknown, path: readonly string[]): unknown {
+  let current: unknown = payload;
+  for (const key of path) {
+    if (!current || typeof current !== "object" || Array.isArray(current)) return undefined;
+    current = (current as Record<string, unknown>)[key];
+  }
+  return current;
+}
+
 /** Identifiers explicitly connected by one provider session or signed event. */
 function addProviderObjectIdentifiers(ids: Set<string>, value: unknown): void {
   if (!value || typeof value !== "object" || Array.isArray(value)) return;
@@ -96,15 +132,8 @@ function payloadPaymentIdentifiers(payload: Record<string, unknown>): Set<string
   const aliases = payload.externalPaymentAliases;
   if (Array.isArray(aliases)) aliases.forEach((value) => addIdentifier(ids, value));
 
-  addProviderObjectIdentifiers(ids, payload.session);
-  for (const key of ["data", "latestWebhookEvent"]) {
-    const event = payload[key];
-    if (event && typeof event === "object" && !Array.isArray(event)) {
-      const object = (event as Record<string, unknown>).data;
-      if (object && typeof object === "object" && !Array.isArray(object)) {
-        addProviderObjectIdentifiers(ids, (object as Record<string, unknown>).object);
-      }
-    }
+  for (const path of PAYLOAD_PROVIDER_OBJECT_PATHS) {
+    addProviderObjectIdentifiers(ids, readPayloadPath(payload, path));
   }
   return ids;
 }
@@ -120,6 +149,62 @@ function eventPaymentIdentifiers(event: ParsedWebhookEvent): Set<string> {
   const ids = new Set<string>([event.externalPaymentId]);
   for (const alias of event.externalPaymentAliases ?? []) addIdentifier(ids, alias);
   return ids;
+}
+
+/**
+ * PAY-ALIAS-AC-01 (#297): every supported provider identifier — the primary
+ * `external_id` and each alias recorded in `payments.payload` by
+ * `payloadPaymentIdentifiers` — is an ownership claim. A lookup that only
+ * checks `external_id` misses an identifier stored as a session/event alias.
+ */
+function jsonbPathLiteral(path: readonly string[]): SQL {
+  return sql.raw(`'{${path.join(",")}}'`);
+}
+
+/** Rows claiming any identifier, whether in `external_id` or as a payload alias. */
+function providerIdentifierClaimCondition(identifiers: readonly string[]): SQL | undefined {
+  if (identifiers.length === 0) return undefined;
+  const idList = sql.join(
+    identifiers.map((identifier) => sql`${identifier}`),
+    sql`, `,
+  );
+  const conditions: SQL[] = [inArray(payments.externalId, [...identifiers])];
+  for (const path of PAYLOAD_IDENTIFIER_PATHS) {
+    const pathLiteral = jsonbPathLiteral(path);
+    conditions.push(
+      sql`(jsonb_typeof(${payments.payload} #> ${pathLiteral}) = 'string' and btrim(${payments.payload} #>> ${pathLiteral}) in (${idList}))`,
+    );
+  }
+  const aliasesLiteral = jsonbPathLiteral(["externalPaymentAliases"]);
+  conditions.push(
+    sql`(jsonb_typeof(${payments.payload} #> ${aliasesLiteral}) = 'array' and exists (select 1 from jsonb_array_elements(${payments.payload} #> ${aliasesLiteral}) as alias(value) where jsonb_typeof(alias.value) = 'string' and btrim(alias.value #>> '{}') in (${idList})))`,
+  );
+  return or(...conditions);
+}
+
+/**
+ * Serialize claims on the same provider identifiers, then return every row
+ * claiming any of them (primary ID or payload alias) locked FOR UPDATE.
+ *
+ * The order row lock is already held by both callers. Two orders can each
+ * claim the same unknown alias concurrently without either seeing an existing
+ * owner row; the transaction-scoped advisory locks, taken in sorted identifier
+ * order, make the claim atomic under the same provider namespace instead of
+ * relying on a unique constraint that only covers `external_id` (PAY-ALIAS-AC-02).
+ */
+async function lockProviderIdentifierOwners(
+  tx: DrizzleTx,
+  identifiers: ReadonlySet<string>,
+): Promise<PaymentRow[]> {
+  const sorted = [...identifiers].sort();
+  for (const identifier of sorted) {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`payments.provider_identifier:${identifier}`}, 0))`,
+    );
+  }
+  const condition = providerIdentifierClaimCondition(sorted);
+  if (!condition) return [];
+  return tx.select().from(payments).where(condition).orderBy(payments.id).for("update");
 }
 
 function paymentRowsMatchingIdentifiers(
@@ -374,12 +459,10 @@ export class PaymentService {
       }
 
       // Check every explicit provider ID globally before linking any rows. A
-      // session ID or alias already assigned to another order is a hard conflict.
-      const externalRows = await tx
-        .select()
-        .from(payments)
-        .where(inArray(payments.externalId, [...sessionIdentifiers]))
-        .for("update");
+      // session ID or alias already assigned to another order — as a primary
+      // external_id or recorded in that order's payment payload — is a hard
+      // conflict. The claim is serialized per identifier (PAY-ALIAS-AC-01/02).
+      const externalRows = await lockProviderIdentifierOwners(tx, sessionIdentifiers);
       if (
         externalRows.some((payment) => payment.orderId !== orderId || payment.provider !== provider)
       ) {
@@ -550,11 +633,7 @@ export class PaymentService {
       }
 
       const eventIdentifiers = eventPaymentIdentifiers(event);
-      const externalRows = await tx
-        .select()
-        .from(payments)
-        .where(inArray(payments.externalId, [...eventIdentifiers]))
-        .for("update");
+      const externalRows = await lockProviderIdentifierOwners(tx, eventIdentifiers);
       if (
         externalRows.some(
           (payment) =>

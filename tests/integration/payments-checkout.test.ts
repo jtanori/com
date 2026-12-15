@@ -691,6 +691,316 @@ describe("Integration: checkout session persistence then webhook update", () => 
     expect(rejectedEvents).toHaveLength(0);
   });
 
+  it.each([
+    ["payload.externalId", ["externalId"]],
+    ["payload.providerSessionExternalId", ["providerSessionExternalId"]],
+    ["payload.session.id", ["session", "id"]],
+    ["payload.session.payment_intent", ["session", "payment_intent"]],
+    ["payload.session.latest_charge", ["session", "latest_charge"]],
+    ["payload.data.object.id", ["data", "object", "id"]],
+    ["payload.data.object.payment_intent", ["data", "object", "payment_intent"]],
+    ["payload.data.object.latest_charge", ["data", "object", "latest_charge"]],
+    ["payload.latestWebhookEvent.data.object.id", ["latestWebhookEvent", "data", "object", "id"]],
+    [
+      "payload.latestWebhookEvent.data.object.payment_intent",
+      ["latestWebhookEvent", "data", "object", "payment_intent"],
+    ],
+    [
+      "payload.latestWebhookEvent.data.object.latest_charge",
+      ["latestWebhookEvent", "data", "object", "latest_charge"],
+    ],
+  ] as const)(
+    "rejects an identifier stored only as an alias at %s owned by another order (PAY-ALIAS-AC-01/AC-03)",
+    async (_label, path) => {
+      const ownerOrder = await createStripePendingOrder("alias-only-owner");
+      const targetOrder = await createStripePendingOrder("alias-only-target");
+      const token = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const ownerExternalId = `cs_alias_owner_${token}`;
+      const ownedIdentifier = `pi_alias_owned_${token}`;
+      const targetSessionId = `cs_alias_target_${token}`;
+      const payload: Record<string, unknown> = {};
+      let cursor = payload;
+      for (const key of path.slice(0, -1)) {
+        const next: Record<string, unknown> = {};
+        cursor[key] = next;
+        cursor = next;
+      }
+      cursor[path[path.length - 1]!] = ownedIdentifier;
+      await db.insert(payments).values({
+        orderId: ownerOrder.id,
+        provider: "stripe",
+        externalId: ownerExternalId,
+        status: "pending",
+        amountInCents: ownerOrder.totalInCents,
+        currency: ownerOrder.currency,
+        payload,
+      });
+      const [ownerBefore] = await db.select().from(orders).where(eq(orders.id, ownerOrder.id));
+      const [ownerPaymentBefore] = await db
+        .select()
+        .from(payments)
+        .where(eq(payments.orderId, ownerOrder.id));
+      const [targetBefore] = await db.select().from(orders).where(eq(orders.id, targetOrder.id));
+      const [stockBefore] = await db
+        .select()
+        .from(inventoryLevels)
+        .where(eq(inventoryLevels.variantId, testVariantId));
+
+      const sessionError = await paymentService
+        .persistPaymentSession({
+          orderId: targetOrder.id,
+          provider: "stripe",
+          session: {
+            status: "created",
+            provider: "stripe",
+            externalId: targetSessionId,
+            clientSecret: null,
+            redirectUrl: `https://checkout.stripe.test/${targetSessionId}`,
+            amountInCents: targetOrder.totalInCents,
+            currency: targetOrder.currency,
+            providerStatus: "open",
+            raw: { id: targetSessionId, payment_intent: ownedIdentifier },
+          },
+        })
+        .then(
+          () => null,
+          (error: unknown) => error,
+        );
+      expect(sessionError).toMatchObject({
+        name: "PaymentProviderError",
+        code: "external_id_conflict",
+      });
+      expect(String((sessionError as Error).message)).not.toContain(ownedIdentifier);
+
+      const webhookEventId = `evt_alias_conflict_${token}`;
+      const signed = signedStripeEvent({
+        id: webhookEventId,
+        type: "payment_intent.succeeded",
+        data: {
+          object: {
+            id: ownedIdentifier,
+            amount: targetOrder.totalInCents,
+            amount_received: targetOrder.totalInCents,
+            currency: targetOrder.currency.toLowerCase(),
+            metadata: { orderId: targetOrder.id },
+          },
+        },
+      });
+      const webhookError = await paymentService
+        .processWebhook({ provider: "stripe", ...signed, secret: webhookSecret })
+        .then(
+          () => null,
+          (error: unknown) => error,
+        );
+      expect(webhookError).toMatchObject({ name: "WebhookValidationError" });
+      expect(String((webhookError as Error).message)).not.toContain(ownedIdentifier);
+
+      const [ownerAfter] = await db.select().from(orders).where(eq(orders.id, ownerOrder.id));
+      const [targetAfter] = await db.select().from(orders).where(eq(orders.id, targetOrder.id));
+      const ownerPaymentsAfter = await db
+        .select()
+        .from(payments)
+        .where(eq(payments.orderId, ownerOrder.id));
+      const targetPaymentsAfter = await db
+        .select()
+        .from(payments)
+        .where(eq(payments.orderId, targetOrder.id));
+      const [stockAfter] = await db
+        .select()
+        .from(inventoryLevels)
+        .where(eq(inventoryLevels.variantId, testVariantId));
+      const ledgerRows = await db
+        .select()
+        .from(processedWebhookEvents)
+        .where(eq(processedWebhookEvents.eventId, webhookEventId));
+      expect(ownerAfter).toEqual(ownerBefore);
+      expect(targetAfter).toEqual(targetBefore);
+      expect(ownerPaymentsAfter).toEqual([ownerPaymentBefore]);
+      expect(targetPaymentsAfter).toHaveLength(0);
+      expect(stockAfter).toEqual(stockBefore);
+      expect(ledgerRows).toHaveLength(0);
+    },
+  );
+
+  it("rejects an externalPaymentAliases array claim owned by another order", async () => {
+    const ownerOrder = await createStripePendingOrder("alias-array-owner");
+    const targetOrder = await createStripePendingOrder("alias-array-target");
+    const token = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const ownedIdentifier = `pi_alias_array_${token}`;
+    const targetSessionId = `cs_alias_array_target_${token}`;
+    await db.insert(payments).values({
+      orderId: ownerOrder.id,
+      provider: "stripe",
+      externalId: `cs_alias_array_owner_${token}`,
+      status: "pending",
+      amountInCents: ownerOrder.totalInCents,
+      currency: ownerOrder.currency,
+      payload: { externalPaymentAliases: [ownedIdentifier] },
+    });
+
+    // Control: a session that does not reference the owned alias is allowed.
+    await paymentService.persistPaymentSession({
+      orderId: targetOrder.id,
+      provider: "stripe",
+      session: {
+        status: "created",
+        provider: "stripe",
+        externalId: targetSessionId,
+        clientSecret: null,
+        redirectUrl: `https://checkout.stripe.test/${targetSessionId}`,
+        amountInCents: targetOrder.totalInCents,
+        currency: targetOrder.currency,
+        providerStatus: "open",
+        raw: { id: targetSessionId },
+      },
+    });
+
+    // The owned identifier appears only inside the owner's alias array.
+    await expect(
+      paymentService.persistPaymentSession({
+        orderId: targetOrder.id,
+        provider: "stripe",
+        session: {
+          status: "created",
+          provider: "stripe",
+          externalId: ownedIdentifier,
+          clientSecret: null,
+          redirectUrl: `https://checkout.stripe.test/${ownedIdentifier}`,
+          amountInCents: targetOrder.totalInCents,
+          currency: targetOrder.currency,
+          providerStatus: "open",
+          raw: { id: ownedIdentifier },
+        },
+      }),
+    ).rejects.toMatchObject({ code: "external_id_conflict" });
+    const targetPayments = await db
+      .select()
+      .from(payments)
+      .where(eq(payments.orderId, targetOrder.id));
+    expect(targetPayments).toHaveLength(1);
+    expect(targetPayments[0]).toMatchObject({
+      externalId: targetSessionId,
+      status: "pending",
+      amountInCents: targetOrder.totalInCents,
+      currency: targetOrder.currency,
+    });
+  });
+
+  it("keeps a same-order alias replay idempotent across session persistence and webhook settlement", async () => {
+    const order = await createStripePendingOrder("alias-replay");
+    const token = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const sessionId = `cs_alias_replay_${token}`;
+    const paymentIntentId = `pi_alias_replay_${token}`;
+    const session: PaymentSessionCreated = {
+      status: "created",
+      provider: "stripe",
+      externalId: sessionId,
+      clientSecret: null,
+      redirectUrl: `https://checkout.stripe.test/${sessionId}`,
+      amountInCents: order.totalInCents,
+      currency: order.currency,
+      providerStatus: "open",
+      raw: { id: sessionId, payment_intent: paymentIntentId, status: "open" },
+    };
+    await paymentService.persistPaymentSession({ orderId: order.id, provider: "stripe", session });
+    await paymentService.persistPaymentSession({ orderId: order.id, provider: "stripe", session });
+
+    const [rowAfterReplay] = await db.select().from(payments).where(eq(payments.orderId, order.id));
+    expect(await db.select().from(payments).where(eq(payments.orderId, order.id))).toHaveLength(1);
+    expect(rowAfterReplay).toMatchObject({
+      externalId: sessionId,
+      status: "pending",
+      amountInCents: order.totalInCents,
+      currency: order.currency,
+      payload: { externalPaymentAliases: [paymentIntentId] },
+    });
+
+    const signed = signedStripeEvent({
+      id: `evt_alias_replay_${token}`,
+      type: "payment_intent.succeeded",
+      data: {
+        object: {
+          id: paymentIntentId,
+          amount: order.totalInCents,
+          amount_received: order.totalInCents,
+          currency: order.currency.toLowerCase(),
+          metadata: { orderId: order.id },
+        },
+      },
+    });
+    const result = await paymentService.processWebhook({
+      provider: "stripe",
+      ...signed,
+      secret: webhookSecret,
+    });
+    expect(result.status).toBe("processed");
+    const rows = await db.select().from(payments).where(eq(payments.orderId, order.id));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      externalId: sessionId,
+      status: "succeeded",
+      amountInCents: order.totalInCents,
+      currency: order.currency,
+    });
+    const [settledOrder] = await db.select().from(orders).where(eq(orders.id, order.id));
+    expect(settledOrder?.status).toBe("paid");
+  });
+
+  it("serializes concurrent cross-order claims for the same alias under the ownership lock", async () => {
+    const firstOrder = await createStripePendingOrder("alias-race-first");
+    const secondOrder = await createStripePendingOrder("alias-race-second");
+    const token = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const ownedIdentifier = `pi_alias_race_${token}`;
+
+    const results = await Promise.allSettled([
+      paymentService.persistPaymentSession({
+        orderId: firstOrder.id,
+        provider: "stripe",
+        session: {
+          status: "created",
+          provider: "stripe",
+          externalId: `cs_alias_race_a_${token}`,
+          clientSecret: null,
+          redirectUrl: `https://checkout.stripe.test/cs_alias_race_a_${token}`,
+          amountInCents: firstOrder.totalInCents,
+          currency: firstOrder.currency,
+          providerStatus: "open",
+          raw: { id: `cs_alias_race_a_${token}`, payment_intent: ownedIdentifier },
+        },
+      }),
+      paymentService.persistPaymentSession({
+        orderId: secondOrder.id,
+        provider: "stripe",
+        session: {
+          status: "created",
+          provider: "stripe",
+          externalId: `cs_alias_race_b_${token}`,
+          clientSecret: null,
+          redirectUrl: `https://checkout.stripe.test/cs_alias_race_b_${token}`,
+          amountInCents: secondOrder.totalInCents,
+          currency: secondOrder.currency,
+          providerStatus: "open",
+          raw: { id: `cs_alias_race_b_${token}`, payment_intent: ownedIdentifier },
+        },
+      }),
+    ]);
+
+    const fulfilled = results.filter((result) => result.status === "fulfilled");
+    const rejected = results.filter(
+      (result): result is PromiseRejectedResult => result.status === "rejected",
+    );
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0]?.reason).toMatchObject({ code: "external_id_conflict" });
+
+    const rows = await db
+      .select()
+      .from(payments)
+      .where(inArray(payments.orderId, [firstOrder.id, secondOrder.id]));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.payload).toMatchObject({ externalPaymentAliases: [ownedIdentifier] });
+  });
+
   it("keeps a partial refund settled so a later success event can settle the order", async () => {
     const order = await createStripePendingOrder("partial-refund");
     const sessionId = `cs_partial_${Date.now()}`;

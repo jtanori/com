@@ -77,7 +77,10 @@ Checkout and webhooks lock the order and validate provider plus amount/currency 
 snapshot. `payments.external_id` is unique globally; historical orders may retain separate rows for
 related provider identifiers. The service links only explicit identifiers/aliases from the signed
 Stripe session/event (session, PaymentIntent, or charge) and never chooses an unrelated row by
-order/provider alone. It preserves external IDs and money snapshots, rejects conflicting rows, and
+order/provider alone. Every primary identifier and every payload alias is an ownership claim: claiming
+another order's identifier raises `external_id_conflict` (session persistence) or a 400
+`WebhookValidationError` (signed event) before any state change, serialized per identifier under the
+order lock (#297). It preserves external IDs and money snapshots, rejects conflicting rows, and
 does not require a one-row-per-order migration in this rollout. The created session and verified
 aliases live in `payments.payload`; that is also the only home for `clientSecret` / `redirectUrl`.
 

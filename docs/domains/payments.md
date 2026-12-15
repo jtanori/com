@@ -199,6 +199,17 @@ them or rewriting their external IDs, amounts, or currencies. Conflicting snapsh
 owned by another order/provider are rejected. Because the current schema/service accepts valid
 historical aliases, a one-row-per-order data migration is not part of this rollout.
 
+Every supported provider identifier is an **ownership claim** under the same provider namespace as
+the primary `external_id` (PAY-ALIAS-AC-01): not only `payments.external_id` but also the identifiers
+stored in `payments.payload` — `externalId`, `providerSessionExternalId`, `session.{id,payment_intent,latest_charge}`,
+`data.object.{id,payment_intent,latest_charge}`, `latestWebhookEvent.data.object.{id,payment_intent,latest_charge}`,
+and the `externalPaymentAliases` array. Ownership is checked under the order lock with a
+transaction-scoped advisory lock per identifier, so two orders racing to claim the same new alias
+serialize and exactly one succeeds (PAY-ALIAS-AC-02). A conflicting session persistence raises
+`PaymentProviderError` (`external_id_conflict`); a conflicting signed event raises
+`WebhookValidationError` (HTTP 400). Neither error names the foreign identifier, and neither changes
+payment, order, inventory, booking, or replay-ledger state. A same-order replay remains idempotent.
+
 The checkout-created session is stored with `status = "pending"`; a later webhook updates the
 matching row. A webhook that lands before session persistence wins its terminal status, and delayed
 `pending`/`failed` events cannot downgrade a success or refund. `payments.payload` is the **only**
