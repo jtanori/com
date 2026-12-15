@@ -33,6 +33,7 @@ import {
 import {
   markPaymentAttemptPersisted,
   markPaymentAttemptTerminal,
+  readPaymentAttempt,
   recordSettlementConflict,
 } from "./attempts";
 
@@ -528,6 +529,7 @@ export class PaymentService {
           totalInCents: orders.totalInCents,
           status: orders.status,
           paymentProvider: orders.paymentProvider,
+          metadata: orders.metadata,
         })
         .from(orders)
         .where(eq(orders.id, event.orderId))
@@ -686,15 +688,31 @@ export class PaymentService {
         !matchingSuccess &&
         order.status === "pending_payment"
       ) {
-        await tx
-          .update(orders)
-          .set({ status: "cancelled", updatedAt: new Date() })
-          .where(and(eq(orders.id, order.id), eq(orders.status, "pending_payment")));
-        await inventoryService.releaseReservation(stockItems, tx);
-        // #296 AC-03 — a definitive failure resolves the holds too, instead of
-        // leaving the appointment slot reserved until the 15-minute sweep.
-        await cancelPendingBookingHoldsForOrder(order.id, tx);
-        await markPaymentAttemptTerminal({ orderId: order.id, status: "no_payment", tx });
+        // The signature and amount prove the event belongs to this order, not to
+        // the *current* payable session. When the attempt knows its provider id,
+        // an event for a different session is an older attempt's failure and must
+        // not cancel an order whose successor can still be paid.
+        const attemptExternalId = readPaymentAttempt(order.metadata)?.externalId ?? null;
+        const belongsToCurrentSession =
+          !attemptExternalId || eventIdentifiers.has(attemptExternalId);
+        if (!belongsToCurrentSession) {
+          settlementConflict = "failure_for_superseded_session";
+          await recordSettlementConflict(tx, {
+            orderId: order.id,
+            reason: settlementConflict,
+            eventId: event.eventId,
+          });
+        } else {
+          await tx
+            .update(orders)
+            .set({ status: "cancelled", updatedAt: new Date() })
+            .where(and(eq(orders.id, order.id), eq(orders.status, "pending_payment")));
+          await inventoryService.releaseReservation(stockItems, tx);
+          // #296 AC-03 — a definitive failure resolves the holds too, instead of
+          // leaving the appointment slot reserved until the 15-minute sweep.
+          await cancelPendingBookingHoldsForOrder(order.id, tx);
+          await markPaymentAttemptTerminal({ orderId: order.id, status: "no_payment", tx });
+        }
       }
     });
 

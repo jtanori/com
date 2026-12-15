@@ -23,7 +23,11 @@ import { createCheckoutSession } from "@/modules/checkout/service";
 import { orderService } from "@/modules/orders/service";
 import { cartService } from "@/modules/cart/service";
 import { catalogService } from "@/modules/catalog/service";
-import { readPaymentAttempt, readPaymentRecovery } from "@/modules/payments/attempts";
+import {
+  beginPaymentDispatch,
+  readPaymentAttempt,
+  readPaymentRecovery,
+} from "@/modules/payments/attempts";
 import {
   reconcilePendingPaymentAttempts,
   PAYMENT_RECOVERY_MAX_RUNS,
@@ -127,15 +131,21 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
-  if (originalProfile)
-    await db
-      .update(storeCurrencySettings)
-      .set(originalProfile)
-      .where(eq(storeCurrencySettings.id, 1));
-  if (originalLegal)
-    await db.update(legalSettings).set(originalLegal).where(eq(legalSettings.id, 1));
-  await cleanupFixtures();
-  vi.unstubAllEnvs();
+  try {
+    if (originalProfile)
+      await db
+        .update(storeCurrencySettings)
+        .set(originalProfile)
+        .where(eq(storeCurrencySettings.id, 1));
+    if (originalLegal)
+      await db.update(legalSettings).set(originalLegal).where(eq(legalSettings.id, 1));
+    await cleanupFixtures();
+  } finally {
+    // Restore the environment, then re-arm the guard: tearing a test file down
+    // must never leave a later file able to reach a real provider.
+    vi.unstubAllEnvs();
+    installFetchGuard();
+  }
 });
 
 async function physicalVariant(priceInCents = 5900) {
@@ -871,6 +881,189 @@ describe("Integration: payment attempt reconciliation (#296)", () => {
     expect(row.status).toBe("pending_payment");
     expect(readPaymentRecovery(row.metadata)?.claimedAt ?? null).toBeNull();
     expect((await stockFor(variantId)).reserved).toBe(1);
+  });
+
+  it("keeps sweeping when the recovered session is not provably payable", async () => {
+    const variantId = await physicalVariant();
+    const { order } = await pendingOrderWithLostReply(variantId);
+    const externalId = `cs_${randomUUID()}`;
+    const totalInCents = (await orderRow(order.id)).totalInCents;
+    await markSessionCreatedOnly(order.id, externalId);
+
+    // A dead session is terminal, but *not* payment evidence: it goes through the
+    // same quiet window as any other terminal observation instead of ending
+    // recovery on "the session exists".
+    stubLookup({
+      status: "found",
+      provider: "stripe",
+      externalId,
+      paymentState: "terminal_unpaid",
+      providerStatus: "expired",
+      amountInCents: totalInCents,
+      currency: "USD",
+      redirectUrl: `https://checkout.stripe.test/${externalId}`,
+      raw: {},
+    });
+
+    const summary = await reconcilePendingPaymentAttempts(recoveryOptions(later(6), [order.id]));
+    expect(summary.sessionRecovered).toBe(0);
+    expect(summary.awaitingQuietWindow).toBeGreaterThanOrEqual(1);
+    const row = await orderRow(order.id);
+    expect(row.status).toBe("pending_payment");
+    expect(readPaymentRecovery(row.metadata)?.firstTerminalObservedAt).not.toBeNull();
+    expect((await stockFor(variantId)).reserved).toBe(1);
+  });
+
+  it("restarts the quiet window when a later observation is unavailable", async () => {
+    const variantId = await physicalVariant();
+    const { order } = await pendingOrderWithLostReply(variantId);
+    const externalId = `cs_${randomUUID()}`;
+    const totalInCents = (await orderRow(order.id)).totalInCents;
+    await markSessionCreatedOnly(order.id, externalId);
+
+    let call = 0;
+    stubLookup(async () => {
+      call += 1;
+      if (call === 1) {
+        return {
+          status: "found",
+          provider: "stripe",
+          externalId,
+          paymentState: "terminal_unpaid",
+          providerStatus: "expired",
+          amountInCents: totalInCents,
+          currency: "USD",
+          redirectUrl: `https://checkout.stripe.test/${externalId}`,
+          raw: {},
+        } as PaymentSessionLookup;
+      }
+      return {
+        status: "unavailable",
+        provider: "stripe",
+        reason: "synthetic outage",
+      } as PaymentSessionLookup;
+    });
+
+    await reconcilePendingPaymentAttempts(recoveryOptions(later(6), [order.id]));
+    const first = readPaymentRecovery((await orderRow(order.id)).metadata);
+    expect(first?.firstTerminalObservedAt).not.toBeNull();
+
+    // The clock only counts *continuous* terminal evidence: an unavailable answer
+    // in between invalidates the earlier observation.
+    await reconcilePendingPaymentAttempts(
+      recoveryOptions(later(12), [order.id], { leaseMs: 0, minAgeMs: 0 }),
+    );
+    const second = readPaymentRecovery((await orderRow(order.id)).metadata);
+    expect(second?.firstTerminalObservedAt ?? null).toBeNull();
+    expect((await stockFor(variantId)).reserved).toBe(1);
+  });
+
+  it("does not declare exhaustion while a worker still holds the lease", async () => {
+    const variantId = await physicalVariant();
+    const { order } = await pendingOrderWithLostReply(variantId);
+    const liveClaim = randomUUID();
+    // Still inside the 2-minute default lease at the moment of the sweep.
+    const claimedAt = later(5).toISOString();
+    await db.transaction(async (tx) => {
+      const [current] = await tx
+        .select({ metadata: orders.metadata })
+        .from(orders)
+        .where(eq(orders.id, order.id))
+        .for("update");
+      const metadata = (current!.metadata ?? {}) as Record<string, unknown>;
+      await tx
+        .update(orders)
+        .set({
+          metadata: {
+            ...metadata,
+            paymentRecovery: {
+              runs: PAYMENT_RECOVERY_MAX_RUNS,
+              claimedAt,
+              claimId: liveClaim,
+              lastRunAt: claimedAt,
+            },
+          },
+        })
+        .where(eq(orders.id, order.id));
+    });
+
+    // The run budget is spent, but the claim is still live: flagging the record
+    // here would clear a `claimId` whose worker is still deciding this attempt.
+    const summary = await reconcilePendingPaymentAttempts(recoveryOptions(later(6), [order.id]));
+    expect(summary.requiresOperator).toBe(0);
+    const recovery = readPaymentRecovery((await orderRow(order.id)).metadata);
+    expect(recovery).toMatchObject({ claimId: liveClaim, claimedAt });
+    expect(recovery?.requiresOperator ?? false).toBe(false);
+
+    // Once the lease expires the budget is genuinely spent.
+    const afterLease = await reconcilePendingPaymentAttempts(
+      recoveryOptions(later(6), [order.id], { leaseMs: 1 }),
+    );
+    expect(afterLease.requiresOperator).toBeGreaterThanOrEqual(1);
+    expect(readPaymentRecovery((await orderRow(order.id)).metadata)?.requiresOperator).toBe(true);
+  });
+
+  it("never releases a marker-less order without a proven marker rollout epoch", async () => {
+    vi.stubEnv("PAYMENT_ATTEMPT_MARKER_EPOCH", "");
+    const variantId = await physicalVariant();
+    const input = await checkoutInput(variantId);
+    const order = await orderService.checkout(
+      {
+        cartId: input.cartId,
+        guestEmail: input.guestEmail,
+        idempotencyKey: `idem_${randomUUID()}`,
+        paymentProvider: "stripe",
+        shippingAddress: address,
+        billingAddress: address,
+        taxRateBps: 1600,
+        clearCart: false,
+      },
+      undefined,
+    );
+    orderIds.push(order.id);
+    await orderService.bindPaymentProvider(order.id, "stripe");
+
+    // No epoch configured: the absence of a marker is not proof that no request
+    // was sent, so the record is surfaced to an operator, never auto-released.
+    const summary = await reconcilePendingPaymentAttempts({
+      now: later(60),
+      onlyOrderIds: [order.id],
+    });
+    expect(summary.released).toBe(0);
+    expect(summary.requiresOperator).toBeGreaterThanOrEqual(1);
+    expect((await orderRow(order.id)).status).toBe("pending_payment");
+    expect((await stockFor(variantId)).reserved).toBe(1);
+  });
+
+  it("carries the original request snapshot through a re-dispatch of the same attempt", async () => {
+    const variantId = await physicalVariant();
+    const { order } = await pendingOrderWithLostReply(variantId);
+    const before = readPaymentAttempt((await orderRow(order.id)).metadata)!;
+    expect(before.requestFingerprint).toBeTruthy();
+
+    // A buyer retry rebuilds the projection today; the provider will still replay
+    // the *first* request, so the evidence describing it must survive the retry.
+    await beginPaymentDispatch({
+      orderId: order.id,
+      provider: "stripe",
+      idempotencyKey: before.idempotencyKey,
+      requestFingerprint: "fp_of_a_different_projection",
+    });
+    const afterRetry = readPaymentAttempt((await orderRow(order.id)).metadata)!;
+    expect(afterRetry.requestFingerprint).toBe(before.requestFingerprint);
+    expect(afterRetry.startedAt).toBe(before.startedAt);
+    expect(afterRetry.status).toBe("dispatching");
+
+    // A genuinely new attempt (new idempotency key) owns its own snapshot.
+    await beginPaymentDispatch({
+      orderId: order.id,
+      provider: "stripe",
+      idempotencyKey: `${before.idempotencyKey}_next`,
+      requestFingerprint: "fp_of_a_different_projection",
+    });
+    const afterNewAttempt = readPaymentAttempt((await orderRow(order.id)).metadata)!;
+    expect(afterNewAttempt.requestFingerprint).toBe("fp_of_a_different_projection");
+    expect(afterNewAttempt.startedAt).not.toBe(before.startedAt);
   });
 
   it("keeps the attempt marker out of unrelated order metadata", async () => {

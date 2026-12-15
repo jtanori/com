@@ -160,8 +160,17 @@ replay rejection useless as evidence, and each of them stops a release:
 
 **Identification is not verification.** A successful create replay proves a session
 exists, not that it is still payable. The sweep therefore looks the recovered session
-up before ending recovery: `paid` becomes `paid_requires_settlement` (operator, never
-released), anything else becomes `session_recovered` with the session stored.
+up, and only three answers change anything:
+
+| Verification answer                   | Outcome                                                                      |
+| ------------------------------------- | ---------------------------------------------------------------------------- |
+| `paid`                                | `paid_requires_settlement` + operator flag; **never** released or settled    |
+| `terminal_unpaid` (expired/cancelled) | `awaiting_quiet_window` — the same 30 quiet minutes as any terminal evidence |
+| `open`, amount and currency matching  | `session_recovered`: the session is stored and the buyer can be sent to it   |
+
+Anything else — unavailable, unknown, or an "open" session whose amount/currency do
+not match this order — keeps the attempt in the sweep (`lookup_unavailable`) instead of
+ending recovery on a guess. Recovery ends only on proof.
 
 **Every write is fenced by the claim.** Claims carry a `claimId`; a worker that resumes
 after its lease expired finds a different (or cleared) id and discards its result
@@ -170,12 +179,37 @@ release itself re-reads the marker under the same lock that authorizes it, becau
 checkout retry can commit a new dispatch between the claim and the transaction — the
 absence of a marker is re-proven, never assumed.
 
+**A quiet window must be continuous.** `firstTerminalObservedAt` is cleared by any
+non-terminal observation (unavailable, unknown, not configured), so the 30 minutes
+always count _consecutive_ terminal evidence rather than surviving an outage that could
+be hiding a payment. An internal sweep error consumes its run instead of refunding it,
+so a recurring fault cannot stay below the run budget forever without an operator
+handoff.
+
 **Bounded, twice.** A pass claims at most 10 orders and stops after a 60-second
 wall-clock budget (`PAYMENT_RECOVERY_BUDGET_MS`), because `/api/jobs/process` still has
 to run booking maintenance, deletion and retention. Unclaimed orders stay eligible for
 the next pass. When the run budget is spent without a terminal outcome, the record gets
 a durable `requiresOperator` flag and leaves the batch entirely — a final interrupted
-run cannot loop forever or silently drop out of the sweep.
+run cannot loop forever or silently drop out of the sweep. Selection excludes
+already-flagged records _before_ the `limit`, so a set of oldest flagged orders cannot
+starve newer payments out of the batch, and the lease is honoured before the run budget:
+a live `claimId` is never cleared and its record is never declared exhausted while a
+worker is still deciding it. Every maintenance step in `POST /api/jobs/process`
+(payment recovery, booking expiry, reminders, deletion, retention, queue drain) is
+isolated: a rejection in one is reported in `failures` and logged, and the others still
+run.
+
+**A retry is not a new request.** A checkout retry of the same order re-dispatches the
+same per-order idempotency key, so the provider replays its original answer. The
+`dispatching` marker consequently keeps the first attempt's `startedAt`,
+`requestFingerprint`, `successUrl` and `cancelUrl` instead of overwriting them with
+whatever the retry happens to build today; only a new idempotency key starts a new
+snapshot. Likewise, a signed failure event proves the order, not the session: when the
+attempt records an `externalId` and the event carries a different one, the failure is
+an older session's and settles nothing — it is recorded as
+`settlementConflict.reason = "failure_for_superseded_session"` and the order stays
+payable on its successor session.
 
 Conekta's `declined` order state is deliberately **not** terminal: a declined charge
 attempt leaves the hosted order payable with another card, so it maps to `unknown` and
@@ -192,10 +226,17 @@ Recovery bookkeeping lives in `orders.metadata.paymentRecovery`
 `requiresOperator`). A release always cancels the pending order, releases stock,
 cancels the linked booking hold through the same guarded path as the expiry sweep, and
 writes the marker `no_payment` — all in one transaction under the order → cart →
-booking lock order. Orders created before `PAYMENT_ATTEMPT_MARKER_EPOCH`
-(`2026-12-15T00:00:00Z`) carry no marker at all, so their silence proves nothing: they
-are surfaced to an operator (`requires_operator`) and never auto-released. Orders
-created after it with no marker provably never sent a request and are released after
+booking lock order.
+
+**A missing marker is evidence only if something guarantees markers get written.**
+`PAYMENT_ATTEMPT_MARKER_EPOCH` is therefore an operational fact, not a release date: it
+must be set (ISO-8601) only once every writer that can create a `pending_payment` order
+records a dispatch marker, verified live, and every pre-marker order has had time to
+reach a terminal state. **When the variable is unset the epoch is `null`** and every
+marker-less order is surfaced to an operator (`requires_operator`), never
+auto-released — a calendar constant would silently release orders created by a
+pre-marker release that is still serving checkout. With the epoch set, an order created
+after it and carrying no marker provably never sent a request and is released through
 the quiet window.
 
 A settlement event that arrives after a release is recorded once as

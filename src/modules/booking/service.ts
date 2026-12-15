@@ -28,6 +28,7 @@ import { rethrowBookingOverlap } from "./errors";
 import { sendBookingEmail } from "./email";
 import { createLogger } from "@/infrastructure/logging/logger";
 import { BOOKING_PROVISIONAL_HOLD_TTL_MS } from "./constants";
+import { isStaff } from "@/modules/auth/permissions";
 
 const logger = createLogger("booking");
 type BookingDatabase = Database | DrizzleTx;
@@ -517,9 +518,9 @@ export async function hasUnfulfilledLinkedBooking(
     .from(bookings)
     .where(eq(bookings.orderId, orderId));
   if (linked.length === 0) return false;
-  return !linked.some(
-    (booking) => booking.status === "confirmed" || booking.status === "completed",
-  );
+  // Any linked session that is not confirmed/completed is unfulfilled. Confirming
+  // a sibling must not hide a cancelled one: the buyer paid for both.
+  return linked.some((booking) => booking.status !== "confirmed" && booking.status !== "completed");
 }
 
 /** Send post-settlement notices without allowing email/recipient lookup to undo payment. */
@@ -588,14 +589,20 @@ export async function confirmBookingForOrder(bookingNumber: string, orderId: str
  * Denials reuse the same "Booking not found" message as a missing row so a
  * caller cannot probe which booking numbers exist.
  */
+/**
+ * Who may act on a booking: its owner, an admin/owner, or the collaborator the
+ * session is assigned to. A plain `collaborator` role is **not** a licence to
+ * act on someone else's session — the storefront action forwards whatever role
+ * the session has, so role alone cannot decide access.
+ */
 function assertBookingOwnership(
-  booking: { userId: string | null },
+  booking: { userId: string | null; collaboratorId: string | null },
   params: { userId: string; role: string },
 ): void {
-  if (params.role !== "customer") return;
-  if (booking.userId !== params.userId) {
-    throw new DomainError("not_found", "Booking not found");
-  }
+  if (booking.userId === params.userId) return;
+  if (isStaff(params.role)) return;
+  if (params.role === "collaborator" && booking.collaboratorId === params.userId) return;
+  throw new DomainError("not_found", "Booking not found");
 }
 
 export async function rescheduleBooking(params: {
@@ -764,6 +771,12 @@ export async function cancelBooking(params: {
       );
     }
 
+    // A terminal booking is already cancelled: return it untouched. This is what
+    // makes a repeated cancellation idempotent, and it is also why a non-owner
+    // caller can never mutate a cart line by replaying an already-cancelled
+    // booking number.
+    if (booking.status === "cancelled") return booking;
+
     const transition = validateBookingStatusTransition(booking.status as any, "cancelled", {
       role: params.role,
       scheduledStartAt: booking.scheduledStartAt,
@@ -781,8 +794,11 @@ export async function cancelBooking(params: {
     //    and nothing else; siblings, selected options and the cart's currency
     //    state stay untouched. The booking row itself is retained as the audit
     //    record (the FK nulls `cart_item_id` when the line is deleted).
+    // Only the hold's owner or an admin/owner may mutate the customer's cart; an
+    // assigned collaborator cancelling a support case leaves it alone.
+    const mayEditCart = booking.userId === params.userId || isStaff(params.role);
     let removedCartLine = false;
-    if (booking.cartItemId && !booking.orderId && lockedCartId) {
+    if (mayEditCart && booking.cartItemId && !booking.orderId && lockedCartId) {
       const [deleted] = await tx
         .delete(cartItems)
         .where(and(eq(cartItems.id, booking.cartItemId), eq(cartItems.cartId, lockedCartId)))
@@ -796,12 +812,14 @@ export async function cancelBooking(params: {
       }
     }
 
-    const isStaff = params.role !== "customer";
+    // Audit label only — authority was decided by `assertBookingOwnership` above.
+    // A collaborator cancelling their own assigned session is a staff action too.
+    const cancelledByStaff = isStaff(params.role) || booking.collaboratorId === params.userId;
     const [updated] = await tx
       .update(bookings)
       .set({
         status: "cancelled",
-        cancelledBy: isStaff ? "staff" : "customer",
+        cancelledBy: cancelledByStaff ? "staff" : "customer",
         cancelReason: removedCartLine ? "customer_cancelled_with_cart_line" : "customer_cancelled",
         customerNotes: params.reason
           ? `Cancellation reason: ${params.reason}`

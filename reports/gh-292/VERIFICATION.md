@@ -22,7 +22,7 @@ cannot deadlock against checkout (`cart → booking`) or the recovery sweep.
 
 ## AC evidence
 
-`tests/integration/booking-cancellation.test.ts` — 7 tests, real PostgreSQL, real
+`tests/integration/booking-cancellation.test.ts` — 8 tests, real PostgreSQL, real
 `cartService`/`orderService`/`bookingService`/`paymentService`; the only synthetic part is a
 signed Stripe webhook body generated with `StripeAdapter.generateSignatureHeader`.
 
@@ -54,7 +54,7 @@ Assertions worth calling out:
 
 Commands:
 
-- `npx vitest run tests/integration/booking-cancellation.test.ts` → **7 passed (7)**, exit 0.
+- `npx vitest run tests/integration/booking-cancellation.test.ts` → **8 passed (8)**, exit 0.
 - Combined with #296/#291/headless: **35 passed (35) / 4 files**, exit 0.
 - `npx vitest run tests/unit` → **172 files / 2,115 tests** passed (includes the error-code
   catalog contract, locale parity and the OpenAPI spec contract).
@@ -77,6 +77,14 @@ Commands:
 5. **Late settlement is recorded, never acted on.** Exactly one
    `settlementConflict` entry, one error log, no re-confirmation, no re-reservation, no
    resurrection of released stock.
+
+## Second review (#353) follow-up
+
+| Finding                                                               | Disposition                                                                                                                                                                                                                                                              |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Storefront cancellation allowed any non-customer role                 | **Fixed.** `assertBookingOwnership` now grants the owner, `admin`/`owner`, and the **assigned** collaborator only; every other role gets `not_found`, so a signed-in staff session can no longer cancel a stranger's hold. The cart line is edited under the same guard. |
+| Cancelling an already-cancelled booking still ran the transition path | **Fixed.** The early return happens before `validateBookingStatusTransition`, so a repeat call writes nothing and touches no cart line.                                                                                                                                  |
+| A staff-cancelled sibling was not flagged at settlement               | **Fixed.** `hasUnfulfilledLinkedBooking` is `some(status !== "confirmed" && status !== "completed")`; a confirmed sibling no longer masks a cancelled one, so `paid_without_confirmable_booking` fires.                                                                  |
 
 ## Known limits
 

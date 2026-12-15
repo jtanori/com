@@ -500,6 +500,75 @@ describe("Integration: booking cancellation coordination (#292)", () => {
     expect((await bookingRow(fixture.booking.bookingNumber)).status).toBe("cancelled");
   });
 
+  it("requires ownership or staff authority, not merely a non-customer role", async () => {
+    const fixture = await holdWithCartLine();
+    const assignedCollaboratorId = (await bookingRow(fixture.booking.bookingNumber)).collaboratorId;
+    const [otherCollaborator] = await db
+      .insert(users)
+      .values({ email: `cancel-collab-${randomUUID()}@example.com`, role: "collaborator" })
+      .returning();
+
+    // A signed-in collaborator who is *not* the assignee must not be able to act on
+    // somebody else's hold — the storefront action forwards whatever role the session
+    // carries, so "not a customer" is not authority.
+    await expect(
+      cancelBooking({
+        bookingNumber: fixture.booking.bookingNumber,
+        userId: otherCollaborator!.id,
+        role: "collaborator",
+      }),
+    ).rejects.toMatchObject({ code: "not_found" });
+    expect((await bookingRow(fixture.booking.bookingNumber)).status).toBe("pending");
+    expect(
+      await db.select().from(cartItems).where(eq(cartItems.id, fixture.cartItemId)),
+    ).toHaveLength(1);
+
+    // The assigned collaborator gets past the ownership gate (the refusal is the
+    // session-state policy, not `not_found`) and never touches the customer's cart.
+    const assigned = assignedCollaboratorId ?? null;
+    if (assigned) {
+      await expect(
+        cancelBooking({
+          bookingNumber: fixture.booking.bookingNumber,
+          userId: assigned,
+          role: "collaborator",
+        }),
+      ).rejects.toMatchObject({ code: "booking_conflict" });
+      expect(
+        await db.select().from(cartItems).where(eq(cartItems.id, fixture.cartItemId)),
+      ).toHaveLength(1);
+    }
+
+    // An admin may cancel and, as staff, may also remove the cart line.
+    const second = await holdWithCartLine();
+    const [admin] = await db
+      .insert(users)
+      .values({ email: `cancel-admin-${randomUUID()}@example.com`, role: "admin" })
+      .returning();
+    const cancelledByAdmin = await cancelBooking({
+      bookingNumber: second.booking.bookingNumber,
+      userId: admin!.id,
+      role: "admin",
+    });
+    expect(cancelledByAdmin?.status).toBe("cancelled");
+    expect(cancelledByAdmin?.cancelledBy).toBe("staff");
+    expect(
+      await db.select().from(cartItems).where(eq(cartItems.id, second.cartItemId)),
+    ).toHaveLength(0);
+
+    // An already-cancelled booking is an idempotent repeat: nothing is re-written
+    // (in particular the cart is not touched again).
+    const repeat = await cancelBooking({
+      bookingNumber: second.booking.bookingNumber,
+      userId: admin!.id,
+      role: "admin",
+    });
+    expect(repeat?.status).toBe("cancelled");
+    expect(repeat?.cancelledBy).toBe("staff");
+
+    await db.delete(users).where(inArray(users.id, [otherCollaborator!.id, admin!.id]));
+  });
+
   it("keeps another customer's booking hidden and unchanged", async () => {
     const fixture = await holdWithCartLine();
     const [stranger] = await db

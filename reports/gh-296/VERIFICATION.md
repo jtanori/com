@@ -6,6 +6,7 @@ Node 22.22.3, npm 10.9.8. No commit/push and no real provider charge was made.
 
 **Implementation: Implemented. AC-01…AC-05 regression evidence: Verified (local, real PostgreSQL).**
 **Code review (#353) follow-up: 2 major + 3 minor findings fixed, 2 documented as follow-ups.**
+**Second review (#353) follow-up: 8 major + 1 minor findings fixed, each with a regression test.**
 **Full-suite verification: Failed only in the S3/storage suites documented below — unrelated paths.**
 **Authorized provider-sandbox acceptance: Blocked / unverified (provider hosts are outside this sandbox's allowlist).**
 
@@ -30,7 +31,7 @@ written by the new `src/modules/payments/attempts.ts` and read by the new
 
 ## AC evidence
 
-`tests/integration/payment-recovery.test.ts` — 17 tests, real PostgreSQL, real
+`tests/integration/payment-recovery.test.ts` — 22 tests, real PostgreSQL, real
 `checkout`/`payments` services, native `fetch` stubbed only at the provider boundary:
 
 | AC  | Test                                                                                             | Result |
@@ -46,13 +47,23 @@ written by the new `src/modules/payments/attempts.ts` and read by the new
 | 05  | surfaces a paid provider session instead of settling or releasing the order                      | pass   |
 | 05  | leaves a fresh in-flight attempt alone until it is old enough                                    | pass   |
 | 05  | keeps the attempt marker out of unrelated order metadata                                         | pass   |
+| 05  | keeps sweeping when the recovered session is not provably payable                                | pass   |
+| 05  | restarts the quiet window when a later observation is unavailable                                | pass   |
+| 05  | does not declare exhaustion while a worker still holds the lease                                 | pass   |
+| 04  | never releases a marker-less order without a proven marker rollout epoch                         | pass   |
+| 02  | carries the original request snapshot through a re-dispatch of the same attempt                  | pass   |
 
-`npx vitest run tests/integration/payment-recovery.test.ts` → **17 passed (17)**, exit 0.
+`npx vitest run tests/integration/payment-recovery.test.ts` → **22 passed (22)**, exit 0.
+`tests/unit/worker-route-step-isolation.test.ts` → **3 passed (3)**: one failing maintenance
+step is reported in `failures` and never aborts the others.
+`tests/integration/payments-checkout.test.ts` gained the superseded-session failure case
+(15 tests, all pass); `tests/integration/booking-cancellation.test.ts` gained the
+role-escalation case (8 tests, all pass).
 Every test installs a fail-loud `fetch` guard, so no fixture can reach a real provider
 even on a runner that holds live credentials.
 Combined with the #292/#291 files and the headless journey:
 `npx vitest run tests/integration/{payment-recovery,booking-cancellation,booking-cart-cutover,headless-api}.test.ts`
-→ **35 passed (35) / 4 files**, exit 0.
+→ **47 passed (47) / 4 files**, exit 0.
 
 ## Product bugs this suite found and fixed
 
@@ -129,6 +140,23 @@ a real provider rejection of that replay released the order.
 | Question — Conekta `declined` mapped to `terminal_unpaid`                   | **Changed to `unknown`.** A declined charge attempt leaves the hosted order payable with another card, so it must never justify a release. Only `expired`/`canceled` are terminal.                                                                 |
 | Question — pre-marker build rollback guard                                  | **Documented.** A pre-marker build is not an eligible rollback target while booking settlement is possible (already stated for the hold sweep in `docs/domains/booking.md`); the epoch check keeps such orders operator-only.                      |
 | Question — cron route duration budget                                       | **Mitigated.** `PAYMENT_RECOVERY_BUDGET_MS` (60 s) stops the pass; the remaining candidates stay eligible for the next tick.                                                                                                                       |
+
+## Second review (#353) follow-up
+
+| Finding                                                                 | Disposition                                                                                                                                                                                                                                   |
+| ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Any verification outcome other than `paid` ended recovery               | **Fixed.** Only `paid` (escalate), `terminal_unpaid` (quiet window) and a matching `open` session (`session_recovered`) change state; unavailable/unknown/mismatched goes to `lookup_unavailable` and the attempt keeps being swept.          |
+| `limit` applied before the operator-flag exclusion starved the batch    | **Fixed.** Both candidate queries exclude `paymentRecovery.requiresOperator` in SQL, before `limit`; flagged oldest records no longer occupy the bounded batch.                                                                               |
+| One rejected step aborted the rest of the cron maintenance run          | **Fixed.** Every step in `/api/jobs/process` runs through `runStep`; failures are logged and returned in `failures`, and booking expiry, deletion, retention and the queue drain still run.                                                   |
+| A staff-cancelled sibling booking was not flagged at settlement         | **Fixed.** `hasUnfulfilledLinkedBooking` is `some(status !== confirmed && status !== completed)`, so a confirmed sibling can no longer mask a cancelled one.                                                                                  |
+| Storefront cancellation allowed any non-customer role and edited carts  | **Fixed.** `assertBookingOwnership` grants owner, admin/owner and the **assigned** collaborator only (otherwise `not_found`), the cart line is edited only through the same guard, and cancelling an already-cancelled booking returns early. |
+| Calendar-date marker epoch assumed marker coverage                      | **Fixed.** `PAYMENT_ATTEMPT_MARKER_EPOCH` is now read at runtime by `resolvePaymentAttemptMarkerEpoch()`; **unset means `null`**, so every marker-less order is surfaced to an operator instead of auto-released.                             |
+| Checkout retry overwrote the original marker/fingerprint                | **Fixed.** Re-dispatching the same idempotency key carries `startedAt`, `requestFingerprint`, `successUrl`, `cancelUrl` forward; only a new key starts a new snapshot.                                                                        |
+| Quiet-window clock survived an `unknown`/unavailable observation        | **Fixed.** Every non-terminal observation clears `firstTerminalObservedAt`, and an internal sweep error consumes its run instead of refunding it (minor finding).                                                                             |
+| Webhook failure not scoped to the current attempt                       | **Fixed.** A failure event carrying a different session id than the attempt's `externalId` is recorded as `settlementConflict = failure_for_superseded_session` and cancels/releases nothing.                                                 |
+| Minor — internal exception refunded the run with no operator handoff    | **Fixed.** The error path now charges the run, so a recurring fault reaches `requiresOperator` instead of repeating below the limit forever.                                                                                                  |
+| Inline — `recovery.ts:259` lease vs. run budget                         | **Fixed.** The lease is checked before `runs >= maxRuns`; a live `claimId` is never cleared and its record is never declared exhausted.                                                                                                       |
+| Inline — `payment-recovery.test.ts` `afterAll` left the fetch guard off | **Fixed.** Settings restore runs in `try`, and `finally` restores env then re-installs the guard.                                                                                                                                             |
 
 ## Known limits
 

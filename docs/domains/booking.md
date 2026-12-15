@@ -65,10 +65,14 @@ system). It locks in the fixed order **order → cart → booking**, so it can n
 deadlock against checkout (`cart → booking`) or against the payment recovery sweep
 (`order → …`), and it decides in this sequence:
 
-1. **Ownership and terminal check.** Another customer's booking number is reported
-   as `not_found` (no existence leak). Already `cancelled` / `completed` is an
-   idempotent no-op: the state machine allows it, nothing is re-written, no cart
-   revision is bumped.
+1. **Ownership and terminal check.** `assertBookingOwnership` grants exactly three
+   principals: the booking's owner, an `admin`/`owner`, and the collaborator the
+   booking is **assigned** to. A different customer's booking number — and a staff
+   member who merely holds some other role — is reported as `not_found` (no existence
+   leak), because storefront actions forward whatever role the session carries.
+   Already `cancelled` / `completed` is an idempotent no-op: cancellation returns the
+   row before the transition validator runs, so nothing is re-written, no cart revision
+   is bumped and no cart line is touched.
 2. **Payable-order guard (AC-02).** A booking linked to an order in
    `pending_payment` is refused with `409 booking_payment_pending` and an
    actionable message. The public message tells the customer to complete or
@@ -78,14 +82,21 @@ deadlock against checkout (`cart → booking`) or against the payment recovery s
    guard no longer applies.
 3. **Cart-line removal (AC-01).** An unordered hold that owns a cart line
    (`bookings.cart_item_id`) has exactly that line deleted inside the same
-   transaction, which nulls the FK and bumps the cart revision. Only one line, only
-   when it is still the booking's own line; unrelated lines and the cart's currency
-   are untouched. A cart that would become empty stays as an empty cart — it is not
-   silently deleted.
+   transaction, which nulls the FK and bumps the cart revision. The delete is gated by
+   the same `mayEditCart` authorization (owner or `admin`/`owner`): staff cancelling
+   somebody else's hold removes the booking, not the customer's cart. Only one line,
+   only when it is still the booking's own line; unrelated lines and the cart's
+   currency are untouched. A cart that would become empty stays as an empty cart — it
+   is not silently deleted.
 4. **Audit record (AC-03).** The `bookings` row is retained with `status`,
    `cancelledBy`, `cancelReason` and timestamps; it is never deleted. That row is
    the only evidence that the session existed, so downstream readers must handle a
    cancelled row whose `cartItemId` is now null.
+
+At settlement, `hasUnfulfilledLinkedBooking` asks whether **any** linked booking is
+still `pending` (or otherwise unfulfilled) — a confirmed sibling never masks a
+cancelled one, which is what makes `paid_without_confirmable_booking` fire when part of
+a multi-session order could not be booked.
 
 Holds cancelled by the system carry a stable `cancelReason`:
 `payment_not_completed` (a definitive no-payment outcome for the linked order),

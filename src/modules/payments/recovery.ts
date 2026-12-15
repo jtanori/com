@@ -59,11 +59,28 @@ export const PAYMENT_RECOVERY_BATCH = 10;
  */
 export const PAYMENT_RECOVERY_BUDGET_MS = 60_000;
 /**
- * Orders created before the attempt marker shipped cannot be distinguished from
- * a lost in-flight attempt, so they are never released automatically. Update
- * this constant (not the code) if the marker is ever backfilled.
+ * From when is the *absence* of a marker proof that no request was sent?
+ *
+ * Only from the moment every writer that can create a `pending_payment` order
+ * actually records a dispatch marker. A calendar date cannot establish that: a
+ * previous release serving checkout after that date would create unmarked,
+ * payable orders, and the sweep would release them without ever asking the
+ * provider. So the answer is an operational fact, supplied explicitly through
+ * `PAYMENT_ATTEMPT_MARKER_EPOCH` (ISO-8601) once marker-writing coverage has been
+ * confirmed live and every pre-marker order has had a chance to reach a terminal
+ * state.
+ *
+ * Default: **no epoch**, which means a marker-less order is always surfaced to an
+ * operator and never auto-released.
  */
-export const PAYMENT_ATTEMPT_MARKER_EPOCH = new Date("2026-12-15T00:00:00.000Z");
+export function resolvePaymentAttemptMarkerEpoch(
+  env: NodeJS.ProcessEnv = process.env,
+): Date | null {
+  const raw = env.PAYMENT_ATTEMPT_MARKER_EPOCH?.trim();
+  if (!raw) return null;
+  const parsed = new Date(raw);
+  return Number.isFinite(parsed.getTime()) ? parsed : null;
+}
 
 export type PaymentRecoveryOutcome =
   | "session_recovered"
@@ -93,7 +110,8 @@ export interface PaymentRecoveryOptions {
   limit?: number;
   /** Stop claiming new orders after this much measured time (see the constant). */
   budgetMs?: number;
-  markerEpoch?: Date;
+  /** Defaults to `resolvePaymentAttemptMarkerEpoch()`; `null` disables release. */
+  markerEpoch?: Date | null;
   minAgeMs?: number;
   leaseMs?: number;
   quietMs?: number;
@@ -186,15 +204,18 @@ async function selectCandidates(params: {
         ...(params.onlyOrderIds ? [inArray(orders.id, params.onlyOrderIds)] : []),
         // Unknown-outcome attempts.
         sql`coalesce(${orders.metadata} -> 'paymentAttempt' ->> 'status', '') in ('dispatching', 'session_created')`,
+        // Records already handed to an operator must not occupy the bounded,
+        // oldest-first batch forever and starve newer payments.
+        sql`coalesce(${orders.metadata} -> 'paymentRecovery' ->> 'requiresOperator', 'false') <> 'true'`,
       ),
     )
     .orderBy(orders.createdAt)
     .limit(params.limit);
 
   // Orders with no marker at all. Whether that proves "no request was sent"
-  // depends on when the order was created (see `PAYMENT_ATTEMPT_MARKER_EPOCH`),
-  // so the decision stays in the per-order claim, not in this filter: a
-  // pre-marker order must still be *surfaced*, never silently ignored.
+  // depends on when the order was created, so the decision stays in the
+  // per-order claim (see `resolvePaymentAttemptMarkerEpoch`), not in this
+  // filter: a pre-marker order is always *surfaced* to an operator.
   const unmarked = await db
     .select({ id: orders.id })
     .from(orders)
@@ -203,6 +224,7 @@ async function selectCandidates(params: {
         eq(orders.status, "pending_payment"),
         sql`${orders.createdAt} < ${ageThreshold.toISOString()}::timestamptz`,
         sql`${orders.metadata} -> 'paymentAttempt' is null`,
+        sql`coalesce(${orders.metadata} -> 'paymentRecovery' ->> 'requiresOperator', 'false') <> 'true'`,
         ...(params.onlyOrderIds ? [inArray(orders.id, params.onlyOrderIds)] : []),
       ),
     )
@@ -256,10 +278,21 @@ async function claimAttempt(params: {
     const attempt = readPaymentAttempt(order.metadata);
     const recovery = readPaymentRecovery(order.metadata) ?? emptyRecovery();
     if (recovery.requiresOperator) return { kind: "skipped" };
+    // The lease is checked *before* the run budget: a worker holding a live claim
+    // is still deciding this attempt, and its run has already been counted. If
+    // exhaustion were evaluated first, a peer would clear the live `claimId` and
+    // flag the record while that worker's result is still on its way.
+    if (recovery.claimedAt) {
+      const claimedAt = new Date(recovery.claimedAt).getTime();
+      if (Number.isFinite(claimedAt) && params.now.getTime() - claimedAt < params.leaseMs) {
+        return { kind: "skipped" };
+      }
+    }
     if (recovery.runs >= params.maxRuns) {
-      // The budget is spent with no terminal outcome. Do not let the record keep
-      // re-entering the bounded, oldest-first batch: persist the operator flag now,
-      // in the transaction that would otherwise have claimed it.
+      // The budget is spent with no terminal outcome and no worker is on it. Do
+      // not let the record keep re-entering the bounded, oldest-first batch:
+      // persist the operator flag now, in the transaction that would otherwise
+      // have claimed it.
       await writePaymentRecovery(tx, order.id, {
         ...recovery,
         claimedAt: null,
@@ -268,12 +301,6 @@ async function claimAttempt(params: {
         outcome: recovery.outcome ?? "unknown_outcome",
       });
       return { kind: "exhausted" };
-    }
-    if (recovery.claimedAt) {
-      const claimedAt = new Date(recovery.claimedAt).getTime();
-      if (Number.isFinite(claimedAt) && params.now.getTime() - claimedAt < params.leaseMs) {
-        return { kind: "skipped" };
-      }
     }
     const provider = attempt?.provider ?? (order.paymentProvider as PaymentProviderName | null);
     if (!provider) return { kind: "skipped" };
@@ -486,6 +513,9 @@ async function applyNetworkResult(
     // the buyer did not pay.
     await finish(claim, {
       outcome: "lookup_unavailable",
+      // The clock only counts *continuous* terminal evidence: an unavailable or
+      // unknown answer in between invalidates the earlier observation.
+      firstTerminalObservedAt: null,
       requiresOperator: claim.recovery.runs >= options.maxRuns,
       maxRuns: options.maxRuns,
     });
@@ -513,6 +543,9 @@ async function applyNetworkResult(
     // original request's fate is still unknown.
     await finish(claim, {
       outcome: "lookup_unavailable",
+      // The clock only counts *continuous* terminal evidence: an unavailable or
+      // unknown answer in between invalidates the earlier observation.
+      firstTerminalObservedAt: null,
       requiresOperator: claim.recovery.runs >= options.maxRuns,
       maxRuns: options.maxRuns,
     });
@@ -603,6 +636,8 @@ async function applyNetworkResult(
 
     if (result.kind === "lookup" && result.lookup.status === "unavailable") {
       await settle("lookup_unavailable", {
+        // An unavailable answer breaks the continuity of terminal evidence.
+        firstTerminalObservedAt: null,
         requiresOperator: claim.recovery.runs >= options.maxRuns,
       });
       return "lookup_unavailable";
@@ -643,6 +678,7 @@ async function applyNetworkResult(
         return "session_recovered";
       }
       await settle("unknown_outcome", {
+        firstTerminalObservedAt: null,
         requiresOperator: claim.recovery.runs >= options.maxRuns,
       });
       return "unknown_outcome";
@@ -658,20 +694,49 @@ async function applyNetworkResult(
         tx,
       });
       const verification = result.verification;
-      if (verification?.status === "found" && verification.paymentState === "paid") {
-        await settle("paid_requires_settlement", {
-          firstTerminalObservedAt: null,
-          requiresOperator: true,
-        });
-        logger.error("Recovered payment session is already paid; settlement required", {
-          orderId: order.id,
-          provider: claim.provider,
-          externalId: result.session.externalId,
-        });
-        return "paid_requires_settlement";
+      // Identification is not verification: the session is only "recovered" when
+      // the provider confirms it is payable now. Every other verification answer
+      // keeps the attempt in the sweep instead of ending recovery on a guess.
+      if (verification?.status === "found") {
+        if (verification.paymentState === "paid") {
+          await settle("paid_requires_settlement", {
+            firstTerminalObservedAt: null,
+            requiresOperator: true,
+          });
+          logger.error("Recovered payment session is already paid; settlement required", {
+            orderId: order.id,
+            provider: claim.provider,
+            externalId: result.session.externalId,
+          });
+          return "paid_requires_settlement";
+        }
+        if (verification.paymentState === "terminal_unpaid") {
+          // The stored redirect is dead: release only through the same quiet
+          // window as any other terminal observation.
+          return releaseThroughQuietWindow(tx, order.id, claim, options, settle);
+        }
+        if (
+          verification.paymentState === "open" &&
+          verification.amountInCents === order.totalInCents &&
+          verification.currency !== null &&
+          verification.currency === order.currency.trim().toUpperCase()
+        ) {
+          await settle("session_recovered", { firstTerminalObservedAt: null });
+          return "session_recovered";
+        }
       }
-      await settle("session_recovered", { firstTerminalObservedAt: null });
-      return "session_recovered";
+      // Unavailable, unknown, or a session that does not match this order: the
+      // session row is stored (that is real evidence) but recovery is not over.
+      await settle("lookup_unavailable", {
+        firstTerminalObservedAt: null,
+        requiresOperator: claim.recovery.runs >= options.maxRuns,
+      });
+      logger.warn("Recovered payment session could not be verified", {
+        orderId: order.id,
+        provider: claim.provider,
+        externalId: result.session.externalId,
+      });
+      return "lookup_unavailable";
     }
 
     await settle("unknown_outcome", {
@@ -764,7 +829,7 @@ export async function reconcilePendingPaymentAttempts(
   options: PaymentRecoveryOptions = {},
 ): Promise<PaymentRecoverySummary> {
   const now = options.now ?? new Date();
-  const markerEpoch = options.markerEpoch ?? PAYMENT_ATTEMPT_MARKER_EPOCH;
+  const markerEpoch = options.markerEpoch ?? resolvePaymentAttemptMarkerEpoch();
   const limit = options.limit ?? PAYMENT_RECOVERY_BATCH;
   const minAgeMs = options.minAgeMs ?? PAYMENT_RECOVERY_MIN_AGE_MS;
   const leaseMs = options.leaseMs ?? PAYMENT_RECOVERY_LEASE_MS;
@@ -803,9 +868,10 @@ export async function reconcilePendingPaymentAttempts(
     const claim = claimed.claim;
     summary.processed += 1;
 
-    // Orders created before the marker existed cannot be proven request-free.
+    // A marker-less order is only releasable once an operator has proven that
+    // every writer records a marker; until then it is surfaced, not released.
     if (!claim.attempt) {
-      if (claim.createdAt.getTime() < markerEpoch.getTime()) {
+      if (markerEpoch === null || claim.createdAt.getTime() < markerEpoch.getTime()) {
         await finish(claim, {
           outcome: "unknown_outcome",
           requiresOperator: true,
@@ -850,7 +916,8 @@ export async function reconcilePendingPaymentAttempts(
       logger.warn("Payment recovery step failed", { orderId, error });
       await finish(claim, {
         outcome: "lookup_unavailable",
-        failed: true,
+        // A recurring internal error must not refund its run: that would let it
+        // repeat below the limit forever without an operator handoff.
         requiresOperator: claim.recovery.runs >= maxRuns,
         maxRuns,
       });

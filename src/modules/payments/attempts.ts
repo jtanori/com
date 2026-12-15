@@ -205,7 +205,11 @@ export async function beginPaymentDispatch(params: {
   const now = (params.now ?? new Date()).toISOString();
   return db.transaction(async (tx) => {
     const [order] = await tx
-      .select({ status: orders.status, paymentProvider: orders.paymentProvider })
+      .select({
+        status: orders.status,
+        paymentProvider: orders.paymentProvider,
+        metadata: orders.metadata,
+      })
       .from(orders)
       .where(eq(orders.id, params.orderId))
       .for("update")
@@ -216,15 +220,36 @@ export async function beginPaymentDispatch(params: {
       // caller and the stored order disagree and no request may be sent.
       return false;
     }
+    // A retry for the *same* idempotency key is a retry of the same request, not
+    // a new one: the provider will replay its original answer, so the evidence
+    // that describes it (when the first attempt started, and the exact request
+    // snapshot the sweep compares replays against) must be carried forward, not
+    // overwritten by whatever the retry happens to build today.
+    const previous = readPaymentAttempt(order.metadata);
+    const sameAttempt = previous !== null && previous.idempotencyKey === params.idempotencyKey;
     await writeAttempt(tx, params.orderId, {
       status: "dispatching",
       provider: params.provider,
       idempotencyKey: params.idempotencyKey,
-      startedAt: now,
+      startedAt: sameAttempt ? previous.startedAt : now,
       updatedAt: now,
-      ...(params.successUrl ? { successUrl: params.successUrl } : {}),
-      ...(params.cancelUrl ? { cancelUrl: params.cancelUrl } : {}),
-      ...(params.requestFingerprint ? { requestFingerprint: params.requestFingerprint } : {}),
+      ...(sameAttempt && previous.successUrl
+        ? { successUrl: previous.successUrl }
+        : params.successUrl
+          ? { successUrl: params.successUrl }
+          : {}),
+      ...(sameAttempt && previous.cancelUrl
+        ? { cancelUrl: previous.cancelUrl }
+        : params.cancelUrl
+          ? { cancelUrl: params.cancelUrl }
+          : {}),
+      ...(sameAttempt
+        ? previous.requestFingerprint
+          ? { requestFingerprint: previous.requestFingerprint }
+          : {}
+        : params.requestFingerprint
+          ? { requestFingerprint: params.requestFingerprint }
+          : {}),
     });
     return true;
   });

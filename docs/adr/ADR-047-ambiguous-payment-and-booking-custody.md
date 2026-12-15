@@ -77,8 +77,20 @@ pending; only a provably-never-sent request skips provider reconciliation.
   request, so it is `lookup_unavailable`. A marker from before the fingerprint existed
   proves nothing and is never released this way.
 - Identification is not verification: a successful create replay is followed by a
-  state lookup, so a session that is already paid becomes `paid_requires_settlement`
-  instead of quietly ending recovery.
+  state lookup, and only proof ends recovery — `paid` becomes `paid_requires_settlement`,
+  `terminal_unpaid` goes through the quiet window, an `open` session whose amount and
+  currency match becomes `session_recovered`, and every other answer (unavailable,
+  unknown, mismatched) keeps the attempt in the sweep.
+- A quiet window counts _continuous_ terminal evidence: any non-terminal observation
+  clears `firstTerminalObservedAt`. An internal sweep error consumes its run instead of
+  refunding it, so a recurring fault cannot stay below the run budget forever.
+- A retry is not a new request: re-dispatching the same idempotency key keeps the first
+  attempt's `startedAt`, `requestFingerprint` and hosted URLs, so the sweep never
+  compares a replay against a snapshot the provider never received.
+- A signed failure event proves the order, not the session. If the attempt records an
+  `externalId` and the event carries another, the failure belongs to a superseded
+  session: it is recorded as `settlementConflict = failure_for_superseded_session` and
+  cancels nothing.
 - Claims carry a `claimId`, and every write — including the release — is fenced on it.
   The release also re-reads the marker under the same lock that authorizes it, because a
   checkout retry can commit a new dispatch between the claim and the transaction: the
@@ -87,10 +99,16 @@ pending; only a provably-never-sent request skips provider reconciliation.
   (5-minute minimum age, 6 runs, batch 10, and a 60-second wall-clock budget so the
   sweep cannot consume the cron route's remaining maintenance steps). A spent run
   budget becomes a durable `requiresOperator` flag that removes the record from the
-  batch, so an interrupted final run cannot loop or silently drop out.
-- Orders with **no** marker created before
-  `PAYMENT_ATTEMPT_MARKER_EPOCH = 2026-12-15T00:00:00Z` are surfaced to an operator and
-  never auto-released: before that epoch the absence of a marker proves nothing.
+  batch, so an interrupted final run cannot loop or silently drop out. Selection
+  excludes flagged records _before_ the `limit` so they cannot starve newer payments,
+  and a live lease outranks the run budget: a worker still deciding an attempt is never
+  declared exhausted and its `claimId` is never cleared. Each maintenance step in
+  `/api/jobs/process` is also isolated, so a rejection in one does not abort booking
+  expiry, deletion, retention or the queue drain.
+- A missing marker is evidence only if markers are guaranteed to be written.
+  `PAYMENT_ATTEMPT_MARKER_EPOCH` is an operational fact supplied once marker coverage
+  is verified live (and never a release date); **unset means `null`**, and every
+  marker-less order is then surfaced to an operator rather than auto-released.
 
 ### 4. Cancellation is fail-closed against a payable order, and keeps the audit row
 
@@ -156,15 +174,20 @@ booking_payment_pending` with its recovery (complete or abandon the payment), an
 
 ## Evidence
 
-- `tests/integration/payment-recovery.test.ts` (11) — marker before network call,
+- `tests/integration/payment-recovery.test.ts` (22) — marker before network call,
   byte-identical replay, heal-missing-row, unavailable lookup, quiet-window release with
-  the booking hold, definitive rejection, marker-less pre/post epoch, settlement race
-  with a duplicate webhook, paid-session escalation, minimum-age gate, marker hygiene.
-- `tests/integration/booking-cancellation.test.ts` (7) — single-line removal, payable
+  the booking hold, definitive rejection, marker-less pre/post epoch (and no-epoch),
+  settlement race with a duplicate webhook, paid-session escalation, minimum-age gate,
+  verification gating, quiet-window continuity, lease-before-budget, retry snapshot
+  preservation, marker hygiene.
+- `tests/integration/booking-cancellation.test.ts` (8) — single-line removal, payable
   refusal, terminal cancellation, settlement confirmation, late success, definitive
-  failure, ownership isolation.
+  failure, ownership isolation, and staff/assigned-collaborator authority (a
+  non-customer role is not authority; staff does not edit the customer's cart).
 - `tests/integration/booking-cart-cutover.test.ts` (3) and the `#291` case in
   `tests/integration/headless-api.test.ts` — unlinked legacy line, linked line, and the
   documented reserve-then-add codes over HTTP.
+- `tests/unit/worker-route-step-isolation.test.ts` (3) — one failing maintenance step
+  does not abort the others, and `failures` reports each one.
 - `reports/gh-296/VERIFICATION.md`, `reports/gh-292/VERIFICATION.md`,
   `reports/gh-291/VERIFICATION.md`.
