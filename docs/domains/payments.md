@@ -210,16 +210,19 @@ them or rewriting their external IDs, amounts, or currencies. Conflicting snapsh
 owned by another order/provider are rejected. Because the current schema/service accepts valid
 historical aliases, a one-row-per-order data migration is not part of this rollout.
 
-Every supported provider identifier is an **ownership claim** under the same provider namespace as
-the primary `external_id` (PAY-ALIAS-AC-01): not only `payments.external_id` but also the identifiers
-stored in `payments.payload` — `externalId`, `providerSessionExternalId`, `session.{id,payment_intent,latest_charge}`,
-`data.object.{id,payment_intent,latest_charge}`, `latestWebhookEvent.data.object.{id,payment_intent,latest_charge}`,
-and the `externalPaymentAliases` array. Ownership is checked under the order lock with a
-transaction-scoped advisory lock per identifier, so two orders racing to claim the same new alias
-serialize and exactly one succeeds (PAY-ALIAS-AC-02). A conflicting session persistence raises
-`PaymentProviderError` (`external_id_conflict`); a conflicting signed event raises
-`WebhookValidationError` (HTTP 400). Neither error names the foreign identifier, and neither changes
-payment, order, inventory, booking, or replay-ledger state. A same-order replay remains idempotent.
+Every supported provider identifier is an **ownership claim** (PAY-ALIAS-AC-01): not only
+`payments.external_id` — which stays globally unique — but also the identifiers stored in
+`payments.payload`: `externalId`, `providerSessionExternalId`,
+`session.{id,payment_intent,latest_charge}`, `data.object.{id,payment_intent,latest_charge}`,
+`latestWebhookEvent.data.object.{id,payment_intent,latest_charge}`, and the `externalPaymentAliases`
+array. Primary `external_id` ownership is checked globally; payload-alias ownership is scoped to the
+claiming provider, so a Stripe alias and a Conekta alias with the same text do not conflict. The
+check runs under the order lock with a transaction-scoped advisory lock per (provider, identifier),
+so two orders racing to claim the same new alias serialize and exactly one succeeds
+(PAY-ALIAS-AC-02). A conflicting session persistence raises `PaymentProviderError`
+(`external_id_conflict`); a conflicting signed event raises `WebhookValidationError` (HTTP 400).
+Neither error names the foreign identifier, and neither changes payment, order, inventory, booking,
+or replay-ledger state. A same-order replay remains idempotent.
 
 The checkout-created session is stored with `status = "pending"`; a later webhook updates the
 matching row. A webhook that lands before session persistence wins its terminal status, and delayed
@@ -233,8 +236,12 @@ example, session persistence receives a session whose `payment_intent` matches a
 already-refunded row), the linked rows are reconciled to the payment's terminal status under the same
 order lock instead of leaving the session row `pending`. Both rows keep their own `external_id`,
 `amount_in_cents`, and `currency` snapshot; only the status and payload are updated. A replayed link
-writes a byte-identical payload and status. `failed` is not payment truth from a linked row, so it is
-never promoted into a settled or refunded payment.
+writes a byte-identical payload and status. The linked set is expanded transitively through shared
+explicit aliases, so a charge-only event still reconciles every row of the same payment; unrelated
+attempts on the same order are never pulled in. A linked row's `failed` status is an attempt outcome,
+not proof about the payment, so it is excluded when the reconciled status is computed — but that row
+is still updated to `succeeded` or `refunded` when another linked row or the verified event supplies
+that status.
 
 ## Checkout failure handling
 

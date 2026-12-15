@@ -64,4 +64,8 @@ query predicates; neither list loads the full set into memory.
 
 Booking assignment and activation can be refused when the active-session exclusion would be violated. The staff Sessions forms report this conflict inline and leave the stored assignment/status unchanged; unrelated persistence failures remain generic and do not expose database details.
 
+## System-released holds and cancelled sessions
+
+A booking created at checkout starts as a `pending` hold and only becomes `confirmed` (with meeting links) when its order's payment settles. If the order's payment fails definitively or a verified full refund arrives while the order is still `pending_payment`, the system cancels the pending hold immediately (`cancelledBy: "system"`, `cancelReason: "payment_refunded"` for the refund path) so the slot is free before the expiry sweep runs. Staff see such rows in `/admin/sessions` with the normal `cancelled` status badge and in `/api/v1/admin/sessions` with `cancelledBy` / `cancelReason`; no meeting links exist for them, and they are not counted as active-session conflicts. Customer- and staff-initiated cancellations use the same `cancelled` state with their own `cancelledBy` / reason values. See `docs/domains/booking.md` for the hold lifecycle.
+
 Expected collaborator order denials use typed public error contracts, without exposing database exception details.

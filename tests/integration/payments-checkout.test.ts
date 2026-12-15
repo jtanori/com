@@ -886,6 +886,260 @@ describe("Integration: checkout session persistence then webhook update", () => 
     });
   });
 
+  it("scopes alias claims to the claiming provider while keeping primary IDs global", async () => {
+    const stripeOrder = await createStripePendingOrder("provider-scope-stripe");
+    const sharedAlias = `pi_shared_alias_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const stripeSessionId = `cs_provider_scope_${Date.now()}`;
+
+    // A historical Stripe row stores the shared text only as an alias.
+    await db.insert(payments).values({
+      orderId: stripeOrder.id,
+      provider: "stripe",
+      externalId: stripeSessionId,
+      status: "pending",
+      amountInCents: stripeOrder.totalInCents,
+      currency: stripeOrder.currency,
+      payload: { session: { id: stripeSessionId, payment_intent: sharedAlias } },
+    });
+
+    // A Conekta order (the store is switched to MXN for this case only) may
+    // claim the same alias text: alias ownership is provider-scoped.
+    const [originalProfile] = await db
+      .select()
+      .from(storeCurrencySettings)
+      .where(eq(storeCurrencySettings.id, 1));
+    if (!originalProfile) throw new Error("Store currency profile fixture is missing");
+    let conektaOrderId: string | null = null;
+    try {
+      await db
+        .update(storeCurrencySettings)
+        .set({
+          currency: "MXN",
+          currencyLockedAt: null,
+          revision: originalProfile.revision + 1,
+          shippingPolicies: { MXN: { freeThresholdInCents: 0, standardInCents: 0 } },
+          updatedAt: new Date(),
+        })
+        .where(eq(storeCurrencySettings.id, 1));
+      const token = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const slugToken = token.replace(/_/g, "-");
+      const created = await catalogService.createProduct({
+        categoryId: await testCategoryId(),
+        title: `Scoped Alias Product ${token}`,
+        slug: `scoped-alias-${slugToken}`,
+        variants: [
+          {
+            name: "MXN standard",
+            sku: `SKU-SCOPED-ALIAS-${token}`,
+            priceInCents: 6_200,
+            currency: "MXN",
+            initialStock: 3,
+          },
+        ],
+      });
+      productsToCleanUp.add(created.id);
+      const product = await catalogService.getProductById(created.id);
+      const variant = product?.variants[0];
+      if (!product || !variant) throw new Error("MXN product fixture was not available");
+      const cartId = await cartService.getOrCreateGuestCart(`scoped_alias_${token}`);
+      await cartService.addItem(cartId, { variantId: variant.id, quantity: 1 });
+      const address = {
+        fullName: "Scoped Alias Test",
+        line1: "Avenida Test 1",
+        city: "Puerto Peñasco",
+        state: "Sonora",
+        postalCode: "83550",
+        country: "MX",
+      };
+      const conektaOrder = await orderService.checkout({
+        cartId,
+        guestEmail: `scoped_alias_${token}@commerce.local`,
+        idempotencyKey: `idem_scoped_alias_${token}`,
+        paymentProvider: "conekta",
+        shippingAddress: address,
+        billingAddress: address,
+      });
+      ordersToCleanUp.add(conektaOrder.id);
+      conektaOrderId = conektaOrder.id;
+
+      const conektaSessionId = `ord_scope_${token}`;
+      await paymentService.persistPaymentSession({
+        orderId: conektaOrder.id,
+        provider: "conekta",
+        session: {
+          status: "created",
+          provider: "conekta",
+          externalId: conektaSessionId,
+          clientSecret: null,
+          redirectUrl: `https://checkout.conekta.test/${conektaSessionId}`,
+          amountInCents: conektaOrder.totalInCents,
+          currency: conektaOrder.currency,
+          providerStatus: "unpaid",
+          raw: { id: conektaSessionId, payment_intent: sharedAlias },
+        },
+      });
+      const conektaPayments = await db
+        .select()
+        .from(payments)
+        .where(eq(payments.orderId, conektaOrder.id));
+      expect(conektaPayments).toHaveLength(1);
+      expect(conektaPayments[0]).toMatchObject({
+        provider: "conekta",
+        externalId: conektaSessionId,
+        amountInCents: conektaOrder.totalInCents,
+        currency: "MXN",
+      });
+      expect(conektaPayments[0]?.payload.externalPaymentAliases).toEqual([sharedAlias]);
+
+      // Primary external_id ownership stays global: a second provider still
+      // cannot claim a primary ID already stored by another order.
+      const stripeOwnedPrimary = `cs_stripe_owned_${token}`;
+      await db.insert(payments).values({
+        orderId: stripeOrder.id,
+        provider: "stripe",
+        externalId: stripeOwnedPrimary,
+        status: "pending",
+        amountInCents: stripeOrder.totalInCents,
+        currency: "USD",
+        payload: {},
+      });
+      const otherToken = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const otherSlugToken = otherToken.replace(/_/g, "-");
+      const otherProduct = await catalogService.createProduct({
+        categoryId: await testCategoryId(),
+        title: `Scoped Primary Product ${otherToken}`,
+        slug: `scoped-primary-${otherSlugToken}`,
+        variants: [
+          {
+            name: "MXN standard",
+            sku: `SKU-SCOPED-PRIMARY-${otherToken}`,
+            priceInCents: 6_200,
+            currency: "MXN",
+            initialStock: 3,
+          },
+        ],
+      });
+      productsToCleanUp.add(otherProduct.id);
+      const otherFull = await catalogService.getProductById(otherProduct.id);
+      const otherVariant = otherFull?.variants[0];
+      if (!otherFull || !otherVariant) throw new Error("MXN product fixture was not available");
+      const otherCartId = await cartService.getOrCreateGuestCart(`scoped_primary_${otherToken}`);
+      await cartService.addItem(otherCartId, { variantId: otherVariant.id, quantity: 1 });
+      const otherOrder = await orderService.checkout({
+        cartId: otherCartId,
+        guestEmail: `scoped_primary_${otherToken}@commerce.local`,
+        idempotencyKey: `idem_scoped_primary_${otherToken}`,
+        paymentProvider: "conekta",
+        shippingAddress: address,
+        billingAddress: address,
+      });
+      ordersToCleanUp.add(otherOrder.id);
+      await expect(
+        paymentService.persistPaymentSession({
+          orderId: otherOrder.id,
+          provider: "conekta",
+          session: {
+            status: "created",
+            provider: "conekta",
+            externalId: stripeOwnedPrimary,
+            clientSecret: null,
+            redirectUrl: `https://checkout.conekta.test/${stripeOwnedPrimary}`,
+            amountInCents: otherOrder.totalInCents,
+            currency: otherOrder.currency,
+            providerStatus: "unpaid",
+            raw: { id: stripeOwnedPrimary },
+          },
+        }),
+      ).rejects.toMatchObject({ code: "external_id_conflict" });
+    } finally {
+      if (conektaOrderId) {
+        await orderService.cancelPendingOrderAndReleaseStock(conektaOrderId).catch(() => {});
+      }
+      await db
+        .update(storeCurrencySettings)
+        .set({
+          currency: originalProfile.currency,
+          currencyLockedAt: originalProfile.currencyLockedAt,
+          revision: originalProfile.revision,
+          shippingPolicies: originalProfile.shippingPolicies,
+          updatedBy: originalProfile.updatedBy,
+          updatedAt: originalProfile.updatedAt,
+        })
+        .where(eq(storeCurrencySettings.id, 1));
+    }
+  });
+
+  it("reconciles all linked rows through shared aliases when a refund carries only the charge ID (PAY-TERM-AC-03)", async () => {
+    const order = await createStripePendingOrder("ac03-transitive-link");
+    const token = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const sessionId = `cs_ac03_transitive_${token}`;
+    const paymentIntentId = `pi_ac03_transitive_${token}`;
+    const chargeId = `ch_ac03_transitive_${token}`;
+
+    try {
+      // Settled historical shape: the session row is linked to the intent via
+      // its stored alias; the intent row carries the charge only in its alias
+      // list. The session row does not know about the charge at all.
+      await db.insert(payments).values([
+        {
+          orderId: order.id,
+          provider: "stripe",
+          externalId: sessionId,
+          status: "succeeded",
+          amountInCents: order.totalInCents,
+          currency: order.currency,
+          payload: { session: { id: sessionId, payment_intent: paymentIntentId } },
+        },
+        {
+          orderId: order.id,
+          provider: "stripe",
+          externalId: paymentIntentId,
+          status: "succeeded",
+          amountInCents: order.totalInCents,
+          currency: order.currency,
+          payload: { externalPaymentAliases: [chargeId] },
+        },
+      ]);
+      await db.update(orders).set({ status: "paid" }).where(eq(orders.id, order.id));
+
+      // Charge-only refund: the signed event carries the charge id and no
+      // payment_intent alias, so only the intent row matches directly.
+      const refund = await paymentService.processWebhook({
+        provider: "stripe",
+        ...signedStripeEvent({
+          id: `evt_ac03_transitive_refund_${token}`,
+          type: "charge.refunded",
+          data: {
+            object: {
+              id: chargeId,
+              amount: order.totalInCents,
+              amount_refunded: order.totalInCents,
+              refunded: true,
+              currency: order.currency.toLowerCase(),
+              metadata: { orderId: order.id },
+            },
+          },
+        }),
+        secret: webhookSecret,
+      });
+      expect(refund.status).toBe("processed");
+
+      const rows = await db.select().from(payments).where(eq(payments.orderId, order.id));
+      expect(rows.map((row) => [row.externalId, row.status]).sort()).toEqual(
+        [
+          [sessionId, "refunded"],
+          [paymentIntentId, "refunded"],
+        ].sort(),
+      );
+      // A settled order is not downgraded by the refund; only linked payment
+      // rows are reconciled.
+      const [orderAfterRefund] = await db.select().from(orders).where(eq(orders.id, order.id));
+      expect(orderAfterRefund?.status).toBe("paid");
+    } finally {
+      await db.delete(payments).where(eq(payments.orderId, order.id));
+    }
+  });
+
   it("keeps a same-order alias replay idempotent across session persistence and webhook settlement", async () => {
     const order = await createStripePendingOrder("alias-replay");
     const token = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -1033,6 +1287,8 @@ describe("Integration: checkout session persistence then webhook update", () => 
       });
 
       const refundEventId = `evt_ac01_refund_${Date.now()}`;
+      const secondRefundEventId = `evt_ac01_refund_again_${Date.now()}`;
+      const lateSuccessEventId = `evt_ac01_late_success_${Date.now()}`;
       const refund = await paymentService.processWebhook({
         provider: "stripe",
         ...signedStripeEvent({
@@ -1094,7 +1350,7 @@ describe("Integration: checkout session persistence then webhook update", () => 
       const lateSuccess = await paymentService.processWebhook({
         provider: "stripe",
         ...signedStripeEvent({
-          id: `evt_ac01_late_success_${Date.now()}`,
+          id: lateSuccessEventId,
           type: "payment_intent.succeeded",
           data: {
             object: {
@@ -1153,10 +1409,10 @@ describe("Integration: checkout session persistence then webhook update", () => 
         secret: webhookSecret,
       });
       expect(replay.status).toBe("already_processed");
-      await paymentService.processWebhook({
+      const secondRefund = await paymentService.processWebhook({
         provider: "stripe",
         ...signedStripeEvent({
-          id: `evt_ac01_refund_again_${Date.now()}`,
+          id: secondRefundEventId,
           type: "charge.refunded",
           data: {
             object: {
@@ -1172,6 +1428,8 @@ describe("Integration: checkout session persistence then webhook update", () => 
         }),
         secret: webhookSecret,
       });
+      expect(secondRefund.status).toBe("processed");
+      expect(secondRefund.paymentStatus).toBe("refunded");
 
       const [stockAfterReplay] = await db
         .select()
@@ -1180,11 +1438,25 @@ describe("Integration: checkout session persistence then webhook update", () => 
       expect(stockAfterReplay).toEqual(stockAfterRefund);
       const [orderAfterReplay] = await db.select().from(orders).where(eq(orders.id, order.id));
       expect(orderAfterReplay?.status).toBe("refunded");
+      const [bookingAfterReplay] = await db
+        .select()
+        .from(bookings)
+        .where(eq(bookings.id, booking.id));
+      expect(bookingAfterReplay?.status).toBe("cancelled");
       const ledger = await db
         .select()
         .from(processedWebhookEvents)
-        .where(eq(processedWebhookEvents.eventId, refundEventId));
-      expect(ledger).toHaveLength(1);
+        .where(
+          inArray(processedWebhookEvents.eventId, [
+            refundEventId,
+            secondRefundEventId,
+            lateSuccessEventId,
+          ]),
+        );
+      expect(ledger).toHaveLength(3);
+      for (const eventId of [refundEventId, secondRefundEventId, lateSuccessEventId]) {
+        expect(ledger.filter((row) => row.eventId === eventId)).toHaveLength(1);
+      }
     } finally {
       confirmationSpy.mockRestore();
       await db.delete(bookings).where(eq(bookings.id, booking.id));
@@ -1216,10 +1488,12 @@ describe("Integration: checkout session persistence then webhook update", () => 
           raw: { id: sessionId, payment_intent: paymentIntentId, status: "open" },
         },
       });
-      await paymentService.processWebhook({
+      const successEventId = `evt_ac04_sf_success_${Date.now()}`;
+      const refundEventId = `evt_ac04_sf_refund_${Date.now()}`;
+      const successResult = await paymentService.processWebhook({
         provider: "stripe",
         ...signedStripeEvent({
-          id: `evt_ac04_sf_success_${Date.now()}`,
+          id: successEventId,
           type: "payment_intent.succeeded",
           data: {
             object: {
@@ -1245,10 +1519,12 @@ describe("Integration: checkout session persistence then webhook update", () => 
       expect(bookingAfterSettlement?.status).toBe("confirmed");
       expect(confirmationSpy).toHaveBeenCalledTimes(1);
 
+      expect(successResult.status).toBe("processed");
+      expect(successResult.paymentStatus).toBe("succeeded");
       const refund = await paymentService.processWebhook({
         provider: "stripe",
         ...signedStripeEvent({
-          id: `evt_ac04_sf_refund_${Date.now()}`,
+          id: refundEventId,
           type: "charge.refunded",
           data: {
             object: {
@@ -1283,6 +1559,41 @@ describe("Integration: checkout session persistence then webhook update", () => 
         .from(bookings)
         .where(eq(bookings.id, booking.id));
       expect(bookingAfterRefund?.status).toBe("confirmed");
+      expect(confirmationSpy).toHaveBeenCalledTimes(1);
+
+      // One ledger row per distinct event, and replaying the earlier success
+      // event after the refund is still an idempotent replay.
+      const ledger = await db
+        .select()
+        .from(processedWebhookEvents)
+        .where(inArray(processedWebhookEvents.eventId, [successEventId, refundEventId]));
+      expect(ledger).toHaveLength(2);
+      const successReplay = await paymentService.processWebhook({
+        provider: "stripe",
+        ...signedStripeEvent({
+          id: successEventId,
+          type: "payment_intent.succeeded",
+          data: {
+            object: {
+              id: paymentIntentId,
+              latest_charge: chargeId,
+              amount: order.totalInCents,
+              amount_received: order.totalInCents,
+              currency: order.currency.toLowerCase(),
+              metadata: { orderId: order.id },
+            },
+          },
+        }),
+        secret: webhookSecret,
+      });
+      expect(successReplay.status).toBe("already_processed");
+      const [orderAfterReplay] = await db.select().from(orders).where(eq(orders.id, order.id));
+      expect(orderAfterReplay?.status).toBe("paid");
+      const [paymentAfterReplay] = await db
+        .select()
+        .from(payments)
+        .where(eq(payments.orderId, order.id));
+      expect(paymentAfterReplay?.status).toBe("refunded");
       expect(confirmationSpy).toHaveBeenCalledTimes(1);
     } finally {
       confirmationSpy.mockRestore();
@@ -1429,91 +1740,149 @@ describe("Integration: checkout session persistence then webhook update", () => 
     const sessionId = `cs_ac03_refund_${token}`;
     const paymentIntentId = `pi_ac03_refund_${token}`;
     const chargeId = `ch_ac03_refund_${token}`;
+    const refundEventId = `evt_ac03_refund_first_${token}`;
+    const { booking, collaborator } = await createPendingBookingForOrder(order);
+    const confirmationSpy = vi.spyOn(emailService, "sendOrderConfirmation");
 
-    // Historical row: the session payload has no PaymentIntent alias yet.
-    await db.insert(payments).values({
-      orderId: order.id,
-      provider: "stripe",
-      externalId: sessionId,
-      status: "pending",
-      amountInCents: order.totalInCents,
-      currency: order.currency,
-      payload: { session: { id: sessionId, status: "open" } },
-    });
+    try {
+      const [stockBefore] = await db
+        .select()
+        .from(inventoryLevels)
+        .where(eq(inventoryLevels.variantId, testVariantId));
 
-    await paymentService.processWebhook({
-      provider: "stripe",
-      ...signedStripeEvent({
-        id: `evt_ac03_refund_first_${token}`,
-        type: "charge.refunded",
-        data: {
-          object: {
-            id: chargeId,
-            payment_intent: paymentIntentId,
-            amount: order.totalInCents,
-            amount_refunded: order.totalInCents,
-            refunded: true,
-            currency: order.currency.toLowerCase(),
-            metadata: { orderId: order.id },
+      // Historical row: the session payload has no PaymentIntent alias yet.
+      await db.insert(payments).values({
+        orderId: order.id,
+        provider: "stripe",
+        externalId: sessionId,
+        status: "pending",
+        amountInCents: order.totalInCents,
+        currency: order.currency,
+        payload: { session: { id: sessionId, status: "open" } },
+      });
+
+      await paymentService.processWebhook({
+        provider: "stripe",
+        ...signedStripeEvent({
+          id: refundEventId,
+          type: "charge.refunded",
+          data: {
+            object: {
+              id: chargeId,
+              payment_intent: paymentIntentId,
+              amount: order.totalInCents,
+              amount_refunded: order.totalInCents,
+              refunded: true,
+              currency: order.currency.toLowerCase(),
+              metadata: { orderId: order.id },
+            },
           },
-        },
-      }),
-      secret: webhookSecret,
-    });
+        }),
+        secret: webhookSecret,
+      });
 
-    const [orderAfterRefund] = await db.select().from(orders).where(eq(orders.id, order.id));
-    expect(orderAfterRefund?.status).toBe("refunded");
-    const rowsAfterRefund = await db.select().from(payments).where(eq(payments.orderId, order.id));
-    expect(rowsAfterRefund.map((row) => [row.externalId, row.status]).sort()).toEqual(
-      [
-        [sessionId, "pending"],
-        [chargeId, "refunded"],
-      ].sort(),
-    );
+      const [orderAfterRefund] = await db.select().from(orders).where(eq(orders.id, order.id));
+      expect(orderAfterRefund?.status).toBe("refunded");
+      const [stockAfterRefund] = await db
+        .select()
+        .from(inventoryLevels)
+        .where(eq(inventoryLevels.variantId, testVariantId));
+      expect(stockAfterRefund).toMatchObject({
+        totalStock: stockBefore!.totalStock,
+        reservedStock: stockBefore!.reservedStock - 1,
+        availableStock: stockBefore!.availableStock + 1,
+      });
+      const [bookingAfterRefund] = await db
+        .select()
+        .from(bookings)
+        .where(eq(bookings.id, booking.id));
+      expect(bookingAfterRefund).toMatchObject({
+        status: "cancelled",
+        cancelledBy: "system",
+        cancelReason: "payment_refunded",
+      });
+      expect(confirmationSpy).not.toHaveBeenCalled();
+      const ledger = await db
+        .select()
+        .from(processedWebhookEvents)
+        .where(eq(processedWebhookEvents.eventId, refundEventId));
+      expect(ledger).toHaveLength(1);
+      const rowsAfterRefund = await db
+        .select()
+        .from(payments)
+        .where(eq(payments.orderId, order.id));
+      expect(rowsAfterRefund.map((row) => [row.externalId, row.status]).sort()).toEqual(
+        [
+          [sessionId, "pending"],
+          [chargeId, "refunded"],
+        ].sort(),
+      );
 
-    const session: PaymentSessionCreated = {
-      status: "created",
-      provider: "stripe",
-      externalId: sessionId,
-      clientSecret: null,
-      redirectUrl: `https://checkout.stripe.test/${sessionId}`,
-      amountInCents: order.totalInCents,
-      currency: order.currency,
-      providerStatus: "open",
-      raw: { id: sessionId, payment_intent: paymentIntentId, status: "expired" },
-    };
-    await paymentService.persistPaymentSession({ orderId: order.id, provider: "stripe", session });
+      const session: PaymentSessionCreated = {
+        status: "created",
+        provider: "stripe",
+        externalId: sessionId,
+        clientSecret: null,
+        redirectUrl: `https://checkout.stripe.test/${sessionId}`,
+        amountInCents: order.totalInCents,
+        currency: order.currency,
+        providerStatus: "open",
+        raw: { id: sessionId, payment_intent: paymentIntentId, status: "expired" },
+      };
+      await paymentService.persistPaymentSession({
+        orderId: order.id,
+        provider: "stripe",
+        session,
+      });
 
-    const rowsAfterLink = await db.select().from(payments).where(eq(payments.orderId, order.id));
-    expect(rowsAfterLink).toHaveLength(2);
-    expect(
-      rowsAfterLink.map((row) => ({
-        externalId: row.externalId,
-        status: row.status,
-        amountInCents: row.amountInCents,
-        currency: row.currency,
-      })),
-    ).toEqual(
-      expect.arrayContaining([
-        {
-          externalId: sessionId,
-          status: "refunded",
-          amountInCents: order.totalInCents,
-          currency: order.currency,
-        },
-        {
-          externalId: chargeId,
-          status: "refunded",
-          amountInCents: order.totalInCents,
-          currency: order.currency,
-        },
-      ]),
-    );
-    for (const row of rowsAfterLink) {
-      expect(row.payload.externalPaymentAliases).toEqual(expect.arrayContaining([paymentIntentId]));
+      const rowsAfterLink = await db.select().from(payments).where(eq(payments.orderId, order.id));
+      expect(rowsAfterLink).toHaveLength(2);
+      expect(
+        rowsAfterLink.map((row) => ({
+          externalId: row.externalId,
+          status: row.status,
+          amountInCents: row.amountInCents,
+          currency: row.currency,
+        })),
+      ).toEqual(
+        expect.arrayContaining([
+          {
+            externalId: sessionId,
+            status: "refunded",
+            amountInCents: order.totalInCents,
+            currency: order.currency,
+          },
+          {
+            externalId: chargeId,
+            status: "refunded",
+            amountInCents: order.totalInCents,
+            currency: order.currency,
+          },
+        ]),
+      );
+      for (const row of rowsAfterLink) {
+        expect(row.payload.externalPaymentAliases).toEqual(
+          expect.arrayContaining([paymentIntentId]),
+        );
+      }
+      const [orderAfterLink] = await db.select().from(orders).where(eq(orders.id, order.id));
+      expect(orderAfterLink?.status).toBe("refunded");
+      const [stockAfterLink] = await db
+        .select()
+        .from(inventoryLevels)
+        .where(eq(inventoryLevels.variantId, testVariantId));
+      expect(stockAfterLink).toEqual(stockAfterRefund);
+      const [bookingAfterLink] = await db
+        .select()
+        .from(bookings)
+        .where(eq(bookings.id, booking.id));
+      expect(bookingAfterLink?.status).toBe("cancelled");
+      expect(confirmationSpy).not.toHaveBeenCalled();
+    } finally {
+      confirmationSpy.mockRestore();
+      await db.delete(bookings).where(eq(bookings.id, booking.id));
+      await db.delete(users).where(eq(users.id, collaborator.id));
     }
-    const [orderAfterLink] = await db.select().from(orders).where(eq(orders.id, order.id));
-    expect(orderAfterLink?.status).toBe("refunded");
   });
 
   it("treats a full refund that lands before session persistence as terminal and reconciles on late persistence (PAY-TERM-AC-01/AC-03/AC-04)", async () => {

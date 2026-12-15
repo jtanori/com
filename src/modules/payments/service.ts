@@ -178,48 +178,64 @@ function jsonbPathLiteral(path: readonly string[]): SQL {
   return sql.raw(`'{${path.join(",")}}'`);
 }
 
-/** Rows claiming any identifier, whether in `external_id` or as a payload alias. */
-function providerIdentifierClaimCondition(identifiers: readonly string[]): SQL | undefined {
+/**
+ * Rows claiming any identifier, whether in `external_id` or as a payload alias.
+ *
+ * Primary `external_id` ownership is global (it backs the UNIQUE constraint).
+ * Alias ownership is scoped to the claiming provider: a Stripe session and a
+ * Conekta session can share alias text without being the same payment, so
+ * aliases only conflict within the same provider namespace (#297).
+ */
+function providerIdentifierClaimCondition(
+  provider: PaymentProviderName,
+  identifiers: readonly string[],
+): SQL | undefined {
   if (identifiers.length === 0) return undefined;
   const idList = sql.join(
     identifiers.map((identifier) => sql`${identifier}`),
     sql`, `,
   );
-  const conditions: SQL[] = [inArray(payments.externalId, [...identifiers])];
+  const aliasConditions: SQL[] = [];
   for (const path of PAYLOAD_IDENTIFIER_PATHS) {
     const pathLiteral = jsonbPathLiteral(path);
-    conditions.push(
+    aliasConditions.push(
       sql`(jsonb_typeof(${payments.payload} #> ${pathLiteral}) = 'string' and btrim(${payments.payload} #>> ${pathLiteral}) in (${idList}))`,
     );
   }
   const aliasesLiteral = jsonbPathLiteral(["externalPaymentAliases"]);
-  conditions.push(
+  aliasConditions.push(
     sql`(jsonb_typeof(${payments.payload} #> ${aliasesLiteral}) = 'array' and exists (select 1 from jsonb_array_elements(${payments.payload} #> ${aliasesLiteral}) as alias(value) where jsonb_typeof(alias.value) = 'string' and btrim(alias.value #>> '{}') in (${idList})))`,
   );
-  return or(...conditions);
+  return or(
+    inArray(payments.externalId, [...identifiers]),
+    and(eq(payments.provider, provider), or(...aliasConditions)),
+  );
 }
 
 /**
  * Serialize claims on the same provider identifiers, then return every row
- * claiming any of them (primary ID or payload alias) locked FOR UPDATE.
+ * claiming any of them (primary ID globally, payload alias within the same
+ * provider) locked FOR UPDATE.
  *
  * The order row lock is already held by both callers. Two orders can each
  * claim the same unknown alias concurrently without either seeing an existing
- * owner row; the transaction-scoped advisory locks, taken in sorted identifier
- * order, make the claim atomic under the same provider namespace instead of
- * relying on a unique constraint that only covers `external_id` (PAY-ALIAS-AC-02).
+ * owner row; the transaction-scoped advisory locks, taken in sorted (provider,
+ * identifier) order, make the claim atomic under the same provider namespace
+ * instead of relying on a unique constraint that only covers `external_id`
+ * (PAY-ALIAS-AC-02).
  */
 async function lockProviderIdentifierOwners(
   tx: DrizzleTx,
+  provider: PaymentProviderName,
   identifiers: ReadonlySet<string>,
 ): Promise<PaymentRow[]> {
   const sorted = [...identifiers].sort();
   for (const identifier of sorted) {
     await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${`payments.provider_identifier:${identifier}`}, 0))`,
+      sql`select pg_advisory_xact_lock(hashtextextended(${`payments.provider_identifier:${provider}:${identifier}`}, 0))`,
     );
   }
-  const condition = providerIdentifierClaimCondition(sorted);
+  const condition = providerIdentifierClaimCondition(provider, sorted);
   if (!condition) return [];
   return tx.select().from(payments).where(condition).orderBy(payments.id).for("update");
 }
@@ -232,6 +248,41 @@ function paymentRowsMatchingIdentifiers(
     const rowIds = paymentRowIdentifiers(payment);
     return [...identifiers].some((id) => rowIds.has(id));
   });
+}
+
+/**
+ * PAY-TERM-AC-03 (#293): linked rows are matched transitively. A signed event
+ * may carry only one identifier (for example a charge-only refund), while the
+ * row holding that identifier is linked through an explicit alias to another
+ * row of the same payment. Starting from the direct matches, keep adding rows
+ * that share any explicit provider identifier with a matched row, so the full
+ * linked set is reconciled together instead of leaving one row with a stale
+ * status. Only explicit shared identifiers expand the set — unrelated attempts
+ * on the same order stay out of it.
+ */
+function expandLinkedPaymentRows(
+  identifiers: ReadonlySet<string>,
+  rows: PaymentRow[],
+): PaymentRow[] {
+  const matched = new Set(paymentRowsMatchingIdentifiers(new Set(identifiers), rows));
+  const linkedIdentifiers = new Set<string>(identifiers);
+  for (const payment of matched) {
+    for (const id of paymentRowIdentifiers(payment)) linkedIdentifiers.add(id);
+  }
+  let expanded = true;
+  while (expanded) {
+    expanded = false;
+    for (const payment of rows) {
+      if (matched.has(payment)) continue;
+      const rowIds = paymentRowIdentifiers(payment);
+      if ([...rowIds].some((id) => linkedIdentifiers.has(id))) {
+        matched.add(payment);
+        for (const id of rowIds) linkedIdentifiers.add(id);
+        expanded = true;
+      }
+    }
+  }
+  return rows.filter((payment) => matched.has(payment));
 }
 
 function mergeProviderIdentifiers(payment: PaymentRow, identifiers: Set<string>): string[] {
@@ -480,7 +531,7 @@ export class PaymentService {
       // session ID or alias already assigned to another order — as a primary
       // external_id or recorded in that order's payment payload — is a hard
       // conflict. The claim is serialized per identifier (PAY-ALIAS-AC-01/02).
-      const externalRows = await lockProviderIdentifierOwners(tx, sessionIdentifiers);
+      const externalRows = await lockProviderIdentifierOwners(tx, provider, sessionIdentifiers);
       if (
         externalRows.some((payment) => payment.orderId !== orderId || payment.provider !== provider)
       ) {
@@ -513,7 +564,7 @@ export class PaymentService {
         });
       }
 
-      const matchingPayments = paymentRowsMatchingIdentifiers(sessionIdentifiers, orderPayments);
+      const matchingPayments = expandLinkedPaymentRows(sessionIdentifiers, orderPayments);
       if (matchingPayments.length === 0) {
         await tx.insert(payments).values({
           orderId,
@@ -661,7 +712,7 @@ export class PaymentService {
       }
 
       const eventIdentifiers = eventPaymentIdentifiers(event);
-      const externalRows = await lockProviderIdentifierOwners(tx, eventIdentifiers);
+      const externalRows = await lockProviderIdentifierOwners(tx, event.provider, eventIdentifiers);
       if (
         externalRows.some(
           (payment) =>
@@ -674,7 +725,7 @@ export class PaymentService {
         throw new WebhookValidationError();
       }
 
-      const matchingPayments = paymentRowsMatchingIdentifiers(eventIdentifiers, orderPayments);
+      const matchingPayments = expandLinkedPaymentRows(eventIdentifiers, orderPayments);
 
       // Only fully validated events enter the replay ledger. A mismatched signed
       // event can be corrected and resent without being hidden by an idempotency
