@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import React from "react";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
@@ -50,7 +51,7 @@ export default async function AdminLayout({ children, params }: AdminLayoutProps
   const user = await getCurrentUser();
 
   if (!user || !can(user.role, "portal:access")) {
-    redirect(`/${locale}/login`);
+    redirect(localePath(locale, "/login"));
   }
 
   const tAdmin = await getTranslations({ locale, namespace: "Admin" });
@@ -73,7 +74,7 @@ export default async function AdminLayout({ children, params }: AdminLayoutProps
     unknown: tAdmin("setupUnknown"),
   });
 
-  const href = (path: string) => `/${locale}/admin${path}`;
+  const href = (path: string) => localePath(locale, `/admin${path}`);
 
   // The navigation is grouped and ordered by operational frequency (ISS-215):
   // Overview → Catalog → Sales & Bookings → Customers & Communication →

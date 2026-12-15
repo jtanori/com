@@ -18,7 +18,7 @@ export const GET = handleApi(async (request) => {
   const products = await listProductsForAdmin(query);
 
   return json({
-    data: products.map(toProductSummary),
+    data: products.map((product) => toProductSummary(product, "admin")),
     meta: { count: products.length, limit: query.limit ?? 50, offset: query.offset ?? 0 },
   });
 });
@@ -31,5 +31,8 @@ export const POST = handleApi(async (request) => {
   const created = await createProductForAdmin(input);
   const full = await catalogService.getProductById(created.id);
 
-  return json({ data: full ? toProductSummary(full) : { id: created.id } }, { status: 201 });
+  return json(
+    { data: full ? toProductSummary(full, "admin") : { id: created.id } },
+    { status: 201 },
+  );
 });

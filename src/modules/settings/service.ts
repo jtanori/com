@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { unstable_cache } from "next/cache";
 import { eq } from "drizzle-orm";
 import { db, type Database } from "@/infrastructure/db/client";
@@ -12,7 +13,12 @@ import {
   SETTINGS_CACHE_TAG,
   type AdminSettingDefinition,
 } from "./registry";
-import { coerceSetting, resolveAdminSettings, type RawSettingState, type ResolvedSetting } from "./values";
+import {
+  coerceSetting,
+  resolveAdminSettings,
+  type RawSettingState,
+  type ResolvedSetting,
+} from "./values";
 
 /**
  * ISS-182: read/write the admin-editable configuration.
@@ -22,20 +28,49 @@ import { coerceSetting, resolveAdminSettings, type RawSettingState, type Resolve
  * `src/config/legal.ts`: a short TTL bounds a temporarily unavailable database,
  * and a single tag lets a write invalidate every reader at once.
  *
- * Reads never throw into a page. A failed read resolves to the environment
- * defaults, which is the pre-existing behaviour and therefore no worse.
+ * Presentation can fall back to defaults. The editor and generation gate need
+ * a successful, uncached read: an error is not evidence that a key is absent.
  */
 
 export type SettingValues = Record<string, unknown>;
 
-async function readStoredConfiguration(database: Database): Promise<SettingValues> {
-  const rows = await database
+function configuration(row: { value: SettingValues } | undefined): SettingValues {
+  if (!row) return {};
+  if (!row.value || typeof row.value !== "object" || Array.isArray(row.value)) {
+    throw new Error("Invalid configuration row");
+  }
+  return row.value;
+}
+
+/** Uncached and fail-closed. A missing row and an unavailable database are
+ * distinct for the editor and for execution-time spending decisions. */
+export async function readStoredConfiguration(database: Database): Promise<SettingValues> {
+  const [row] = await database
     .select({ value: appSettings.value })
     .from(appSettings)
     .where(eq(appSettings.key, CONFIGURATION_KEY))
     .limit(1);
-  const stored = rows[0]?.value;
-  return stored && typeof stored === "object" ? (stored as SettingValues) : {};
+  return configuration(row);
+}
+
+// A comparison token, not authorization. Compare the raw stored state, not
+// the displayed fallback: absent, invalid (including JSON null) and an explicit
+// override equal to the default must all differ. Never send the entire row.
+function settingVersion(stored: SettingValues, key: string): string {
+  return createHash("sha256")
+    .update(JSON.stringify([key, Object.hasOwn(stored, key), stored[key]]))
+    .digest("base64url");
+}
+
+export async function getSettingsForEdit(database: Database = db) {
+  try {
+    const stored = await readStoredConfiguration(database);
+    const expected: Record<string, string> = {};
+    for (const { key } of ADMIN_SETTINGS) expected[key] = settingVersion(stored, key);
+    return { resolved: resolveAdminSettings({ stored }), expected };
+  } catch {
+    return null;
+  }
 }
 
 const cachedStoredConfiguration = unstable_cache(
@@ -67,7 +102,7 @@ export const getStoredConfiguration = async (): Promise<SettingValues> => {
   }
 };
 
-/** Fully resolved settings with their provenance, for the admin screen. */
+/** Runtime settings with provenance. Never use this fallback path for editing. */
 export const getResolvedSettings = async (): Promise<Map<string, ResolvedSetting>> => {
   const state: RawSettingState = { stored: await getStoredConfiguration(), env: process.env };
   return resolveAdminSettings(state);
@@ -100,7 +135,8 @@ export interface SettingChange {
   after: unknown;
 }
 
-export type SettingsUpdateErrorCode = "forbidden" | "unknown_setting" | "invalid" | "unavailable";
+export type SettingsUpdateErrorCode =
+  "forbidden" | "unknown_setting" | "invalid" | "conflict" | "unavailable";
 
 export class SettingsUpdateError extends Error {
   constructor(
@@ -115,17 +151,18 @@ export class SettingsUpdateError extends Error {
 
 export interface UpdateSettingsInput {
   actor: CurrentUser | null;
+  /** Sparse patch. Explicit null removes an override; an omitted key is untouched. */
   changes: Record<string, unknown>;
+  /** Required for every edited key, including keys absent when the editor loaded. */
+  expected: Record<string, string>;
   database?: Database;
 }
 
 /**
  * Persist admin configuration changes and write one audit row per changed key.
  *
- * A single row is updated (read-modify-write under a transaction) so two
- * concurrent saves cannot each drop the other's keys. Every field is validated
- * against its schema before anything is written: a partially applied
- * configuration is worse than a rejected one.
+ * Validate the entire patch first. Compare only edited keys under the same
+ * lock used to merge and audit them, never against a cached runtime read.
  */
 export async function updateSettings(input: UpdateSettingsInput): Promise<SettingChange[]> {
   const { actor } = input;
@@ -150,6 +187,10 @@ export async function updateSettings(input: UpdateSettingsInput): Promise<Settin
       unknown.push(key);
       continue;
     }
+    if (input.changes[key] === null) {
+      normalized.set(key, undefined); // Explicitly return to environment / built-in resolution.
+      continue;
+    }
     const coerced = coerceSetting(definition, input.changes[key]);
     if (coerced === undefined) {
       invalid.push(key);
@@ -166,33 +207,46 @@ export async function updateSettings(input: UpdateSettingsInput): Promise<Settin
 
   try {
     return await database.transaction(async (tx) => {
-      // `FOR UPDATE` keeps two admins saving different tabs from losing keys.
-      const rows = await tx
+      // SELECT FOR UPDATE cannot lock a missing row. Establish it using the
+      // primary key first; a concurrent insert waits, then the next statement
+      // sees its committed value. A reset alone never needs to create a row.
+      const needsRow = keys.some((key) => normalized.get(key) !== undefined);
+      if (needsRow) {
+        await tx
+          .insert(appSettings)
+          .values({ key: CONFIGURATION_KEY, value: {} })
+          .onConflictDoNothing({ target: appSettings.key });
+      }
+      const [row] = await tx
         .select({ value: appSettings.value })
         .from(appSettings)
         .where(eq(appSettings.key, CONFIGURATION_KEY))
-        .for("update")
-        .limit(1);
-      const stored = (rows[0]?.value ?? {}) as SettingValues;
-      const next: SettingValues = { ...stored };
+        .for("update");
+      const stored = configuration(row);
+      const stale = keys.filter((key) => input.expected?.[key] !== settingVersion(stored, key));
+      if (stale.length || (needsRow && !row)) {
+        throw new SettingsUpdateError(
+          "conflict",
+          "Reload the changed settings.",
+          stale.length ? stale : keys,
+        );
+      }
 
+      const next = { ...stored };
       const changes: SettingChange[] = [];
       for (const [key, value] of normalized) {
         const before = stored[key];
         if (before === value) continue;
-        next[key] = value;
+        if (value === undefined) delete next[key];
+        else next[key] = value;
         changes.push({ key, before, after: value });
       }
       if (changes.length === 0) return [];
 
-      if (rows.length === 0) {
-        await tx.insert(appSettings).values({ key: CONFIGURATION_KEY, value: next });
-      } else {
-        await tx
-          .update(appSettings)
-          .set({ value: next, updatedAt: new Date() })
-          .where(eq(appSettings.key, CONFIGURATION_KEY));
-      }
+      await tx
+        .update(appSettings)
+        .set({ value: next, updatedAt: new Date() })
+        .where(eq(appSettings.key, CONFIGURATION_KEY));
 
       for (const change of changes) {
         await tx.insert(adminAuditLog).values({

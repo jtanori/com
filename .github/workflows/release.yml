@@ -181,6 +181,11 @@ jobs:
             echo "Release candidate lacks ISS-269 exact-target verification; refusing before backup or migration." >&2
             exit 1
           fi
+          if ! grep -Fq 'GH_275_DEPLOYMENT_PROFILE_VERSION = 2' scripts/deploy/vercel.ts || \
+             ! grep -Fq 'GH_275_STOREFRONT_SMOKE_VERSION = 2' scripts/deploy/smoke.ts; then
+            echo "Release candidate predates deployment-bound storefront checks; refusing before backup or migration." >&2
+            exit 1
+          fi
 
       - name: Install Dependencies
         run: npm ci
@@ -214,7 +219,7 @@ jobs:
       - name: Install Playwright Browser
         run: npx playwright install --with-deps chromium
 
-      - name: Six Verification Gates
+      - name: Verification gates
         # Gate 6 runs the production build against the ephemeral Mailpit. Select
         # it only for this verification step; the production preflight below
         # still reads the real PROD_* values and must require Resend.
@@ -240,6 +245,8 @@ jobs:
           PROD_DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
           PROD_DATABASE_URL_UNPOOLED: ${{ secrets.PROD_DATABASE_URL_UNPOOLED }}
           PROD_NEXT_PUBLIC_APP_URL: ${{ secrets.PROD_NEXT_PUBLIC_APP_URL }}
+          PROD_NEXT_PUBLIC_STOREFRONT_LOCALES: ${{ secrets.PROD_NEXT_PUBLIC_STOREFRONT_LOCALES }}
+          PROD_NEXT_PUBLIC_LOCALE_PREFIX: ${{ secrets.PROD_NEXT_PUBLIC_LOCALE_PREFIX }}
           PROD_APP_URL: ${{ secrets.PROD_APP_URL }}
           PROD_STRIPE_SECRET_KEY: ${{ secrets.PROD_STRIPE_SECRET_KEY }}
           PROD_STRIPE_WEBHOOK_SECRET: ${{ secrets.PROD_STRIPE_WEBHOOK_SECRET }}
@@ -380,6 +387,8 @@ jobs:
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           APP_URL: ${{ secrets.PROD_APP_URL }}
           NEXT_PUBLIC_APP_URL: ${{ secrets.PROD_NEXT_PUBLIC_APP_URL }}
+          PROD_NEXT_PUBLIC_STOREFRONT_LOCALES: ${{ secrets.PROD_NEXT_PUBLIC_STOREFRONT_LOCALES }}
+          PROD_NEXT_PUBLIC_LOCALE_PREFIX: ${{ secrets.PROD_NEXT_PUBLIC_LOCALE_PREFIX }}
         run: npx tsx scripts/deploy/vercel.ts --tag "${RELEASE_TAG}" --sha "${RELEASE_SHA}"
 
       - name: Require verified deployment outputs
@@ -416,7 +425,7 @@ jobs:
           npx tsx scripts/deploy/smoke.ts "${SMOKE_ARGS[@]}"
 
       - name: Fail closed on inconclusive target verification
-        if: steps.smoke.outputs.target_verification_failed == 'true'
+        if: steps.smoke.outcome == 'failure' && steps.smoke.outputs.target_verification_failed != 'false'
         run: |
           echo "Production target verification failed; reconcile the active Vercel target before any rollback." >&2
           exit 1
@@ -427,7 +436,7 @@ jobs:
 
       - name: Roll back schema-compatible release
         id: rollback
-        if: steps.smoke.outcome == 'failure' && steps.smoke.outputs.target_verification_failed != 'true'
+        if: steps.smoke.outcome == 'failure' && steps.smoke.outputs.target_verification_failed == 'false'
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}

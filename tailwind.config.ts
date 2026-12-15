@@ -9,6 +9,8 @@ export default {
   content: ["./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
+      // One reserved frame for the default PDP, catalog and featured grid.
+      aspectRatio: { product: "4 / 3" },
       colors: {
         surface: {
           page: rgb("surface-page"),

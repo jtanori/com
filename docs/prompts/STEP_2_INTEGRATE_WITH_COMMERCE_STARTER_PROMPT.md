@@ -52,7 +52,7 @@ STEPS
    Registration inside a Playwright spec or a one-off script does NOT mutate the server registry:
      // src/themes/activate.ts
      const BUNDLED_SCREEN_PACKS = { "editorial-reference": …, "<your-id>": yourPack };
-   then select it with `activeThemeConfig.themePacks` (src/config/store.config.ts) or THEME_PACKS.
+   then select it with `activeThemeConfig.themePacks` (src/config/theme.ts) or THEME_PACKS.
    A pack name that is not in that map is silently ignored. All ten storefront routes render through
    <CommerceScreen>, so a bundled pack is visible immediately; do not add a per-page import.
 3. Reconcile components before wiring screens. For every local `./commerce-screens/ui/*` atom, search
@@ -77,7 +77,7 @@ STEPS
    yet; adding one is a reviewed contract change (DESIGN-SYSTEM_SPEC §5.5).
 
 RUNTIME
-- Themes: <html data-theme data-mode data-density> from cookies; build-time CSS; no inline <style>,
+- Themes: <html data-theme data-mode data-density> from activation and cookies; build-time CSS; no inline <style>,
   no theme script.
 - Components consume semantic tokens only. No palette classes, hex, dark:, or themeable inline styles.
 - Money requires explicit integer minor units and currency. Product/slot `currency: null` means render
@@ -126,7 +126,50 @@ route guard resolves before the page-local loading boundary; segment loading
 must not wrap denial. Preserve existing redirect destinations (inventory: login;
 other capability denials: admin), data queries, scoped pagination and frozen props.
 
+## Catalog navigation
+
+Forward the route-owned `catalogLink` and `featuredEmpty` to `LandingScreen`. Keep category
+selection in the server loader and verify localized links through to actual results.
+
+Preserve server variant ordering, active-only offers and the picker keyed to the selected
+booking variant. Never reselect the cheapest or next in-stock variant on refresh.
+
+Reuse the server FAQ list, provider name and policy links. Keep `/status` free of shell
+reads, and require a matched currency and shipping policy for a promo. Respect
+`useCart().replay`: do not recalculate shipping or block a saved order on a
+retired line. Refetch after checkout and use the new receipt's IDs for edits.
+
+## Storefront component checks
+
+Check that only a deployed preset pack locks theme selection. Verify both
+modes, 4:3 fallback media and badge bounds, inverse Card focus, and refusal and
+correction with `ConsentCheckbox` in both languages.
+
+## Checkout recovery
+
+Wire `CheckoutForm` to the route action. On a country error, preserve editable values
+in memory; never put addresses into a URL or log. Verify `checkout-country.spec.ts`.
+Handle `{ fieldError: "variant", sku }` before payment navigation. Keep the
+cart intact and test the recovery link with `checkout-retirement.spec.ts`.
+
 ## Admin feature components
+
+Keep the internal `[locale]` routes. Reuse public href props and `localePath` for new links; rebuild each profile with `npm run test:e2e:locales` outside the release smoke run.
+
+Reuse `SettingsForm` for admin configuration. Preserve changed-field submission,
+explicit resets and conflict feedback. Reload to check an unconfirmed save;
+retry only refresh after a confirmed commit. In the `ImageDropzone` gallery,
+announce queued cleanup without inviting another removal. These are admin
+behaviors, not theme overrides.
+
+Keep `CartProvider` as the client boundary. Submit saved line UUIDs and option
+references, never prices. Reconcile even after missing replies. Share the
+server receipt between the full cart and checkout and preserve the booking
+picker's exact hold number. If a write is busy, wait to attach that number.
+Preserve `needsReconciliation` separately from `replay` and notify listening
+tabs on hosted handoff. Never hydrate a second basket from storage.
+If Add is disabled on drawer close, wait for the refresh before returning
+focus, and respect any intervening focus change.
 
 Admin-only components such as `CatalogImportWizard` (ISS-213) follow the same
 manifest, semantic-token, and catalog rules. Reuse the registered component

@@ -52,8 +52,8 @@ const context = { params: Promise.resolve({}) };
 
 beforeAll(async () => {
   // Fresh imports bracket request-plumbing stubs because the repo uses isolate:false.
-  // Only Next's request/cache/i18n plumbing is replaced. Auth resolves real session
-  // rows; legal, catalog, cart, inventory, order, pricing and API code are all real.
+  // Replace Next request/cache/i18n plumbing and the provider session boundary.
+  // Auth, legal, cart, pricing, reservations, orders and session persistence use real rows.
   vi.resetModules();
   vi.doUnmock("@/modules/auth/service");
   vi.doMock("next/headers", () => ({
@@ -188,6 +188,156 @@ function request(body: unknown, cartId?: string) {
   });
 }
 
+describe("#275 HIGH-09 country rejection and recovery", () => {
+  it("requires consent first and rejects ambiguous web values before creating a cart", async () => {
+    const data = form(false);
+    data.delete("country");
+    await expect(web(data)).rejects.toMatchObject({ code: "consent_required" });
+    const noConsent = await api(
+      request({ shippingAddress: { ...address, country: "ZZ" } }),
+      context,
+    );
+    expect(noConsent.status).toBe(422);
+    expect((await noConsent.json()).error.code).toBe("consent_required");
+
+    const duplicate = form(true);
+    duplicate.append("country", "US");
+    const before = new Map(cookies);
+    expect(await web(duplicate)).toEqual({ fieldError: "country" });
+    expect(cookies).toEqual(before);
+  });
+
+  it("validates supplied addresses at the session boundary even without a cart", async () => {
+    const { createCheckoutSession } = await import("@/modules/checkout/service");
+    const input = {
+      cartId: randomUUID(),
+      locale: "en",
+      baseUrl: base,
+      acceptTerms: true,
+      acceptPrivacy: true,
+      shippingAddress: address,
+    } as const;
+    for (const key of ["shippingAddress", "billingAddress"]) {
+      await expect(
+        createCheckoutSession({ ...input, [key]: { ...address, country: "ZZ" } }),
+      ).rejects.toMatchObject({ issues: [{ path: [key, "country"] }] });
+    }
+    const invalid = await api(request({ ...input, billingAddress: null }), context);
+    expect(invalid.status).toBe(400);
+    expect((await invalid.json()).error.code).toBe("validation_error");
+  });
+
+  it.each(["web", "shippingAddress", "billingAddress"] as const)(
+    "%s: no cart, stock, order or payment changes before one corrected checkout",
+    async (target) => {
+      const { paymentService } = await import("@/modules/payments/service");
+      const { inventoryService } = await import("@/modules/inventory/service");
+      const guestEmail = `country-${randomUUID()}@example.test`;
+      const cartId = await cart();
+      const snapshot = async () => ({
+        cart: await cartService.getCart(cartId),
+        inventory: await inventoryService.getStock(variantIds[0]!),
+        orders: await db
+          .select({ id: orders.id })
+          .from(orders)
+          .where(eq(orders.guestEmail, guestEmail)),
+      });
+      const before = await snapshot();
+      expect(before.orders).toHaveLength(0);
+      const previousCookies = new Map(cookies);
+      // Keep this suite's configured adapter across cases. Reset only call history:
+      // restoring these two suite-level spies would disable subsequent checkouts.
+      const guest = vi.spyOn(cartService, "getOrCreateGuestCart");
+      const place = vi.spyOn(orderService, "checkout");
+      const reserve = vi.spyOn(inventoryService, "reserveStock");
+      const configured = vi.mocked(paymentService.isConfigured).mockClear();
+      const pay = vi.mocked(paymentService.createPaymentSession).mockClear();
+      const persist = vi.spyOn(paymentService, "persistPaymentSession");
+      const payload = {
+        guestEmail,
+        acceptTerms: true,
+        acceptPrivacy: true,
+        shippingAddress: { ...address, country: " mx " },
+        billingAddress: { ...address, country: "US" },
+      };
+      const data = form(true);
+      data.set("email", guestEmail);
+      try {
+        for (const country of [undefined, "", "   ", "\t\u00a0", "M", "MEX", "12", "ZZ"]) {
+          if (target === "web") {
+            if (country === undefined) data.delete("country");
+            else data.set("country", country);
+            expect(await web(data)).toEqual({ fieldError: "country" });
+          } else {
+            const response = await api(
+              request(
+                { ...payload, shippingAddress: address, [target]: { ...address, country } },
+                cartId,
+              ),
+              context,
+            );
+            expect(response.status, `invalid ${target}.country: ${JSON.stringify(country)}`).toBe(
+              400,
+            );
+            const body = await response.json();
+            expect(body).toMatchObject({
+              error: {
+                code: "validation_error",
+                details: {
+                  fields: [`${target}.country`],
+                  issues: [{ path: `${target}.country`, code: expect.any(String) }],
+                },
+              },
+            });
+            expect(JSON.stringify(body)).not.toContain(address.line1);
+          }
+          expect(await snapshot()).toEqual(before);
+          expect(cookies).toEqual(previousCookies);
+        }
+        for (const spy of [guest, place, reserve, configured, pay, persist])
+          expect(spy).not.toHaveBeenCalled();
+
+        if (target === "web") {
+          data.set("country", " mx ");
+          expect(await web(data)).toMatchObject({ paymentStatus: "session_created" });
+        } else {
+          const response = await api(
+            request({ ...payload, billingAddress: { ...address, country: " us " } }, cartId),
+            context,
+          );
+          expect(response.status).toBe(200);
+          expect((await response.json()).data.paymentStatus).toBe("session_created");
+        }
+        const after = await snapshot();
+        expect(after.orders).toHaveLength(1);
+        expect(after.cart!.items).toHaveLength(0);
+        expect(after.inventory!.availableStock).toBe(before.inventory!.availableStock - 1);
+        expect(after.inventory!.reservedStock).toBe(before.inventory!.reservedStock + 1);
+        const order = await orderService.getOrderById(after.orders[0]!.id);
+        expect(order!.addresses).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ type: "shipping", country: "MX" }),
+            expect.objectContaining({ type: "billing", country: target === "web" ? "MX" : "US" }),
+          ]),
+        );
+        expect(order!.consentAcceptedAt).toBeInstanceOf(Date);
+        expect(place).toHaveBeenCalledTimes(1);
+        expect(reserve).toHaveBeenCalledTimes(1);
+        expect(pay).toHaveBeenCalledTimes(1);
+        expect(persist).toHaveBeenCalledTimes(1);
+        expect(order!.payments).toMatchObject([{ provider: "stripe", status: "pending" }]);
+      } finally {
+        for (const spy of [guest, place, reserve, persist]) spy.mockRestore();
+        const created = await db
+          .select({ id: orders.id })
+          .from(orders)
+          .where(eq(orders.guestEmail, guestEmail));
+        orderIds.push(...created.map((row) => row.id));
+      }
+    },
+  );
+});
+
 describe("ISS-126 web/API consent persistence on real PostgreSQL", () => {
   it("web action rejects absent/partial consent before cart mutation", async () => {
     const cartId = await cart();
@@ -213,6 +363,7 @@ describe("ISS-126 web/API consent persistence on real PostgreSQL", () => {
     await cart();
     const start = Date.now();
     const result = await web(form(true));
+    if ("fieldError" in result) throw new Error("Valid checkout rejected");
     const row = await orderService.getOrderByNumber(result.orderNumber);
     orderIds.push(row!.id);
     expect(row).toMatchObject({ privacyVersion, termsVersion });
@@ -316,6 +467,15 @@ describe("ISS-126 web/API consent persistence on real PostgreSQL", () => {
           acceptPrivacy: true,
         };
         if (status === "paid") {
+          const invalidCountry = form(true);
+          invalidCountry.set("country", "MEX");
+          expect(await web(invalidCountry)).toEqual({ fieldError: "country" });
+          const invalidBilling = await api(
+            request({ ...payload, billingAddress: { ...address, country: "ZZ" } }, cartId),
+            context,
+          );
+          expect(invalidBilling.status).toBe(400);
+          expect((await invalidBilling.json()).error.code).toBe("validation_error");
           const invalidReplay = form(true);
           invalidReplay.set("fullName", "");
           await expect(web(invalidReplay)).rejects.toThrow();

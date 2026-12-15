@@ -79,10 +79,24 @@ Registration, credential login, session cookie issuance/validation, MFA settings
 - Portal pages call `requirePortalUser()` / `requirePortalPage()` (`modules/auth/page-guard.ts`)
   rather than trusting the layout: the guard resolves the live session and the page's capability on
   every request, before any read or write. `notFound()` is the denial response for an authenticated
-  actor; a missing/inactive session redirects to login.
+  actor; a missing/inactive session redirects to the canonical login page. Page
+  guards and account security actions follow the [storefront URL profile](../../README.md#storefront-language-and-page-urls).
+  An absent, disabled or invalid form locale falls back to the deployment default.
+  This affects navigation only; a locale never determines the actor or permissions.
 - The actor's role is never read from a request body, form field, header, JWT claim, or client
   state. The only form-supplied role is the target role in user management, validated against
   `ASSIGNABLE_ROLES` and the actor's capabilities.
+
+## Checkout replay (#289)
+
+The [web session cart and the API cart](../adr/ADR-008-cart-guest-checkout.md#session-receipts-and-concurrent-writes-285)
+can resolve differently. Cart possession and the attempt key do not authorize
+access to an order. `assertCheckoutBuyer` requires the original account ID
+for an owned order; a matching contact address cannot replace it. Guest
+replay requires an anonymous caller and the original guest address (matching
+case-insensitively). This is not verification of an email address. There is no
+staff override for checkout replay. A mismatch returns `cart_changed`, not an
+order number, redirect or signed proof. This does not alter order-page access.
 
 ## Roles and owner governance (ISS-124)
 
@@ -98,6 +112,12 @@ Registration, credential login, session cookie issuance/validation, MFA settings
   break-glass CLI. Public registration always creates `customer`.
 
 ## Email ownership (ISS-163)
+
+Verification and email-change links use the canonical origin and the active
+page profile (`/account/verify-email` when the prefix is omitted). Following
+the link does not consume the token; the confirmation action redirects to the
+canonical account or login page. Only a valid session and server-side
+capability checks grant access, never a locale or a language cookie.
 
 - `users.email_verified_at` is set only by confirming a single-use token sent to
   the address; registration and ordinary sign-in do not set it.
@@ -155,7 +175,8 @@ Registration, credential login, session cookie issuance/validation, MFA settings
 ## Tests
 
 `tests/integration/auth.test.ts` (5), `tests/integration/auth-session.test.ts` (4),
-`tests/integration/auth-mfa.test.ts` (5), `tests/integration/account-mfa.test.tsx` (7),
+`tests/integration/auth-mfa.test.ts` (5), `tests/integration/account-mfa.test.tsx` (10),
+`tests/integration/admin-page-guards.test.tsx` (5),
 `tests/unit/totp.test.ts` (8).
 
 ## Session transport

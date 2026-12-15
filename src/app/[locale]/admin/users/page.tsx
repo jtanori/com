@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import { withListBoundary } from "../_list-boundary";
 import { PAGE_SIZE, pageNumber, paginationFooter, type ListQuery } from "../_pagination";
 import { redirect } from "next/navigation";
@@ -58,7 +59,7 @@ async function UsersContent({
   const allUsers = result.slice(0, PAGE_SIZE);
   const footer = await paginationFooter(
     locale,
-    `/${locale}/admin/users`,
+    localePath(locale, "/admin/users"),
     query,
     page,
     result.length > PAGE_SIZE,
@@ -148,6 +149,6 @@ const UsersList = withListBoundary(UsersContent);
 export default async function AdminUsersPage(props: UsersPageProps) {
   const { locale } = await props.params;
   const actor = await getCurrentUser();
-  if (!actor || !can(actor.role, "users:manage")) redirect(`/${locale}/admin`);
+  if (!actor || !can(actor.role, "users:manage")) redirect(localePath(locale, "/admin"));
   return <UsersList {...props} canManageOwners={can(actor.role, "owners:manage")} />;
 }

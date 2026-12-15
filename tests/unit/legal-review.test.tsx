@@ -162,7 +162,7 @@ describe("PR72 operability and consent presentation", () => {
     expect(html).toContain('id="checkout-legal-terms-link"');
     expect(html).not.toContain("checked=");
   });
-  it("always smoke-tests all six public legal routes in both locales and preserves backup ordering", () => {
+  it("retains all six mandatory legal URLs per language for the bilingual starter and preserves backup ordering", () => {
     expect(LEGAL_SMOKE_PATHS).toHaveLength(12);
     for (const locale of ["en", "es-MX"])
       for (const key of ["privacy", "terms", "cookies", "shipping", "refunds", "accessibility"]) {
@@ -171,6 +171,9 @@ describe("PR72 operability and consent presentation", () => {
     const workflow = fs.readFileSync(".github/workflows/release.yml", "utf8");
     expect(workflow).not.toContain("LEGAL_ROUTES_ENABLED");
     expect(fs.readFileSync("scripts/deploy/smoke.ts", "utf8")).not.toContain(
+      "LEGAL_ROUTES_ENABLED",
+    );
+    expect(fs.readFileSync("scripts/deploy/storefront-smoke.ts", "utf8")).not.toContain(
       "LEGAL_ROUTES_ENABLED",
     );
     const stages = [

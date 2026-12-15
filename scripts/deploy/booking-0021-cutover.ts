@@ -11,6 +11,9 @@ import { isIP } from "node:net";
 import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
 
+import { pagePrefix } from "../../src/i18n/profile";
+import { configuredStorefrontProfile } from "./storefront-profile";
+
 interface WorkflowRun {
   databaseId: number;
   displayTitle: string;
@@ -220,14 +223,14 @@ function waitForRun(runId: number): void {
   }
 }
 
-async function waitForStorefrontRestore(baseUrl: string): Promise<void> {
+async function waitForStorefrontRestore(baseUrl: string, home: string): Promise<void> {
   const origin = new URL(baseUrl).origin;
   const deadline = Date.now() + 15 * 60_000;
   let last = "no response";
   while (Date.now() < deadline) {
     try {
       const [storefront, ready] = await Promise.all([
-        fetch(`${origin}/en`, { redirect: "manual", signal: AbortSignal.timeout(15_000) }),
+        fetch(origin + home, { redirect: "manual", signal: AbortSignal.timeout(15_000) }),
         fetch(`${origin}/api/ready`, { signal: AbortSignal.timeout(15_000) }),
       ]);
       last = `storefront=${storefront.status}, ready=${ready.status}`;
@@ -255,6 +258,8 @@ async function main(): Promise<void> {
   const errors = validateCutoverArgs(args);
   if (errors.length) throw new Error(errors.join("; "));
 
+  // Validate the recovery profile before dispatch, not after a migration.
+  const home = pagePrefix(configuredStorefrontProfile()) || "/";
   assertLocalTagOrder(args.tag, args.previousTag);
   if (!args.execute) {
     console.log("[booking-0021] dry run only; no workflow dispatched");
@@ -299,7 +304,7 @@ async function main(): Promise<void> {
   } finally {
     terminal.close();
   }
-  await waitForStorefrontRestore(args.baseUrl);
+  await waitForStorefrontRestore(args.baseUrl, home);
   console.log("[booking-0021] cutover sequence completed successfully");
 }
 

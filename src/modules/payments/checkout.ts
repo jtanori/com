@@ -57,7 +57,8 @@ export function selectConfiguredProvider(
 
 /**
  * Stable across retries for the same cart contents. Changing a line quantity or
- * adding/removing an item intentionally produces a new key and a new order.
+ * adding/removing an item produces a new key, not permission to reserve a
+ * line still claimed by another non-cancelled order.
  *
  * This key identifies one checkout *attempt*. It is deliberately not reused as
  * the provider idempotency key: a definitive failure needs a fresh attempt,
@@ -116,7 +117,8 @@ export function paymentRequestFingerprint(order: PaymentOrderInput): string {
 /**
  * Derives the next order attempt key after a cancelled order. Keying off the
  * cancelled order id keeps concurrent retries idempotent: both derive the same
- * next key and the UNIQUE `orders.idempotency_key` constraint picks a winner.
+ * next key. Checkout checks that key again under the cart lock; the UNIQUE
+ * `orders.idempotency_key` constraint is the final database backstop.
  */
 export function nextOrderAttemptKey(baseKey: string, cancelledOrderId: string): string {
   return `${baseKey}_r_${cancelledOrderId}`;

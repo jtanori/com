@@ -1,17 +1,18 @@
 import { z } from "zod";
+import type { StoreCurrency } from "../store-currency/types";
 import {
   SelectedOptionsInputSchema,
   type ResolvedSelectedOption,
   type SelectedOptionsInput,
 } from "../catalog/types";
 
+// PostgreSQL UUID equality and JS map keys must agree, including lock identities.
+export const CartUuidSchema = z.string().uuid().toLowerCase();
+
 export const AddToCartSchema = z.object({
   // PostgreSQL compares UUIDs case-insensitively, JavaScript keys do not. Store
   // one canonical form before matching sibling lines or calculating stock.
-  variantId: z
-    .string()
-    .uuid()
-    .transform((value) => value.toLowerCase()),
+  variantId: CartUuidSchema,
   quantity: z.number().int().positive().default(1),
   /**
    * Purchase-time customization references (ISS-115), keyed by option id.
@@ -27,10 +28,13 @@ export type ParsedAddToCartInput = z.output<typeof AddToCartSchema>;
 export interface CartItemDetail {
   id: string;
   variantId: string;
+  /** Internal only. Never projected to the web drawer or API. */
+  checkoutOrderId?: string;
   /** The matching reservation, when this is a payable booking line. */
   bookingId?: string;
   bookingNumber?: string;
   productType: string;
+  isActive: boolean;
   quantity: number;
   productTitle: string;
   variantName: string;
@@ -59,7 +63,7 @@ export interface CartSummary {
   itemCount: number;
   subtotalInCents: number;
   /** Null only for an empty cart while store currency is unconfigured. */
-  currency: string | null;
+  currency: StoreCurrency | null;
 }
 
 /** Safe client/API projection; deliberately excludes the private guest session id. */

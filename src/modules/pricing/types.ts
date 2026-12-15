@@ -1,6 +1,7 @@
 import { z } from "zod";
+import { PRICE_CURRENCY_CODES } from "@/lib/money";
 
-export const CurrencyCodeSchema = z.enum(["USD", "MXN", "EUR", "CAD"]);
+export const CurrencyCodeSchema = z.enum(PRICE_CURRENCY_CODES);
 export type CurrencyCode = z.infer<typeof CurrencyCodeSchema>;
 
 export interface Money {

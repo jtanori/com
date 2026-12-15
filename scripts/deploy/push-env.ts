@@ -12,6 +12,7 @@
  * unless `--force` is also passed.
  */
 import fs from "node:fs";
+import { readLocaleProfile } from "../../src/i18n/profile";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   ENV_MANIFEST,
@@ -276,6 +277,26 @@ export function validateInputs(
     if (!entries.some((entry) => entry.source === name)) errors.push(`unknown --skip key: ${name}`);
   }
   errors.push(...selectionProblems(options, entries));
+
+  // An empty entry in the promotion template is skipped, not deployed as "".
+  // Validate the complete local pair if either member is selected.
+  if (
+    entries.some(
+      (entry) =>
+        (entry.source === "NEXT_PUBLIC_STOREFRONT_LOCALES" ||
+          entry.source === "NEXT_PUBLIC_LOCALE_PREFIX") &&
+        selected(entry, options),
+    )
+  ) {
+    try {
+      readLocaleProfile(
+        values.NEXT_PUBLIC_STOREFRONT_LOCALES || undefined,
+        values.NEXT_PUBLIC_LOCALE_PREFIX || undefined,
+      );
+    } catch (error) {
+      errors.push(error instanceof Error ? error.message : "Invalid storefront locale profile");
+    }
+  }
 
   for (const entry of entries) {
     if (entry.targets === "never" || !selected(entry, options)) continue;

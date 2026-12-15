@@ -22,14 +22,9 @@ export const navigationConfig: NavigationConfig = {
     { label: "FAQ", href: "/faq" },
     { label: "Contact", href: "/contact" },
   ],
+  // Category links come from the live catalog, not the demo seed.
   footerShopLinks: [
     { label: "All Products", labelKey: "footerLinks.allProducts", href: "/catalog" },
-    { label: "Apparel", labelKey: "footerLinks.apparel", href: "/catalog?category=apparel" },
-    {
-      label: "Digital Goods",
-      labelKey: "footerLinks.digitalGoods",
-      href: "/catalog?category=apparel&q=digital",
-    },
     { label: "My Account", labelKey: "footerLinks.myAccount", href: "/account" },
     { label: "Shopping Cart", labelKey: "footerLinks.shoppingCart", href: "/cart" },
   ],

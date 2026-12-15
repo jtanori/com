@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import { notFound, redirect } from "next/navigation";
 import { getCurrentUser } from "@/modules/auth/service";
 import { hasActiveOwner } from "@/modules/authorization/owner-governance";
@@ -28,11 +29,11 @@ export default async function OwnerSetupPage({
 }) {
   const { locale } = await params;
   const { error } = await searchParams;
-  const setupPath = `/${locale}/owner-setup`;
+  const setupPath = localePath(locale, "/owner-setup");
 
   const user = await getCurrentUser();
   if (!user) {
-    redirect(`/${locale}/login?next=${encodeURIComponent(setupPath)}`);
+    redirect(localePath(locale, `/login?next=${encodeURIComponent(setupPath)}`));
   }
 
   if (await hasActiveOwner()) {

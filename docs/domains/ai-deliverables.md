@@ -44,10 +44,16 @@ of this section wrongly said they all agreed:
 
 | Caller                                | Reads                                         | Why                                                                                |
 | ------------------------------------- | --------------------------------------------- | ---------------------------------------------------------------------------------- |
-| module policy (`resolveModulePolicy`) | admin-resolved (`getEffectiveLlmConfig`)      | what the product will actually do                                                  |
-| generation (`service.ts` → adapter)   | admin-resolved, passed in as `resolvedConfig` | one resolution for the decision and the request                                    |
+| displayed policy (`resolveModulePolicy`) | admin-resolved, tagged cache | presentation only; can lag a save |
+| enqueue / generation (`service.ts`) | `getGenerationRuntime` on the service DB | one uncached read per call for the switch, policy, adapter and budget |
 | `/api/ready`                          | ambient environment (`getLlmConfig`)          | ADR-044: a load-balancer gate with a ~3s budget must not acquire the settings pool |
 | release audit                         | promoted environment                          | it runs outside the app, with no database                                          |
+
+The job checks again even when enqueue succeeded. Losing the editor response
+cannot suppress a committed disable or lower limit. A failed settings read stops
+work before provider access, not a fallback to an enabled default. The switch
+and budget are checked at the start of execution, not a cancellation mechanism
+for requests already underway.
 
 The consequence is worth stating plainly: with a provider configured **only** in admin,
 and nothing in the environment, `/api/ready` reports `llm: not_configured` while

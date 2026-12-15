@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { db } from "@/infrastructure/db/client";
@@ -44,7 +45,7 @@ export default async function AdminOrderDetailPage({ params }: OrderDetailPagePr
   const { locale, orderNumber } = await params;
   const actor = await getCurrentUser();
   if (!actor || !can(actor.role, "orders:view_all")) {
-    redirect(`/${locale}/admin`);
+    redirect(localePath(locale, "/admin"));
   }
 
   const [order] = await db
@@ -96,7 +97,7 @@ export default async function AdminOrderDetailPage({ params }: OrderDetailPagePr
       description={`${t("placedOn")}: ${order.createdAt.toLocaleString(locale)} · ${t("customer")}: ${customerEmail}`}
       data-testid="admin-order-detail"
       breadcrumbs={[
-        { label: t("orders"), href: `/${locale}/admin/orders` },
+        { label: t("orders"), href: localePath(locale, "/admin/orders") },
         { label: order.orderNumber },
       ]}
       actions={

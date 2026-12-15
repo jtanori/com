@@ -298,6 +298,10 @@ function classifyStripeSessionLookup(
   }
 }
 
+export function isRetryableStripeDecline(type: unknown) {
+  return type === "payment_intent.payment_failed" || type === "charge.failed";
+}
+
 export class StripeAdapter implements PaymentProviderAdapter {
   readonly name = "stripe" as const;
 

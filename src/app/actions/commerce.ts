@@ -6,17 +6,23 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getLocale } from "next-intl/server";
 import { cartService, ProvisionalBookingCartAddFailure } from "@/modules/cart/service";
+import { readWebCart } from "@/app/guest-cart";
 import { toCartResponse } from "@/modules/api/projections";
 import type { CartResponseSnapshot } from "@/modules/cart/types";
-import { compensateProvisionalBookingCartAddFailure } from "@/modules/booking/service";
 import { SelectedOptionsInputSchema, type SelectedOptionsInput } from "@/modules/catalog/types";
+import { InvalidOptionSelectionError } from "@/modules/catalog/customizations";
 import { getCurrentUser } from "@/modules/auth/service";
 import { can } from "@/modules/auth/permissions";
 import { inventoryService } from "@/modules/inventory/service";
-import { StockBelowReservedError, StockOutOfRangeError } from "@/modules/inventory/types";
+import {
+  InactiveVariantError,
+  StockBelowReservedError,
+  StockOutOfRangeError,
+} from "@/modules/inventory/types";
 import { paymentService } from "@/modules/payments/service";
 import type { PaymentProviderName } from "@/modules/payments/types";
 import { siteUrl } from "@/modules/seo/site-url";
+import { CheckoutCountrySchema } from "@/modules/orders/types";
 import { createCheckoutSession } from "@/modules/checkout/service";
 import { requireCheckoutConsent } from "@/modules/compliance/consent";
 import { DomainError } from "@/infrastructure/errors/domain-error";
@@ -72,6 +78,44 @@ function cartLineFallbackFromForm(formData: FormData) {
   };
 }
 
+/** Establish possession *before* the first add. A lost mutation response must
+ * not take the only copy of a new guest's HTTP-only cookie with it. */
+export async function prepareCartSessionAction(): Promise<void> {
+  await getOrCreateSessionId();
+}
+
+export async function readCartAction() {
+  const result = await readWebCart();
+  return result.ok ? { ok: true as const, cart: result.cart } : result;
+}
+
+function cartFailure(error: unknown) {
+  if (error instanceof ProvisionalBookingCartAddFailure) {
+    return {
+      ok: false as const,
+      code: "booking_cart_add_failed",
+      holdReleased: error.holdReleased,
+    };
+  }
+  if (error instanceof DomainError || error instanceof InactiveVariantError) {
+    return { ok: false as const, code: error.code };
+  }
+  if (error instanceof InsufficientStockError) {
+    return { ok: false as const, code: "insufficient_stock" };
+  }
+  if (error instanceof InvalidOptionSelectionError || error instanceof z.ZodError) {
+    return { ok: false as const, code: "validation_error" };
+  }
+  // Neither a failed COMMIT acknowledgement nor an unexpected server failure
+  // proves the write rolled back. Never expose raw exceptions to the client.
+  return { ok: false as const, code: "cart_outcome_unknown" };
+}
+
+async function existingGuestCartId(): Promise<string | null> {
+  const sessionId = (await cookies()).get(CART_COOKIE_NAME)?.value;
+  return sessionId ? cartService.findGuestCartId(sessionId) : null;
+}
+
 export async function addToCartAction(formData: FormData) {
   const variantId = formData.get("variantId") as string;
   const quantity = parseInt((formData.get("quantity") as string) || "1", 10);
@@ -124,24 +168,7 @@ export async function addToCartAction(formData: FormData) {
       savedCartItemId = created.cartItemId;
     }
   } catch (error) {
-    if (error instanceof ProvisionalBookingCartAddFailure && bookingOwner) {
-      // The transaction wrapper proves the cart write rolled back after the
-      // matching owned hold was verified. Ambiguous action/commit failures are
-      // not wrapped, so their slot hold is never released here.
-      await compensateProvisionalBookingCartAddFailure({
-        bookingNumber: error.bookingNumber,
-        userId: bookingOwner.id,
-        variantId,
-      });
-      return { ok: false as const, code: "booking_cart_add_failed" };
-    }
-    if (error instanceof DomainError) {
-      return { ok: false as const, code: error.code };
-    }
-    if (error instanceof InsufficientStockError) {
-      return { ok: false as const, code: "insufficient_stock" };
-    }
-    throw error;
+    return cartFailure(error);
   }
   revalidatePath("/[locale]/cart", "page");
   revalidatePath("/[locale]", "layout");
@@ -179,8 +206,8 @@ export async function updateCartItemAction(formData: FormData) {
     return { ok: false as const, code: "validation_error" };
   }
 
-  const sessionId = await getOrCreateSessionId();
-  const cartId = await cartService.getOrCreateGuestCart(sessionId);
+  const cartId = await existingGuestCartId();
+  if (!cartId) return { ok: false as const, code: "not_found" };
 
   try {
     const cart = await cartService.updateItemQuantity(
@@ -193,18 +220,14 @@ export async function updateCartItemAction(formData: FormData) {
     revalidatePath("/[locale]/cart", "page");
     return { ok: true as const, cart: toCartResponse(cart) };
   } catch (error) {
-    if (error instanceof DomainError) return { ok: false as const, code: error.code };
-    if (error instanceof InsufficientStockError) {
-      return { ok: false as const, code: "insufficient_stock" };
-    }
-    throw error;
+    return cartFailure(error);
   }
 }
 
 export async function removeCartItemAction(formData: FormData) {
   const itemId = String(formData.get("itemId") ?? "");
-  const sessionId = await getOrCreateSessionId();
-  const cartId = await cartService.getOrCreateGuestCart(sessionId);
+  const cartId = await existingGuestCartId();
+  if (!cartId) return { ok: false as const, code: "not_found" };
 
   try {
     const cart = await cartService.removeItem(cartId, itemId, cartLineFallbackFromForm(formData));
@@ -212,8 +235,7 @@ export async function removeCartItemAction(formData: FormData) {
     revalidatePath("/[locale]/cart", "page");
     return { ok: true as const, cart: toCartResponse(cart) };
   } catch (error) {
-    if (error instanceof DomainError) return { ok: false as const, code: error.code };
-    throw error;
+    return cartFailure(error);
   }
 }
 
@@ -246,11 +268,19 @@ export interface CheckoutActionResult {
   provider: PaymentProviderName;
 }
 
-export async function checkoutAction(formData: FormData): Promise<CheckoutActionResult> {
+export type CheckoutFieldError = { fieldError: "country" } | { fieldError: "variant"; sku: string };
+
+export async function checkoutAction(
+  formData: FormData,
+): Promise<CheckoutActionResult | CheckoutFieldError> {
   const consent = requireCheckoutConsent({
     acceptTerms: formData.get("acceptTerms") === "on",
     acceptPrivacy: formData.get("acceptPrivacy") === "on",
   });
+  const countries = formData.getAll("country");
+  const parsedCountry = CheckoutCountrySchema.safeParse(countries[0]);
+  if (countries.length !== 1 || !parsedCountry.success) return { fieldError: "country" };
+  const country = parsedCountry.data;
   const sessionId = await getOrCreateSessionId();
 
   // ISS-180 / ACCOUNT-AUDIT U-C01: this action never passed `userId`, so a
@@ -276,14 +306,11 @@ export async function checkoutAction(formData: FormData): Promise<CheckoutAction
   const city = String(formData.get("city") || "");
   const state = String(formData.get("state") || "");
   const postalCode = String(formData.get("postalCode") || "");
-  const country = String(formData.get("country") || "US")
-    .toUpperCase()
-    .substring(0, 2);
 
   // Shared with POST /api/v1/checkout: the service owns the ISS-105 retry,
   // compensation, and provider-configuration failure rules. The action keeps
   // only the cookie-cart plumbing and the post-mutation revalidation.
-  const result = await createCheckoutSession({
+  const resultOrFieldError = await createCheckoutSession({
     ...consent,
     cartId,
     // Keep guestEmail even when signed in: the payment provider and the
@@ -300,7 +327,15 @@ export async function checkoutAction(formData: FormData): Promise<CheckoutAction
     paymentProvider: resolveCheckoutProvider(formData),
     locale: await getLocale(),
     baseUrl: siteUrl(),
+  }).catch((error: unknown) => {
+    // The SKU is already visible in this buyer's cart. No cart/session ID,
+    // address, internal error or order proof belongs in the failure response.
+    if (error instanceof InactiveVariantError)
+      return { fieldError: "variant", sku: error.sku } as const;
+    throw error;
   });
+  if ("fieldError" in resultOrFieldError) return resultOrFieldError;
+  const result = resultOrFieldError;
 
   // ISS-181: remember that *this browser* placed this order, so the
   // confirmation page can be shown without asking the buyer to re-type their

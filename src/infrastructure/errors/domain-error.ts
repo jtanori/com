@@ -2,6 +2,10 @@
 const CONTRACTS = {
   not_found: { status: 404, message: "Resource not found" },
   forbidden: { status: 403, message: "Forbidden" },
+  image_cleanup_frozen: {
+    status: 503,
+    message: "Image cleanup is temporarily paused. The image was not detached.",
+  },
   invalid_category: {
     status: 422,
     message: "Select an active category for this product.",
@@ -31,6 +35,11 @@ const CONTRACTS = {
   currency_conflict: {
     status: 409,
     message: "Store currency settings changed. Refresh and try again.",
+  },
+  checkout_reconciliation_required: {
+    status: 409,
+    message:
+      "This cart overlaps an earlier checkout. Check its status before placing another order.",
   },
   cart_changed: {
     status: 409,

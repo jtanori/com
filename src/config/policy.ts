@@ -57,7 +57,8 @@ export function freeShippingProgress(
   // a threshold expressed in another denomination.
   if (!policy) return null;
   const threshold = policy.freeThresholdInCents;
-  if (threshold <= 0) {
+  // A nonzero threshold is immaterial when the standard fee is zero.
+  if (shippingForSubtotal(0, policy) === 0) {
     return { thresholdInCents: 0, amountLeftInCents: 0, percent: 100 };
   }
   const subtotal = Number.isFinite(subtotalInCents) ? Math.max(0, subtotalInCents) : 0;

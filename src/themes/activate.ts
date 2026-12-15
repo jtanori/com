@@ -45,10 +45,16 @@ export function resetThemeActivationForTests(): void {
   activatedNames = null;
 }
 
-export function getActiveThemePreset(): ThemePreset | undefined {
-  for (const name of resolveActivePackNames()) {
+/** The same activation owns the slots and their preset for the life of the
+ * process. A standalone core default or a screens-only pack is not a lock. */
+export function getDeploymentTheme(): { preset: ThemePreset; locked: boolean } {
+  for (const name of activateThemePacks()) {
     const pack = BUNDLED_THEME_PACKS[name as keyof typeof BUNDLED_THEME_PACKS];
-    if (pack?.preset) return pack.preset;
+    if (pack?.preset) return { preset: pack.preset, locked: true };
   }
-  return getThemePreset(activeThemeConfig.activeTheme);
+  return { preset: getThemePreset(activeThemeConfig.activeTheme), locked: false };
+}
+
+export function getActiveThemePreset(): ThemePreset {
+  return getDeploymentTheme().preset;
 }

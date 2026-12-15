@@ -21,6 +21,50 @@ Sources: `modules/catalog/*`, `modules/inventory/*`, `modules/pricing/*`, table 
   deduped by a `lower(email)` unique index; the address is never logged. See
   `docs/specs/PAGES_SPEC.md` §6.4 for the capture contract.
 
+## Variant denomination
+
+`catalogService` and import validation use the store profile, not the shopper locale.
+Preview reads the configured currency; commit locks it. `isVariantCurrencyWriteAllowed`
+requires the store currency for new and active prices. A legacy variant in another
+supported currency may stay only as inactive with the same base price and currency.
+Product edits normalize variant UUIDs to lowercase before matching the locked rows;
+changing UUID case must not turn a stored variant into a new price. See
+`tests/integration/catalog.test.ts` and `tests/integration/catalog-import.test.ts`.
+
+## Titles and storefront eligibility
+
+- `CreateProductSchema` and `UpdateProductSchema` share one title rule: trim the ends,
+  then require 1–255 characters. Do not collapse internal whitespace or transliterate.
+  Validation precedes the service writes. Preview and commit must both reject invalid
+  import rows; a valid sibling row cannot commit on its own.
+- `loadFeaturedProducts` excludes archived products and titles blank under JavaScript
+  `trim()` **before** ordering and limiting. PostgreSQL `btrim` receives the explicit
+  character set, including tabs, newlines, NBSP and BOM. Neither this filter nor an
+  empty featured strip changes publication, unfiltered browse results or the sitemap.
+- `loadStorefrontCategories` uses `EXISTS` across the catalog, not just the newest eight.
+  A category must be active, have a nonblank name and a nonempty slug that round-trips
+  through the filter, and contain at least one non-archived product with a nonblank
+  title. This is a navigation rule, not a stock or purchase guarantee. The filter list
+  uses the full result. The landing screen receives the first 12 by sort order, canonical
+  name, then ID. The default tiles and footer each show up to two. Labels use the
+  active locale; translation does not change the order or destination. When a shopper follows
+  `?category=…`, `filterConditions` requires the same nonblank product title before
+  counting and paging. A page of blank legacy rows cannot displace the named result.
+  Inactive and missing categories do not match. Without a category filter, legacy
+  untitled products and products with an inactive category remain visible if not
+  archived. Public API list and detail also omit inactive category data. The write
+  and migration rules below prevent new unassigned products.
+- `displayVariantOrder` in `modules/catalog/browse.ts` is shared by catalog, featured
+  products and product detail: active first, then creation time and UUID ascending.
+  `displayVariantId` may identify a retired row. Keep its price, currency and inventory
+  together for display, but never use raw stock alone as eligibility. No active variant
+  means no positive stock badge, `inStock=1` result, booking picker or structured offer.
+  The product stays browsable. This read rule does not validate cart or checkout writes.
+
+Regression paths: `tests/integration/catalog-titles.test.ts`,
+`tests/integration/catalog-storefront.test.ts`, `tests/e2e/iss-202-forms.spec.ts` and
+`tests/e2e/catalog-promotions.spec.ts` (default, slot and screen packs).
+
 ## Categories (CAT-AC-01…09)
 
 Every product has exactly **one** category (`products.category_id`, `NOT NULL` after migration
@@ -68,9 +112,10 @@ join; a join table can be added later without changing the product surface.
   by a product, then sets `NOT NULL`. New products must choose a category explicitly; the
   empty-state gate never silently defaults them. Both seeders resolve the demo category by slug so
   either run order is safe.
-- **Create/update contract:** `CreateProductSchema`/`UpdateProductSchema` require a category UUID;
-  the catalog service rejects missing/inactive ids with `invalid_category` (HTTP 422), and the
-  admin form has no “No category” option.
+- **Create/update contract:** `CreateProductSchema` and `UpdateProductSchema` require a category
+  UUID. The admin API rejects missing, null or malformed values with `validation_error` (HTTP 400)
+  and nonexistent or inactive categories with `invalid_category` (HTTP 422). The admin form has no
+  “No category” option.
 
 ## JSON boundaries (authoritative 5-way distinction)
 
@@ -88,15 +133,18 @@ ISS-115 semantics (implemented):
   label + delta), or `text` (no values; free text per line item, ≤200 chars after trim).
   Rules are enforced by `CreateProductSchema`.
 - `cart_items.selected_options` stores option-id → `{ valueId } | { text }` references only.
-  The same variant with identical (normalized) selections merges into one cart line;
-  different selections are distinct lines (no DB uniqueness on `(cart_id, variant_id)`).
+  Compare validated UUIDs in lowercase; reject duplicate case aliases for one option.
+  Trim text without folding its case. Non-booking adds combine only the same variant
+  and normalized selections, independent of key order. Different customizations and
+  separate holds are distinct lines (no uniqueness on `(cart_id, variant_id)`).
 - **Money rule:** price deltas are computed server-side from `product_option_values` only —
   never from client input. Cart line totals and checkout totals use the effective unit price
   (base + per-unit deltas); `order_items.unit_price_in_cents` stores that effective price, so
   `unit * quantity === total` holds on every line.
 - Checkout freezes the resolved selections into `order_items.options_snapshot` (ordered array —
   deliberate deviation from the original `default '{}'` sketch, which cannot express ordering):
-  `{ optionId, optionName, valueType, valueLabel? | text?, priceDeltaInCents }`.
+  `{ optionId, optionName, valueType, valueId?, valueLabel?, text?, priceDeltaInCents }`.
+  Older snapshots need not contain a value ID.
 - Reads are defensive: a stored selection whose option/value no longer exists is skipped
   (writes are gated by validation, so this only happens after merchant deletions).
 
@@ -113,11 +161,38 @@ ISS-115 semantics (implemented):
 
 Uploads require `catalog:manage`, re-check the declared MIME against magic numbers, enforce the 5 MiB
 file limit and the 10-image per-product cap, and read the request body through a bounded stream before
-parsing multipart. The cap check and insert are serialized per product with a transaction-scoped
-advisory lock, and `sortOrder` is assigned inside that lock. `DELETE
-/api/v1/admin/products/{id}/images/{imageId}` deletes the object, removes the row, and compacts the
-remaining sort order; an external legacy URL is detached without an object-store call. See
-`docs/specs/ADMIN_SPEC.md`/OpenAPI for the admin surface.
+parsing multipart. The cap check and insert share a transaction-scoped advisory lock with detach,
+product replacement and import (`modules/catalog/gallery.ts`). The lock hashes the validated,
+lowercase product UUID, **before** product row locks. Import locks existing IDs in sorted order
+before reclassifying the preview. Recheck the original UUID/slug pairs under row locks; if an
+owner changed during the wait, return `preview_stale` rather than switching to an unlocked gallery.
+Creation gets a new database-generated UUID in its own transaction.
+
+New private keys and public paths use lowercase UUIDs. For a public read or an admin detach, the
+row must match both product and image IDs. For a private reference, the `products/` scope and UUID
+segment must also match and the remainder must be a single object name. A mismatch returns 404
+without touching the object or changing the row. **Never lowercase a persisted key**: a legacy
+mixed-case owner UUID and `CoverPhoto.PNG` must reach storage exactly as written. Archived products
+are not public. A legacy HTTP(S) row redirects on public read and detaches without any storage call.
+
+Create, replacement and import treat each supplied `sortOrder` as an ordering
+hint (default 0). Sort ascending, preserve input order on ties and assign dense
+positions starting at zero **before** hashing a preview or writing. An omitted
+array preserves existing rows on update; `[]` removes the rows. Replacement
+is not object garbage collection. Read existing ties in `(sort_order, id)` order,
+including the metadata cover. Append checks the cap before writing and compacts
+legacy gaps in that same order.
+
+Explicit admin DELETE preflights private storage. An outage here leaves both
+row and bytes intact. Detach, compaction and the private cleanup task commit
+together. Only then may the request or [worker](../guides/BACKGROUND-JOBS.md#detached-product-images)
+remove the exact key, after reacquiring the gallery lock and checking for
+remaining references. A SQL rollback cannot resurrect a row without its bytes.
+A 202 is a committed detach with cleanup pending; 204 requires no client action.
+A [rollback freeze](../operations/DEPLOYMENT.md#rollback-with-private-images)
+refuses a new private detach (`503 image_cleanup_frozen`) without losing the row or bytes.
+These are origin semantics, not a guarantee that cached copies have been withdrawn. See the
+[headless guide](../guides/HEADLESS-API.md#product-images) and [admin spec](../specs/ADMIN_SPEC.md).
 
 ## Admin create form (ISS-170)
 
@@ -126,11 +201,15 @@ checks the same capability before validation or writes. In addition to the legac
 single-variant fields it accepts `productType`, `categoryId`, `productAttributes`,
 `metadata`, `images`, and `options`. The last four use JSON text; the schema validates
 object/array shapes and option rules before the transactional catalog service runs.
-Blank values use schema defaults, while malformed or schema-invalid JSON is rejected
+Blank optional JSON fields use schema defaults, while malformed or schema-invalid JSON is rejected
 instead of silently discarded. The action also accepts `attributes` as an alias and
-`productMetadata`, `productImages`, and `productOptions` as aliases. This form does
-not configure booking duration, buffer, or assignee mode. Example values for the four
-JSON fields are:
+`productMetadata`, `productImages`, and `productOptions` as aliases. For both
+`images` and `productImages`, `createProductAction` passes normalized positions
+to the service: even a lone image with `sortOrder: 2` occupies slot 0. See
+[the action tests](../../tests/unit/product-create-action.test.ts) and
+[the stored rows](../../tests/integration/dashboard-sprint0.test.ts).
+This form does not configure booking duration, buffer, or assignee mode.
+Example values for the four JSON fields are:
 
 ```json
 {"material":"cotton"}
@@ -252,11 +331,65 @@ previewed token or preview plan declares inventory changes.
 Remaining #213 scope: the background-job path for very large files (GH-213c /
 #227) and background-tier upload caps (#240).
 
+## Cart writes before reservation
+
+The [cart service](../../src/modules/cart/service.ts) follows the checkout lock
+order where applicable. Lock the store profile first. Creation, including first
+add and a merge destination, takes transaction advisory locks on owner keys
+(`cart:guest:` + opaque session or `cart:user:` + canonical user UUID). For a
+merge take both keys in sorted order, then lock cart rows in UUID order. A
+single existing-cart mutation can go straight from profile to cart row.
+[Session cleanup](payments.md#consuming-a-checkout-snapshot-290) takes that same
+pair of locks. It does not reserve, release or reprice stock. Treat an increment
+left after cleanup as a new line; refresh before sending another edit.
+Quantity edits retain the line's checkout claim. Refuse a merge that would
+move a guest line claimed by a non-cancelled order to a new identity.
+
+Validate both populated carts and every line against the store denomination
+before combining amounts. Do not convert, reinterpret or delete on mismatch.
+An explicit clear is separate. Attachments lock the verified provisional hold
+before the variant. A merge locks source holds in UUID order, then checks the
+union of variants on both sides `FOR SHARE` in UUID order, then locks inventory.
+A retired variant aborts the transfer, including creation of a new destination.
+The ordinary non-booking stock cap during a successful merge is unchanged.
+
+Direct adds require an active variant; an increase rechecks activity under a
+share lock. Adds and edits count **all** lines of that variant against available
+stock under the cart lock. Cart checks take `FOR SHARE` on inventory after
+variant checks, so they wait for a stock edit already in progress without
+serializing unrelated shoppers against each other. Reservation and import
+retain `FOR UPDATE`. A shopper can still remove a retired line by its saved UUID.
+Never recover a deleted UUID by matching a sibling's options.
+These checks do not reserve stock or replace checkout validation.
+
 ## Concurrency-safe reservations
 
-`modules/inventory/service.ts` locks rows with `SELECT ... FOR UPDATE`, sorting variant IDs deterministically
-to avoid deadlocks, then moves `available_stock -> reserved_stock`. Commit reduces `total_stock` and
-`reserved_stock`; release reverses the reservation.
+`inventoryService.reserveStock` aggregates positive quantities by variant ID.
+Inside the order transaction it reads the selected `product_variants` in UUID
+order `FOR SHARE`. This conflicts with deactivation, including a non-key update.
+An inactive SKU rejects the whole attempt **before** locking or changing stock;
+a missing variant fails as unavailable stock. An earlier PDP or cart read is not
+purchase authorization. With the locks still held, take `inventory_levels` in
+variant ID order `FOR UPDATE`, check all quantities, then move `available_stock`
+to `reserved_stock`. Both locking reads use SQL `ORDER BY`; a sorted `IN` list
+alone would not fix lock order. Standalone reservations use their own transaction.
+
+Catalog writers keep the existing gallery → product lock order. The admin editor
+locks the existing variants in ascending UUID order **before** processing form
+rows. The omission pass compares canonical returned IDs with that pre-write set,
+so it neither retires new inserts nor mistakes UUID case for omission. Synchronous
+import commit locks existing variants across **all** affected products in that
+same order, then locks the complete set of existing stock rows for set/delta
+operations in variant UUID order **before** applying the plan in slug order.
+Preview takes no write locks. Neither form nor file order controls the lock order.
+
+If retirement commits first, the waiting reservation observes the inactive row.
+If the order wins, it keeps its original line snapshots. Retirement cannot
+prevent committing or releasing an existing hold. Reserve, commit and release
+sum positive quantities per lowercase variant UUID and visit them in UUID
+order, regardless of line order or case. Commit reduces `total_stock`
+and `reserved_stock`; release reverses the reservation. Checkout still performs this
+check independently of the cart checks above. The retry key is a separate concern.
 
 ## Public operations
 
@@ -272,3 +405,21 @@ to avoid deadlocks, then moves `available_stock -> reserved_stock`. Commit reduc
 `tests/integration/admin-product.test.ts` (1), `tests/integration/product-customizations.test.ts` (5),
 `tests/unit/catalog-import-parser.test.ts` (14), `tests/unit/catalog-import-outcome.test.ts` (5), `tests/unit/catalog-import-token.test.ts` (3),
 `tests/unit/pricing.test.ts` (5), `tests/unit/product-customizations.test.ts` (10).
+
+- `tests/integration/cart.test.ts` and `cart-transports.test.ts` cover owner locks,
+  normalized sibling competition, stale UUIDs, incompatible currencies, retirement
+  and exact booking attachment. `tests/e2e/cart-sync-{usd,mxn}.spec.ts` exercise
+  the server-backed cart through the production storefront.
+
+- `tests/integration/checkout-retirement.test.ts`: disposable PostgreSQL gates
+  after a variant update or order insert, observing both blockers via
+  `pg_blocking_pids`. Covers the editor, import preview/commit, replay, release,
+  paid inventory transition, mixed baskets and removal. Browser counterpart:
+  `tests/e2e/checkout-retirement.spec.ts`.
+
+- `tests/integration/product-image-contract.test.ts`: authenticated route handlers, PostgreSQL
+  lock waits, slug reassignment, real S3-compatible operations, legacy/mismatched keys and public metadata.
+- `tests/integration/product-image-cleanup.test.ts`: detach commit rollback, pending receipts,
+  reattached or shared keys, retries and concurrent request/worker claims.
+- `tests/e2e/product-image-identity.spec.ts`: multipart upload, admin gallery, PDP metadata and
+  JSON-LD, public bytes, removal and pending/unknown receipts on an isolated production app.

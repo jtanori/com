@@ -367,12 +367,19 @@ describe("Integration: Catalog Module", () => {
     const relabelled = afterEdit.variants.map((variant) =>
       variant.id === historical.id ? { ...variant, currency: storeCurrency } : variant,
     );
-    await expect(
-      catalogService.updateProduct(
-        product.id,
-        compatibleInput(`${product.title} relabelled`, relabelled),
-      ),
-    ).rejects.toMatchObject({ code: "currency_mismatch" });
+    // PostgreSQL resolves either UUID spelling to the same locked variant.
+    // Neither spelling may bypass the historical-currency check.
+    for (const rows of [
+      relabelled,
+      relabelled.map((row) => ({ ...row, id: row.id.toUpperCase() })),
+    ]) {
+      await expect(
+        catalogService.updateProduct(
+          product.id,
+          compatibleInput(`${product.title} relabelled`, rows),
+        ),
+      ).rejects.toMatchObject({ code: "currency_mismatch" });
+    }
   });
 
   it.each(["EUR", "CAD"] as const)(

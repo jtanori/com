@@ -114,7 +114,11 @@ it cannot overwrite DB rows or self-publish.
    sections, the selected version and its actual date. Privacy/Terms screen
    overrides receive rendered children; the draft banner is outside overrides.
 
-Routes remain `/[locale]/{privacy,terms,cookies,shipping,refunds,accessibility}`.
+Internal routes remain `/[locale]/{privacy,terms,cookies,shipping,refunds,accessibility}`.
+The [public profile](../../README.md#storefront-language-and-page-urls) may omit
+that segment. Web consent and document selection use the resolved locale, not
+a parsed path. Narrowing public languages never narrows `LEGAL_LOCALES`,
+review history, or the two evaluations of all seven document keys.
 Simplified privacy is registry/editor data, not a seventh route. Cookie
 preferences retain the existing banner and preference control.
 
@@ -124,6 +128,22 @@ a successful complete read), not one warning per request. **Unknown mode is not 
 `databaseAvailable`, `settingsAvailable` and an explicit known-mode check fail
 readiness/checkout closed. A null/unknown runtime value is not coerced to demo.
 Known demo settings with missing documents produce warnings.
+
+### Policy references outside legal routes (#275 HIGH-04)
+
+Marketing does not publish legal text. `app/[locale]/shopping-info.ts` uses
+`getLegalBundle` and `evaluateCompliance` for the requested language. Only a
+**live, ready** bundle supplies shipping/refund titles and links outside the
+permanent legal navigation. Use the resolved, interpolated title, not a draft
+row, copied paragraph, or a duration extracted from prose. A review mismatch,
+unknown settings or database failure suppresses these optional references.
+A known demo can allow checkout without approving any policy. This does not
+alter governed content, mandatory identity, checkout's uncached consent check,
+the two underlying release evaluations or the `/status` shell's DB bypass.
+
+Contact uses non-placeholder public details, not invalid starter channels or
+an invented reply deadline. Optional support hours come from the reviewed
+language entry on `brandConfig`, never from consent or legal text.
 
 ## Consent and version contract
 
@@ -169,9 +189,11 @@ readable direct-DB journal exactly matches the committed applied prefix and
 proves 0007 expand pending. All outages, ambiguous/missing journals, partial or
 already-migrated broken schema and live failures still BLOCK. Workflow backup
 still precedes migration/seed; the strict post-migration gate decides before
-deploy. Standalone checker/audit never defer. All six public legal routes in both
-locales are mandatory smoke (no `LEGAL_ROUTES_ENABLED` opt-in). A dry-run is not
-clearance; no out-of-band manual migration/provisioning is prescribed.
+deploy. Standalone checker/audit never defer. [Release and rollback smoke](../operations/DEPLOYMENT.md#storefront-language-rollout-275)
+require the six public legal pages in every enabled language (12 by default),
+without an opt-in. A one-language site must also reject disabled URLs; this
+never narrows the two database evaluations, each of which includes the short
+notice. A dry-run is not clearance; no out-of-band manual provisioning.
 
 Known-demo remains nonblocking under any runtime. **Production acceptance of
 unreviewed demo orders is an open owner/product/legal decision**, not implicitly

@@ -349,14 +349,17 @@ describe("rollback drill planner (ISS-159)", () => {
     expect(smoke.args).toContain("--preview");
     expect(smoke.env?.RELEASE_STATE_DIR).toBe(drillStateDir());
     expect(smoke.env?.RELEASE_STATE_DIR).toContain("drills");
+    expect(smoke.env?.PROD_NEXT_PUBLIC_STOREFRONT_LOCALES).toBe("en,es-MX");
+    expect(smoke.env?.PROD_NEXT_PUBLIC_LOCALE_PREFIX).toBe("always");
   });
 
   it("verifies the deployment revision and URL through Vercel metadata", async () => {
     const fetchImpl = vi.fn(async () =>
       jsonResponse({
+        id: "dpl_preview",
         url: "preview-abc.vercel.app",
         alias: ["preview.example"],
-        meta: { githubCommitSha: "abc123" },
+        meta: { githubCommitSha: "abc123", commerceStorefront: "es-MX:never" },
       }),
     ) as unknown as typeof fetch;
     const deployment = await fetchDeployment("dpl_preview", { VERCEL_TOKEN: "t" }, fetchImpl);
@@ -365,10 +368,20 @@ describe("rollback drill planner (ISS-159)", () => {
       url: "preview-abc.vercel.app",
       aliases: ["preview.example"],
     });
+    const args = parseDrillArgs([...baseArgs, "--execute"]);
+    const smoke = buildDrillSteps(args, deployment?.storefrontProfile).find(
+      (step) => step.name === "smoke-preview",
+    );
+    expect(smoke?.env).toMatchObject({
+      PROD_NEXT_PUBLIC_STOREFRONT_LOCALES: "es-MX",
+      PROD_NEXT_PUBLIC_LOCALE_PREFIX: "never",
+    });
+    expect(() => buildDrillSteps(args, "invalid")).toThrow();
     expect(deploymentMatchesUrl(deployment!, "https://preview.example")).toBe(true);
     expect(deploymentMatchesUrl(deployment!, "https://preview-abc.vercel.app")).toBe(true);
     expect(deploymentMatchesUrl(deployment!, "https://evil.example")).toBe(false);
     expect(await fetchDeployment("dpl_preview", {}, fetchImpl)).toBeNull();
+    expect(await fetchDeployment("dpl_other", { VERCEL_TOKEN: "t" }, fetchImpl)).toBeNull();
   });
 
   it("renders the bound rehearsal result", () => {

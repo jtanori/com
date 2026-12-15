@@ -1,6 +1,20 @@
 import React from "react";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
+
+// These cases assert both languages in the prefixed starter. Pin it before
+// importing the profile singleton and release it for the next suite.
+vi.hoisted(() => {
+  vi.resetModules();
+  vi.stubEnv("NEXT_PUBLIC_STOREFRONT_LOCALES", "en,es-MX");
+  vi.stubEnv("NEXT_PUBLIC_LOCALE_PREFIX", "always");
+  vi.stubEnv("DEFAULT_LOCALE", "en");
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+  vi.resetModules();
+});
 import { Checkbox } from "@/components/ui/checkbox";
+import { ConsentCheckbox } from "@/components/ui/consent-checkbox";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -344,5 +358,49 @@ describe("Field — label/control/error association (AC-03)", () => {
     );
     expect(html).toContain("safe");
     expect(classOf(html)).toBeDefined();
+  });
+});
+
+describe("ConsentCheckbox", () => {
+  const fields = {
+    id: "privacy",
+    locale: "es-MX",
+    label: "Acepto el aviso de privacidad.",
+    linkLabel: "Leer el aviso de privacidad",
+  };
+
+  it("keeps the complete label separate from the notice and starts unchecked", () => {
+    const html = render(<ConsentCheckbox {...fields} />);
+    const box = tagAttrs(html, "input");
+    expect(box).toMatchObject({
+      id: fields.id,
+      type: "checkbox",
+      name: "consent",
+      required: "",
+      value: "on",
+      "aria-describedby": "privacy-policy",
+    });
+    expect(box).not.toHaveProperty("checked");
+    expect(box).not.toHaveProperty("aria-invalid");
+    expect(tagAttrs(html, "label").for).toBe(fields.id);
+    expect(html.match(/<label\b.*?<\/label>/)?.[0]).toContain(fields.label);
+    expect(html.indexOf("</label>")).toBeLessThan(html.indexOf("<a "));
+    expect(tagAttrs(html, "a")).toMatchObject({
+      id: "privacy-policy",
+      href: "/es-MX/privacy",
+      target: "_blank",
+    });
+  });
+
+  it("describes refusal without removing the policy link or preselecting acceptance", () => {
+    const html = render(<ConsentCheckbox {...fields} error="Required" />);
+    expect(tagAttrs(html, "input")).toMatchObject({
+      "aria-invalid": "true",
+      "aria-describedby": "privacy-policy privacy-error",
+    });
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('id="privacy-error"');
+    expect(html).toContain(fields.linkLabel);
+    expect(tagAttrs(html, "input")).not.toHaveProperty("checked");
   });
 });

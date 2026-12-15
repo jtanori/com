@@ -1,24 +1,16 @@
 import { test, expect } from "@playwright/test";
 import { SEEDED_ADMIN_EMAIL, SEEDED_ADMIN_PASSWORD } from "./helpers/accounts";
+import { setContactVisitor } from "./helpers/contact-visitor";
 import { waitForStreamedContent } from "./helpers/streaming";
 
 /**
  * ISS-167 E2E: the contact form must never claim success it did not achieve,
  * and a stored enquiry must reach the admin inbox.
  *
- * The honest-failure assertion (AC5) is the headline: the old action swallowed
- * every transport error and returned `{ success: true }`, so a dead mail
- * provider was invisible to the visitor and to staff. Here the MAILPIT_URL is
- * unreachable *for this browser context only* — the request is aborted at the
- * network layer from the client side, which is not possible for a server-side
- * fetch, so instead we assert the two states the UI exposes:
- *
- *   1. success path            -> `contact-success` OR `contact-stored`
- *   2. the submitted message   -> appears in `/admin/contact`
- *
- * The transport-failure branch is covered deterministically by the integration
- * suite (`tests/integration/contact-inbox.test.ts`), where a real insert plus a
- * real failed send can be observed together.
+ * A browser cannot intercept the server's call to the mail provider. Assert
+ * either truthful outcome (sent or stored) and the resulting inbox row.
+ * The integration suite (`tests/integration/contact-inbox.test.ts`) pairs a
+ * real insert with a simulated transport failure to cover the stored case.
  */
 test.describe("Contact inbox (ISS-167)", () => {
   test("submitting the contact form persists the enquiry and it reaches the admin inbox", async ({
@@ -40,7 +32,7 @@ test.describe("Contact inbox (ISS-167)", () => {
     await expect(honeypotWrapper).toHaveCount(1);
 
     await page.fill('input[name="name"]', "Ada Lovelace");
-    await page.fill('input[name="email"]', `ada+${stamp}@example.com`);
+    await setContactVisitor(page);
     await page.fill('input[name="subject"]', subject);
     await page.fill('textarea[name="message"]', messageBody);
     // ISS-127 AC-11: privacy acceptance is required server-side.
@@ -62,6 +54,7 @@ test.describe("Contact inbox (ISS-167)", () => {
     await page.waitForURL(/\/en\/admin/, { timeout: 20000 });
 
     await page.goto("/en/admin/contact?status=all", { waitUntil: "domcontentloaded" });
+    await waitForStreamedContent(page);
     await expect(page.getByTestId("admin-contact")).toBeVisible();
     await expect(page.getByText(subject)).toBeVisible({ timeout: 15000 });
     await expect(page.getByText(messageBody)).toBeVisible();
@@ -89,7 +82,7 @@ test.describe("Contact inbox (ISS-167)", () => {
     await page.goto("/en/contact", { waitUntil: "domcontentloaded" });
     await waitForStreamedContent(page);
     await page.fill('input[name="name"]', "Ada Lovelace");
-    await page.fill('input[name="email"]', `helpdesk+${stamp}@example.com`);
+    await setContactVisitor(page);
     await page.fill('input[name="subject"]', subject);
     await page.fill('textarea[name="message"]', `Helpdesk E2E ${stamp}`);
     await page.getByTestId("contact-consent").check();
@@ -107,11 +100,11 @@ test.describe("Contact inbox (ISS-167)", () => {
     await page.goto(`/en/admin/contact?status=all&q=${encodeURIComponent(subject)}`, {
       waitUntil: "domcontentloaded",
     });
-    const detailHref = await page
-      .getByRole("link", { name: subject })
-      .getAttribute("href");
+    await waitForStreamedContent(page);
+    const detailHref = await page.getByRole("link", { name: subject }).getAttribute("href");
     expect(detailHref).toBeTruthy();
     await page.goto(detailHref!);
+    await waitForStreamedContent(page);
     await expect(page.getByTestId("admin-contact-detail")).toBeVisible();
     await waitForHydration(page);
 
@@ -134,9 +127,7 @@ test.describe("Contact inbox (ISS-167)", () => {
       label: SEEDED_ADMIN_EMAIL,
     });
     await assignment.getByRole("button", { name: "Save assignment" }).click();
-    await expect(page.getByTestId("contact-detail-updated")).toContainText(
-      "Assignment updated.",
-    );
+    await expect(page.getByTestId("contact-detail-updated")).toContainText("Assignment updated.");
 
     const tags = page.getByTestId("contact-tags-form");
     await tags.locator('input[name="tags"]').fill(tag);
@@ -144,6 +135,7 @@ test.describe("Contact inbox (ISS-167)", () => {
     await expect(page.getByTestId("contact-detail-updated")).toContainText("Tags updated.");
 
     await page.goto(`/en/admin/contact?status=all&tag=${tag}`, { waitUntil: "domcontentloaded" });
+    await waitForStreamedContent(page);
     await expect(page.getByRole("link", { name: subject })).toBeVisible();
 
     const csv = await page.request.get(
@@ -156,8 +148,12 @@ test.describe("Contact inbox (ISS-167)", () => {
     await page.goto(`/en/admin/contact?status=all&q=${encodeURIComponent(subject)}`, {
       waitUntil: "domcontentloaded",
     });
+    await waitForStreamedContent(page);
     await waitForHydration(page);
-    await page.getByRole("checkbox", { name: /Select message/ }).first().check();
+    await page
+      .getByRole("checkbox", { name: /Select message/ })
+      .first()
+      .check();
     await page.locator('#contact-bulk-form select[name="action"]').selectOption("read");
     await page.locator('#contact-bulk-form button[type="submit"]').click();
     await expect(page.getByTestId("contact-updated")).toContainText("Updated 1");
@@ -196,6 +192,7 @@ test.describe("Contact inbox (ISS-167)", () => {
     await page.waitForURL(/\/en\/admin/, { timeout: 20000 });
 
     await page.goto("/en/admin/contact?status=all", { waitUntil: "domcontentloaded" });
+    await waitForStreamedContent(page);
     await expect(page.getByTestId("admin-contact")).toBeVisible();
     await expect(page.getByText(subject)).toHaveCount(0);
   });

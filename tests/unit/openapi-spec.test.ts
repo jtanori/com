@@ -86,12 +86,123 @@ describe("Unit: OpenAPI 3.1 contract coverage", () => {
     expect(document.components.securitySchemes.cookieAuth).toBeDefined();
   });
 
+  it("requires the shared nonblank title and category UUID on both admin product operations", () => {
+    const title = document.components.schemas.ProductTitleInput as { pattern: string };
+    expect(title).toMatchObject({
+      type: "string",
+      description: expect.stringMatching(/trimmed.*255/),
+    });
+    expect(new RegExp(title.pattern).test("  \u00a0\n")).toBe(false);
+    expect(new RegExp(title.pattern).test("  Árbol  de  紙 ")).toBe(true);
+    for (const key of ["CreateProductRequest", "UpdateProductRequest"]) {
+      expect(document.components.schemas[key]).toMatchObject({
+        required: expect.arrayContaining(["title", "categoryId"]),
+        properties: {
+          title: { $ref: "#/components/schemas/ProductTitleInput" },
+          categoryId: { type: "string", format: "uuid" },
+        },
+      });
+    }
+    expect(document.paths["/api/v1/admin/products"]!.post).toMatchObject({
+      responses: { 400: expect.anything(), 422: expect.anything() },
+    });
+    expect(document.paths["/api/v1/admin/products/{id}"]!.patch).toMatchObject({
+      responses: { 400: expect.anything(), 422: expect.anything() },
+    });
+  });
+
+  it("documents gallery UUIDs, ownership failures, the cap and legacy redirects", () => {
+    const admin = document.paths["/api/v1/admin/products/{id}/images"]!;
+    const remove = document.paths["/api/v1/admin/products/{id}/images/{imageId}"]!.delete;
+    const read = document.paths["/api/v1/products/{id}/images/{imageId}"]!.get;
+    const uuid = { schema: { format: "uuid" } };
+    for (const operation of [admin.get, admin.post, read, remove]) {
+      expect(operation).toMatchObject({
+        parameters: [read, remove].includes(operation) ? [uuid, uuid] : [uuid],
+        responses: { 400: expect.anything(), 404: expect.anything() },
+      });
+    }
+    expect(read).toMatchObject({ responses: { 200: expect.anything(), 302: expect.anything() } });
+    expect(admin.post).toMatchObject({
+      responses: { 201: expect.anything(), 422: expect.anything() },
+    });
+    expect(remove).toMatchObject({
+      responses: {
+        202: expect.anything(),
+        204: expect.anything(),
+        503: { description: expect.stringContaining("image_cleanup_frozen") },
+      },
+    });
+    expect(buildAgentSpec("https://store.test")).toContain("503 image_cleanup_frozen");
+    expect(document.components.schemas.ProductImageInputs).toMatchObject({
+      maxItems: 10,
+      description: expect.stringContaining("breaking ties by input order"),
+    });
+  });
+
   it("models the ISS-115 customization contracts", () => {
     const serialized = JSON.stringify(document);
     expect(serialized).toContain("selectedOptions");
     expect(serialized).toContain("optionsSnapshot");
     expect(document.components.schemas.SelectedOptions).toBeDefined();
     expect(document.components.schemas.OrderItem).toBeDefined();
+  });
+
+  it("documents country validation on shipping and optional billing", () => {
+    expect(document.components.schemas.Address).toMatchObject({
+      required: expect.arrayContaining(["country"]),
+      properties: { country: { description: expect.stringContaining("ISO 3166-1 alpha-2") } },
+    });
+    const addressRef = { $ref: "#/components/schemas/Address" };
+    expect(document.components.schemas.CheckoutRequest).toMatchObject({
+      required: expect.arrayContaining(["shippingAddress"]),
+      properties: { shippingAddress: addressRef, billingAddress: addressRef },
+    });
+    expect(document.paths["/api/v1/checkout"]!.post).toMatchObject({
+      responses: { 400: { description: expect.stringContaining("validation_error") } },
+    });
+    expect(buildAgentSpec("https://api.example.com")).toContain("ISO 3166-1 alpha-2");
+  });
+
+  it("distinguishes retired variants, currency, cart and pending payment conflicts at checkout", () => {
+    const codes = [
+      "payment_pending",
+      "insufficient_stock",
+      "variant_inactive",
+      "cart_changed",
+      "checkout_reconciliation_required",
+      "booking_conflict",
+      "currency_unconfigured",
+      "currency_mismatch",
+      "shipping_unconfigured",
+    ];
+    const spec = buildAgentSpec("https://store.test");
+    for (const code of codes) {
+      expect(document.paths["/api/v1/checkout"]!.post).toMatchObject({
+        responses: { 409: { description: expect.stringContaining(code) } },
+      });
+      expect(spec).toContain(code);
+    }
+    expect(spec).toContain("error.details.variantId");
+  });
+
+  it("tells both API audiences to reconcile an ambiguous 2xx rather than start over", () => {
+    const operation = document.paths["/api/v1/checkout"]!.post as {
+      description: string;
+      responses: Record<string, { description: string }>;
+    };
+    const spec = buildAgentSpec("https://store.test");
+    for (const text of [spec, operation.description + operation.responses[409]!.description]) {
+      expect(text).toContain("409 payment_pending");
+      expect(text).toMatch(/2xx.*JSON null.*amount\/currency mismatch/);
+      expect(text).toContain("payment_snapshot_conflict");
+      expect(text).toContain("same buyer and cart unchanged");
+      expect(text).toContain("bound provider and key");
+    }
+    for (const text of [spec, operation.responses[402]!.description]) {
+      expect(text).toContain("payment_failed");
+      expect(text).toContain("payment_not_configured");
+    }
   });
 
   it("allows an unconfigured empty cart to expose a null currency without a fallback", () => {
@@ -158,8 +269,12 @@ describe("Unit: OpenAPI 3.1 contract coverage", () => {
     expect(agentSpec).toContain("payment_not_configured");
     expect(agentSpec).toContain("before creating an order or reserving stock");
     expect(agentSpec).toContain("409 cart_changed");
-    expect(agentSpec).toContain("only unchanged lines captured by its snapshot");
     expect(agentSpec).toContain("refunded");
+    for (const guide of [agentSpec, checkoutOperation.description]) {
+      expect(guide).toContain("at most the purchased quantities once, by original line ID");
+      expect(guide).toContain("new line ID");
+      expect(guide).toContain("Refetch the cart before editing it; do not clear it on return");
+    }
   });
 
   it("requires explicit consent and documents 422/503 without client version inputs (ISS-126)", () => {
@@ -204,6 +319,41 @@ describe("Unit: OpenAPI 3.1 contract coverage", () => {
     };
     expect(updateCartItem.properties.quantity.minimum).toBe(0);
     expect(updateCartItem.properties.quantity.maximum).toBeUndefined();
+  });
+
+  it("describes the safe cart receipt, retirement and ambiguous booking recovery", () => {
+    const line = document.components.schemas.CartItem;
+    expect(line).toMatchObject({
+      properties: {
+        isActive: { type: "boolean" },
+        id: { format: "uuid" },
+        selectedOptions: {
+          items: {
+            properties: { valueId: { format: "uuid" }, priceDeltaInCents: { type: "integer" } },
+          },
+        },
+      },
+    });
+    for (const schema of [line, document.components.schemas.Cart]) {
+      expect(JSON.stringify(schema)).not.toMatch(/guestSessionId|bookingId/);
+    }
+    const cart = document.paths["/api/v1/cart"]!;
+    expect(cart.post).toMatchObject({
+      responses: {
+        404: expect.anything(),
+        409: { description: expect.stringMatching(/booking_cart_add_failed.*holdReleased/) },
+      },
+    });
+    expect(cart.patch).toMatchObject({
+      responses: { 409: { description: expect.stringContaining("variant_inactive") } },
+    });
+    expect(document.paths["/api/v1/booking/slots"]!.get).toMatchObject({
+      responses: { 404: expect.anything() },
+    });
+    expect(document.paths["/api/v1/booking/reserve"]!.post).toMatchObject({
+      responses: { 404: expect.anything(), 409: expect.anything() },
+    });
+    expect(buildAgentSpec("https://store.test")).toContain("error.details.holdReleased");
   });
 
   it("documents the complete surface with no deferred endpoints", () => {

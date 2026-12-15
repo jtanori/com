@@ -177,6 +177,53 @@ drained; back up first, verify the pending plan, and use the protected contract 
 that contract in the same release tag as this currency expand chain: preflight would block the
 expand-and-deploy sequence, and keeping a compatibility default is safer than forcing the cutover.
 
+### Booking cart link (0028)
+
+`0028_booking_cart_item_link` is an **expand** migration. `bookings.cart_item_id` is a
+nullable, unique FK to `cart_items.id`. Deleting a cart item clears the link (`ON DELETE
+SET NULL`), not the booking or its order links. Existing rows are not matched by SKU.
+Schema compatibility is **not** rollback safety: older expiry workers can cancel a pending
+hold even while its order is payable. Drain incompatible workers and reconcile outstanding
+holds and payments before reverting. Do not rely on the 15-minute window alone. See the
+[booking lifecycle](../domains/booking.md#reservation-and-lifecycle) and rollback follow-up #301.
+
+### Checkout line claims (0034)
+
+`0034_checkout_line_claim` is **expand**: `cart_items.checkout_order_id`
+is a nullable FK to `orders.id` (`ON DELETE SET NULL`). It does not rewrite
+existing lines or change what older binaries must supply on insert. Rehearse
+on a recent copy: adding the column and validating the FK require table locks.
+Apply before launching new writers. Do not drop the column on code rollback.
+
+On a database current through `0033_cart_revision`, the only
+pending change here is `0034_checkout_line_claim` (journal index 34). The
+private, pre-integration test run with checkout at index 30 is **not** an
+upgrade source. Verify the journal and checksums against `main` before rollout;
+stop on a mismatch rather than editing an applied migration or its ledger.
+
+**Operator cutover, not a schema guarantee:** pause checkout on both transports,
+drain old writers and reconcile pending attempts and interrupted cleanup with
+the provider before switching versions. An old writer cannot claim a line;
+the hash of an earlier basket cannot recover its UUIDs from a changed cart.
+A matching old attempt can adopt surviving UUIDs only on buyer-checked replay
+(pending order or a settled order with payment records). An internal manually
+paid `clearCart: false` order with no payment and no claim does not consume
+unclaimed lines. Never infer ownership from the SKU, price or customer alone.
+
+Before reverting to a binary that ignores these claims, quiesce writers and
+check for unconsumed lines as well as pending sessions:
+
+```sql
+select o.status, count(*) as lines
+from cart_items c join orders o on o.id = c.checkout_order_id
+where o.status <> 'cancelled' group by o.status;
+```
+
+If any remain or the provider outcome is uncertain, keep the compatible build
+and reconcile or fix forward. The [rollback queue check](../operations/DEPLOYMENT.md#rollback-with-private-images)
+does not establish payment safety. Do not clear claims manually, re-reserve or
+rebuild a basket to force a retry. See [checkout recovery](../domains/payments.md#retry-semantics).
+
 ## Phase and destructive annotations
 
 Every migration added after the frozen legacy set (`0000`–`0005`) must declare a phase.

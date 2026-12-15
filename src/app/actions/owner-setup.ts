@@ -1,5 +1,6 @@
 "use server";
 
+import { localePath, storefrontLocale } from "@/i18n/paths";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
@@ -26,16 +27,16 @@ function clientIp(headerStore: Headers): string {
 }
 
 export async function claimOwnerAction(formData: FormData): Promise<void> {
-  const locale = String(formData.get("locale") || "en");
-  const setupPath = `/${locale}/owner-setup`;
+  const locale = storefrontLocale(formData.get("locale"));
+  const setupPath = localePath(locale, "/owner-setup");
 
   const user = await getCurrentUser();
   if (!user) {
-    redirect(`/${locale}/login?next=${encodeURIComponent(setupPath)}`);
+    redirect(localePath(locale, `/login?next=${encodeURIComponent(setupPath)}`));
   }
 
   if (await hasActiveOwner()) {
-    redirect(`/${locale}/admin`);
+    redirect(localePath(locale, "/admin"));
   }
 
   if (!isOwnerSetupConfigured()) {
@@ -57,7 +58,7 @@ export async function claimOwnerAction(formData: FormData): Promise<void> {
       throw error;
     }
     if (error.code === "owner_exists") {
-      redirect(`/${locale}/admin`);
+      redirect(localePath(locale, "/admin"));
     }
     recordOwnerClaimFailure(rateKey);
     redirect(`${setupPath}?error=${encodeURIComponent(error.code)}`);
@@ -65,5 +66,5 @@ export async function claimOwnerAction(formData: FormData): Promise<void> {
 
   revalidatePath(`/${locale}/admin`);
   revalidatePath(`/${locale}/owner-setup`);
-  redirect(`/${locale}/admin`);
+  redirect(localePath(locale, "/admin"));
 }

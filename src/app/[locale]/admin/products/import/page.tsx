@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
@@ -18,7 +19,7 @@ export default async function ImportProductsPage({
   const { locale } = await params;
   const user = await getCurrentUser();
   if (!user || !can(user.role, "catalog:manage")) {
-    redirect(`/${locale}/login`);
+    redirect(localePath(locale, "/login"));
   }
   const t = await getTranslations({ locale, namespace: "Admin" });
   const { assignable, hasAny } = await listCategoryChoices();

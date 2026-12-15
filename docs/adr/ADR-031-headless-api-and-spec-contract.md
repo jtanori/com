@@ -48,9 +48,9 @@ Two constraints shape the solution:
 
 - Resolution order: authenticated user cart → `X-Cart-Id` header → guest cookie → new anonymous
   cart.
-- Every cart/checkout response returns the cart id in the body **and** the `X-Cart-Id` response
-  header. Guest cart ids are unguessable UUIDs; possession is the same trust model as the
-  existing cookie.
+- Successful cart responses include `data.cartId` and the `X-Cart-Id` header. Successful
+  checkout returns that header, not a cart field in the order summary. Treat a guest cart
+  id as a bearer credential; it does not grant access to an authenticated user's cart.
 - No third-party-cookie dependency for cross-origin SPAs/SSR apps.
 
 ### 4. Checkout contract
@@ -59,8 +59,10 @@ Two constraints shape the solution:
   ISS-105 invariants: no configured provider returns `402 payment_not_configured` before an
   order or inventory reservation is created (configured but currency-incompatible providers return
   `422 provider_currency_unsupported`), cancelled-order retries use a fresh order key,
-  definitive provider failures cancel/release stock, ambiguous failures keep `pending_payment`,
-  and the cart clears only after a provider session is persisted.
+  definitive provider failures cancel/release stock and ambiguous failures keep `pending_payment`.
+- **Clarification (#290):** after session persistence, [consume the purchased quantity once](../domains/payments.md#consuming-a-checkout-snapshot-290)
+  from each matching original line, not the entire current cart. A positive
+  remainder gets a fresh ID. Clients must read the cart again before editing it.
 - Provider payloads (`clientSecret`, `redirectUrl` internals) are never returned; only the
   contract fields (`redirectUrl`, `paymentStatus`, `provider`) are exposed.
 

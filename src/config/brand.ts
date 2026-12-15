@@ -1,3 +1,5 @@
+import type { Locale } from "@/i18n/profile";
+
 /** Brand identity and public contact details. */
 export interface BrandConfig {
   name: string;
@@ -5,6 +7,8 @@ export interface BrandConfig {
   email: string;
   phone: string;
   address: string;
+  /** Approved public hours, including time zone, by language. No default. */
+  contactHours?: Partial<Record<Locale, string>>;
   socials: { label: string; url: string }[];
 }
 

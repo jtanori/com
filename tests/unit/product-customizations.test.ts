@@ -124,6 +124,7 @@ describe("ISS-115 purchase-time customizations: server-side resolution", () => {
         optionId: giftWrapId,
         optionName: "Gift wrap",
         valueType: "select",
+        valueId: giftPremiumId,
         valueLabel: "Premium box",
         priceDeltaInCents: 500,
       },

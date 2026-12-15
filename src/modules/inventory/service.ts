@@ -1,12 +1,27 @@
 import { eq, inArray, sql } from "drizzle-orm";
 import { db, DrizzleTx } from "../../infrastructure/db/client";
-import { inventoryLevels } from "../../infrastructure/db/schema";
+import { inventoryLevels, productVariants } from "../../infrastructure/db/schema";
 import {
+  InactiveVariantError,
   InsufficientStockError,
   InventoryReservationItem,
   StockBelowReservedError,
   StockOutOfRangeError,
 } from "./types";
+
+// PostgreSQL compares UUID values, not the caller's spelling. Use the same
+// order for each single-row UPDATE as the ORDER BY on multi-row lock reads.
+function orderedItems(items: InventoryReservationItem[]) {
+  const quantities = new Map<string, number>();
+  for (const item of items) {
+    if (item.quantity <= 0) continue;
+    const id = item.variantId.toLowerCase();
+    quantities.set(id, (quantities.get(id) ?? 0) + item.quantity);
+  }
+  return [...quantities.keys()]
+    .sort()
+    .map((variantId) => ({ variantId, quantity: quantities.get(variantId)! }));
+}
 
 export class InventoryService {
   async getStock(variantId: string, tx?: DrizzleTx) {
@@ -20,39 +35,59 @@ export class InventoryService {
     return level ?? null;
   }
 
+  /** Lock the complete write set before applying a purchase or an import.
+   * Cart checks can share the rows with other readers; they never reserve.
+   * ORDER BY, not the order of the IN list, controls row lock acquisition. */
+  async lockStockRows(
+    variantIds: string[],
+    tx: DrizzleTx,
+    strength: "update" | "share" = "update",
+  ) {
+    if (!variantIds.length) return [];
+    return tx
+      .select()
+      .from(inventoryLevels)
+      .where(inArray(inventoryLevels.variantId, variantIds))
+      .orderBy(inventoryLevels.variantId)
+      .for(strength);
+  }
+
   /**
    * Reserves stock atomically using PostgreSQL SELECT ... FOR UPDATE row locks.
    * Sorts variant IDs deterministically to prevent relational deadlocks.
    */
   async reserveStock(items: InventoryReservationItem[], tx?: DrizzleTx) {
-    if (items.length === 0) return;
-
-    // Deduplicate and aggregate quantities
-    const aggregated = new Map<string, number>();
-    for (const item of items) {
-      if (item.quantity <= 0) continue;
-      const current = aggregated.get(item.variantId) ?? 0;
-      aggregated.set(item.variantId, current + item.quantity);
-    }
-
-    if (aggregated.size === 0) return;
-
-    // Sort variant IDs deterministically to prevent deadlock
-    const sortedVariantIds = Array.from(aggregated.keys()).sort();
+    const ordered = orderedItems(items);
+    if (!ordered.length) return;
+    const sortedVariantIds = ordered.map((item) => item.variantId);
 
     const executeReservation = async (transaction: DrizzleTx) => {
-      // Lock all matching inventory level rows
-      const lockedRows = await transaction
-        .select()
-        .from(inventoryLevels)
-        .where(inArray(inventoryLevels.variantId, sortedVariantIds))
-        .for("update");
+      // A cart read (or an earlier stock check) is not purchase authorization.
+      // FOR SHARE conflicts with retirement, including a non-key UPDATE. If
+      // the editor wins we see the updated row; otherwise our order holds the
+      // lock through commit. Do not gate settlement or release of an old hold.
+      const variants = await transaction
+        .select({
+          id: productVariants.id,
+          isActive: productVariants.isActive,
+          sku: productVariants.sku,
+        })
+        .from(productVariants)
+        .where(inArray(productVariants.id, sortedVariantIds))
+        .orderBy(productVariants.id)
+        .for("share");
+      const byId = new Map(variants.map((variant) => [variant.id, variant]));
+      for (const { variantId: id, quantity } of ordered) {
+        const variant = byId.get(id);
+        if (!variant) throw new InsufficientStockError(id, quantity, 0);
+        if (!variant.isActive) throw new InactiveVariantError(id, variant.sku);
+      }
 
+      const lockedRows = await this.lockStockRows(sortedVariantIds, transaction);
       const rowMap = new Map(lockedRows.map((r) => [r.variantId, r]));
 
       // Verify availability across all requested items
-      for (const variantId of sortedVariantIds) {
-        const required = aggregated.get(variantId)!;
+      for (const { variantId, quantity: required } of ordered) {
         const row = rowMap.get(variantId);
         const available = row ? row.availableStock : 0;
 
@@ -62,8 +97,7 @@ export class InventoryService {
       }
 
       // Apply reservation: transfer availableStock -> reservedStock
-      for (const variantId of sortedVariantIds) {
-        const quantity = aggregated.get(variantId)!;
+      for (const { variantId, quantity } of ordered) {
         await transaction
           .update(inventoryLevels)
           .set({
@@ -75,24 +109,18 @@ export class InventoryService {
       }
     };
 
-    if (tx) {
-      await executeReservation(tx);
-    } else {
-      await db.transaction(async (innerTx) => {
-        await executeReservation(innerTx);
-      });
-    }
+    return tx ? executeReservation(tx) : db.transaction(executeReservation);
   }
 
   /**
    * Releases previously held stock reservation back to available inventory.
    */
   async releaseReservation(items: InventoryReservationItem[], tx?: DrizzleTx) {
-    if (items.length === 0) return;
+    const ordered = orderedItems(items);
+    if (!ordered.length) return;
 
     const executeRelease = async (transaction: DrizzleTx) => {
-      for (const item of items) {
-        if (item.quantity <= 0) continue;
+      for (const item of ordered) {
         await transaction
           .update(inventoryLevels)
           .set({
@@ -104,24 +132,18 @@ export class InventoryService {
       }
     };
 
-    if (tx) {
-      await executeRelease(tx);
-    } else {
-      await db.transaction(async (innerTx) => {
-        await executeRelease(innerTx);
-      });
-    }
+    return tx ? executeRelease(tx) : db.transaction(executeRelease);
   }
 
   /**
    * Commits reserved stock upon completed payment, reducing total and reserved stock.
    */
   async commitStock(items: InventoryReservationItem[], tx?: DrizzleTx) {
-    if (items.length === 0) return;
+    const ordered = orderedItems(items);
+    if (!ordered.length) return;
 
     const executeCommit = async (transaction: DrizzleTx) => {
-      for (const item of items) {
-        if (item.quantity <= 0) continue;
+      for (const item of ordered) {
         await transaction
           .update(inventoryLevels)
           .set({
@@ -133,13 +155,7 @@ export class InventoryService {
       }
     };
 
-    if (tx) {
-      await executeCommit(tx);
-    } else {
-      await db.transaction(async (innerTx) => {
-        await executeCommit(innerTx);
-      });
-    }
+    return tx ? executeCommit(tx) : db.transaction(executeCommit);
   }
 
   /**

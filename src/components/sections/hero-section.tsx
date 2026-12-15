@@ -1,13 +1,12 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { localePath } from "@/i18n/paths";
+import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
-import { useParams } from "next/navigation";
 
 export function HeroSection() {
   const t = useTranslations("Home");
-  const params = useParams();
-  const locale = (params?.locale as string) || "en";
+  const locale = useLocale();
 
   return (
     <section className="relative overflow-hidden border-b border-border-subtle bg-gradient-to-b from-surface-muted to-surface-page py-16 sm:py-24">
@@ -25,13 +24,13 @@ export function HeroSection() {
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-4">
               <Link
-                href={`/${locale}/catalog`}
+                href={localePath(locale, "/catalog")}
                 className="rounded-lg bg-brand-primary px-6 py-3 text-sm font-semibold text-brand-primary-fg shadow-sm transition hover:bg-brand-primary-hover"
               >
                 {t("shopCollection")}
               </Link>
               <Link
-                href={`/${locale}/about`}
+                href={localePath(locale, "/about")}
                 className="rounded-lg border border-border-default bg-surface-card px-6 py-3 text-sm font-semibold text-fg-default transition hover:bg-surface-hover"
               >
                 {t("ourStory")} →
@@ -43,25 +42,22 @@ export function HeroSection() {
             <div className="relative overflow-hidden rounded-2xl border border-border-inverse/20 bg-surface-inverse p-8 text-fg-inverse shadow-xl">
               <div className="flex items-center justify-between border-b border-border-inverse/20 pb-4">
                 <span className="text-xs font-mono uppercase tracking-wider text-fg-inverse/70">
-                  COMMERCE CORE v1.0
-                </span>
-                <span className="inline-flex items-center rounded-full bg-status-success-bg px-2.5 py-0.5 text-xs font-medium text-status-success-fg">
-                  Verified
+                  {t("heroGuide")}
                 </span>
               </div>
               <div className="mt-6 space-y-4">
-                <div className="rounded-lg bg-fg-inverse/10 p-4">
-                  <p className="text-xs font-mono text-fg-inverse/70">01 / INVENTORY</p>
-                  <p className="mt-1 text-sm font-semibold">SELECT FOR UPDATE Concurrency Safe</p>
-                </div>
-                <div className="rounded-lg bg-fg-inverse/10 p-4">
-                  <p className="text-xs font-mono text-fg-inverse/70">02 / PAYMENTS</p>
-                  <p className="mt-1 text-sm font-semibold">Stripe + Conekta + Replay Ledger</p>
-                </div>
-                <div className="rounded-lg bg-fg-inverse/10 p-4">
-                  <p className="text-xs font-mono text-fg-inverse/70">03 / DIGITAL GOODS</p>
-                  <p className="mt-1 text-sm font-semibold">Durable Async Queue + Presigned S3 PDFs</p>
-                </div>
+                {[
+                  [t("heroBrowse"), t("heroBrowseHint")],
+                  [t("heroOptions"), t("heroOptionsHint")],
+                  [t("heroHelp"), t("heroHelpHint")],
+                ].map(([label, hint], index) => (
+                  <div key={label} className="rounded-lg bg-fg-inverse/10 p-4">
+                    <p className="font-mono text-xs uppercase tracking-wider text-fg-inverse/70">
+                      0{index + 1} / {label}
+                    </p>
+                    <p className="mt-1 text-sm font-semibold">{hint}</p>
+                  </div>
+                ))}
               </div>
             </div>
           </div>

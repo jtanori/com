@@ -35,9 +35,13 @@ is the control:
    budget (the contact form checks consent before the limiter for the same
    reason: a visitor who forgot the checkbox can fix it and retry).
 
-The checkbox itself is `components/ui/consent-checkbox.tsx`: a `Checkbox` with
-the policy link **outside** the toggle target, so clicking "privacy notice" opens
-the notice instead of ticking the box.
+`ConsentCheckbox` starts unchecked. `label` is the entire localized acceptance
+sentence, **not** JSX containing a link. `linkLabel` names a separate notice link
+that opens in another tab. `aria-describedby` points to that link and, on native
+validation or server refusal, the assertive alert. The forms keep typed values;
+checking clears the refusal. `tests/e2e/privacy-consent.spec.ts` exercises pointer
+and keyboard access in both states and compares the displayed ID with the stored
+version in a seeded demo app. This is not a claim of legal approval.
 
 ## Newsletter lifecycle
 
@@ -93,6 +97,14 @@ people silently.
 
 ### Welcome email
 
+The web action forwards the resolved consent locale to the newsletter service.
+`POST /api/v1/newsletter` also forwards its validated document locale (default
+`en`). The welcome template uses that language. Its signed link uses the public
+page profile: `/es-MX/unsubscribe` with the Spanish prefix, `/unsubscribe` when
+omitted, and always the enabled page language for a single-language store.
+The language is not an authority to unsubscribe. The token, expiry and explicit
+confirmation POST are unchanged.
+
 Sent after the subscribe commits, best-effort (a mail outage costs a greeting,
 never the opt-in). It carries a **visible** signed unsubscribe link in both the
 HTML and text parts and, deliberately, **no** `List-Unsubscribe` headers — the
@@ -113,6 +125,11 @@ one-click header is a separate deliverability decision.
 7. Acknowledge to the visitor (`acknowledgment_status`): independent of step 6,
    because the two emails have independent deliverability. `CONTACT_ACKNOWLEDGMENT=disabled`
    turns it off without losing the row.
+
+During a [rollback freeze](../operations/OPERATIONS.md#rollback-and-the-delivery-freeze),
+step 5 still stores the enquiry, but neither delivery is claimed. Initial
+claims and retries use `rollbackWritesFrozen` in the writer transaction.
+Private image detach shares that fence; no mail or gallery payload crosses domains.
 
 `POST /api/v1/contact` returns `202` for a stored enquiry (stored, not
 necessarily delivered), `422` for validation or missing consent, `429` when rate

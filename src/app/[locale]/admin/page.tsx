@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import { Suspense } from "react";
 import AdminLoading from "./_list-loading";
 import Link from "next/link";
@@ -81,14 +82,14 @@ async function DashboardContent({ locale, user }: { locale: string; user: Curren
               label={tCollab("myCalendar")}
               value="→"
               hint={tCollab("calendarSubtitle")}
-              href={`/${locale}/admin/my-calendar`}
+              href={localePath(locale, "/admin/my-calendar")}
             />
           ) : null}
           <AdminStatCard
             label={tCollab("myOrders")}
             value="→"
             hint={tCollab("ordersSubtitle")}
-            href={`/${locale}/admin/my-orders`}
+            href={localePath(locale, "/admin/my-orders")}
           />
         </div>
       </AdminTemplate>
@@ -171,7 +172,7 @@ async function DashboardContent({ locale, user }: { locale: string; user: Curren
         title={tAdmin("inventory")}
         actions={
           <Button asChild variant="outline" size="sm">
-            <Link href={`/${locale}/admin/inventory`}>{tAdmin("inventory")}</Link>
+            <Link href={localePath(locale, "/admin/inventory")}>{tAdmin("inventory")}</Link>
           </Button>
         }
       >
@@ -199,7 +200,7 @@ async function DashboardContent({ locale, user }: { locale: string; user: Curren
         title={tAdmin("orders")}
         actions={
           <Button asChild variant="ghost" size="sm">
-            <Link href={`/${locale}/admin/orders`}>{tAdmin("manageOrdersLink")} →</Link>
+            <Link href={localePath(locale, "/admin/orders")}>{tAdmin("manageOrdersLink")} →</Link>
           </Button>
         }
       >

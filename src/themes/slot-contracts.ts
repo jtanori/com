@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { StorefrontCategory } from "@/modules/catalog/browse";
 import type { LegalIdentity } from "@/modules/compliance/types";
 import type { ShippingPolicy } from "@/modules/store-currency/types";
 
@@ -13,6 +14,8 @@ export interface HeroSlotProps {
 }
 
 export interface ProductCardSlotProps {
+  /** Active page language for display-only formatting in a slot override. */
+  locale?: string;
   id: string;
   slug: string;
   title: string;
@@ -23,6 +26,7 @@ export interface ProductCardSlotProps {
   compareAtPriceInCents?: number | null;
   thumbnailUrl?: string | null;
   productType?: "physical" | "digital" | "service" | "booking";
+  /** Omitted for display-only fallback; zero is an active, sold-out choice. */
   availableStock?: number;
   badge?: string;
   onAddToCart?: () => void;
@@ -36,7 +40,22 @@ export interface NavbarSlotProps {
   onOpenCart?: () => void;
 }
 
+/** Public projection only: no credentials, legal review records or draft copy. */
+export interface ShoppingInfo {
+  /** Name of the configured default checkout integration, never a list of methods. */
+  checkoutProvider: "Stripe" | "Conekta" | null;
+  /** Canonical links to reviewed documents; not per-item guarantees. */
+  policies: readonly { key: "shipping" | "refunds"; title: string; href: string }[];
+}
+
+export interface StorefrontFaq {
+  q: string;
+  a: string;
+  href?: string;
+}
+
 export interface FooterSlotProps {
+  checkoutProvider?: ShoppingInfo["checkoutProvider"];
   /** Server-resolved public identity; never read DB/env from a client slot.
    * The mandatory MX block (or unavailable-identity region on unknown settings)
    * is rendered outside the Footer override;
@@ -44,8 +63,11 @@ export interface FooterSlotProps {
   legalIdentity?: LegalIdentity;
   brandName: string;
   currentYear: number;
+  /** Active category destinations supplied by the shell. Empty on /status. */
+  categories?: StorefrontCategory[];
   socialLinks?: Array<{ label: string; href: string }>;
-  /** `labelKey` resolves through the `Navigation` footer catalog when present. */
+  /** Canonical public page hrefs. Do not add another locale prefix.
+   * `labelKey` resolves through the `Navigation` footer catalog when present. */
   policyLinks?: Array<{ label: string; labelKey?: string; href: string }>;
 }
 
@@ -67,6 +89,7 @@ export interface PdpSlotProps {
 }
 
 export type SlotPropsMap = {
+  /** An explicit, matched pair supplied by the server, never inferred from locale. */
   PromoBar: { currency?: string | null; shippingPolicy?: ShippingPolicy | null };
   Header: NavbarSlotProps;
   Footer: FooterSlotProps;
@@ -80,13 +103,14 @@ export type SlotPropsMap = {
       priceInCents: number;
       currency: string | null;
       thumbnailUrl?: string | null;
+      /** As on ProductCard, no inactive inventory is offered. */
       availableStock?: number;
     }>;
   };
-  FeaturedCategories: { locale: string };
-  TrustStrip: Record<string, never>;
+  FeaturedCategories: { locale: string; categories?: StorefrontCategory[] };
+  TrustStrip: Partial<ShoppingInfo>;
   BrandStory: Record<string, never>;
-  FaqPreview: Record<string, never>;
+  FaqPreview: { faqs: readonly StorefrontFaq[] };
   NewsletterSection: Record<string, never>;
   ProductCard: ProductCardSlotProps;
   PdpMediaGallery: PdpSlotProps;

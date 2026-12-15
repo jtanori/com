@@ -1,6 +1,10 @@
 import { test, expect } from "@playwright/test";
 import postgres from "postgres";
 import { randomUUID } from "node:crypto";
+import { assertLocalTestDatabase } from "./helpers/db-target";
+import { SEEDED_ADMIN_EMAIL, SEEDED_ADMIN_PASSWORD } from "./helpers/accounts";
+import { waitForStreamedContent } from "./helpers/streaming";
+import es from "../../messages/es-MX.json";
 
 async function login(page: import("@playwright/test").Page, email: string, password: string) {
   await page.goto("/en/login");
@@ -75,6 +79,69 @@ test("admin creates a product with extended fields", async ({ page }) => {
     expect(options[0]).toMatchObject({ name: "Size", type: "select" });
   } finally {
     await sql`delete from products where slug = ${slug}`;
+    await sql.end();
+  }
+});
+
+test("admin create and edit reject blank titles and store trimmed Unicode", async ({ page }) => {
+  const sql = postgres(assertLocalTestDatabase("iss-202-forms.spec.ts"));
+  const slug = `title-${randomUUID()}`;
+  const saved = () =>
+    sql`select p.title, p.updated_at, v.sku, v.price_in_cents, i.available_stock from products p left join product_variants v on p.id=v.product_id left join inventory_levels i on i.variant_id=v.id where p.slug=${slug}`;
+  const title = "Árbol  de  紙";
+  try {
+    await login(page, SEEDED_ADMIN_EMAIL, SEEDED_ADMIN_PASSWORD);
+    await page.goto("/es-MX/admin/products/new");
+    await waitForStreamedContent(page);
+    const create = async (value: string) => {
+      await page.locator("#productTitle").fill(value);
+      await expect(page.locator("#productTitle")).toHaveValue(value.replace(/\n/g, ""));
+      await page.locator("#productSlug").fill(slug);
+      await page.locator("#productSku").fill(slug);
+      await page.locator("#categoryId").selectOption({ index: 1 });
+      await page.locator("form:has(#productTitle) button[type=submit]").click();
+    };
+    const whitespace = ["   ", "\t", "\u00a0", " \t\u00a0 "];
+    // Single-line inputs strip newlines and reject the resulting empty value
+    // before submission. Exercise the server separately with nonempty blanks.
+    for (const value of ["", "\n"]) {
+      await create(value);
+      await expect(page.locator("#productTitle:invalid")).toBeVisible();
+      expect(await saved()).toHaveLength(0);
+    }
+    for (const value of whitespace) {
+      await create(value);
+      await page.waitForURL("**/new?error=invalid_input");
+      await waitForStreamedContent(page);
+      await expect(page.getByText(es.Admin.createInvalidInput, { exact: true })).toBeVisible();
+      expect(await saved()).toHaveLength(0);
+      await page.goto("/es-MX/admin/products/new");
+      await waitForStreamedContent(page);
+    }
+    await create(`  ${title}\u00a0`);
+    await page.waitForURL("**/edit?success=created");
+    await waitForStreamedContent(page);
+    const before = await saved();
+    expect(before).toMatchObject([{ title, sku: slug, available_stock: 10 }]);
+    const editUrl = page.url().split("?")[0]!;
+    for (const value of ["", "\n", ...whitespace]) {
+      // Pasting only a newline over a selection leaves the old value intact in Chromium.
+      await page.locator("#title").clear();
+      await page.locator("#title").fill(value);
+      await expect(page.locator("#title")).toHaveValue(value.replace(/\n/g, ""));
+      await page.getByTestId("save-product").click();
+      if (!value || value === "\n") await expect(page.locator("#title:invalid")).toBeVisible();
+      else await expect(page.getByTestId("product-save-error")).toBeVisible();
+      expect(await saved()).toEqual(before);
+      await page.goto(editUrl);
+      await waitForStreamedContent(page);
+    }
+    await page.locator("#title").fill(`\u00a0${title} II  `);
+    await page.getByTestId("save-product").click();
+    await expect(page.getByTestId("product-saved")).toBeVisible();
+    expect(await saved()).toMatchObject([{ title: `${title} II`, sku: slug, available_stock: 10 }]);
+  } finally {
+    await sql`delete from products where slug=${slug}`;
     await sql.end();
   }
 });

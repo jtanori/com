@@ -1,4 +1,6 @@
 import React from "react";
+import { NextIntlClientProvider } from "next-intl";
+import es from "../../messages/es-MX.json";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -8,6 +10,9 @@ const mocks = vi.hoisted(() => ({
   setup: vi.fn(),
   login: vi.fn(),
   register: vi.fn(),
+}));
+vi.mock("@/providers/cart-provider", () => ({
+  useCart: () => ({ isUpdating: false, needsRefresh: false }),
 }));
 vi.mock("next-intl/server", () => ({ getTranslations: async () => (key: string) => key }));
 vi.mock("@/app/actions", () => ({ loginAction: mocks.login, registerAction: mocks.register }));
@@ -213,15 +218,17 @@ describe("shared CheckoutForm", () => {
     "preserves consent and submit state when checkoutBlocked=%s",
     (blocked) => {
       const html = renderToStaticMarkup(
-        <CheckoutForm
-          action={async () => undefined}
-          locale="es-MX"
-          labels={labels}
-          demoNotice="Demo mode"
-          subtotalInCents={12345}
-          currency="MXN"
-          checkoutBlocked={blocked}
-        />,
+        <NextIntlClientProvider locale="es-MX" messages={es} timeZone="UTC">
+          <CheckoutForm
+            action={async () => ({ fieldError: "country" })}
+            locale="es-MX"
+            labels={labels}
+            demoNotice="Demo mode"
+            subtotalInCents={12345}
+            currency="MXN"
+            checkoutBlocked={blocked}
+          />
+        </NextIntlClientProvider>,
       );
 
       for (const [id, name] of [

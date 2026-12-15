@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import { withListBoundary } from "../_list-boundary";
 import { PAGE_SIZE, pageNumber, paginationFooter } from "../_pagination";
 import { redirect } from "next/navigation";
@@ -75,7 +76,7 @@ async function AdminSessionsPage({ params, searchParams }: AdminSessionsPageProp
   const rows = result.slice(0, PAGE_SIZE);
   const footer = await paginationFooter(
     locale,
-    `/${locale}/admin/sessions`,
+    localePath(locale, "/admin/sessions"),
     { ...query, when },
     page,
     result.length > PAGE_SIZE,
@@ -94,7 +95,7 @@ async function AdminSessionsPage({ params, searchParams }: AdminSessionsPageProp
       if (value) q.set(key, value);
     }
     const qs = q.toString();
-    return `/${locale}/admin/sessions${qs ? `?${qs}` : ""}`;
+    return localePath(locale, `/admin/sessions${qs ? `?${qs}` : ""}`);
   };
 
   const tabs: Array<{ id: WhenFilter; label: string }> = [
@@ -198,6 +199,6 @@ export default async function AuthorizedAdminSessionsPage(
 ) {
   const { locale } = await props.params;
   const actor = await getCurrentUser();
-  if (!actor || !can(actor.role, "bookings:manage_all")) redirect(`/${locale}/admin`);
+  if (!actor || !can(actor.role, "bookings:manage_all")) redirect(localePath(locale, "/admin"));
   return <AuthorizedList {...props} />;
 }

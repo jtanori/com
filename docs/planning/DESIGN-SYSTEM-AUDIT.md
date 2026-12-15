@@ -1008,3 +1008,141 @@ generic file-dropzone atom exists yet. The entry is count-bounded and audited;
 it is not a waiver for another raw element or a second file input. The audit
 runs in `error` mode with `newErrors=0`; the remaining palette/raw-element debt
 is the previously allowlisted surfaces, not these additions.
+
+## 23. Configuration recovery — 2026-12-12 (#275 HIGH-03)
+
+`SettingsForm` now associates rejected fields with `Field` errors and previews
+explicit resets with `Checkbox` and `Label`. `AdminStateRegion` replaces the
+editor on a read failure. `Alert` separates reload after a conflict from retry
+after a committed save. No new component, token, slot or allowlist entry.
+`npm run audit:design-system -- --error` reported no new errors and two
+surface-size warnings, unchanged from the preceding verification run.
+
+## 24. Catalog eligibility — 2026-12-13 UTC (#275 HIGH-08, MED-04)
+
+`FeaturedCategories` and `Footer` use server-supplied catalog destinations instead of
+starter-specific links. The landing screen override reuses the tiles and route-authored
+catalog link or `EmptyState`. No new component, slot, token or exception. The manifest
+and generated catalog describe both organisms. The design audit in error mode reported
+`newErrors=0` with the same two surface-size warnings.
+
+## 25. Checkout country recovery — 2026-12-13 UTC (#275 HIGH-09)
+
+The new `CheckoutForm` organism extracts the route's editable fields; the existing
+`CheckoutTemplate` owns layout, not field state. The form uses `Card`, `Input`
+and `Field` for labelling, hints and inline alerts. The route keeps `LegalConsent`,
+uses `Alert` for global failures and `Button` for submission. Removed both obsolete
+checkout route exceptions (32 palette, 8 raw controls). No new token, slot or
+exception. Error-mode audit: 207 palette utilities in 19 files, no new errors,
+two surface-size warnings. `LegalConsent` still has its own palette debt.
+
+## 26. Storefront themes and consent — 2026-12-13 UTC (#275 HIGH-01, MED-02, MED-06, MED-03)
+
+The global preset now follows the installed pack on server and client, not a
+conflicting preference. Default product media reserves a shared 4:3 frame.
+`Card` preserves inverse surfaces and visible link focus across states. Contact
+and newsletter use `ConsentCheckbox` with a separate notice action, associated
+error and required native input. `NewsletterSection` now uses token utilities
+and shared controls; removed its 12-occurrence palette exception. The static
+audit in error mode found 195 palette utilities in 18 files, zero new errors
+and two size warnings. No new catalog entry, exception or theme token. See the
+[before measurements](BASELINE.md#275-shared-ui-baseline-2026-12-13-utc).
+These checks do not establish full site accessibility or image delivery.
+
+## 27. Page language and navigation — 2026-12-13 UTC (#275 I18N-01/02)
+
+The old switcher, hand-built prefixes and implicit formatting defaults were
+independent failure points. The header, fallback cards, checkout, consent,
+admin surfaces and bundled packs now share the page profile or consume resolved
+hrefs. Review `locale-profiles.spec.ts` against the [baseline](BASELINE.md#275-locale-baseline-2026-12-13-utc).
+The registry gained two **deployment** variables, not a UI setting or a new
+component. Locale work does not settle currency consistency or authorize a
+single-language production release.
+
+## 28. Product availability — 2026-12-13 UTC (#275 MED-05, HIGH-06 UI)
+
+Reuse the existing gallery, `Button` and `PdpBooking`. Extend `ProductCardSlot`,
+`ProductDetailClient` and `PdpBuyBox`; no new component or palette exception.
+Check real fallback prices separately from positive inventory badges, disabled
+and unpressed choices, localized status and the matching booking request in
+`catalog-promotions.spec.ts`. Server mutation safety is not a UI audit result.
+
+## 29. Public shopping information — 2026-12-13 UTC (#275 HIGH-04, partial)
+
+Updated the existing shopping and support regions, not the list of slots or
+components. The hero, trust strip, footer, PDP and FAQs no longer infer methods
+or service levels from example copy. The FAQ preview and page migrated to
+tokens; removed both palette exceptions (9 + 5). Error mode: 181 occurrences
+in 16 files, zero new errors, two size warnings. Check the [public contract](../specs/PAGES_SPEC.md#public-shopping-information)
+with `storefront-facts.spec.ts`. The policy slot tests are not proof of a store
+currency, authoritative drawer progress or provider account capabilities.
+
+## 30. Checkout recovery — 2026-12-13 UTC (#275 HIGH-06, partial)
+
+`CheckoutForm` now distinguishes the rejected country from a retired SKU.
+An invalid country focuses its input. A retired SKU uses `Alert` and focuses
+the localized `Link` back to the cart. No extra component or palette exception. `checkout-retirement.spec.ts` covers the stale form,
+assertive message, Enter navigation and explicit removal in both languages.
+
+## 31. Committed changes and delayed work (#275 review, A1/A10)
+
+`SettingsForm` and the admin gallery reuse `Alert` rather than introducing a
+second editor, uploader, status palette or exception. A lost write response
+is not a definite rollback. An acknowledged save can retry refresh without
+another patch; an acknowledged detach can leave queued file cleanup without
+another DELETE. `admin-settings-concurrency.spec.ts` exercises an actual
+deferred Next failure. `product-image-identity.spec.ts` separates a failed
+SQL commit from failed post-commit cleanup acknowledgement in both languages.
+See the [handoff](SHARED-STOREFRONT-HANDOFF.md) for verification status.
+
+## 32. Currency and checkout integration (#275 / #280)
+
+The generated [catalog](../specs/COMPONENT-CATALOG.md) has one `CheckoutForm`:
+country and retired-SKU recovery share the currency-aware subtotal, legal controls
+and blocked submit state. `CartDrawerItems` reuses `CartEmptyState` and `Money`;
+`CartRecoveryButton` clears local state only after a successful server clear.
+The currency page's dated raw-element exception covers two hidden action fields,
+not its interactive controls. These checks do not establish server/drawer parity.
+
+## 33. Cart reconciliation and booking feedback (#285 / #286, sandbox 2026-12-13 UTC)
+
+`storefront.spec.ts` exercises Escape during a held refresh and after the
+receipt is ready. If the opener is disabled during refresh, `CartDrawer`
+restores focus once it becomes usable without taking focus away from a
+shopper who has already moved on.
+
+The built-in drawer now discards both legacy storage formats. `CartFeedback`
+and `CartCheckoutButton` cover both the drawer and cart page; `CartReceipt`
+shares option labels, quantities and amounts with checkout. `CartLineControls`
+uses `Input` and `Button` for editable lines. The picker reports release only
+when confirmed. Neither the registered slot contracts nor the token set changed.
+Removed the cart page's obsolete palette and raw-element allowances. The drawer
+retains the existing exception for the percentage bar. Error-mode audit: 157
+palette utilities in 14 files, no new errors, two size warnings. See the
+[verification record](GH-275-BATCH-A.md#verification) and
+[remaining checkout risks](GH-275-BATCH-A.md#outside-batch-a).
+
+## 34. Shipping and confirmation (#287 / #290, sandbox 2026-12-13 UTC)
+
+`PromoBar` and `CartDrawer` use the same shipping rule. A zero standard
+charge shows the localized no-minimum message; a saved order gets no new
+progress bar. `CartDrawerItems` keeps a retired line removable without
+blocking recovery of a saved order. The server supplies only the default
+compatible provider name on a live, ready store, not supported methods.
+See [shopping information](../specs/PAGES_SPEC.md#public-shopping-information)
+and the [pack coverage boundary](../specs/THEMING_SPEC.md#11-what-is-shipped-measured-2026-12-09-iss-204-working-tree).
+
+Updated the [catalog](../specs/COMPONENT-CATALOG.md). No new component,
+slot, token or exception. Error-mode audit: zero new errors. Two existing
+size warnings remain (`account-sections.tsx`, `admin-nav.tsx`).
+
+## 35. Checkout overlap and handoff (#341 review)
+
+`CartFeedback` distinguishes a basket that overlaps an earlier order from
+an unchanged retry. The drawer, full cart and `CheckoutForm` block a new
+purchase and omit shipping offers on overlap. `checkout-retry.spec.ts`
+checks both languages and watches a second tab before a hosted return.
+The `cart-sync` suites also cover leaving status, retiring the progressive
+refusal and waiting to attach a confirmed booking. The shared components
+and [catalog](../specs/COMPONENT-CATALOG.md) change together. No new
+component, token, slot or exception.

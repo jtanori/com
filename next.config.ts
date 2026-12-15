@@ -1,9 +1,37 @@
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
+import { readPageProfile } from "./src/i18n/profile";
 
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 
+// Validate before compiling and inline the defaults too: the server must not
+// pick up a runtime-only value different from the browser or Edge bundle.
+const profile = readPageProfile();
+
 const nextConfig: NextConfig = {
+  env: {
+    NEXT_PUBLIC_STOREFRONT_LOCALES: profile.locales.join(","),
+    NEXT_PUBLIC_LOCALE_PREFIX: profile.localePrefix,
+    DEFAULT_LOCALE: profile.defaultLocale,
+  },
+  // `next start` reads this switch again. Keep it independent of the runtime
+  // profile or a rollback can regroup interleaved query keys before the
+  // compiled middleware receives the URL. Page redirects need the raw query.
+  skipProxyUrlNormalize: true,
+  // The built-in slash redirect runs *before* middleware. In bare mode the
+  // middleware must remove a page prefix and slash together, with the raw
+  // query intact. Keep the old 308 for non-pages (including static files).
+  skipTrailingSlashRedirect: profile.localePrefix === "never",
+  async redirects() {
+    if (profile.localePrefix !== "never") return [];
+    return [
+      {
+        source: "/:path((?:api|spec|_next|_vercel)(?:/.*)?|.*\\..*)/",
+        destination: "/:path",
+        permanent: true,
+      },
+    ];
+  },
   reactStrictMode: true,
   async headers() {
     return [

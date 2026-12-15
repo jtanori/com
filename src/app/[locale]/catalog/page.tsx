@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
@@ -152,15 +153,16 @@ export default async function CatalogPage({ params, searchParams }: CatalogPageP
               name="ProductCard"
               fallback={ProductCardSlotFallback}
               slotProps={{
+                locale,
                 id: product.id,
                 slug: product.slug,
                 title: product.title,
                 description: product.description,
                 priceInCents: product.priceInCents,
                 currency: product.currency,
-                compareAtPriceInCents: product.compareAtPriceInCents,
+                compareAtPriceInCents: product.hasActiveVariant ? product.compareAtPriceInCents : null,
                 productType: product.productType as ProductCardSlotProps["productType"],
-                availableStock: product.availableStock,
+                availableStock: product.hasActiveVariant ? product.availableStock : undefined,
               }}
             />
           ))}
@@ -170,11 +172,11 @@ export default async function CatalogPage({ params, searchParams }: CatalogPageP
   );
 
   // SEO (ISS-114): ItemList structured data over the visible grid so search
-  // engines can enumerate catalog products (absolute, locale-prefixed URLs).
+  // engines can enumerate catalog products (absolute, canonical URLs).
   const catalogItemList = itemListJsonLd(
     rows.map((product) => ({
       name: product.title,
-      url: absoluteUrl(`/${locale}/products/${product.slug}`),
+      url: absoluteUrl(localePath(locale, `/products/${product.slug}`)),
     })),
   );
 
@@ -201,7 +203,7 @@ export default async function CatalogPage({ params, searchParams }: CatalogPageP
             productType: product.productType,
           })),
           searchQuery: filters.q,
-          selectedCategory: filters.category,
+          selectedCategory: categories.find((category) => category.slug === filters.category)?.slug,
           totalCount,
         })}
         fallback={content}

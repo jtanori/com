@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import type { getTranslations } from "next-intl/server";
 import { AdminFilterBar } from "@/components/surfaces/admin/admin-filter-bar";
 import { AdminTabNav } from "@/components/surfaces/admin/admin-tab-nav";
@@ -38,7 +39,7 @@ export function ContactInboxToolbar({
           {
             id: "open",
             label: `${t("contactStatusOpen")} (${totals.open})`,
-            href: `/${locale}/admin/contact`,
+            href: localePath(locale, "/admin/contact"),
             current: filter === "open",
             testId: "contact-filter-open",
           },
@@ -46,7 +47,7 @@ export function ContactInboxToolbar({
             (status) => ({
               id: status,
               label: `${statusLabel(status)} (${totals[status]})`,
-              href: `/${locale}/admin/contact?status=${status}`,
+              href: localePath(locale, `/admin/contact?status=${status}`),
               current: filter === status,
               testId: `contact-filter-${status}`,
             }),
@@ -54,7 +55,7 @@ export function ContactInboxToolbar({
           {
             id: "all",
             label: `${t("contactFilterAll")} (${totals.total})`,
-            href: `/${locale}/admin/contact?status=all`,
+            href: localePath(locale, "/admin/contact?status=all"),
             current: filter === "all",
             testId: "contact-filter-all",
           },
@@ -64,7 +65,7 @@ export function ContactInboxToolbar({
         data-testid="contact-filters"
         submitLabel={t("filter")}
         resetLabel={tCommon("resetFilters")}
-        resetHref={`/${locale}/admin/contact?status=${filter}`}
+        resetHref={localePath(locale, `/admin/contact?status=${filter}`)}
         hiddenFields={{ status: filter }}
         controls={[
           {

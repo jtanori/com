@@ -1,13 +1,46 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
+import en from "../../messages/en.json";
+import esMX from "../../messages/es-MX.json";
+import { setContactVisitor } from "./helpers/contact-visitor";
 import { waitForStreamedContent } from "./helpers/streaming";
+import { addHoodieToCart } from "./helpers/checkout-cart";
+
+// Compare against the locale fixture, not the default layout title or DOM copy.
+async function expectHomeTitle(page: Page, title: string, timeout?: number) {
+  expect(title.trim()).not.toBe("");
+  await expect(page).toHaveTitle(title, { timeout });
+}
 
 test.describe("Storefront Purchasing Journey & Cart Drawer E2E", () => {
+  test("renders the localized home title in Spanish", async ({ page }) => {
+    await page.goto("/es-MX");
+    await expectHomeTitle(page, esMX.Home.heroTitle);
+  });
+
+  test("accepts a custom home title but rejects a layout fallback or missing title", async ({
+    page,
+  }) => {
+    const title = "Librería del Norte";
+    await page.setContent(`<title>${title}</title>`);
+    await expectHomeTitle(page, title);
+
+    // Negative controls on static HTML; real page assertions keep the default timeout.
+    for (const html of [
+      "<title>Commerce Starter</title>",
+      `<title>${title} — Other</title>`,
+      `<h1>${title}</h1>`,
+    ]) {
+      await page.setContent(html);
+      await expect(expectHomeTitle(page, title, 100)).rejects.toThrow(/toHaveTitle/);
+    }
+  });
+
   test("navigates landing page, views rich PDP, adds to cart (opening drawer), and visits cart", async ({
     page,
   }) => {
     // 1. Visit Rich Landing Page
     await page.goto("/en");
-    await expect(page).toHaveTitle(/Commerce/i);
+    await expectHomeTitle(page, en.Home.heroTitle);
 
     // Dismiss cookie banner if visible
     const acceptCookies = page.getByTestId("cookie-accept-all");
@@ -43,6 +76,46 @@ test.describe("Storefront Purchasing Journey & Cart Drawer E2E", () => {
     await expect(checkoutLink).toBeVisible();
   });
 
+  for (const moveFocus of [false, true]) {
+    const outcome = moveFocus ? "keeps the shopper's new focus" : "returns focus to Add to Cart";
+    test(`closing the drawer during a recheck ${outcome}`, async ({ page }) => {
+      await addHoodieToCart(page);
+      const drawer = page.getByTestId("cart-drawer");
+      const add = page.getByTestId("add-to-cart-button");
+      const quantity = page.locator("#pdp-quantity");
+      // Hold the real refresh triggered when connectivity returns. The opener
+      // is temporarily disabled, but Escape must still dismiss the drawer.
+      let release!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let reading = false;
+      await page.route("**/*", async (route) => {
+        if (route.request().headers()["next-action"]) {
+          reading = true;
+          await pending;
+        }
+        await route.fallback();
+      });
+      try {
+        await page.evaluate(() => window.dispatchEvent(new Event("online")));
+        await expect.poll(() => reading).toBe(true);
+        await expect(drawer).toHaveAttribute("aria-busy", "true");
+        await expect(add).toBeDisabled();
+        await page.keyboard.press("Escape");
+        await expect(drawer).not.toBeAttached();
+        if (moveFocus) {
+          await quantity.focus();
+          await expect(quantity).toBeFocused();
+        }
+      } finally {
+        release();
+      }
+      await expect(add).toBeEnabled();
+      await expect(moveFocus ? quantity : add).toBeFocused();
+    });
+  }
+
   test("renders public institutional & legal pages and submits contact form", async ({ page }) => {
     for (const route of [
       "/en/catalog",
@@ -61,8 +134,9 @@ test.describe("Storefront Purchasing Journey & Cart Drawer E2E", () => {
 
     // Contact form submission
     await page.goto("/en/contact");
+    await waitForStreamedContent(page);
     await page.fill('input[name="name"]', "Ada Lovelace");
-    await page.fill('input[name="email"]', "ada@example.com");
+    await setContactVisitor(page);
     await page.fill('input[name="subject"]', "Architecture Question");
     await page.fill('textarea[name="message"]', "Testing the Mailpit contact form integration.");
     // ISS-127: the privacy acceptance is required server-side, so the browser's

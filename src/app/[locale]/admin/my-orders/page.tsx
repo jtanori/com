@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import { withListBoundary } from "../_list-boundary";
 import { AdminEmptyState } from "@/components/surfaces/admin/admin-empty-state";
 import { PAGE_SIZE, pageNumber, paginationFooter, type ListQuery } from "../_pagination";
@@ -31,7 +32,7 @@ async function CollaboratorMyOrdersContent({ params, searchParams, user }: MyOrd
   const assignedOrders = result.orders.slice(0, PAGE_SIZE);
   const footer = await paginationFooter(
     locale,
-    `/${locale}/admin/my-orders`,
+    localePath(locale, "/admin/my-orders"),
     query,
     page,
     result.orders.length > PAGE_SIZE,
