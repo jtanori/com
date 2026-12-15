@@ -744,3 +744,23 @@ variants use the same path. Pricing, provider retry/compensation and cart-cleari
 rules above are unchanged. See `docs/guides/LEGAL-COMPLIANCE.md`.
 
 Webhook signature/payload validation failures return 400; unexpected processing failures return a generic 500 so providers can retry, without exposing internal error details.
+
+### Saved redirect replay and attempt evidence
+
+When checkout retries after interrupted cart consumption, a validated saved
+provider redirect is reused before recording a new dispatch marker. Buyer and
+checkout-dispatch ownership checks still run first. This replay leaves the
+persisted payment-attempt evidence intact and sends no new provider request;
+new sessions retain the marker-before-HTTP ordering.
+
+### Checkout lease transfer and attempt evidence
+
+Checkout supplies its dispatch ID when recording the pre-send marker, provider
+session observation, or provider failure. Each writer checks that ID against the
+order's current dispatch while holding the order row lock. A superseded caller
+cannot authorize a new dispatch at that check or overwrite the successor's
+attempt evidence. Late observations from that caller are ignored; the durable
+pre-send marker remains available for recovery and signed webhooks still settle
+the order. This fence cannot recall a provider request already authorized or
+sent before lease transfer. Recovery callers without a checkout dispatch ID
+retain their existing transaction/claim checks.

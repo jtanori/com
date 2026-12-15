@@ -974,10 +974,11 @@ export class PaymentService {
             .update(orders)
             .set({ status: "cancelled", updatedAt: new Date() })
             .where(and(eq(orders.id, order.id), eq(orders.status, "pending_payment")));
-          await inventoryService.releaseReservation(stockItems, tx);
+          // Take cart/booking locks before stock, matching cart edits.
           // #296 AC-03 — a definitive failure resolves the holds too, instead of
           // leaving the appointment slot reserved until the 15-minute sweep.
           await cancelPendingBookingHoldsForOrder(order.id, tx);
+          await inventoryService.releaseReservation(stockItems, tx);
           await markPaymentAttemptTerminal({ orderId: order.id, status: "no_payment", tx });
         }
       }

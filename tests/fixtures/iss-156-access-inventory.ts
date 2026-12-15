@@ -611,7 +611,7 @@ export const iss156QueryInventory = [
     file: "src/modules/payments/attempts.ts",
     entrypoint: "markPaymentSessionCreated",
     access: ["S"],
-    tables: ["orders", "orders"],
+    tables: ["orders"],
   },
   {
     file: "src/modules/payments/attempts.ts",

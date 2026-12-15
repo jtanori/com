@@ -103,6 +103,12 @@ function readRecord(metadata: unknown, key: string): Record<string, unknown> | n
   return isRecord(value) ? value : null;
 }
 
+/** Checkout evidence writers must still own the dispatch under the order lock.
+ * Calls without a dispatch ID retain the recovery/legacy helper contract. */
+function ownsCheckoutDispatch(metadata: unknown, dispatchId: string | undefined): boolean {
+  return dispatchId === undefined || readRecord(metadata, "checkoutDispatch")?.id === dispatchId;
+}
+
 /** Typed read of the persisted attempt marker; null when none was written. */
 export function readPaymentAttempt(metadata: unknown): PaymentAttemptRecord | null {
   const value = readRecord(metadata, PAYMENT_ATTEMPT_METADATA_KEY);
@@ -193,6 +199,8 @@ async function writeRecovery(
  * not open a provider session.
  */
 export async function beginPaymentDispatch(params: {
+  /** Internal checkout lease identity; not a provider idempotency key. */
+  dispatchId?: string;
   orderId: string;
   provider: PaymentProviderName;
   idempotencyKey: string;
@@ -215,6 +223,7 @@ export async function beginPaymentDispatch(params: {
       .for("update")
       .limit(1);
     if (!order || order.status !== "pending_payment") return false;
+    if (!ownsCheckoutDispatch(order.metadata, params.dispatchId)) return false;
     if (order.paymentProvider !== params.provider) {
       // The binding is written before this marker; a disagreement means the
       // caller and the stored order disagree and no request may be sent.
@@ -257,6 +266,8 @@ export async function beginPaymentDispatch(params: {
 
 /** Record that the provider returned a session, before attempting to store it. */
 export async function markPaymentSessionCreated(params: {
+  /** Internal checkout lease identity; not a provider idempotency key. */
+  dispatchId?: string;
   orderId: string;
   provider: PaymentProviderName;
   externalId: string;
@@ -265,20 +276,15 @@ export async function markPaymentSessionCreated(params: {
 }): Promise<void> {
   const now = (params.now ?? new Date()).toISOString();
   await db.transaction(async (tx) => {
-    await tx
-      .select({ id: orders.id })
+    const [row] = await tx
+      .select({ metadata: orders.metadata, status: orders.status })
       .from(orders)
       .where(eq(orders.id, params.orderId))
-      .for("update");
-    const existing = readPaymentAttempt(
-      (
-        await tx
-          .select({ metadata: orders.metadata })
-          .from(orders)
-          .where(eq(orders.id, params.orderId))
-          .limit(1)
-      )[0]?.metadata,
-    );
+      .for("update")
+      .limit(1);
+    if (!row || !ownsCheckoutDispatch(row.metadata, params.dispatchId)) return;
+    if (params.dispatchId !== undefined && row.status !== "pending_payment") return;
+    const existing = readPaymentAttempt(row.metadata);
     await writeAttempt(tx, params.orderId, {
       status: "session_created",
       provider: params.provider,
@@ -335,6 +341,8 @@ export async function markPaymentAttemptPersisted(
  * `paymentFailureDisposition` (first attempt) and the recovery sweep (later).
  */
 export async function markPaymentAttemptFailure(params: {
+  /** Internal checkout lease identity; not a provider idempotency key. */
+  dispatchId?: string;
   orderId: string;
   provider: PaymentProviderName;
   idempotencyKey: string;
@@ -346,12 +354,13 @@ export async function markPaymentAttemptFailure(params: {
   const now = (params.now ?? new Date()).toISOString();
   await db.transaction(async (tx) => {
     const [row] = await tx
-      .select({ metadata: orders.metadata })
+      .select({ metadata: orders.metadata, status: orders.status })
       .from(orders)
       .where(eq(orders.id, params.orderId))
       .for("update")
       .limit(1);
-    if (!row) return;
+    if (!row || !ownsCheckoutDispatch(row.metadata, params.dispatchId)) return;
+    if (params.dispatchId !== undefined && row.status !== "pending_payment") return;
     const existing = readPaymentAttempt(row.metadata);
     await writeAttempt(tx, params.orderId, {
       status: params.dispatched ? "dispatching" : "not_sent",

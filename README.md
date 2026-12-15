@@ -90,6 +90,38 @@ npm run db:seed
 npm run db:seed:legal # explicit demo settings/legal drafts required for checkout
 ```
 
+### Storefront language and page URLs
+
+Public page languages and prefixes are selected at build time:
+
+| `NEXT_PUBLIC_STOREFRONT_LOCALES` | `NEXT_PUBLIC_LOCALE_PREFIX` | Home URL(s) |
+| --- | --- | --- |
+| `en,es-MX` | `always` | `/en`, `/es-MX` |
+| `en` | `always` | `/en` |
+| `en` | `never` | `/` (English) |
+| `es-MX` | `always` | `/es-MX` |
+| `es-MX` | `never` | `/` (Mexican Spanish) |
+
+Omit both public variables for the bilingual, prefixed default when no legacy
+locale override is configured. Explicit blank values are invalid in the build
+or runtime environment; do not add empty assignments to `.env.local`.
+`never` requires exactly one language. Duplicate, unsupported or reordered
+bilingual lists are rejected; use `en,es-MX` in that order.
+
+When the public list is absent, legacy `LOCALES` can still select a supported
+subset. For a bilingual profile, `DEFAULT_LOCALE=es-MX` selects Spanish as the
+default; otherwise English is the default. A single-language profile uses its
+sole language. These page settings do not remove either API message catalog,
+change currency, or narrow legal-readiness checks.
+
+Rebuild after changing a profile. Keep build/start settings and their production
+audit copies aligned; verify `x-commerce-storefront` on `/api/health` for the
+actual build. Blank optional entries in `.env.production.example` are omitted
+by promotion, not accepted as blank application settings. See the
+[rollout and smoke requirements](docs/operations/DEPLOYMENT.md#storefront-language-rollout-275).
+`scripts/doctor.sh` validates local configuration; `npm run test:e2e:locales`
+runs the five-profile browser matrix, not production release approval.
+
 ### Store currency and legacy upgrades
 
 Migration `0025_store_currency_profile` creates the singleton store-currency profile. A genuinely

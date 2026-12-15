@@ -27,6 +27,7 @@ import { cartService } from "@/modules/cart/service";
 import { orderService } from "@/modules/orders/service";
 import { paymentService } from "@/modules/payments/service";
 import { StripeAdapter } from "@/modules/payments/stripe";
+import { inventoryService } from "@/modules/inventory/service";
 import { processExpiredPendingBookings } from "@/modules/booking/jobs";
 
 /**
@@ -294,6 +295,71 @@ function signedSuccess(order: { id: string; totalInCents: number; currency: stri
 }
 
 describe("Integration: booking cancellation coordination (#292)", () => {
+  it.each(["compensation", "webhook"] as const)(
+    "resolves booking cart custody before stock release, atomically: %s",
+    async (path) => {
+      const fixture = await holdWithCartLine();
+      const order = await checkedOutOrder(fixture);
+      const originalRelease = inventoryService.releaseReservation.bind(inventoryService);
+      const stockFailure = new Error("stock release interrupted");
+      let rejectRelease = true;
+      const release = vi
+        .spyOn(inventoryService, "releaseReservation")
+        .mockImplementation(async (items, tx) => {
+          expect(tx).toBeDefined();
+          // Observe the same transaction, not a separate connection that cannot
+          // see its writes. The helper retains cart/booking locks until commit.
+          const [hold] = await tx!
+            .select()
+            .from(bookings)
+            .where(eq(bookings.bookingNumber, fixture.booking.bookingNumber));
+          expect(hold!.status).toBe("cancelled");
+          expect(
+            await tx!.select().from(cartItems).where(eq(cartItems.id, fixture.cartItemId)),
+          ).toHaveLength(0);
+          if (rejectRelease) throw stockFailure;
+          return originalRelease(items, tx);
+        });
+      const rawBody = JSON.stringify({
+        id: `evt_lock_order_${randomUUID()}`,
+        type: "checkout.session.expired",
+        data: {
+          object: {
+            id: `cs_lock_order_${randomUUID()}`,
+            amount_total: order.totalInCents,
+            currency: order.currency.toLowerCase(),
+            metadata: { orderId: order.id },
+          },
+        },
+      });
+      const cancel = () =>
+        path === "compensation"
+          ? orderService.cancelPendingOrderAndReleaseStock(order.id)
+          : paymentService.processWebhook({
+              provider: "stripe",
+              rawBody,
+              signatureHeader: StripeAdapter.generateSignatureHeader(rawBody, WEBHOOK_SECRET),
+              secret: WEBHOOK_SECRET,
+            });
+      try {
+        await expect(cancel()).rejects.toThrow(stockFailure);
+        expect((await bookingRow(fixture.booking.bookingNumber)).status).toBe("pending");
+        expect(
+          await db.select().from(cartItems).where(eq(cartItems.id, fixture.cartItemId)),
+        ).toHaveLength(1);
+        expect(await db.select().from(orders).where(eq(orders.id, order.id))).toMatchObject([
+          { status: "pending_payment" },
+        ]);
+        rejectRelease = false;
+        await cancel();
+        expect(release).toHaveBeenCalledTimes(2);
+        expect((await bookingRow(fixture.booking.bookingNumber)).status).toBe("cancelled");
+      } finally {
+        release.mockRestore();
+      }
+    },
+  );
+
   it("removes only the matching cart line of an unordered hold and keeps its audit record", async () => {
     const fixture = await holdWithCartLine();
     const before = await bookingRow(fixture.booking.bookingNumber);

@@ -183,8 +183,14 @@ expand-and-deploy sequence, and keeping a compatibility default is safer than fo
 nullable, unique FK to `cart_items.id`. Deleting a cart item clears the link (`ON DELETE
 SET NULL`), not the booking or its order links. Existing rows are not matched by SKU.
 Schema compatibility is **not** rollback safety: older expiry workers can cancel a pending
-hold even while its order is payable. Drain incompatible workers and reconcile outstanding
-holds and payments before reverting. Do not rely on the 15-minute window alone. See the
+hold even while its order is payable. A build predating the linked-order exclusion is not an
+eligible rollback target while booking settlement is possible; roll forward instead. In an
+unavoidable emergency rollback, drain incompatible workers and reconcile outstanding holds
+and payments before reverting, then **keep booking maintenance disabled until the order-aware
+worker is restored**. Record the release as booking-degraded. A one-time drain does not protect
+payable holds created after rollback, and restoring the safe worker does not recover holds
+already released. Do not rely on the 15-minute window alone. See the
+[background-jobs rollback gate](BACKGROUND-JOBS.md),
 [booking lifecycle](../domains/booking.md#reservation-and-lifecycle) and rollback follow-up #301.
 
 ### Checkout line claims (0034)

@@ -259,3 +259,11 @@ This is not a new scheduling or lifecycle rule. Weekly availability is a complet
 seven-day editor, not a paginated browse list; never page away editable weekdays.
 
 Booking actions return fixed messages for unexpected errors and typed public messages for expected failures; provider/database exception text is not returned.
+
+### Terminal cancellation lock ordering
+
+Checkout compensation and definitive-failure webhooks cancel pending booking
+holds and detach their cart lines before releasing inventory reservations, within
+the same transaction. Their relevant lock order is order → cart → booking →
+stock, avoiding inversion with cart edits that lock cart before stock. A stock
+release error rolls back the booking/cart changes and order cancellation too.

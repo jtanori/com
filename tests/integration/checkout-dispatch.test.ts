@@ -39,6 +39,7 @@ it.each(["success", "decline"])(
     const requests = intercept("stripe", () => paused);
     const initial = shop.submit("api");
     let successor: string | null = null;
+    let successorMetadata: unknown;
     try {
       await vi.waitFor(() => expect(requests).toHaveLength(1));
       const { order } = (await shop.saved())[0]!;
@@ -50,6 +51,7 @@ it.each(["success", "decline"])(
       || '{"unrelated":true}'::jsonb where id=${order.id}`;
       successor = await orderService.claimCheckoutDispatch(order.id);
       expect(Boolean(successor)).toBe(true);
+      successorMetadata = (await shop.saved())[0]!.order.metadata;
     } finally {
       resume(
         reply === "success"
@@ -59,6 +61,7 @@ it.each(["success", "decline"])(
       await initial;
     }
     expect(await initial).toEqual(pending);
+    expect((await shop.saved())[0]!.order.metadata).toEqual(successorMetadata);
     // The old holder could not write, cancel or release the new holder's work.
     expect(await shop.submit("api")).toEqual(pending);
     expect(requests).toHaveLength(1);
@@ -84,6 +87,33 @@ it.each(["success", "decline"])(
     expect(saved[0]!.order.metadata).not.toHaveProperty("checkoutDispatch");
   },
 );
+
+it("does not dispatch when a successor takes ownership before the attempt marker", async () => {
+  const shop = await fixture.basket("stripe");
+  const requests = intercept("stripe");
+  const attempts = await import("@/modules/payments/attempts");
+  const { orderService } = await import("@/modules/orders/service");
+  const begin = attempts.beginPaymentDispatch;
+  let successor: string | null = null;
+  let successorMetadata: unknown;
+  vi.spyOn(attempts, "beginPaymentDispatch").mockImplementationOnce(async (params) => {
+    expect(params.dispatchId).toEqual(expect.any(String));
+    await fixture.client`update orders set metadata = jsonb_set(metadata,
+      '{checkoutDispatch,expiresAt}',to_jsonb(clock_timestamp() - interval '1 second'))
+      where id=${params.orderId}`;
+    successor = await orderService.claimCheckoutDispatch(params.orderId);
+    expect(successor).not.toBeNull();
+    successorMetadata = (await shop.saved())[0]!.order.metadata;
+    return begin(params);
+  });
+
+  expect(await shop.submit("api")).toEqual(pending);
+  expect(requests).toHaveLength(0);
+  expect((await shop.saved())[0]!.order.metadata).toEqual(successorMetadata);
+  expect(await shop.lines()).toMatchObject([{ quantity: 2 }]);
+  const { order } = (await shop.saved())[0]!;
+  await orderService.releaseCheckoutDispatch(order.id, successor!);
+});
 
 it("rejects a second purchase sharing a changed line before two snapshots can consume it", async () => {
   const shop = await fixture.basket("stripe");
@@ -280,6 +310,23 @@ it("cancellation permits a changed order; a late cleanup cannot take its claim",
   expect(await shop.lines()).toEqual([]);
   expect(requests).toHaveLength(3);
   expect(requests[1]!.key).toBe(requests[2]!.key);
+});
+
+it("preserves persisted attempt evidence when reusing a session after interrupted cleanup", async () => {
+  const shop = await fixture.basket("stripe");
+  const requests = intercept("stripe");
+  vi.spyOn(fixture.cart, "clearCheckoutSnapshot").mockRejectedValueOnce(new Error("interrupted"));
+
+  expect(await shop.submit("web")).toEqual(pending);
+  const before = (await shop.saved())[0]!.order.metadata;
+  expect(before).toMatchObject({
+    paymentAttempt: { status: "persisted", provider: "stripe", externalId: expect.any(String) },
+  });
+
+  expect(await shop.submit("web")).toEqual(created);
+  expect(requests).toHaveLength(1);
+  expect((await shop.saved())[0]!.order.metadata).toEqual(before);
+  expect(await shop.lines()).toEqual([]);
 });
 
 it.each([

@@ -566,14 +566,15 @@ export class OrderService {
         .from(orderItems)
         .where(eq(orderItems.orderId, orderId));
 
+      // Cart edits take cart before stock; cancellation must do the same.
+      await cancelPendingBookingHoldsForOrder(orderId, tx);
+
       await inventoryService.releaseReservation(
         items
           .filter((item): item is typeof item & { variantId: string } => Boolean(item.variantId))
           .map((item) => ({ variantId: item.variantId, quantity: item.quantity })),
         tx,
       );
-
-      await cancelPendingBookingHoldsForOrder(orderId, tx);
 
       return true;
     };

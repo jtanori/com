@@ -362,12 +362,26 @@ async function dispatchPayment(
     cancelUrl: `${input.baseUrl}${localePath(input.locale, "/checkout")}`,
   };
 
+  // A saved session needs no provider dispatch. Preserve its persisted attempt
+  // evidence when retrying a checkout whose cart cleanup was interrupted.
+  const redirectUrl = paymentService.savedCheckoutRedirect(order.payments, provider);
+  if (redirectUrl) {
+    return {
+      orderId: order.id,
+      orderNumber: order.orderNumber,
+      provider,
+      redirectUrl,
+      paymentStatus: "session_created",
+    };
+  }
+
   // #296 AC-01/AC-02 — commit "a request may leave this process" *before* the
   // network call. Without this marker a crash between here and the payment row
   // is indistinguishable from "nothing was ever sent", and a recovery sweep
   // could release stock for an order the buyer can still pay.
   const attemptKey = providerIdempotencyKey(order.id);
   const dispatchRecorded = await beginPaymentDispatch({
+    dispatchId,
     orderId: order.id,
     provider,
     idempotencyKey: attemptKey,
@@ -393,16 +407,6 @@ async function dispatchPayment(
 
   let paymentSession: PaymentSessionResult;
   try {
-    const redirectUrl = paymentService.savedCheckoutRedirect(order.payments, provider);
-    if (redirectUrl) {
-      return {
-        orderId: order.id,
-        orderNumber: order.orderNumber,
-        provider,
-        redirectUrl,
-        paymentStatus: "session_created",
-      };
-    }
     paymentSession = await paymentService.createPaymentSession(
       provider,
       paymentOrder,
@@ -414,6 +418,7 @@ async function dispatchPayment(
       // or an unknown outcome that must never be released on assumption.
       try {
         await markPaymentAttemptFailure({
+          dispatchId,
           orderId: order.id,
           provider,
           idempotencyKey: attemptKey,
@@ -482,6 +487,7 @@ async function dispatchPayment(
   // The provider answered. Persist that fact before the local write can fail.
   try {
     await markPaymentSessionCreated({
+      dispatchId,
       orderId: order.id,
       provider,
       externalId: paymentSession.externalId,
