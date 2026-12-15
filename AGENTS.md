@@ -3,6 +3,15 @@
 Operating rules for AI coding agents working in this repository.
 The core principle of this project: **evidence over assertions**.
 
+## Every new sandbox session
+
+Before planning **any task** in a restricted or unfamiliar sandbox, run
+`npm run sandbox:probe` once (or `bash scripts/sandbox/probe-environment.sh`
+without Node). Repeat after a reset. No dependency install is needed. Use
+[Sandbox Environment](docs/guides/SANDBOX-ENVIRONMENT.md) for resource limits,
+binary provisioning and verified packages, and the
+[service map](docs/guides/SANDBOX-TOOLCHAINS.md#service-map) for project services.
+
 ## Issue-start service and tooling check
 
 Before planning or starting any issue that needs a running app, browser, database,
@@ -12,6 +21,10 @@ for the service map, setup, health checks, and evidence limits. Record required
 services, ports, startup method, and verification in the issue or handoff. Run
 `npm run doctor` when establishing the baseline; it diagnoses the normal local
 Docker stack, not the sandbox substitutes.
+
+**Missing binaries:** Before declaring a blocker, check the catalog above.
+Prefer bundled npm binaries or PyPI wheels in temporary directories.
+Smoke-test the required behavior and record new verified recipes in the catalog.
 
 **When blocked by missing services (any time):** if Docker, Postgres, a browser,
 Mailpit, MinIO, or another required service is missing, consult the

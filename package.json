@@ -27,6 +27,7 @@
     "test:e2e": "playwright test",
     "setup": "bash scripts/setup.sh",
     "verify": "bash scripts/verify.sh",
+    "sandbox:probe": "bash scripts/sandbox/probe-environment.sh",
     "doctor": "bash scripts/doctor.sh",
     "db:seed:clean": "npx tsx scripts/seed.ts --clean",
     "privacy:retention": "tsx scripts/privacy-retention.ts",

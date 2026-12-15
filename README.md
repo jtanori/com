@@ -2,6 +2,11 @@
 
 A modular monolith e-commerce & consultation booking starter built on **Next.js 16 (App Router)**, **React 19**, **TypeScript**, **PostgreSQL 16**, **Drizzle ORM**, **Stripe & Conekta**, **next-intl**, **MinIO/S3 Storage**, **Jitsi Meet**, **3-Layer Theming/Screen Packs**, and **Durable Async Jobs**.
 
+> **Working in a sandbox?** Start with `npm run sandbox:probe` (no install needed)
+> or `bash scripts/sandbox/probe-environment.sh` without Node. See the
+> [binary provisioning guide and catalog](docs/guides/SANDBOX-ENVIRONMENT.md)
+> and [project service recipes](docs/guides/SANDBOX-TOOLCHAINS.md#service-map).
+
 **Starter version:** `0.1.2` (tracked in [`STARTER_VERSION`](./STARTER_VERSION)). Downstream copies upgrade by merging `v*` tags from an `upstream` remote — see [`docs/guides/STARTER-UPGRADES.md`](docs/guides/STARTER-UPGRADES.md).
 
 **Design-system status (2026-12-09):** the token contract, atom library, admin/account/auth surfaces,
