@@ -243,7 +243,7 @@ function requestedProvider(formData: FormData): PaymentProviderName | undefined 
   return requested === "stripe" || requested === "conekta" ? requested : undefined;
 }
 
-export type CheckoutPaymentStatus = "session_created" | "already_settled";
+export type CheckoutPaymentStatus = "session_created" | "already_settled" | "refunded";
 
 export interface CheckoutActionResult {
   orderNumber: string;

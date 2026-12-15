@@ -41,13 +41,13 @@ Every public and customer-facing route is wrapped in the localized root shell:
 | Slot / Provider                       | Component                                             | Responsibility                                                                                                                                                                                                 |
 | :------------------------------------ | :---------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `NextIntlClientProvider`              | `next-intl`                                           | Supplies bilingual translations (`en`, `es-MX`)                                                                                                                                                                |
-| Generated theme CSS + `ThemeProvider` | `src/app/layout.tsx`, `src/themes/theme-provider.tsx` | Root layout loads the checked-in preset CSS; the locale layout server-renders allowlisted `data-theme`, `data-mode`, and `data-density`. Activated pack presets override cookie and client selection; screens alone do not. |
+| Generated theme CSS + `ThemeProvider` | `src/app/layout.tsx`, `src/themes/theme-provider.tsx` | Root layout loads the checked-in preset CSS; the locale layout server-renders allowlisted `data-theme`, `data-mode`, and `data-density`. Activated pack presets override cookie and client selection; screens alone do not. The client provider is switcher context only and does not inject CSS. |
 | `CookieConsentProvider`               | `src/components/consent/*`                            | Manages GDPR/Privacy consent state (`commerce_cookie_consent`)                                                                                                                                                 |
 | `CartProvider`                        | `src/providers/cart-provider.tsx`                     | Renders server-owned cart snapshots and receipts; serializes mutations, rejects stale revisions, and broadcasts same-session refresh signals across tabs. Checks the current server receipt on open, mutations and invalidation. No browser cart restore; legacy unconfirmed storage is discarded |
 | `PromoBar` (Slot)                     | `src/components/layout/promo-bar.tsx`                 | Receives nullable store currency and its shipping policy; hides the threshold when either is unavailable                                                                                                       |
 | `Header` (Slot)                       | `src/components/layout/header.tsx`                    | `[BrandLogo] <-> [Nav Menu] <-> [Search, Locale, Cart, AccountPopover]`                                                                                                                                        |
 | `CartDrawer`                          | `src/components/cart/CartDrawer.tsx`                  | Slide-over cart with free-shipping progress bar & checkout trigger                                                                                                                                             |
-| `Footer` (Slot)                       | `src/components/layout/footer.tsx`                    | Shop, company, policy, identity and copyright. Static labels use `Navigation`; category links use live merchant names. On `/status` the shell skips catalog reads.                                   |
+| `Footer` (Slot)                       | `src/components/layout/footer.tsx`                    | 4-column institutional links, newsletter, and copyright; copy and link labels resolve through the `Navigation` catalog (`footerTagline`, `footerCopyright`, `footerLinks.*`)                                               |
 | `CookieBanner`                        | `src/components/consent/cookie-banner.tsx`            | Non-intrusive bottom consent banner + granular modal                                                                                                                                                           |
 
 ---
@@ -327,6 +327,7 @@ Every public and customer-facing route is wrapped in the localized root shell:
     line. The order transaction checks ownership, linkage, state and age.
     A hold or redirect does not guarantee confirmation, a meeting link or an
     email. See [booking lifecycle](../domains/booking.md).
+  - If cart contains a `booking` item (`bookingSlotStart`, `bookingSlotEnd`), `reserveSlotForCheckout` acquires a `SELECT ... FOR UPDATE` row lock on the specialist profile, verifies zero overlap, and creates a `pending` hold (no meeting links yet) that the checkout transaction links to the order. The hold is confirmed with Jitsi video/voice URLs and the booking-confirmation email only when the verified payment settles the order, and settlement only confirms holds still in `pending` — a hold staff confirmed early through the sessions API (no meeting links, no confirmation email) is skipped. A verified full refund of the `pending_payment` order cancels the pending hold in the payment transaction (`cancelledBy: "system"`, `cancelReason: "payment_refunded"`) and frees the slot. A definitive payment failure cancels the order and releases its stock but leaves the pending hold for the expiry sweep (which selects pending holds with no order or a `cancelled` order; the sweep sets only `status`/`updatedAt`, so a sweep-cancelled hold can have null `cancelledBy`/`cancelReason`).
   - `CheckoutForm` shows the explicit currency subtotal. For a new attempt with
     missing shipping policy or no compatible configured provider, show the
     translated blocker and disable submit. The server independently enforces
@@ -351,7 +352,12 @@ Every public and customer-facing route is wrapped in the localized root shell:
   retries retain their original provider; settled replay goes to confirmation.
   A `session_created` result without a `redirectUrl`
   routes to the order page _without_ `placed=1` — an order that could not be sent for payment is
-  never presented as placed.
+  never presented as placed.   A `refunded` result (a terminal full refund of the order) routes to
+  the order page _without_ `placed=1`; the page keys the `Checkout.paymentRefunded` notice and an
+  `orders.refunded` heading (instead of `orders.confirmed`) on the loaded order status being
+  `refunded`, so the refund state also shows on a direct visit and a query value alone can never
+  present another status as refunded. A refunded order is never reopened or presented as a
+  placed/paid confirmation.
 - **Hosted handoff:** while a hydrated submit is pending, notify listening tabs
   on page departure, after a successful hosted checkout has consumed the original
   quantities. Send only a change signal, never a provider link or cart data.

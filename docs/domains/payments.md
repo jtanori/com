@@ -292,6 +292,17 @@ same transaction as the event-ledger insert, and only once. A payment row that r
 negative state (`refunded`) can never settle its order, even if a valid success event arrives later.
 A return URL or browser result is never treated as proof of payment.
 
+**Full refund of a pending order is terminal (`refunded`)** (PAY-TERM-AC-01, #293). A verified full
+refund (`charge.refunded` classified as `refunded`) against a `pending_payment` order moves the order
+to `refunded`, releases its stock reservation back to available inventory, and cancels its pending
+linked booking holds (`cancelledBy: "system"`, `cancelReason: "payment_refunded"`) in the same
+transaction as the event-ledger insert. The order is never marked `paid`, never fulfils, and never
+confirms a booking. A full refund against an already-settled (`paid`) order updates the payment rows
+to `refunded` and leaves the settled order, committed stock, and confirmed bookings untouched —
+refund handling for settled orders remains manual/operator work (#175). A later `succeeded` event for
+an already-refunded payment is recorded in the ledger but cannot move the order, commit stock, or
+confirm the cancelled booking; duplicate or repeated refund events stay idempotent (one release).
+
 ## Persistence contract
 
 `payments.external_id` is UNIQUE globally, but this release does **not** enforce one payment row per
@@ -304,11 +315,39 @@ them or rewriting their external IDs, amounts, or currencies. Conflicting snapsh
 owned by another order/provider are rejected. Because the current schema/service accepts valid
 historical aliases, a one-row-per-order data migration is not part of this rollout.
 
+Every supported provider identifier is an **ownership claim** (PAY-ALIAS-AC-01): not only
+`payments.external_id` — which stays globally unique — but also the identifiers stored in
+`payments.payload`: `externalId`, `providerSessionExternalId`,
+`session.{id,payment_intent,latest_charge}`, `data.object.{id,payment_intent,latest_charge}`,
+`latestWebhookEvent.data.object.{id,payment_intent,latest_charge}`, and the `externalPaymentAliases`
+array. Primary `external_id` ownership is checked globally; payload-alias ownership is scoped to the
+claiming provider, so a Stripe alias and a Conekta alias with the same text do not conflict. The
+check runs under the order lock with a transaction-scoped advisory lock per (provider, identifier),
+taken before any payment row lock in both session persistence and webhook processing, so two orders
+racing to claim the same new alias serialize and exactly one succeeds (PAY-ALIAS-AC-02), and a
+conflicting claim cannot deadlock a valid webhook. A conflicting session persistence raises `PaymentProviderError`
+(`external_id_conflict`); a conflicting signed event raises `WebhookValidationError` (HTTP 400).
+Neither error names the foreign identifier, and neither changes payment, order, inventory, booking,
+or replay-ledger state. A same-order replay remains idempotent.
+
 The checkout-created session is stored with `status = "pending"`; a later webhook updates the
 matching row. A webhook that lands before session persistence wins its terminal status, and delayed
 `pending`/`failed` events cannot downgrade a success or refund. `payments.payload` is the **only**
 place `clientSecret` and `redirectUrl` live; it also retains provider status, raw session/webhook
 bodies, and confirmed alias identifiers.
+
+**Linked historical rows share one terminal status** (PAY-TERM-AC-03, #293). When explicit provider
+aliases prove a historical session row and an intent/charge row describe the same payment (for
+example, session persistence receives a session whose `payment_intent` matches an already-settled or
+already-refunded row), the linked rows are reconciled to the payment's terminal status under the same
+order lock instead of leaving the session row `pending`. Both rows keep their own `external_id`,
+`amount_in_cents`, and `currency` snapshot; only the status and payload are updated. A replayed link
+writes a byte-identical payload and status. The linked set is expanded transitively through shared
+explicit aliases, so a charge-only event still reconciles every row of the same payment; unrelated
+attempts on the same order are never pulled in. A linked row's `failed` status is an attempt outcome,
+not proof about the payment, so it is excluded when the reconciled status is computed — but that row
+is still updated to `succeeded` or `refunded` when another linked row or the verified event supplies
+that status.
 
 ## Checkout failure handling
 
@@ -397,11 +436,44 @@ server receipt, including on a revisit. The URL authorizes neither reading
 an order nor clearing lines. An already-settled replay does not initiate a
 second checkout or clear the current basket from the confirmation page.
 
+A `cancelled` order is a failed attempt, not a settled checkout. Re-submitting the same cart creates a
+new order attempt and a new provider session. `paid` and later statuses are settled and never create
+another session. `pending_payment` replays reuse the per-order provider key, so the provider returns
+the original session instead of duplicating it. A `refunded` order (PAY-TERM-AC-01): replay keeps the
+order closed — no new attempt, no reopened provider session — and returns the distinct
+`paymentStatus=refunded` outcome, never `already_settled`, so no storefront or API client presents a
+refunded order as a paid confirmation. The same outcome is returned when a full refund commits while
+the checkout's provider request is in flight — whether the provider then fails definitively, times
+out, or returns any other error (the order's locked status is checked before `payment_pending` or
+`payment_failed`): session persistence reports the order's locked status, the session is not bound as
+a new pending payment for the closed order, the buyer gets `refunded` with no `redirectUrl`, and the
+cart is not cleared. Genuinely pending ambiguous attempts keep their existing `payment_pending`
+path.
+
+Redelivering a signed full-refund event that a pre-#293 handler recorded in
+`processed_webhook_events` (and whose payment rows are already `refunded`) completes the terminal
+transition exactly once when the order is still `pending_payment`: order → `refunded`, reservation
+released, pending booking holds cancelled. A redelivery after that transition stays
+`already_processed`.
+
 Checkout errors use stable message keys for the UI:
 
 - `Checkout.paymentNotConfigured`
 - `Checkout.paymentFailed`
 - `Checkout.paymentPending`
+- `Checkout.paymentRefunded` (order-page notice shown for a persisted `refunded` order; the page
+  keys the notice and the `orders.refunded` heading on the order's stored status, never on a query
+  value)
+
+**Rollback gate:** a build whose `planCheckoutReplay` predates #293 reads a `refunded` order as
+settled and would answer its checkout replay with `already_settled`. Once any order has been closed
+as `refunded` by this release, rolling checkout back to such a build is not allowed; roll forward
+or keep the refund-aware reader deployed. Rolling back before the first refund is written is not a
+safe default either: the pre-#293 webhook acknowledges a refund event while leaving the order,
+reservation and booking hold pending, and restoring this build repairs it only when the event is
+redelivered, so the refund-aware webhook must stay active during rollback or refund events must be
+paused and replayed afterwards. Never rely on redeploying this build alone to repair an
+acknowledged refund.
 
 ## Failure codes
 
@@ -426,12 +498,13 @@ Known limitation: amounts are passed through as minor units and assume 2-decimal
 
 `POST /api/v1/checkout` delegates to `src/modules/checkout/service.ts`, which carries the same
 ISS-105 orchestration as the storefront action (order attempt/retry keys, provider-configuration
-preflight, definitive-failure compensation, ambiguous-pending retention and
-[scoped cart consumption](#consuming-a-checkout-snapshot-290)). With no credentials, a new attempt returns
-`402 payment_not_configured` without creating an order or reserving inventory;
-configured but incompatible providers yield `422 provider_currency_unsupported`. Successful responses
-use `paymentStatus=session_created` or `already_settled`, and include only `orderNumber`,
-`redirectUrl`, `paymentStatus`, `provider`, and an order summary (or `null` if missing); `payments.payload`
+preflight, definitive-failure compensation, ambiguous-pending retention,
+[scoped cart consumption](#consuming-a-checkout-snapshot-290) with the cart cleared only after a
+provider session is persisted). If no eligible provider is configured, it returns `402
+payment_not_configured` without creating an order or reserving inventory; configured but
+incompatible providers yield `422 provider_currency_unsupported`. Successful API responses
+use `paymentStatus=session_created`, `already_settled`, or `refunded` (a terminal refunded order replay or an in-flight refund), and include only `orderNumber`,
+`redirectUrl`, `paymentStatus`, `provider`, and a money-safe order summary; `payments.payload`
 (client secrets/redirect internals) is never serialized. The storefront `checkoutAction` delegates
 to the same service, so the orchestration exists in one place (ADR-031).
 
@@ -443,8 +516,10 @@ The page handles country, retired-variant, legal and known domain errors before
 Client half: a created provider session redirects the buyer to the provider `redirectUrl`;
 `payment_not_configured`, `payment_failed`, and `payment_pending` re-render `/checkout` with the
 translated `Checkout.payment*` banner and leave the cart available. An already-settled order routes
-to its confirmation. A `session_created` result without a `redirectUrl` is never presented as a
-placed order.
+to its confirmation. A `refunded` replay routes to the order page without `placed=1`; the page shows
+the `Checkout.paymentRefunded` notice and the `orders.refunded` heading whenever the loaded order
+status is `refunded` (including a direct visit), and never for any other status. A
+`session_created` result without a `redirectUrl` is never presented as a placed order.
 
 ## Tests
 
@@ -456,19 +531,19 @@ placed order.
 
 `tests/unit/payments-outbound.test.ts`, `tests/unit/payments.test.ts` (signature,
 fail-closed verification material, and the settlement classification matrix above),
-`tests/integration/payments.test.ts`, `tests/integration/webhooks.test.ts`
-(route-level settlement gating and production fail-closed),
-`tests/integration/conekta-webhook-secret.test.ts`, `tests/integration/post-payment-jobs.test.ts`
-(confirmation eligibility),
-`tests/integration/payments-checkout.test.ts` (checkout-persist → webhook upsert,
-cancel → fresh order retry, and FE-SETTLE AC-04: exactly-once settlement under
-duplicate/reordered signed events and concurrent session persistence, with inventory,
-linked-booking and confirmation checks plus a terminal negative control).
+`tests/unit/release-audit-checks.test.ts` (release-preflight alignment with the runtime policy),
+`tests/integration/payments.test.ts`, `tests/integration/webhooks.test.ts` (route-level settlement
+gating and production fail-closed), `tests/integration/conekta-webhook-secret.test.ts`,
+`tests/integration/post-payment-jobs.test.ts` (confirmation eligibility),
+`tests/integration/payments-checkout.test.ts` (checkout-persist → webhook upsert, cancel → fresh
+order retry, and FE-SETTLE AC-04: exactly-once settlement under duplicate/reordered signed events
+and concurrent session persistence, with inventory, linked-booking and confirmation checks plus a
+terminal negative control; plus the #293 terminal refund/session-link orderings and the #297
+alias-only ownership conflicts, same-order replay and concurrent claim).
 `checkout-attempts.test.ts` uses blocked PostgreSQL sessions, captures form/JSON
 requests after serialization and races signed events against delayed replies.
 `checkout-dispatch.test.ts` covers worker loss, rollback and late results.
-`tests/unit/release-audit-checks.test.ts` keeps the release preflight aligned with the
-runtime policy. Integration suites run in CI Gate 4; the checkout journey runs in Gate 6.
+Integration suites run in CI Gate 4; the checkout journey runs in Gate 6.
 Gate 6 checks blocked checkout on the unconfigured app and `checkout-retry.spec.ts`
 checks both locales with a local Stripe reply. The disposable country, retirement and
 locale journeys capture serialized HTTP locally and follow the return path with a
@@ -484,11 +559,10 @@ acceptance; API `acceptTerms` / `acceptPrivacy` are literal true and omission is
 then resolves idempotency before consulting current legal readiness. Only a new
 order resolves versions/time from the uncached DB, never client version fields.
 Unknown/legal-unready live state rejects new orders before provider/stock side
-effects (API 503). Matching settled and pending orders retain the original
-acceptance even after legal becomes unready. Settled replay returns
-`already_settled`. A pending replay can send another session request; see
-[retry semantics](#retry-semantics). New orders after cancellations or cart
-changes still require current readiness. Known demo uses `demo:`-prefixed IDs.
+effects (API 503). A settled replay still returns `already_settled` (a refunded replay
+returns `refunded`); an existing pending replay uses its original acceptance/session
+even after legal becomes unready (see [retry semantics](#retry-semantics)).
+Cancelling/retrying or changing the cart creates a new gated order. Known demo remains deterministic with `demo:`-prefixed IDs.
 `orderService.checkout` writes privacy/terms version and accepted-at in the order
 transaction. Existing idempotent orders retain the first snapshot; cancelled
 attempts that create a new order receive the new submit's snapshot. Nullable

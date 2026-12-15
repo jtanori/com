@@ -199,6 +199,7 @@ Checkout semantics (ISS-105 contract):
 |---|---|---|
 | \`session_created\` | Provider session exists | Redirect to \`redirectUrl\` |
 | \`already_settled\` | Order already paid/settled | Show the order confirmation |
+| \`refunded\` | Order was fully refunded before settlement; terminal and never reopened | Show the order page without a placed/paid confirmation |
 
 - Without credentials a new attempt returns \`402 payment_not_configured\` before creating an order or reserving stock. Configured but incompatible providers yield \`422 provider_currency_unsupported\`. If the bound provider loses credentials, a pending order keeps its reservation and returns \`402 payment_not_configured\`; restore the same provider.
 - \`409 cart_changed\`: the basket changed before creation or the buyer does not match. Re-read the cart and check the active account or guest email. Do not switch identities to recover an order.
@@ -206,7 +207,7 @@ Checkout semantics (ISS-105 contract):
 - \`409 payment_pending\`: another submit is in flight or the outcome is unclear. This includes a provider 2xx with invalid JSON, JSON null, missing fields or an amount/currency mismatch. Session persistence or cleanup may also be unconfirmed. Do not assume success, cancel, clear the cart or automatically resubmit. Reconcile first. With the same buyer and cart unchanged, retrying reuses the bound provider and key. A disjoint basket can start a different order. Resolve \`409 payment_snapshot_conflict\` with the operator before continuing.
 - \`402 payment_failed\`: definitive failure. The reservation is released; the next attempt requires a fresh check. A provider redirect is not evidence of settlement.
 
-After session persistence or settled recovery checkout consumes at most the purchased quantities once, by original line ID. Later increments keep their options under a new line ID. New lines and remove/re-add replacements survive. Refetch the cart before editing it; do not clear it on return. Provider payloads (including client secrets) are never returned by this API.
+After session persistence or settled recovery checkout consumes at most the purchased quantities once, by original line ID. Later increments keep their options under a new line ID. New lines and remove/re-add replacements survive. Refetch the cart before editing it; do not clear it on return. Provider payloads (including client secrets) are never returned by this API. Cleanup consumes only unchanged lines captured by its snapshot; a refunded order is terminal and never reopens.
 
 ## Recipes
 
@@ -219,7 +220,7 @@ account pages. Staff use the built-in admin at \`${adminUrl}\`.
 2. \`GET|POST|PATCH|DELETE /api/v1/cart\` with \`X-Cart-Id\`.
 3. \`GET /api/v1/booking/slots\`, reserve while authenticated and attach the returned
    \`bookingNumber\` via \`POST /api/v1/cart\` before checkout.
-4. \`POST /api/v1/checkout\` and handle the two successful \`paymentStatus\` states plus structured errors.
+4. \`POST /api/v1/checkout\` and handle the three \`paymentStatus\` states plus structured errors.
 5. \`POST /api/v1/auth/login\` for the customer portal.
 6. \`POST /api/v1/newsletter\` and \`POST /api/v1/contact\` for lead capture.
 
@@ -329,7 +330,7 @@ export interface Cart {
 export interface CheckoutResult {
   orderNumber: string;
   redirectUrl: string | null;
-  paymentStatus: "session_created" | "already_settled";
+  paymentStatus: "session_created" | "already_settled" | "refunded";
   provider: "stripe" | "conekta";
   order: OrderSummary | null;
 }

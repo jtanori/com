@@ -3,6 +3,20 @@
 Operating rules for AI coding agents working in this repository.
 The core principle of this project: **evidence over assertions**.
 
+Follow the [four phases](docs/agent-workflow/WORKFLOW.md#1-the-sequence). Before
+pushing, run `npm run review:diff` and apply the relevant [adversarial review](docs/agent-workflow/ADVERSARIAL-REVIEW.md).
+When updating an existing PR, run `npm run review:pr` and follow [PR triage](docs/agent-workflow/PR-TRIAGE.md).
+Neither helper replaces verification.
+
+## Every new sandbox session
+
+Before planning **any task** in a restricted or unfamiliar sandbox, run
+`npm run sandbox:probe` once (or `bash scripts/sandbox/probe-environment.sh`
+without Node). Repeat after a reset. No dependency install is needed. Use
+[Sandbox Environment](docs/guides/SANDBOX-ENVIRONMENT.md) for resource limits,
+binary provisioning and verified packages, and the
+[service map](docs/guides/SANDBOX-TOOLCHAINS.md#service-map) for project services.
+
 ## Issue-start service and tooling check
 
 Before planning or starting any issue that needs a running app, browser, database,
@@ -12,6 +26,10 @@ for the service map, setup, health checks, and evidence limits. Record required
 services, ports, startup method, and verification in the issue or handoff. Run
 `npm run doctor` when establishing the baseline; it diagnoses the normal local
 Docker stack, not the sandbox substitutes.
+
+**Missing binaries:** Before declaring a blocker, check the catalog above.
+Prefer bundled npm binaries or PyPI wheels in temporary directories.
+Smoke-test the required behavior and record new verified recipes in the catalog.
 
 **When blocked by missing services (any time):** if Docker, Postgres, a browser,
 Mailpit, MinIO, or another required service is missing, consult the
@@ -43,13 +61,13 @@ Documentation can lag the code. Inspect the actual implementation, dependencies,
 
 `Understand -> Inspect -> Plan -> Baseline -> Implement -> Verify -> Review -> Report.`
 
-- **Establish a baseline before starting.** Run `./scripts/setup.sh`, `npm run verify`, `npm run doctor`; record existing failures so they cannot be confused with (or hidden by) your changes. Baseline lives in `docs/planning/BASELINE.md`.
+- **Establish a baseline before starting.** For docs/comments only use the targeted baseline in §7 rule 4 instead. Otherwise: Run `./scripts/setup.sh`, `npm run verify`, `npm run doctor`; record existing failures so they cannot be confused with (or hidden by) your changes. Baseline lives in `docs/planning/BASELINE.md`.
 - **Create or update the issue before substantial implementation.** Follow `docs/agent-workflow/ISSUE-STANDARD.md`.
   File it with the matching template under `.github/ISSUE_TEMPLATE/` (`feature`, `bug`, `epic`, or
   `plan` for an analysis you want broken into issues). The issue body **is** the record — a file
   under `docs/planning/issues/` is optional scratch, not a second copy to keep in sync
   (ADR-037).
-- **Batch locally; push once.** Rebase onto current `main` (or the declared base) before editing. Finish the change, tests, docs, and self-review as one review-clean batch. For docs/comments, verify every behavioral claim against the code path (defaults, precedence, fallbacks, auth paths, failure modes; blank/invalid/overridden/unauthenticated cases). During iteration run the cheapest sufficient gate (canonical table: `docs/agent-workflow/WORKFLOW.md` §7 rule 4). In resource-capable environments, install missing deps/tools and run required gates; reserve hosted-CI fallback for local/resource-depleted environments and state it explicitly. Do not push or force-push after each small fix. After pushing, check CI/review status once at the end.
+- **Batch locally; push once per reviewed batch (WORKFLOW §7 rule 6).** Rebase onto current `main` (or the declared base) before editing. Finish the change, tests, docs, and self-review as one review-clean batch. For docs/comments, verify every behavioral claim against the code path (defaults, precedence, fallbacks, auth paths, failure modes; blank/invalid/overridden/unauthenticated cases). During iteration run the cheapest sufficient gate (canonical table: `docs/agent-workflow/WORKFLOW.md` §7 rule 4). In resource-capable environments, install missing deps/tools and run required gates; reserve hosted-CI fallback for local/resource-depleted environments and state it explicitly. Do not push or force-push after each small fix. After pushing, check CI/review status once at the end.
 - **Never mark an issue Done without evidence.** See `docs/agent-workflow/VERIFICATION-STANDARD.md` and `docs/agent-workflow/EVIDENCE-STANDARD.md`.
 
 ## Non-negotiable rules
@@ -71,12 +89,13 @@ Documentation can lag the code. Inspect the actual implementation, dependencies,
 
 ### Always:
 
+- Before pushing run the [capped self-review](docs/agent-workflow/SELF-REVIEW.md) (at most three reviewer invocations). Every claimed gate needs captured command output or a CI run link. Mark unrun gates unverified; name the guide consulted and why its fallback did not apply. Fix blockers or keep the PR draft/`Blocked`.
 - Search `docs/specs/COMPONENT-CATALOG.md` before creating any UI; reuse or extend an existing component and never add a second component for the same role (design-system spec §4.10).
 - Update `src/components/ui/manifest.ts` and regenerate `docs/specs/COMPONENT-CATALOG.md` in the same PR that adds/changes/deprecates a component.
 - Run `npm run audit:design-system -- --error` for design-system changes; do not add to the count-bounded allowlist without a dated reason.
 - Report status as one of: `Verified` / `Implemented (unverified)` / `Failed` / `Blocked` - explicitly and separately.
 - Keep documentation, tests, and implementation synchronized.
-- Run `npm run verify` (or `bash scripts/verify.sh`) once per review-clean batch before reporting any work complete (not after every small edit). In resource-capable environments (cloud/agent runners, CI, devcontainers), run it locally; do not skip because dependencies/tools are not preinstalled—install or set them up (see `docs/guides/SANDBOX-TOOLCHAINS.md`). In a local/resource-depleted environment (limited CPU/RAM/disk/time, or missing Docker/browser/services that cannot be provided after using the documented fallback), run the cheapest sufficient gates, record the exact constraint, and rely on hosted CI for the same full gate suite—state that explicitly with the run link/evidence. During iteration use the cheapest sufficient gate (canonical: `docs/agent-workflow/WORKFLOW.md` §7 rule 4); never weaken or skip a gate. See `docs/agent-workflow/VERIFICATION-STANDARD.md` §4.
+- Docs/comments-only batches run the relevant checks in `WORKFLOW.md` §7 rule 4 and name the service gates skipped because no runtime behavior changed. For other batches run `npm run verify` (or `bash scripts/verify.sh`) once per review-clean batch before reporting completion (not after every small edit). In resource-capable environments (cloud/agent runners, CI, devcontainers), run it locally; do not skip because dependencies/tools are not preinstalled—install or set them up (see `docs/guides/SANDBOX-TOOLCHAINS.md`). In a local/resource-depleted environment (limited CPU/RAM/disk/time, or missing Docker/browser/services that cannot be provided after using the documented fallback), run the cheapest sufficient gates, record the exact constraint, and rely on hosted CI for the same full gate suite—state that explicitly with the run link/evidence. During iteration use the cheapest sufficient gate (canonical: `docs/agent-workflow/WORKFLOW.md` §7 rule 4); never weaken or skip a gate. See `docs/agent-workflow/VERIFICATION-STANDARD.md` §4.
 - Update the ADR-030 Doc-Touch Matrix files for every subsystem touched.
 - When multiple agents run concurrently, use isolated `git worktree` directories per `docs/agent-workflow/WORKFLOW.md` section 6; serialize `bash scripts/verify.sh` because Docker ports and Playwright's server are shared.
 
@@ -87,6 +106,7 @@ Documentation is part of the Definition of Done. Update the mandatory files for 
 
 | Subsystem touched                                                                                              | Mandatory documentation                                                                                                                                                                                                                           |
 | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Agent workflow                                                                                                 | `docs/agent-workflow/SELF-REVIEW.md`, `docs/agent-workflow/WORKFLOW.md`, `docs/agent-workflow/VERIFICATION-STANDARD.md`, `AGENTS.md` links                                                                                                        |
 | Database / migrations (`schema.ts`, `drizzle/*`)                                                               | `README.md`, `docs/architecture/DOMAIN-MAP.md`, schema comments                                                                                                                                                                                   |
 | Auth / RBAC (`modules/auth`, `modules/identity`)                                                               | `docs/domains/identity-auth.md`, `docs/security/SECURITY.md`, `README.md`                                                                                                                                                                         |
 | Booking / collaborators (`modules/booking`, `modules/collaborators`)                                           | `docs/domains/booking.md`, `docs/domains/collaborators.md`, `docs/specs/PAGES_SPEC.md`                                                                                                                                                            |

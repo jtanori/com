@@ -3,8 +3,9 @@
 ## 1. Issue Completion Gate
 
 An issue moves to Done ONLY when:
+
 1. All acceptance criteria have passing verification evidence.
-2. Required test suites (unit + integration) pass.
+2. Gates required by [Verification Standard §4](VERIFICATION-STANDARD.md) pass with evidence. Docs/comments alone use targeted checks; code and behavior changes retain full verification.
 3. Relevant documentation and ADRs are updated.
 4. No unresolved security vulnerabilities introduced.
 5. Evidence record is attached.
@@ -12,6 +13,7 @@ An issue moves to Done ONLY when:
 ## 2. Epic Completion Gate
 
 An epic is complete ONLY when:
+
 1. All child issues are Done.
 2. Cross-domain integration tests pass.
 3. Epic-level acceptance criteria are verified.
@@ -20,6 +22,7 @@ An epic is complete ONLY when:
 ## 3. Milestone Completion Gate
 
 A milestone is complete ONLY when:
+
 1. All child epics meet their completion requirements.
 2. Milestone-level verification suite runs with 0 failures.
 3. Verification report is generated and linked.

@@ -502,6 +502,48 @@ export async function confirmPendingBookingsForOrder(orderId: string, tx: Drizzl
   return confirmed;
 }
 
+/**
+ * Cancel every pending hold linked to an order whose payment is terminally
+ * negative (a verified full refund, #293 PAY-TERM-AC-01). Runs inside the
+ * payment transaction that already holds the order lock, so the order, its
+ * payment rows, its stock reservation and its booking holds reach the terminal
+ * state together. Confirmed or completed bookings are never touched.
+ */
+export async function releasePendingBookingHoldsForOrder(
+  orderId: string,
+  tx: DrizzleTx,
+  cancelReason = "payment_not_completed",
+): Promise<number> {
+  const pendingBookings = await tx
+    .select({ id: bookings.id })
+    .from(bookings)
+    .where(and(eq(bookings.orderId, orderId), eq(bookings.status, "pending")))
+    .orderBy(asc(bookings.id))
+    .for("update");
+
+  let cancelled = 0;
+  for (const booking of pendingBookings) {
+    const [updated] = await tx
+      .update(bookings)
+      .set({
+        status: "cancelled",
+        cancelledBy: "system",
+        cancelReason,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(bookings.id, booking.id),
+          eq(bookings.orderId, orderId),
+          eq(bookings.status, "pending"),
+        ),
+      )
+      .returning({ id: bookings.id });
+    if (updated) cancelled += 1;
+  }
+  return cancelled;
+}
+
 /** Send post-settlement notices without allowing email/recipient lookup to undo payment. */
 export async function dispatchConfirmedBookingNotifications(
   confirmedBookings: readonly (typeof bookings.$inferSelect)[],

@@ -259,14 +259,15 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
           tags: ["Checkout"],
           summary: "Create an order and a provider session",
           description:
-            "A new attempt without a configured provider returns 402 payment_not_configured before creating an order or reserving inventory. " +
+            "If no provider is configured, checkout returns 402 payment_not_configured before creating an order or reserving inventory; the cart is retained. " +
             "If configured providers cannot process the store currency, it returns 422 provider_currency_unsupported. " +
-            "Successful responses use paymentStatus=session_created or already_settled. A session is not proof of payment. " +
+            "Successful responses use paymentStatus=session_created, already_settled, or refunded (a terminal full refund of the order; never reopened). A session is not proof of payment. " +
             "After session persistence or settled recovery checkout consumes at most the purchased quantities once, by original line ID. " +
             "Later increments have a new line ID. Refetch the cart before editing it; do not clear it on return. " +
             "For 409 checkout_reconciliation_required stop: this changed basket overlaps an earlier order. Check that order before continuing. " +
             "Ambiguous provider replies, including malformed JSON, JSON null, invalid shapes, missing fields or amount/currency mismatches in a 2xx response, return 409 payment_pending: keep the same buyer and cart unchanged and retain the cart, order, reservation and original provider key. " +
-            "Reconcile before retrying; the same attempt reuses the bound provider and key.",
+            "Reconcile before retrying; the same attempt reuses the bound provider and key. " +
+            "No unverified payment or redirect is returned. Definitive rejection returns 402 payment_failed and releases the pending reservation.",
           security: cookieOrBearerSecurity,
           parameters: [cartHeader],
           requestBody: { required: true, content: jsonSchema("CheckoutRequest") },
@@ -1865,7 +1866,9 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
                 },
                 paymentStatus: {
                   type: "string",
-                  enum: ["session_created", "already_settled"],
+                  enum: ["session_created", "already_settled", "refunded"],
+                  description:
+                    "session_created starts a provider session; already_settled replays a paid order; refunded replays a terminally refunded order without reopening it or presenting it as paid.",
                 },
                 provider: { type: "string", enum: ["stripe", "conekta"] },
                 order: { $ref: "#/components/schemas/OrderSummary" },

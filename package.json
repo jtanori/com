@@ -28,6 +28,7 @@
     "test:e2e:locales": "bash scripts/i18n/e2e-profiles.sh",
     "setup": "bash scripts/setup.sh",
     "verify": "bash scripts/verify.sh",
+    "sandbox:probe": "bash scripts/sandbox/probe-environment.sh",
     "doctor": "bash scripts/doctor.sh",
     "db:seed:clean": "npx tsx scripts/seed.ts --clean",
     "privacy:retention": "tsx scripts/privacy-retention.ts",
@@ -62,7 +63,9 @@
     "bench:admin-pagination": "tsx scripts/bench/admin-pagination.ts",
     "audit:design-system": "tsx scripts/audit/design-system.ts",
     "test:e2e:theme:screens": "bash scripts/theming/e2e-packs.sh",
-    "smoke:resend": "tsx scripts/smoke-resend.ts"
+    "smoke:resend": "tsx scripts/smoke-resend.ts",
+    "review:diff": "bash scripts/review/check-diff.sh",
+    "review:pr": "bash scripts/review/pr-readiness.sh"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1182.0",

@@ -73,7 +73,7 @@ export interface CheckoutSessionInput extends ApiCheckoutRequest {
   baseUrl: string;
 }
 
-export type CheckoutSessionStatus = "session_created" | "already_settled";
+export type CheckoutSessionStatus = "session_created" | "already_settled" | "refunded";
 
 export interface CheckoutSessionResult {
   orderNumber: string;
@@ -219,6 +219,10 @@ export async function createCheckoutSession(
   // A signed event can settle the order before either lookup. Recovery must
   // consume the same snapshot as a successful session, not a later cart read.
   const finish = async (result: CheckoutSessionResult) => {
+    // A refunded order is terminal and keeps its captured cart; only the
+    // session-created/settled outcomes consume the snapshot, and a failed
+    // consumption must not fail a persisted checkout (payment_pending).
+    if (result.paymentStatus === "refunded") return result;
     try {
       await cartService.clearCheckoutSnapshot(cart.id, checkoutCartSnapshot, result.orderId);
     } catch (error) {
@@ -237,14 +241,34 @@ export async function createCheckoutSession(
   }
   if (replayAction === "settled") return finish(settled(order, provider));
 
-  // An unbound legacy order may already have a payment. Do not substitute a
-  // different provider when that original account is no longer configured.
-  if (!order.paymentProvider) {
-    const historical = (await orderService.getOrderById(order.id))?.payments[0]?.provider;
-    provider =
-      historical === "stripe" || historical === "conekta"
-        ? historical
-        : requireConfiguredProvider(input.paymentProvider, order.currency);
+  if (replayAction === "refunded") {
+    // PAY-TERM-AC-01 (#293): a fully refunded order is terminal and must not
+    // reopen or create a new attempt, but replaying checkout must not tell the
+    // buyer/API client that it was settled. Return the distinct refunded state.
+    return {
+      orderNumber: order.orderNumber,
+      orderId: order.id,
+      redirectUrl: null,
+      paymentStatus: "refunded",
+      provider: order.paymentProvider ?? provider,
+    };
+  }
+
+  const fullOrder = await orderService.getOrderById(order.id);
+  if (!fullOrder) {
+    throw new Error("Failed to load the created order for payment.");
+  }
+  const historicalProvider = fullOrder.payments[0]?.provider;
+  const providerPreference =
+    order.paymentProvider ??
+    (historicalProvider === "stripe" || historicalProvider === "conekta"
+      ? historicalProvider
+      : requireConfiguredProvider(input.paymentProvider, cartCurrency.data));
+  provider = await orderService.bindPaymentProvider(order.id, providerPreference);
+  if (!paymentService.isConfigured(provider)) {
+    // Never create or rebind to an unconfigured provider. Keep the existing
+    // cart/order intact and let the owner restore the provider configuration.
+    throw new CheckoutPaymentError("payment_not_configured", provider);
   }
   provider = await orderService.bindPaymentProvider(order.id, provider);
 
@@ -353,6 +377,13 @@ async function dispatchPayment(
     );
   } catch (error) {
     if (error instanceof PaymentProviderError) {
+      // PAY-TERM-AC-01 (#293): a full refund or settlement can close the order
+      // while the provider request is in flight. Whether the provider then
+      // failed definitively, timed out, or returned an ambiguous error, the
+      // buyer must receive the terminal refunded/settled outcome rather than
+      // `payment_failed` or `payment_pending`. The status is read *after* any
+      // cancellation attempt: a refund or settlement that commits between the
+      // initial read and the failed cancel must still win.
       if (paymentFailureDisposition(error) === "cancel_and_release") {
         const cancelled = await orderService.cancelPendingOrderAndReleaseStock(
           order.id,
@@ -363,8 +394,28 @@ async function dispatchPayment(
           if (current && planCheckoutReplay(current.status) === "settled") {
             return settled(current, provider);
           }
+          if (current && planCheckoutReplay(current.status) === "refunded") {
+            return {
+              orderNumber: current.orderNumber,
+              orderId: current.id,
+              redirectUrl: null,
+              paymentStatus: "refunded",
+              provider,
+            };
+          }
           if (current?.status !== "cancelled")
             throw new CheckoutPaymentError("payment_pending", provider, error);
+        }
+      } else {
+        const current = await orderService.getOrderById(order.id);
+        if (current && planCheckoutReplay(current.status) === "refunded") {
+          return {
+            orderNumber: current.orderNumber,
+            orderId: current.id,
+            redirectUrl: null,
+            paymentStatus: "refunded",
+            provider,
+          };
         }
       }
       throw checkoutErrorForPaymentFailure(error);
@@ -378,14 +429,14 @@ async function dispatchPayment(
     throw new CheckoutPaymentError("payment_not_configured", provider);
   }
 
-  let status: string;
+  let persistedOrderStatus: string;
   try {
-    status = await paymentService.persistPaymentSession({
+    ({ orderStatus: persistedOrderStatus } = await paymentService.persistPaymentSession({
       orderId: order.id,
       dispatchId,
       provider,
       session: paymentSession,
-    });
+    }));
   } catch (error) {
     // The provider may have created the session even though the local bind or
     // payment-row write did not commit. Keep the same order/reservation and
@@ -393,10 +444,24 @@ async function dispatchPayment(
     throw new CheckoutPaymentError("payment_pending", provider, error);
   }
 
+  // A refund or settlement that commits while the provider request is in flight
+  // closes the order before the session can be persisted. Never hand the buyer a
+  // live provider redirect or clear the captured cart for a closed order: report
+  // its terminal state instead.
+  if (planCheckoutReplay(persistedOrderStatus) === "refunded") {
+    return {
+      orderNumber: order.orderNumber,
+      orderId: order.id,
+      redirectUrl: null,
+      paymentStatus: "refunded",
+      provider,
+    };
+  }
+
   // Webhooks share the persistence lock. A paid order needs no redirect;
   // a cancelled order has released its stock and must keep the cart.
-  if (status === "cancelled") throw new CheckoutPaymentError("payment_failed", provider);
-  if (planCheckoutReplay(status) === "settled") return settled(order, provider);
+  if (persistedOrderStatus === "cancelled") throw new CheckoutPaymentError("payment_failed", provider);
+  if (planCheckoutReplay(persistedOrderStatus) === "settled") return settled(order, provider);
 
   return {
     orderNumber: order.orderNumber,

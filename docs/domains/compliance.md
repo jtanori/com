@@ -162,8 +162,8 @@ state returns `legal_unavailable` (API 503); web renders localized errors.
 
 `orderService.checkout` persists consent in the order transaction. Existing
 orders on idempotent replay retain the original values. Settled replay returns
-`already_settled` even after legal becomes unready; a pending replay reuses its
-original snapshot/session. A cancelled retry/changed cart requiring a new order
+`already_settled` (a refunded replay returns `refunded`) even after legal becomes
+unready; a pending replay reuses its original snapshot/session. A cancelled retry/changed cart requiring a new order
 must pass current readiness. Product/booking variants share the same path. Known demo checkout remains
 usable but prefixes IDs with `demo:` so later switching to live cannot make those
 orders look like reviewed live acceptance. This is not newsletter/marketing consent.

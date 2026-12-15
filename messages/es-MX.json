@@ -207,6 +207,7 @@
     "paymentFailed": "No pudimos iniciar el pago. Tu pedido fue cancelado y no se realizó ningún cargo.",
     "paymentPending": "No pudimos confirmar el pago. Revisa el estado de tu pedido antes de volver a intentarlo con el carrito original.",
     "reconciliationRequired": "Algunos artículos forman parte de una compra anterior. No hagas otro pedido. Revisa el estado de tu pedido o comunícate con la tienda antes de continuar.",
+    "paymentRefunded": "Este pedido fue reembolsado en su totalidad. Está cerrado y no se puede volver a pagar; contacta a la tienda si tienes dudas.",
     "acceptTerms": "Acepto los Términos y Condiciones",
     "acceptPrivacy": "Acepto el Aviso de Privacidad",
     "consentRequired": "Acepta los términos y el aviso de privacidad antes de comprar.",
@@ -978,6 +979,7 @@
   },
   "orders": {
     "confirmed": "Pedido Confirmado",
+    "refunded": "Pedido Reembolsado",
     "orderNumber": "Número de Pedido",
     "status": "Estado",
     "items": "Artículos del Pedido",
@@ -1231,7 +1233,6 @@
     "reference": "Referencia",
     "statusLink": "Ver el estado del servicio"
   },
-
   "ApiErrors": {
     "internal_error": "No se pudo completar la solicitud. Inténtalo de nuevo.",
     "unauthorized": "Esta solicitud requiere iniciar sesión.",
@@ -1339,7 +1340,6 @@
     "not_due": "La solicitud de eliminación aún no corresponde.",
     "not_found": "No se encontró ese recurso."
   },
-
   "ApiImport": {
     "unknown": "No se pudo procesar el archivo.",
     "file_empty": "El archivo está vacío.",

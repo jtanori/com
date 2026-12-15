@@ -56,6 +56,16 @@ describe("planCheckoutNavigation (ISS-105 client half)", () => {
     });
   });
 
+  it("routes a refunded replay to the order page without a placed confirmation", () => {
+    const plan = planCheckoutNavigation({ result: result({ paymentStatus: "refunded" }) });
+    expect(plan).toEqual({
+      kind: "order_confirmation",
+      orderNumber: "ORD-TEST-0001",
+      placed: false,
+      notice: "payment_refunded",
+    });
+  });
+
   it("maps every CheckoutPaymentError code to a payment_error plan", () => {
     const codes = ["payment_failed", "payment_pending", "payment_not_configured"] as const;
     for (const code of codes) {

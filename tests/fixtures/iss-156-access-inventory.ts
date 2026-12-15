@@ -266,6 +266,12 @@ export const iss156QueryInventory = [
   },
   {
     file: "src/modules/booking/service.ts",
+    entrypoint: "releasePendingBookingHoldsForOrder",
+    access: ["S"],
+    tables: ["bookings", "bookings"],
+  },
+  {
+    file: "src/modules/booking/service.ts",
     entrypoint: "confirmPendingBookingsForOrder",
     access: ["S"],
     tables: ["bookings", "bookings"],
@@ -569,7 +575,7 @@ export const iss156QueryInventory = [
     file: "src/modules/payments/service.ts",
     entrypoint: "PaymentService.processWebhook",
     access: ["S"],
-    tables: ["order_items", "orders", "orders", "orders", "orders"],
+    tables: ["order_items", "orders", "orders", "orders", "orders", "orders"],
   },
   {
     file: "src/modules/privacy/deletion.ts",
