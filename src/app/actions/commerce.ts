@@ -1,38 +1,40 @@
 "use server";
 
-import { localePath, storefrontLocale } from "@/i18n/paths";
-import { CART_COOKIE_NAME, readWebCart } from "@/app/guest-cart";
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getLocale } from "next-intl/server";
 import { cartService, ProvisionalBookingCartAddFailure } from "@/modules/cart/service";
-import { toCartSnapshot } from "@/modules/cart/snapshot";
-import { AddToCartSchema, CartUuidSchema } from "@/modules/cart/types";
+import { readWebCart } from "@/app/guest-cart";
+import { toCartResponse } from "@/modules/api/projections";
+import type { CartResponseSnapshot } from "@/modules/cart/types";
+import { SelectedOptionsInputSchema, type SelectedOptionsInput } from "@/modules/catalog/types";
 import { InvalidOptionSelectionError } from "@/modules/catalog/customizations";
-import { SelectedOptionsInputSchema } from "@/modules/catalog/types";
 import { getCurrentUser } from "@/modules/auth/service";
 import { can } from "@/modules/auth/permissions";
 import { inventoryService } from "@/modules/inventory/service";
 import {
   InactiveVariantError,
-  InsufficientStockError,
   StockBelowReservedError,
   StockOutOfRangeError,
 } from "@/modules/inventory/types";
+import { paymentService } from "@/modules/payments/service";
 import type { PaymentProviderName } from "@/modules/payments/types";
 import { siteUrl } from "@/modules/seo/site-url";
 import { CheckoutCountrySchema } from "@/modules/orders/types";
 import { createCheckoutSession } from "@/modules/checkout/service";
 import { requireCheckoutConsent } from "@/modules/compliance/consent";
 import { DomainError } from "@/infrastructure/errors/domain-error";
+import { InsufficientStockError } from "@/modules/inventory/types";
 import { z } from "zod";
 import {
   ORDER_PROOF_COOKIE,
   appendProofCookie,
   issueOrderProof,
 } from "@/modules/orders/order-proof";
+
+const CART_COOKIE_NAME = "commerce_guest_session";
 
 async function getOrCreateSessionId(): Promise<string> {
   const cookieStore = await cookies();
@@ -53,7 +55,7 @@ async function getOrCreateSessionId(): Promise<string> {
 }
 
 function cartLineFallbackFromForm(formData: FormData) {
-  const variantId = CartUuidSchema.safeParse(formData.get("variantId"));
+  const variantId = z.string().uuid().safeParse(formData.get("variantId"));
   if (!variantId.success) return undefined;
 
   let rawSelections: unknown = {};
@@ -70,7 +72,7 @@ function cartLineFallbackFromForm(formData: FormData) {
 
   const bookingNumber = String(formData.get("bookingNumber") ?? "").trim();
   return {
-    variantId: variantId.data,
+    variantId: variantId.data.toLowerCase(),
     selectedOptions: selections.data,
     ...(bookingNumber ? { bookingNumber } : {}),
   };
@@ -98,8 +100,9 @@ function cartFailure(error: unknown) {
   if (error instanceof DomainError || error instanceof InactiveVariantError) {
     return { ok: false as const, code: error.code };
   }
-  if (error instanceof InsufficientStockError)
+  if (error instanceof InsufficientStockError) {
     return { ok: false as const, code: "insufficient_stock" };
+  }
   if (error instanceof InvalidOptionSelectionError || error instanceof z.ZodError) {
     return { ok: false as const, code: "validation_error" };
   }
@@ -108,99 +111,132 @@ function cartFailure(error: unknown) {
   return { ok: false as const, code: "cart_outcome_unknown" };
 }
 
-function invalidateCart() {
-  revalidatePath("/[locale]/cart", "page");
-  revalidatePath("/[locale]/checkout", "page");
-}
-
-function cartQuantity(value: FormDataEntryValue | null) {
-  return typeof value === "string" && /^\d+$/.test(value) ? Number(value) : NaN;
+async function existingGuestCartId(): Promise<string | null> {
+  const sessionId = (await cookies()).get(CART_COOKIE_NAME)?.value;
+  return sessionId ? cartService.findGuestCartId(sessionId) : null;
 }
 
 export async function addToCartAction(formData: FormData) {
-  const bookingNumber = String(formData.get("bookingNumber") ?? "").trim();
-  const owner = bookingNumber ? await getCurrentUser() : null;
-  if (bookingNumber && !owner) return { ok: false as const, code: "forbidden" };
+  const variantId = formData.get("variantId") as string;
+  const quantity = parseInt((formData.get("quantity") as string) || "1", 10);
+  const selectedOptionsRaw = formData.get("selectedOptions");
+  const bookingNumber = String(formData.get("bookingNumber") ?? "").trim() || null;
+  const bookingOwner = bookingNumber ? await getCurrentUser() : null;
 
-  let selectedOptions: unknown = {};
-  const raw = formData.get("selectedOptions");
-  if (typeof raw === "string" && raw.trim()) {
-    try {
-      selectedOptions = JSON.parse(raw);
-    } catch {
-      return { ok: false as const, code: "validation_error" };
-    }
+  if (!variantId) throw new Error("Variant ID is required");
+  if (bookingNumber && !bookingOwner) {
+    return { ok: false as const, code: "forbidden" };
   }
-  const input = AddToCartSchema.safeParse({
-    variantId: formData.get("variantId"),
-    quantity: cartQuantity(formData.get("quantity") ?? "1"),
-    selectedOptions,
-  });
-  if (!input.success) return { ok: false as const, code: "validation_error" };
 
-  const session = await getOrCreateSessionId();
+  // Purchase-time customizations (ISS-115): the client sends only option-id
+  // references / free text as JSON. Deltas and labels are resolved
+  // server-side in cartService.addItem — never from this payload.
+  let selectedOptions: SelectedOptionsInput = {};
+  if (typeof selectedOptionsRaw === "string" && selectedOptionsRaw.trim().length > 0) {
+    let parsedJson: unknown;
+    try {
+      parsedJson = JSON.parse(selectedOptionsRaw);
+    } catch {
+      throw new Error("selectedOptions must be a JSON object");
+    }
+    selectedOptions = SelectedOptionsInputSchema.parse(parsedJson);
+  }
+
+  const sessionId = await getOrCreateSessionId();
+  let savedCart: CartResponseSnapshot;
+  let savedCartItemId: string | undefined;
+
   try {
-    const added = await cartService.addItemForGuestSession(
-      session,
-      input.data,
-      bookingNumber && owner
-        ? {
-            bookingReservation: { bookingNumber, userId: owner.id },
-            authenticatedUserId: owner.id,
-          }
-        : undefined,
-    );
-    invalidateCart();
-    return {
-      ok: true as const,
-      currency: added.cart.currency,
-      cartItemId: added.cartItemId,
-      cart: toCartSnapshot(added.cart),
-    };
+    if (bookingNumber && bookingOwner) {
+      const added = await cartService.addItemForGuestSession(
+        sessionId,
+        { variantId, quantity, selectedOptions },
+        {
+          bookingReservation: { bookingNumber, userId: bookingOwner.id },
+          authenticatedUserId: bookingOwner.id,
+        },
+      );
+      savedCart = toCartResponse(added.cart);
+      savedCartItemId = added.cartItemId;
+    } else {
+      const created = await cartService.addItemForGuestSession(sessionId, {
+        variantId,
+        quantity,
+        selectedOptions,
+      });
+      savedCart = toCartResponse(created.cart);
+      savedCartItemId = created.cartItemId;
+    }
   } catch (error) {
     return cartFailure(error);
   }
+  revalidatePath("/[locale]/cart", "page");
+  revalidatePath("/[locale]", "layout");
+  return {
+    ok: true as const,
+    currency: savedCart.currency,
+    cart: savedCart,
+    ...(savedCartItemId ? { cartItemId: savedCartItemId } : {}),
+  };
 }
 
-async function editCartLine(formData: FormData, quantity: number) {
-  const itemId = String(formData.get("itemId") ?? "");
-  if (!Number.isSafeInteger(quantity) || quantity < 0 || !itemId) {
-    return { ok: false as const, code: "validation_error" };
-  }
-  const session = (await cookies()).get(CART_COOKIE_NAME)?.value;
+/** Authoritative, cookie-scoped cart read used on reload, drawer open, and cross-tab changes. */
+export async function getCartSnapshotAction() {
+  const cookieStore = await cookies();
+  const sessionId = cookieStore.get(CART_COOKIE_NAME)?.value;
+  if (!sessionId) return { ok: true as const, cart: null };
+
   try {
-    const cartId = session && (await cartService.findGuestCartId(session));
-    if (!cartId) return { ok: false as const, code: "not_found" };
-    const fallback = cartLineFallbackFromForm(formData);
-    const cart =
-      quantity === 0
-        ? await cartService.removeItem(cartId, itemId, fallback)
-        : await cartService.updateItemQuantity(cartId, itemId, quantity, fallback);
-    if (!cart) return { ok: false as const, code: "not_found" };
-    invalidateCart();
-    return { ok: true as const, cart: toCartSnapshot(cart) };
+    const cartId = await cartService.getOrCreateGuestCart(sessionId);
+    const cart = await cartService.getCart(cartId);
+    if (!cart) return { ok: true as const, cart: null };
+    return { ok: true as const, cart: toCartResponse(cart) };
   } catch (error) {
-    return cartFailure(error);
+    if (error instanceof DomainError) {
+      return { ok: false as const, code: error.code };
+    }
+    throw error;
   }
 }
 
 export async function updateCartItemAction(formData: FormData) {
-  return editCartLine(formData, cartQuantity(formData.get("quantity")));
+  const itemId = String(formData.get("itemId") ?? "");
+  const quantity = Number.parseInt(String(formData.get("quantity") ?? ""), 10);
+  if (!Number.isSafeInteger(quantity) || quantity < 0) {
+    return { ok: false as const, code: "validation_error" };
+  }
+
+  const cartId = await existingGuestCartId();
+  if (!cartId) return { ok: false as const, code: "not_found" };
+
+  try {
+    const cart = await cartService.updateItemQuantity(
+      cartId,
+      itemId,
+      quantity,
+      cartLineFallbackFromForm(formData),
+    );
+    if (!cart) return { ok: false as const, code: "not_found" };
+    revalidatePath("/[locale]/cart", "page");
+    return { ok: true as const, cart: toCartResponse(cart) };
+  } catch (error) {
+    return cartFailure(error);
+  }
 }
 
 export async function removeCartItemAction(formData: FormData) {
-  return editCartLine(formData, 0);
-}
+  const itemId = String(formData.get("itemId") ?? "");
+  const cartId = await existingGuestCartId();
+  if (!cartId) return { ok: false as const, code: "not_found" };
 
-/** Progressive enhancement: even a native submit must surface a refusal. */
-export async function updateCartItemFormAction(formData: FormData): Promise<void> {
-  const result = await updateCartItemAction(formData);
-  if (!result.ok) redirect(localePath(await getLocale(), `/cart?error=${result.code}`));
-}
-
-export async function removeCartItemFormAction(formData: FormData): Promise<void> {
-  const result = await removeCartItemAction(formData);
-  if (!result.ok) redirect(localePath(await getLocale(), `/cart?error=${result.code}`));
+  try {
+    const cart = await cartService.removeItem(cartId, itemId, cartLineFallbackFromForm(formData));
+    if (!cart) return { ok: false as const, code: "not_found" };
+    revalidatePath("/[locale]/cart", "page");
+    return { ok: true as const, cart: toCartResponse(cart) };
+  } catch (error) {
+    return cartFailure(error);
+  }
 }
 
 /** Recovery path for a legacy cart whose line currencies cannot be totaled. */
@@ -208,17 +244,19 @@ export async function clearCartAction() {
   const sessionId = await getOrCreateSessionId();
   const cartId = await cartService.getOrCreateGuestCart(sessionId);
   await cartService.clearCart(cartId);
+  const cart = await cartService.getCart(cartId);
   revalidatePath("/[locale]/cart", "page");
   revalidatePath("/[locale]/checkout", "page");
   revalidatePath("/[locale]", "layout");
-  return { ok: true as const };
+  return { ok: true as const, cart: cart ? toCartResponse(cart) : null };
 }
 
-function requestedProvider(formData: FormData): PaymentProviderName | undefined {
+function resolveCheckoutProvider(formData: FormData): PaymentProviderName {
   const requested = String(formData.get("paymentProvider") || "").toLowerCase();
-  // This is a preference for new orders only. Both transports share the
-  // currency-aware selection, fail-closed preflight and pending-order binding.
-  return requested === "stripe" || requested === "conekta" ? requested : undefined;
+  if (requested === "stripe" || requested === "conekta") return requested;
+  if (paymentService.isConfigured("stripe")) return "stripe";
+  if (paymentService.isConfigured("conekta")) return "conekta";
+  return "stripe";
 }
 
 export type CheckoutPaymentStatus = "session_created" | "already_settled";
@@ -272,12 +310,12 @@ export async function checkoutAction(
   // Shared with POST /api/v1/checkout: the service owns the ISS-105 retry,
   // compensation, and provider-configuration failure rules. The action keeps
   // only the cookie-cart plumbing and the post-mutation revalidation.
-  const result = await createCheckoutSession({
+  const resultOrFieldError = await createCheckoutSession({
     ...consent,
     cartId,
     // Keep guestEmail even when signed in: the payment provider and the
-    // confirmation email both read `customerEmail` from `order.guestEmail`,
-    // so dropping it would send a receipt to
+    // confirmation email both read `customerEmail` from `order.guestEmail`
+    // (checkout/service.ts:195), so dropping it would send a receipt to
     // `null`. Identity and contact address are different questions — `userId`
     // answers "whose order is this", `guestEmail` answers "where does the
     // receipt go".
@@ -286,7 +324,7 @@ export async function checkoutAction(
     shippingAddress: { fullName, line1, city, state, postalCode, country },
     billingAddress: { fullName, line1, city, state, postalCode, country },
     // Shipping/tax are server-side policy applied inside createCheckoutSession.
-    paymentProvider: requestedProvider(formData),
+    paymentProvider: resolveCheckoutProvider(formData),
     locale: await getLocale(),
     baseUrl: siteUrl(),
   }).catch((error: unknown) => {
@@ -296,7 +334,8 @@ export async function checkoutAction(
       return { fieldError: "variant", sku: error.sku } as const;
     throw error;
   });
-  if ("fieldError" in result) return result;
+  if ("fieldError" in resultOrFieldError) return resultOrFieldError;
+  const result = resultOrFieldError;
 
   // ISS-181: remember that *this browser* placed this order, so the
   // confirmation page can be shown without asking the buyer to re-type their
@@ -332,10 +371,10 @@ export async function adjustInventoryAction(formData: FormData) {
   // already guard themselves, so reaching here unauthenticated means a stale
   // tab or a crafted POST; either way the honest answer is a redirect, not a
   // crash.
-  const locale = storefrontLocale(formData.get("locale"));
+  const locale = String(formData.get("locale") || "en");
   const user = await getCurrentUser();
   if (!user || !can(user.role, "inventory:manage")) {
-    redirect(localePath(locale, "/login"));
+    redirect(`/${locale}/login`);
   }
 
   const variantId = String(formData.get("variantId") || "");
@@ -348,7 +387,7 @@ export async function adjustInventoryAction(formData: FormData) {
   const adjustment = Number.parseInt(String(rawAdjustment ?? ""), 10);
 
   if (!variantId || !Number.isFinite(adjustment)) {
-    redirect(localePath(locale, "/admin/inventory?error=invalid_adjustment"));
+    redirect(`/${locale}/admin/inventory?error=invalid_adjustment`);
   }
 
   let updated;
@@ -356,17 +395,17 @@ export async function adjustInventoryAction(formData: FormData) {
     updated = await inventoryService.adjustStock(variantId, adjustment);
   } catch (error) {
     if (error instanceof StockBelowReservedError) {
-      redirect(localePath(locale, "/admin/inventory?error=stock_below_reserved"));
+      redirect(`/${locale}/admin/inventory?error=stock_below_reserved`);
     }
     if (error instanceof StockOutOfRangeError) {
-      redirect(localePath(locale, "/admin/inventory?error=stock_out_of_range"));
+      redirect(`/${locale}/admin/inventory?error=stock_out_of_range`);
     }
     throw error;
   }
   if (!updated) {
     // adjustStock returns null when the variant has no inventory row; that is
     // a real miss, not a silent no-op.
-    redirect(localePath(locale, "/admin/inventory?error=unknown_variant"));
+    redirect(`/${locale}/admin/inventory?error=unknown_variant`);
   }
 
   revalidatePath("/[locale]/admin/inventory", "page");

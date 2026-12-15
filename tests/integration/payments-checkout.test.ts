@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterEach, vi } from "vitest";
 import { testCategoryId } from "./helpers/catalog-fixtures";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { db } from "../../src/infrastructure/db/client";
 import {
   orders,
@@ -9,11 +9,14 @@ import {
   storeCurrencySettings,
   processedWebhookEvents,
   inventoryLevels,
+  users,
+  bookings,
 } from "../../src/infrastructure/db/schema";
 import { catalogService } from "../../src/modules/catalog/service";
 import { cartService } from "../../src/modules/cart/service";
 import { orderService } from "../../src/modules/orders/service";
 import { paymentService } from "../../src/modules/payments/service";
+import { emailService } from "../../src/modules/email/service";
 import { StripeAdapter } from "../../src/modules/payments/stripe";
 import type { PaymentSessionCreated } from "../../src/modules/payments/types";
 import {
@@ -414,6 +417,7 @@ describe("Integration: checkout session persistence then webhook update", () => 
         object: {
           id: externalId,
           amount_total: order.totalInCents,
+          payment_status: "paid",
           currency: order.currency.toLowerCase(),
           metadata: { orderId: order.id, orderNumber: order.orderNumber },
         },
@@ -467,6 +471,7 @@ describe("Integration: checkout session persistence then webhook update", () => 
           id: sessionId,
           payment_intent: paymentIntentId,
           amount_total: order.totalInCents,
+          payment_status: "paid",
           currency: order.currency.toLowerCase(),
           metadata: { orderId: order.id, orderNumber: order.orderNumber },
         },
@@ -728,6 +733,16 @@ describe("Integration: checkout session persistence then webhook update", () => 
       secret: webhookSecret,
     });
 
+    // A partial refund is not settlement evidence: reordering it ahead of the
+    // success event must not mark paid, commit stock, or settle the payment.
+    const [orderAfterRefundOnly] = await db.select().from(orders).where(eq(orders.id, order.id));
+    const [paymentAfterRefundOnly] = await db
+      .select()
+      .from(payments)
+      .where(eq(payments.orderId, order.id));
+    expect(orderAfterRefundOnly?.status).toBe("pending_payment");
+    expect(paymentAfterRefundOnly?.status).toBe("pending");
+
     const success = signedStripeEvent({
       id: `evt_success_after_partial_refund_${Date.now()}`,
       type: "payment_intent.succeeded",
@@ -752,6 +767,35 @@ describe("Integration: checkout session persistence then webhook update", () => 
     expect(rows).toHaveLength(1);
     expect(rows[0]?.status).toBe("succeeded");
     expect(updatedOrder?.status).toBe("paid");
+
+    // A delayed partial refund after settlement preserves the settled status.
+    const delayedPartialRefund = signedStripeEvent({
+      id: `evt_delayed_partial_refund_${Date.now()}`,
+      type: "charge.refunded",
+      data: {
+        object: {
+          id: chargeId,
+          payment_intent: paymentIntentId,
+          amount: order.totalInCents,
+          amount_refunded: 1,
+          refunded: false,
+          currency: order.currency.toLowerCase(),
+          metadata: { orderId: order.id },
+        },
+      },
+    });
+    await paymentService.processWebhook({
+      provider: "stripe",
+      ...delayedPartialRefund,
+      secret: webhookSecret,
+    });
+    const [rowAfterDelayedRefund] = await db
+      .select()
+      .from(payments)
+      .where(eq(payments.orderId, order.id));
+    const [orderAfterDelayedRefund] = await db.select().from(orders).where(eq(orders.id, order.id));
+    expect(rowAfterDelayedRefund?.status).toBe("succeeded");
+    expect(orderAfterDelayedRefund?.status).toBe("paid");
   });
 
   it("does not let delayed failure or pending events downgrade success or refund", async () => {
@@ -798,6 +842,7 @@ describe("Integration: checkout session persistence then webhook update", () => 
           id: sessionId,
           payment_intent: paymentIntentId,
           amount_total: order.totalInCents,
+          payment_status: "paid",
         }),
       },
     });
@@ -937,5 +982,310 @@ describe("Integration: checkout session persistence then webhook update", () => 
       .from(inventoryLevels)
       .where(eq(inventoryLevels.variantId, testVariantId));
     expect(stock?.reservedStock).toBe(stockBeforeAttempts.reservedStock + 1);
+  });
+
+  async function createPendingBookingForOrder(order: { id: string; guestEmail: string | null }) {
+    const token = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const [collaborator] = await db
+      .insert(users)
+      .values({
+        email: `ac04-collab-${token}@commerce.local`,
+        passwordHash: "dummy",
+        role: "customer",
+      })
+      .returning({ id: users.id });
+    if (!collaborator) throw new Error("Failed to create booking collaborator fixture");
+    const start = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const [booking] = await db
+      .insert(bookings)
+      .values({
+        bookingNumber: `BK-AC04-${token}`,
+        orderId: order.id,
+        collaboratorId: collaborator.id,
+        customerEmail: order.guestEmail,
+        scheduledStartAt: start,
+        scheduledEndAt: new Date(start.getTime() + 30 * 60 * 1000),
+        durationMinutes: 30,
+        status: "pending",
+      })
+      .returning();
+    if (!booking) throw new Error("Failed to create pending booking fixture");
+    return { booking, collaborator };
+  }
+
+  it("settles exactly once under duplicate, reordered and concurrent signed events (FE-SETTLE AC-04)", async () => {
+    const order = await createStripePendingOrder("ac04-settle");
+    const sessionId = `cs_ac04_${Date.now()}`;
+    const paymentIntentId = `pi_ac04_${Date.now()}`;
+    const chargeId = `ch_ac04_${Date.now()}`;
+    const { booking, collaborator } = await createPendingBookingForOrder(order);
+    const confirmationSpy = vi.spyOn(emailService, "sendOrderConfirmation");
+
+    try {
+      const [stockAfterOrder] = await db
+        .select()
+        .from(inventoryLevels)
+        .where(eq(inventoryLevels.variantId, testVariantId));
+      if (!stockAfterOrder) throw new Error("Expected inventory fixture row");
+
+      // Concurrent session persistence must converge on one payment row.
+      const session: PaymentSessionCreated = {
+        status: "created",
+        provider: "stripe",
+        externalId: sessionId,
+        clientSecret: null,
+        redirectUrl: `https://checkout.stripe.test/${sessionId}`,
+        amountInCents: order.totalInCents,
+        currency: order.currency,
+        providerStatus: "open",
+        raw: { id: sessionId, payment_intent: paymentIntentId, status: "open" },
+      };
+      await Promise.all([
+        paymentService.persistPaymentSession({ orderId: order.id, provider: "stripe", session }),
+        paymentService.persistPaymentSession({ orderId: order.id, provider: "stripe", session }),
+      ]);
+      const rowsAfterConcurrentPersist = await db
+        .select()
+        .from(payments)
+        .where(eq(payments.orderId, order.id));
+      expect(rowsAfterConcurrentPersist).toHaveLength(1);
+
+      const deliver = (event: Record<string, unknown>) => {
+        const signed = signedStripeEvent(event);
+        return paymentService.processWebhook({
+          provider: "stripe",
+          ...signed,
+          secret: webhookSecret,
+        });
+      };
+
+      // Reordered: the unpaid completion arrives before settlement evidence and
+      // must not settle anything.
+      const unpaidEventId = `evt_ac04_unpaid_${Date.now()}`;
+      await deliver({
+        id: unpaidEventId,
+        type: "checkout.session.completed",
+        data: {
+          object: {
+            id: sessionId,
+            payment_intent: paymentIntentId,
+            amount_total: order.totalInCents,
+            payment_status: "unpaid",
+            currency: order.currency.toLowerCase(),
+            metadata: { orderId: order.id },
+          },
+        },
+      });
+      const [orderAfterUnpaid] = await db.select().from(orders).where(eq(orders.id, order.id));
+      expect(orderAfterUnpaid?.status).toBe("pending_payment");
+      expect(confirmationSpy).not.toHaveBeenCalled();
+
+      // Later settlement: async success settles exactly once.
+      const successEvent = {
+        id: `evt_ac04_async_success_${Date.now()}`,
+        type: "checkout.session.async_payment_succeeded",
+        data: {
+          object: {
+            id: sessionId,
+            payment_intent: paymentIntentId,
+            latest_charge: chargeId,
+            amount_total: order.totalInCents,
+            payment_status: "paid",
+            currency: order.currency.toLowerCase(),
+            metadata: { orderId: order.id },
+          },
+        },
+      };
+      const settled = await deliver(successEvent);
+      expect(settled.status).toBe("processed");
+
+      // Duplicate deliveries of the same signed event (sequential + concurrent)
+      // are deduplicated by the replay ledger.
+      const replays = await Promise.all([
+        deliver(successEvent),
+        deliver(successEvent),
+        deliver(successEvent),
+      ]);
+      expect(replays.map((result) => result.status)).toEqual([
+        "already_processed",
+        "already_processed",
+        "already_processed",
+      ]);
+
+      // A second, different settlement signal for the same session must not
+      // settle (or fulfil) twice.
+      const lateCompletionEventId = `evt_ac04_late_completion_${Date.now()}`;
+      await deliver({
+        id: lateCompletionEventId,
+        type: "checkout.session.completed",
+        data: {
+          object: {
+            id: sessionId,
+            payment_intent: paymentIntentId,
+            amount_total: order.totalInCents,
+            payment_status: "paid",
+            currency: order.currency.toLowerCase(),
+            metadata: { orderId: order.id },
+          },
+        },
+      });
+
+      const rows = await db.select().from(payments).where(eq(payments.orderId, order.id));
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.status).toBe("succeeded");
+
+      const [settledOrder] = await db.select().from(orders).where(eq(orders.id, order.id));
+      expect(settledOrder?.status).toBe("paid");
+
+      // Inventory committed exactly once.
+      const [stockAfterSettlement] = await db
+        .select()
+        .from(inventoryLevels)
+        .where(eq(inventoryLevels.variantId, testVariantId));
+      expect(stockAfterSettlement?.totalStock).toBe(stockAfterOrder.totalStock - 1);
+      expect(stockAfterSettlement?.reservedStock).toBe(stockAfterOrder.reservedStock - 1);
+
+      // The linked booking hold becomes confirmed with meeting links.
+      const [confirmedBooking] = await db
+        .select()
+        .from(bookings)
+        .where(eq(bookings.id, booking.id));
+      expect(confirmedBooking).toMatchObject({ orderId: order.id, status: "confirmed" });
+      expect(confirmedBooking?.meetingUrl).toMatch(/^https:\/\//);
+      expect(confirmedBooking?.voiceOnlyUrl).toMatch(/^https:\/\//);
+
+      // Confirmation eligibility: exactly one success notification dispatch
+      // despite duplicate and reordered events.
+      expect(confirmationSpy).toHaveBeenCalledTimes(1);
+      expect(confirmationSpy).toHaveBeenCalledWith(order.id);
+
+      // Replay ledger: one row per distinct validated event; the three
+      // duplicates of the success event produced exactly one ledger row.
+      const ledgerRows = await db
+        .select()
+        .from(processedWebhookEvents)
+        .where(
+          inArray(processedWebhookEvents.eventId, [
+            unpaidEventId,
+            successEvent.id,
+            lateCompletionEventId,
+          ]),
+        );
+      expect(ledgerRows).toHaveLength(3);
+    } finally {
+      confirmationSpy.mockRestore();
+      await db.delete(bookings).where(eq(bookings.id, booking.id));
+      await db.delete(users).where(eq(users.id, collaborator.id));
+    }
+  });
+
+  it("never settles from terminal negative evidence (FE-SETTLE AC-04 terminal negative control)", async () => {
+    const order = await createStripePendingOrder("ac04-terminal-negative");
+    const sessionId = `cs_ac04_neg_${Date.now()}`;
+    const paymentIntentId = `pi_ac04_neg_${Date.now()}`;
+    const chargeId = `ch_ac04_neg_${Date.now()}`;
+    const { booking, collaborator } = await createPendingBookingForOrder(order);
+    const confirmationSpy = vi.spyOn(emailService, "sendOrderConfirmation");
+
+    try {
+      const [stockAfterOrder] = await db
+        .select()
+        .from(inventoryLevels)
+        .where(eq(inventoryLevels.variantId, testVariantId));
+
+      await paymentService.persistPaymentSession({
+        orderId: order.id,
+        provider: "stripe",
+        session: {
+          status: "created",
+          provider: "stripe",
+          externalId: sessionId,
+          clientSecret: null,
+          redirectUrl: `https://checkout.stripe.test/${sessionId}`,
+          amountInCents: order.totalInCents,
+          currency: order.currency,
+          providerStatus: "open",
+          raw: { id: sessionId, payment_intent: paymentIntentId, status: "open" },
+        },
+      });
+
+      // Terminal negative evidence lands first: a full refund.
+      await paymentService.processWebhook({
+        provider: "stripe",
+        ...signedStripeEvent({
+          id: `evt_ac04_neg_refund_${Date.now()}`,
+          type: "charge.refunded",
+          data: {
+            object: {
+              id: chargeId,
+              payment_intent: paymentIntentId,
+              amount: order.totalInCents,
+              amount_refunded: order.totalInCents,
+              refunded: true,
+              currency: order.currency.toLowerCase(),
+              metadata: { orderId: order.id },
+            },
+          },
+        }),
+        secret: webhookSecret,
+      });
+
+      const [paymentAfterRefund] = await db
+        .select()
+        .from(payments)
+        .where(eq(payments.orderId, order.id));
+      expect(paymentAfterRefund?.status).toBe("refunded");
+
+      // A later success event is valid and recorded, but the terminally
+      // refunded payment can never settle the order.
+      const lateSuccess = await paymentService.processWebhook({
+        provider: "stripe",
+        ...signedStripeEvent({
+          id: `evt_ac04_neg_late_success_${Date.now()}`,
+          type: "payment_intent.succeeded",
+          data: {
+            object: {
+              id: paymentIntentId,
+              latest_charge: chargeId,
+              amount: order.totalInCents,
+              amount_received: order.totalInCents,
+              currency: order.currency.toLowerCase(),
+              metadata: { orderId: order.id },
+            },
+          },
+        }),
+        secret: webhookSecret,
+      });
+      expect(lateSuccess.status).toBe("processed");
+
+      const [orderAfterLateSuccess] = await db.select().from(orders).where(eq(orders.id, order.id));
+      expect(orderAfterLateSuccess?.status).not.toBe("paid");
+      expect(orderAfterLateSuccess?.status).toBe("pending_payment");
+
+      const [paymentAfterLateSuccess] = await db
+        .select()
+        .from(payments)
+        .where(eq(payments.orderId, order.id));
+      expect(paymentAfterLateSuccess?.status).toBe("refunded");
+
+      // No inventory commit, no booking confirmation, no success notification.
+      const [stockAfterLateSuccess] = await db
+        .select()
+        .from(inventoryLevels)
+        .where(eq(inventoryLevels.variantId, testVariantId));
+      expect(stockAfterLateSuccess?.totalStock).toBe(stockAfterOrder?.totalStock);
+      expect(stockAfterLateSuccess?.reservedStock).toBe(stockAfterOrder?.reservedStock);
+
+      const [bookingAfterLateSuccess] = await db
+        .select()
+        .from(bookings)
+        .where(eq(bookings.id, booking.id));
+      expect(bookingAfterLateSuccess?.status).toBe("pending");
+      expect(confirmationSpy).not.toHaveBeenCalled();
+    } finally {
+      confirmationSpy.mockRestore();
+      await db.delete(bookings).where(eq(bookings.id, booking.id));
+      await db.delete(users).where(eq(users.id, collaborator.id));
+    }
   });
 });

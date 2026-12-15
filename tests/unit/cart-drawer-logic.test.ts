@@ -10,8 +10,7 @@ describe("cart drawer checkout eligibility", () => {
     hasCurrency: true,
     hasShippingPolicy: true,
     hasItems: true,
-    hasInactiveItems: false,
-    replay: false,
+    isSynchronized: true,
   };
 
   it("keeps checkout enabled for a configured, non-empty cart", () => {
@@ -23,17 +22,9 @@ describe("cart drawer checkout eligibility", () => {
     ["a missing currency", { hasCurrency: false }],
     ["a missing shipping policy", { hasShippingPolicy: false }],
     ["mixed currencies", { currencyMismatch: true }],
-    ["a retired line", { hasInactiveItems: true }],
+    ["a pending or uncertain synchronization", { isSynchronized: false }],
   ] as const)("disables checkout for %s", (_description, override) => {
     expect(isCartCheckoutDisabled({ ...ready, ...override })).toBe(true);
-  });
-
-  it("allows a saved order after retirement or a policy change, never an invalid receipt", () => {
-    const retry = { ...ready, replay: true, hasShippingPolicy: false, hasInactiveItems: true };
-    expect(isCartCheckoutDisabled(retry)).toBe(false);
-    expect(isCartCheckoutDisabled({ ...retry, hasItems: false })).toBe(true);
-    expect(isCartCheckoutDisabled({ ...retry, hasCurrency: false })).toBe(true);
-    expect(isCartCheckoutDisabled({ ...retry, currencyMismatch: true })).toBe(true);
   });
 });
 
@@ -49,7 +40,10 @@ describe("cart drawer error messages", () => {
     expect(cartErrorMessageKey("not_found", false)).toBe("itemUnavailable");
     expect(cartErrorMessageKey("booking_conflict", false)).toBe("bookingUnavailable");
     expect(cartErrorMessageKey("cart_mutation_failed", false)).toBe("cartMutationFailed");
-    expect(cartErrorMessageKey("unknown", false)).toBe("addToCartFailed");
+    expect(cartErrorMessageKey("cart_mutation_uncertain", false)).toBe("cartMutationUncertain");
+    expect(cartErrorMessageKey("cart_sync_failed", false)).toBe("cartSyncFailed");
+    expect(cartErrorMessageKey("add_to_cart_failed", false)).toBe("addToCartFailed");
+    expect(cartErrorMessageKey("unknown", false)).toBe("cartMutationFailed");
   });
 
   it("reports a server currency mismatch even without a local error code", () => {

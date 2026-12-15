@@ -4,6 +4,7 @@
  * before a contract migration (ISS-128 §I.2). Storefront 503; readiness/admin
  * reachable.
  */
+import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { pagePrefix } from "../../src/i18n/profile";
@@ -57,7 +58,19 @@ export async function main(): Promise<void> {
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+function isEntryPoint(): boolean {
+  if (!process.argv[1]) return false;
+  const entry = resolve(process.argv[1]);
+  const self = fileURLToPath(import.meta.url);
+  if (self === entry) return true;
+  try {
+    return realpathSync(self) === realpathSync(entry);
+  } catch {
+    return false;
+  }
+}
+
+if (isEntryPoint()) {
   main().catch((error) => {
     console.error("[release:maintenance] error:", error instanceof Error ? error.message : error);
     process.exit(1);

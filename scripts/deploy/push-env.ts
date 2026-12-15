@@ -24,6 +24,10 @@ import {
   type EnvEntry,
 } from "./env-manifest";
 import { databaseEndpointProblems } from "../../src/infrastructure/db/endpoint-policy";
+import {
+  CONEKTA_WEBHOOK_DEV_SECRETS,
+  STRIPE_WEBHOOK_DEV_SECRETS,
+} from "../../src/modules/payments/webhook-verification";
 
 // ---------------------------------------------------------------------------
 // Pure helpers (unit-tested in tests/unit/push-env.test.ts)
@@ -116,13 +120,12 @@ export function parseEnvFile(content: string): ParsedEnv {
 
 const LOCAL_PATTERN = /(?:^|[/:@])(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?:[/:]|$)/i;
 const S3_DEV_VALUES = new Set(["commerce", "commerce-dev"]);
-const DEV_WEBHOOKS = new Set([
-  "whsec_default_dev_secret",
-  "whsec_test_ci_secret",
-  "whsec_conekta_ci_secret",
-  "whsec_test",
-  "test",
-  "key_default_dev_secret",
+// Webhook verification material is refused here with the same values the
+// runtime fail-closed policy and the release preflight use, so promotion
+// cannot accept what those reject (FE-SETTLE AC-01).
+const DEV_WEBHOOKS = new Set<string>([
+  ...STRIPE_WEBHOOK_DEV_SECRETS,
+  ...CONEKTA_WEBHOOK_DEV_SECRETS,
 ]);
 
 export function isLocalValue(value: string): boolean {

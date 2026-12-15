@@ -48,7 +48,8 @@ export function ProductDetailClient({
   bookingPickers,
 }: ProductDetailClientProps) {
   const tCatalog = useTranslations("Catalog");
-  const { addItem, isUpdating, needsRefresh } = useCart();
+  const { addItem, isUpdating, isSynchronized } = useCart();
+  const needsRefresh = !isSynchronized;
   const [selectedVariantId, setSelectedVariantId] = useState<string>(variants[0]?.id ?? "");
   const [quantity, setQuantity] = useState(1);
   const [selections, setSelections] = useState<Record<string, { valueId?: string; text?: string }>>({});

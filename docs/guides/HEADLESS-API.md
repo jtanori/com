@@ -182,6 +182,14 @@ curl -s http://localhost:3000/api/v1/cart \
   limited to those two: `PATCH` and `DELETE` never initialize a cart.
 - `selectedOptions` (ISS-115) is keyed by option ID and contains value references or free text;
   labels and price deltas are resolved server-side.
+- Successful cart reads and mutations return the safe authoritative `data` snapshot, including a
+  server-owned monotonic `revision`. When reconciling responses for the same `cartId`, clients must
+  ignore any snapshot with a lower revision; `selectedOptionRefs` contains only validated edit
+  references, while `selectedOptions` and all money totals are resolved by the server. The private
+  guest-session cookie value is never included in the response.
+- Cart line quantities are validated against aggregate stock across every customization sibling for
+  that variant. Populated carts are never relabeled to a new store currency; a mismatch blocks the
+  mutation and requires refreshing or explicitly clearing the incompatible cart.
 
 Guest precedence is `X-Cart-Id` then the guest cookie. Do not send the cookie
 value as a cart ID. Neither guest selector can open a user cart.

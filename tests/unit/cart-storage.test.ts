@@ -49,6 +49,7 @@ describe("drawer storage and invalidations", () => {
       guestSessionId: "private-secret",
       userId: "private-owner",
       currency: "MXN",
+      revision: 1,
       itemCount: 1,
       subtotalInCents: 950,
       items: [
@@ -68,6 +69,7 @@ describe("drawer storage and invalidations", () => {
           unitPriceInCents: 1200,
           optionsDeltaInCents: -250,
           totalPriceInCents: 950,
+          selectedOptionRefs: {},
           selectedOptions: [
             {
               optionId: "finish",

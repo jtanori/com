@@ -220,7 +220,7 @@ export const iss156QueryInventory = [
     file: "src/modules/booking/jobs.ts",
     entrypoint: "cancelled",
     access: ["S"],
-    tables: ["bookings", "bookings", "cart_items", "cart_items", "carts", "orders"],
+    tables: ["bookings", "bookings", "cart_items", "cart_items", "carts", "carts", "orders"],
   },
   {
     file: "src/modules/booking/jobs.ts",
@@ -340,7 +340,7 @@ export const iss156QueryInventory = [
     file: "src/modules/cart/service.ts",
     entrypoint: "CartService.updateItemQuantity",
     access: ["U", "G"],
-    tables: ["cart_items"],
+    tables: ["cart_items", "carts"],
   },
   {
     file: "src/modules/cart/service.ts",

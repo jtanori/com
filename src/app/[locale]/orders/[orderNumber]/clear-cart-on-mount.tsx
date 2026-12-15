@@ -3,12 +3,13 @@
 import { useEffect } from "react";
 import { useCart } from "@/providers/cart-provider";
 
-export default function ClearCartOnMount() {
-  const { clearCart } = useCart();
+/** Reconciles the checkout-cleared snapshot without hiding later cart lines. */
+export default function ReconcileCartOnMount() {
+  const { refreshCart } = useCart();
 
   useEffect(() => {
-    clearCart();
-  }, [clearCart]);
+    void refreshCart({ broadcast: true });
+  }, [refreshCart]);
 
   return null;
 }

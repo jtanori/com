@@ -16,15 +16,10 @@ export function CartFeedback({
 }) {
   const t = useTranslations("Cart");
   const checkout = useTranslations("Checkout");
-  const {
-    cartErrorCode,
-    clearCartError,
-    currencyMismatch,
-    needsRefresh,
-    refreshCart,
-    isUpdating,
-    needsReconciliation: blocked,
-  } = useCart();
+  const { cartErrorCode, clearCartError, currencyMismatch, isSynchronized, refreshCart, isUpdating } =
+    useCart();
+  const needsRefresh = !isSynchronized;
+  const blocked = cartErrorCode === "checkout_reconciliation_required";
   if (!cartErrorCode && (blocked || needsReconciliation)) {
     return (
       <Alert tone="warning" live="assertive" data-testid="cart-reconciliation" className="mb-4">
@@ -46,7 +41,7 @@ export function CartFeedback({
             type="button"
             variant="link"
             size="sm"
-            onClick={refreshCart}
+            onClick={() => void refreshCart()}
             disabled={isUpdating}
           >
             {t("refresh")}

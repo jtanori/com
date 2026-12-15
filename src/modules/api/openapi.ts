@@ -1766,14 +1766,25 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
                 },
               },
             },
+            selectedOptionRefs: {
+              $ref: "#/components/schemas/SelectedOptions",
+              description:
+                "Validated option-id references retained for future cart edits; no prices.",
+            },
           },
         },
         Cart: {
           type: "object",
-          required: ["cartId", "currency", "itemCount", "subtotalInCents", "items"],
+          required: ["cartId", "revision", "currency", "itemCount", "subtotalInCents", "items"],
           properties: {
             cartId: { type: "string", format: "uuid" },
             userId: { type: ["string", "null"], format: "uuid" },
+            revision: {
+              type: "integer",
+              minimum: 0,
+              description:
+                "Monotonic server version; clients must ignore lower revisions for the same cart.",
+            },
             currency: { type: ["string", "null"] },
             itemCount: { type: "integer" },
             subtotalInCents: { type: "integer" },

@@ -123,15 +123,22 @@ type CartLineFallback = {
   bookingNumber?: string;
 };
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function canonicalUuid(value: string): string {
+  return UUID_PATTERN.test(value) ? value.toLowerCase() : value;
+}
+
 function findCartLine(cart: LoadedCart, itemId: string, fallback?: CartLineFallback) {
-  const exact = cart.items.find((item) => item.id === itemId.toLowerCase());
+  const canonicalItemId = canonicalUuid(itemId);
+  const exact = cart.items.find((item) => item.id === canonicalItemId);
   if (exact || !fallback) return exact;
 
   if (fallback.bookingNumber) {
     if (itemId !== `booking:${fallback.bookingNumber}`) return undefined;
     const candidates = cart.items.filter(
       (item) =>
-        item.variantId === fallback.variantId &&
+        item.variantId === canonicalUuid(fallback.variantId) &&
         item.booking?.bookingNumber === fallback.bookingNumber,
     );
     return candidates.length === 1 ? candidates[0] : undefined;
@@ -145,7 +152,7 @@ function findCartLine(cart: LoadedCart, itemId: string, fallback?: CartLineFallb
   }
   const candidates = cart.items.filter(
     (item) =>
-      item.variantId === fallback.variantId &&
+      item.variantId === canonicalUuid(fallback.variantId) &&
       !item.booking &&
       stableSelectionsKey(item.selectedOptions ?? {}) ===
         stableSelectionsKey(fallback.selectedOptions),
@@ -189,6 +196,7 @@ function summarizeCart(cart: LoadedCart, storeCurrency: StoreCurrency | null): C
       id: cart.id,
       userId: cart.userId,
       guestSessionId: cart.guestSessionId,
+      revision: cart.revision,
       items: [],
       itemCount: 0,
       subtotalInCents: 0,
@@ -213,6 +221,7 @@ function summarizeCart(cart: LoadedCart, storeCurrency: StoreCurrency | null): C
       })),
     }));
     const selectedOptions = resolveSelections(definitions, item.selectedOptions ?? {});
+    const selectedOptionRefs = item.selectedOptions ?? {};
     const optionsDeltaInCents = computeOptionsDeltaInCents(selectedOptions);
     // Charged line total includes server-computed customization deltas, so
     // subtotal === sum(totalPriceInCents) and checkout snapshots stay
@@ -239,6 +248,7 @@ function summarizeCart(cart: LoadedCart, storeCurrency: StoreCurrency | null): C
       unitPriceInCents,
       totalPriceInCents,
       selectedOptions,
+      selectedOptionRefs,
       optionsDeltaInCents,
       currency: item.variant.currency,
       availableStock,
@@ -249,6 +259,7 @@ function summarizeCart(cart: LoadedCart, storeCurrency: StoreCurrency | null): C
     id: cart.id,
     userId: cart.userId,
     guestSessionId: cart.guestSessionId,
+    revision: cart.revision,
     items,
     itemCount,
     subtotalInCents,
@@ -306,14 +317,22 @@ async function optionalStoreCurrency(tx: DrizzleTx): Promise<StoreCurrency | nul
 }
 
 async function syncEmptyCartCurrency(tx: DrizzleTx, cartId: string, currency: string) {
-  if (!(await lockCartRow(tx, cartId))) return;
+  const cart = await lockCartRow(tx, cartId);
+  if (!cart || cart.currency === currency) return;
   const [line] = await tx
     .select({ id: cartItems.id })
     .from(cartItems)
     .where(eq(cartItems.cartId, cartId))
     .limit(1);
   if (line) return;
-  await tx.update(carts).set({ currency, updatedAt: new Date() }).where(eq(carts.id, cartId));
+  await tx
+    .update(carts)
+    .set({
+      currency,
+      revision: sql`${carts.revision} + 1`,
+      updatedAt: new Date(),
+    })
+    .where(eq(carts.id, cartId));
 }
 
 function guestCartCondition(guestSessionId: string) {
@@ -532,11 +551,6 @@ export class CartService {
       throw new InsufficientStockError(input.variantId, targetQuantity, available);
     }
 
-    await tx
-      .update(carts)
-      .set({ currency: storeCurrency, updatedAt: new Date() })
-      .where(eq(carts.id, cartId));
-
     const inputKey = stableSelectionsKey(selectedOptions);
     const existingItem = variantLines.find(
       (line) => stableSelectionsKey(line.selectedOptions ?? {}) === inputKey,
@@ -585,6 +599,15 @@ export class CartService {
         }
       }
     }
+
+    await tx
+      .update(carts)
+      .set({
+        currency: storeCurrency,
+        revision: sql`${carts.revision} + 1`,
+        updatedAt: new Date(),
+      })
+      .where(eq(carts.id, cartId));
 
     const cart = await this.getCartInTransaction(tx, cartId, storeCurrency);
     if (!cart) throw new DomainError("not_found", "Cart not found");
@@ -767,6 +790,10 @@ export class CartService {
         .update(cartItems)
         .set({ quantity, updatedAt: new Date() })
         .where(and(eq(cartItems.id, item.id), eq(cartItems.cartId, cartId)));
+      await tx
+        .update(carts)
+        .set({ revision: sql`${carts.revision} + 1`, updatedAt: new Date() })
+        .where(eq(carts.id, cartId));
       return this.getCartInTransaction(tx, cartId, storeCurrency);
     });
   }
@@ -791,12 +818,14 @@ export class CartService {
         .from(cartItems)
         .where(eq(cartItems.cartId, cartId))
         .limit(1);
-      if (!remaining) {
-        await tx
-          .update(carts)
-          .set({ currency: persistedEmptyCartCurrency(storeCurrency), updatedAt: new Date() })
-          .where(eq(carts.id, cartId));
-      }
+      await tx
+        .update(carts)
+        .set({
+          currency: remaining ? cart.currency : persistedEmptyCartCurrency(storeCurrency),
+          revision: sql`${carts.revision} + 1`,
+          updatedAt: new Date(),
+        })
+        .where(eq(carts.id, cartId));
       return this.getCartInTransaction(tx, cartId, storeCurrency);
     });
   }
@@ -828,7 +857,7 @@ export class CartService {
     return Boolean(active);
   }
 
-  /** New orders already hold the profile/cart locks. A matching pre-0033
+  /** New orders already hold the profile/cart locks. A matching pre-0034
    * replay can adopt its original UUIDs, never replacements or a newer
    * order's claim. The caller has checked both the attempt key and buyer. */
   async claimCheckoutLines(
@@ -879,7 +908,8 @@ export class CartService {
     if (snapshot.length === 0) return;
     await db.transaction(async (tx) => {
       const storeCurrency = await optionalStoreCurrency(tx);
-      if (!(await lockCartRow(tx, cartId))) return;
+      const cartRow = await lockCartRow(tx, cartId);
+      if (!cartRow) return;
 
       const purchased = new Map(snapshot.map(({ id, quantity }) => [id.toLowerCase(), quantity]));
       // DELETE ... RETURNING gives us exactly the rows this transaction won.
@@ -919,15 +949,14 @@ export class CartService {
         .from(cartItems)
         .where(eq(cartItems.cartId, cartId))
         .limit(1);
-      if (!remaining) {
-        await tx
-          .update(carts)
-          .set({
-            currency: persistedEmptyCartCurrency(storeCurrency),
-            updatedAt: new Date(),
-          })
-          .where(eq(carts.id, cartId));
-      }
+      await tx
+        .update(carts)
+        .set({
+          currency: remaining ? cartRow.currency : persistedEmptyCartCurrency(storeCurrency),
+          revision: sql`${carts.revision} + 1`,
+          updatedAt: new Date(),
+        })
+        .where(eq(carts.id, cartId));
     });
   }
 
@@ -935,7 +964,14 @@ export class CartService {
   async clearCartInTransaction(tx: DrizzleTx, cartId: string, currency: string) {
     if (!(await lockCartRow(tx, cartId))) return;
     await tx.delete(cartItems).where(eq(cartItems.cartId, cartId));
-    await tx.update(carts).set({ currency, updatedAt: new Date() }).where(eq(carts.id, cartId));
+    await tx
+      .update(carts)
+      .set({
+        currency,
+        revision: sql`${carts.revision} + 1`,
+        updatedAt: new Date(),
+      })
+      .where(eq(carts.id, cartId));
   }
 
   /**
@@ -1132,7 +1168,11 @@ export class CartService {
       const mergedCurrency = emptyCurrency;
       await tx
         .update(carts)
-        .set({ currency: mergedCurrency, updatedAt: new Date() })
+        .set({
+          currency: mergedCurrency,
+          revision: sql`${carts.revision} + 1`,
+          updatedAt: new Date(),
+        })
         .where(eq(carts.id, userCartId));
       await tx.delete(carts).where(eq(carts.id, guestCart.id));
       return userCartId;

@@ -396,6 +396,7 @@ async function finishRetiredCheckout(
         id: pending[0]!.externalId,
         amount_total: 4676,
         currency: "usd",
+        payment_status: event === "completed" ? "paid" : "unpaid",
         metadata: { orderId },
       },
     },

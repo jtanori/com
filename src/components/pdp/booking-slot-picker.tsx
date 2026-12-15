@@ -28,7 +28,7 @@ export function BookingSlotPicker({ variantId, currency }: BookingSlotPickerProp
   const t = useTranslations("BookingPicker");
   const locale = useLocale();
 
-  const { addItem, currency: storeCurrency, isUpdating, needsRefresh } = useCart();
+  const { addItemDetailed, currency: storeCurrency, isUpdating, isSynchronized } = useCart();
 
   useEffect(() => {
     let mounted = true;
@@ -64,7 +64,7 @@ export function BookingSlotPicker({ variantId, currency }: BookingSlotPickerProp
   };
 
   const handleBookNow = async () => {
-    if (!selectedSlot || !selectedOptions || pending.current || isUpdating || needsRefresh) return;
+    if (!selectedSlot || !selectedOptions || pending.current || isUpdating || !isSynchronized) return;
     setError(null);
 
     if (!storeCurrency || currency !== storeCurrency) {
@@ -102,7 +102,7 @@ export function BookingSlotPicker({ variantId, currency }: BookingSlotPickerProp
       }
       reserved = true;
       setSelectedSlot(null);
-      const result = await addItem({
+      const result = await addItemDetailed({
         variantId,
         quantity: 1,
         bookingNumber: reservation.bookingNumber,
@@ -188,7 +188,7 @@ export function BookingSlotPicker({ variantId, currency }: BookingSlotPickerProp
 
       <button
         type="button"
-        disabled={!selectedSlot || !selectedOptions || reserving || isUpdating || needsRefresh}
+        disabled={!selectedSlot || !selectedOptions || reserving || isUpdating || !isSynchronized}
         onClick={handleBookNow}
         className="mt-5 w-full rounded-pill bg-brand-primary text-fg-on-brand py-3 text-sm font-medium hover:bg-brand-primary-hover disabled:opacity-50 transition-colors"
       >

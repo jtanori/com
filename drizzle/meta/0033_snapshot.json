@@ -1,5 +1,5 @@
 {
-  "id": "d7387181-784f-4f3e-a19e-3261ab70b464",
+  "id": "e4390de5-4269-4a26-b88d-93bf8a4c3906",
   "prevId": "e9c83359-8a30-4be3-9df9-7a733912c86f",
   "version": "7",
   "dialect": "postgresql",
@@ -976,12 +976,6 @@
           "notNull": true,
           "default": 1
         },
-        "checkout_order_id": {
-          "name": "checkout_order_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "selected_options": {
           "name": "selected_options",
           "type": "jsonb",
@@ -1062,19 +1056,6 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
-        },
-        "cart_items_checkout_order_id_orders_id_fk": {
-          "name": "cart_items_checkout_order_id_orders_id_fk",
-          "tableFrom": "cart_items",
-          "tableTo": "orders",
-          "columnsFrom": [
-            "checkout_order_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1112,6 +1093,13 @@
           "primaryKey": false,
           "notNull": false,
           "default": "'USD'"
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         },
         "created_at": {
           "name": "created_at",

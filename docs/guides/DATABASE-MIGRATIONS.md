@@ -155,16 +155,16 @@ hold even while its order is payable. Drain incompatible workers and reconcile o
 holds and payments before reverting. Do not rely on the 15-minute window alone. See the
 [booking lifecycle](../domains/booking.md#reservation-and-lifecycle) and rollback follow-up #301.
 
-### Checkout line claims (0033)
+### Checkout line claims (0034)
 
-`0033_checkout_line_claim` is **expand**: `cart_items.checkout_order_id`
+`0034_checkout_line_claim` is **expand**: `cart_items.checkout_order_id`
 is a nullable FK to `orders.id` (`ON DELETE SET NULL`). It does not rewrite
 existing lines or change what older binaries must supply on insert. Rehearse
 on a recent copy: adding the column and validating the FK require table locks.
 Apply before launching new writers. Do not drop the column on code rollback.
 
-On a database current through `0032_user_mfa_pending_base_hash`, the only
-pending change here is `0033_checkout_line_claim` (journal index 33). The
+On a database current through `0033_cart_revision`, the only
+pending change here is `0034_checkout_line_claim` (journal index 34). The
 private, pre-integration test run with checkout at index 30 is **not** an
 upgrade source. Verify the journal and checksums against `main` before rollout;
 stop on a mismatch rather than editing an applied migration or its ledger.

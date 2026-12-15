@@ -236,8 +236,15 @@
     {
       "idx": 33,
       "version": "7",
-      "when": 1797211752280,
-      "tag": "0033_checkout_line_claim",
+      "when": 1797229406583,
+      "tag": "0033_cart_revision",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797293871569,
+      "tag": "0034_checkout_line_claim",
       "breakpoints": true
     }
   ]

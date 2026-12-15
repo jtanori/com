@@ -1,8 +1,7 @@
 import type { bookings, orders } from "@/infrastructure/db/schema";
 import type { catalogService } from "@/modules/catalog/service";
 import type { orderService } from "@/modules/orders/service";
-import { toCartSnapshot } from "@/modules/cart/snapshot";
-import type { CartSummary } from "@/modules/cart/types";
+import type { CartResponseSnapshot, CartSummary } from "@/modules/cart/types";
 import type { DeliverableRecord } from "@/modules/deliverables/types";
 import type { OperationalAssignedOrder } from "@/modules/collaborators/service";
 import { productImageUrl } from "@/modules/catalog/image-upload";
@@ -26,7 +25,7 @@ type ProductAudience = "public" | "admin";
 
 export function toProductSummary(
   product: ProductListRow | ProductDetailRow,
-  audience: ProductAudience,
+  audience: ProductAudience = "public",
 ) {
   return {
     id: product.id,
@@ -66,7 +65,7 @@ export function toProductSummary(
   };
 }
 
-export function toProductDetail(product: ProductDetailRow, audience: ProductAudience) {
+export function toProductDetail(product: ProductDetailRow, audience: ProductAudience = "public") {
   return {
     ...toProductSummary(product, audience),
     options: (product.options ?? []).map((option) => ({
@@ -85,11 +84,32 @@ export function toProductDetail(product: ProductDetailRow, audience: ProductAudi
   };
 }
 
-export function toCartResponse(cart: CartSummary) {
+export function toCartResponse(cart: CartSummary): CartResponseSnapshot {
   return {
     cartId: cart.id,
     userId: cart.userId,
-    ...toCartSnapshot(cart),
+    revision: cart.revision,
+    currency: cart.currency,
+    itemCount: cart.itemCount,
+    subtotalInCents: cart.subtotalInCents,
+    items: cart.items.map((item) => ({
+      id: item.id,
+      variantId: item.variantId,
+      productType: item.productType,
+      isActive: item.isActive,
+      ...(item.bookingNumber ? { bookingNumber: item.bookingNumber } : {}),
+      quantity: item.quantity,
+      productTitle: item.productTitle,
+      variantName: item.variantName,
+      sku: item.sku,
+      unitPriceInCents: item.unitPriceInCents,
+      optionsDeltaInCents: item.optionsDeltaInCents,
+      totalPriceInCents: item.totalPriceInCents,
+      currency: item.currency,
+      availableStock: item.availableStock,
+      selectedOptions: item.selectedOptions,
+      selectedOptionRefs: item.selectedOptionRefs,
+    })),
   };
 }
 

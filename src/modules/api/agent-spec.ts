@@ -88,7 +88,12 @@ curl -s ${baseUrl}/api/v1/cart \\
   a missing cart is \`404\`, and a delete never creates one. Removing one line preserves its siblings.
 - \`GET /api/v1/cart\` still bootstraps a cart when none exists (v1 compatibility), and \`POST\` may
   create one on the first add. \`PATCH\` and \`DELETE\` never initialize a cart.
-- Prices are always server-authoritative; client input never carries labels or deltas.
+- Prices are always server-authoritative; client input never carries labels or deltas. Cart
+  responses include a monotonic server-owned \`revision\`; for the same \`cartId\`, ignore a response
+  whose revision is lower than the last applied one. \`selectedOptionRefs\` are validated edit
+  references, and the private guest-session cookie value is never returned.
+- Quantity checks aggregate stock across all customized sibling lines for a variant. Populated carts
+  cannot be relabeled to a different store currency; refresh or explicitly clear an incompatible cart.
 - Authenticated user first, otherwise guest header before guest cookie. Read/create the
   guest cart **before** adding. Do not discard its ID, retry a POST automatically, or
   match a deleted line by variant. Read again after an error, lost reply or tab change.
@@ -307,11 +312,13 @@ export interface CartItem {
   currency: string;
   availableStock: number;
   selectedOptions: Array<{ optionId: string; optionName: string; valueType: string; valueId?: string; valueLabel?: string; text?: string; priceDeltaInCents: number }>;
+  selectedOptionRefs: Record<string, { valueId: string } | { text: string }>;
 }
 
 export interface Cart {
   cartId: string;
   userId: string | null;
+  revision: number;
   currency: string | null;
   itemCount: number;
   subtotalInCents: number;

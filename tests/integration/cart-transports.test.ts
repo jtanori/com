@@ -223,9 +223,10 @@ for (const currency of ["USD", "MXN"] as const) {
     });
     for (const receipt of [added, edited, removed, await web.readCartAction()]) {
       const encoded = JSON.stringify(receipt);
-      expect(encoded).not.toMatch(/guestSessionId|userId|cartId|bookingId/);
+      // Safe web snapshots may carry the cart id and user id needed for
+      // revision reconciliation, but never a session secret or internal id.
+      expect(encoded).not.toMatch(/guestSessionId|bookingId|checkoutOrderId/);
       expect(encoded).not.toContain(guest);
-      expect(encoded).not.toContain(row!.id);
     }
     expect((await cart.getCart(data.cartId))?.itemCount).toBe(1);
   });

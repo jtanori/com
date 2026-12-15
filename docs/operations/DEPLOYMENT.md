@@ -309,7 +309,7 @@ serialized translations, fails smoke. Plain prose mentioning localhost does not.
 
 An older deployment can pass storefront smoke but never drain `product-images`.
 Use the guarded workflow from a revision with this check. Before changing
-versions, also follow the separate [checkout cutover](../guides/DATABASE-MIGRATIONS.md#checkout-line-claims-0033)
+versions, also follow the separate [checkout cutover](../guides/DATABASE-MIGRATIONS.md#checkout-line-claims-0034)
 and booking requirements. If the target predates two-step MFA, follow the
 [pending enrollment gate](../guides/DATABASE-MIGRATIONS.md#pending-mfa-enrollment-rollback-gate-00300032) too.
 

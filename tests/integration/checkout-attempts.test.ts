@@ -412,6 +412,7 @@ it.each([
             metadata: { orderId: order.id },
             currency: "MXN",
             [stripe ? "amount_total" : "amount"]: 11984,
+            ...(stripe && type === "checkout.session.completed" ? { payment_status: "paid" } : {}),
           },
         },
       });

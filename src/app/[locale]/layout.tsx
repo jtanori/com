@@ -1,7 +1,6 @@
-import { localePath } from "@/i18n/paths";
 import { cookies, headers } from "next/headers";
 import { ThemeProvider } from "@/themes/theme-provider";
-import { getDeploymentTheme } from "@/themes/activate";
+import { activateThemePacks, getActiveThemePreset } from "@/themes/activate";
 import { resolveThemeSettings, THEME_COOKIE_NAMES } from "@/lib/theme-cookie";
 import { StoreSlot } from "@/themes/slot-registry";
 import { getLegalBundle, getLegalIdentity } from "@/config/legal";
@@ -14,6 +13,10 @@ import { getMessages, getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 import { routing } from "@/i18n/routing";
 import { CartProvider } from "@/providers/cart-provider";
+import { cartService } from "@/modules/cart/service";
+import { toCartResponse } from "@/modules/api/projections";
+import type { CartResponseSnapshot } from "@/modules/cart/types";
+import { DomainError } from "@/infrastructure/errors/domain-error";
 import { CookieConsentProvider } from "@/providers/cookie-consent-provider";
 import { Header } from "@/components/layout/header";
 import { OfflineNotice } from "@/components/layout/offline-notice";
@@ -25,10 +28,16 @@ import { CartDrawer } from "@/components/cart/CartDrawer";
 import { CookieBanner } from "@/components/consent/cookie-banner";
 import { CookiePreferencesModal } from "@/components/consent/preferences-modal";
 import { getCurrentUser } from "@/modules/auth/service";
-import { getShoppingInfo, getStorefrontCurrency } from "./shopping-info";
-import { getCategoryPromotions } from "./category-promotions";
 import { createLogger } from "@/infrastructure/logging/logger";
-import type { ShippingPolicy, StoreCurrency } from "@/modules/store-currency/types";
+import {
+  configuredShippingPolicy,
+  getStoreCurrencyProfile,
+} from "@/modules/store-currency/service";
+import {
+  StoreCurrencySchema,
+  type ShippingPolicy,
+  type StoreCurrency,
+} from "@/modules/store-currency/types";
 
 const logger = createLogger("theme");
 
@@ -47,11 +56,12 @@ interface RootLayoutProps {
 export default async function RootLayout({ children, params }: RootLayoutProps) {
   const { locale } = await params;
 
-  if (!routing.locales.some((value) => value === locale)) {
+  if (!routing.locales.includes(locale as any)) {
     notFound();
   }
 
-  const { preset, locked } = getDeploymentTheme();
+  activateThemePacks();
+  const activeTheme = getActiveThemePreset();
   const cookieStore = await cookies();
   const themeSettings = resolveThemeSettings(
     {
@@ -59,8 +69,7 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
       mode: cookieStore.get(THEME_COOKIE_NAMES.mode)?.value,
       density: cookieStore.get(THEME_COOKIE_NAMES.density)?.value,
     },
-    preset.id,
-    { locked },
+    activeTheme?.id ?? "minimal-mono",
   );
   const invalidThemeSettings = Object.entries(themeSettings.invalid)
     .filter(([, invalid]) => invalid)
@@ -97,30 +106,52 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
     legalIdentity = resolveLegalIdentity(null, {}, "live");
     statutory = { visible: true, unavailable: true, identity: legalIdentity };
   } else {
-    const [currentUser, identity, legalBundle, pricing] = await Promise.all([
+    const [currentUser, identity, legalBundle, currencyProfile] = await Promise.all([
       getCurrentUser(),
       getLegalIdentity(locale),
       getLegalBundle(locale),
-      getStorefrontCurrency(),
+      getStoreCurrencyProfile().catch((error: unknown) => {
+        logger.warn("Store currency profile unavailable; using display-safe defaults", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return null;
+      }),
     ]);
     user = currentUser;
     legalIdentity = identity;
     statutory = statutoryIdentityState(legalBundle);
-    storeCurrency = pricing.currency;
-    shippingPolicy = pricing.shippingPolicy;
+    const parsedCurrency = StoreCurrencySchema.safeParse(currencyProfile?.currency);
+    if (parsedCurrency.success) {
+      storeCurrency = parsedCurrency.data;
+      shippingPolicy = configuredShippingPolicy(currencyProfile, parsedCurrency.data);
+    }
   }
-  const categories = statusRoute ? [] : await getCategoryPromotions(locale);
-  const checkoutProvider = statusRoute ? null : (await getShoppingInfo(locale)).checkoutProvider;
+  let initialCart: CartResponseSnapshot | null = null;
+  let initialCartErrorCode: string | null = null;
+  const initialCartLoaded = !statusRoute;
+  if (!statusRoute) {
+    const guestSessionId = cookieStore.get("commerce_guest_session")?.value;
+    if (guestSessionId) {
+      try {
+        const cartId = await cartService.getOrCreateGuestCart(guestSessionId);
+        const cart = await cartService.getCart(cartId);
+        initialCart = cart ? toCartResponse(cart) : null;
+      } catch (error) {
+        initialCartErrorCode = error instanceof DomainError ? error.code : "cart_sync_failed";
+        logger.warn(
+          "Cart snapshot unavailable; client will keep checkout blocked until reconciliation",
+          {
+            code: initialCartErrorCode,
+          },
+        );
+      }
+    }
+  }
+
   const tLegal = await getTranslations({ locale, namespace: "Legal" });
 
   const HeaderFallback = (_props: NavbarSlotProps) => <Header user={user} />;
-  const FooterFallback = (props: FooterSlotProps) => (
-    <Footer
-      legalIdentity={legalIdentity}
-      categories={props.categories}
-      checkoutProvider={props.checkoutProvider}
-    />
-  );
+  const FooterFallback = (_props: FooterSlotProps) => <Footer legalIdentity={legalIdentity} />;
 
   return (
     <html
@@ -134,7 +165,6 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
         <NextIntlClientProvider messages={messages}>
           <ThemeProvider
             defaultThemeId={themeSettings.themeId}
-            themeLocked={locked}
             defaultMode={themeSettings.mode}
             defaultDensity={themeSettings.density}
           >
@@ -142,7 +172,10 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
               <CartProvider
                 storeCurrency={storeCurrency}
                 shippingPolicy={shippingPolicy}
-                hasSession={Boolean(cookieStore.get("commerce_guest_session")?.value)}
+                initialCart={initialCart}
+                initialCartErrorCode={initialCartErrorCode}
+                initialCartLoaded={initialCartLoaded}
+                enabled={!statusRoute}
               >
                 <StoreSlot
                   name="PromoBar"
@@ -168,12 +201,7 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
                   slotProps={{
                     brandName: brandConfig.name,
                     currentYear: new Date().getFullYear(),
-                    policyLinks: navigationConfig.footerLegalLinks.map((link) => ({
-                      ...link,
-                      href: localePath(locale, link.href),
-                    })),
-                    categories,
-                    checkoutProvider,
+                    policyLinks: navigationConfig.footerLegalLinks,
                     legalIdentity,
                   }}
                 />

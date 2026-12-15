@@ -24,6 +24,23 @@ export function providerSupportsCurrency(provider: PaymentProviderName, currency
 
 export type PaymentStatus = "pending" | "succeeded" | "failed" | "refunded";
 
+/**
+ * Required monetary fields on a supported webhook event must be explicit safe
+ * integers. Anything else (missing, malformed, contradictory) raises
+ * `WebhookValidationError`; values are never inferred from the local order or
+ * from another event type (FE-SETTLE AC-02).
+ */
+export function requireWebhookAmount(value: unknown): number {
+  if (!Number.isSafeInteger(value)) throw new WebhookValidationError();
+  return value as number;
+}
+
+/** Required event currency must be an explicit non-empty code; nothing is inferred. */
+export function requireWebhookCurrency(value: unknown): string {
+  if (typeof value !== "string" || !value.trim()) throw new WebhookValidationError();
+  return value.trim().toUpperCase();
+}
+
 export interface ParsedWebhookEvent {
   provider: PaymentProviderName;
   eventId: string;
@@ -34,6 +51,14 @@ export interface ParsedWebhookEvent {
   externalPaymentAliases?: string[];
   amountInCents: number;
   currency: string;
+  /**
+   * Settlement verdict derived from explicit, verified evidence.
+   * `"succeeded"` is produced **only** by verified settlement evidence (a
+   * confirmed PaymentIntent with collected funds, a `paid` completion, async
+   * success, Conekta `order.paid`/`charge.paid`, or the documented
+   * zero-total `no_payment_required` policy) — never by session completion,
+   * refund, or unsupported evidence alone (FE-SETTLE AC-03).
+   */
   status: PaymentStatus;
   /** Declines that can be retried on the same order keep its reservation alive. */
   retryableFailure?: boolean;

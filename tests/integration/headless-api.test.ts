@@ -56,6 +56,7 @@ interface LoginData {
 
 interface CartData {
   cartId: string;
+  revision: number;
   itemCount: number;
   subtotalInCents: number;
   items: Array<{
@@ -277,6 +278,8 @@ describe("Integration: Headless API journey (zero-cookie client)", () => {
     expect(response.status, await response.clone().text()).toBe(200);
     const body = (await response.json()) as Envelope<CartData>;
     expect(body.data.cartId).toMatch(/^[0-9a-f-]{36}$/i);
+    expect(body.data.revision).toBe(1);
+    expect("guestSessionId" in body.data).toBe(false);
     expect(body.data.items).toHaveLength(1);
     expect(response.headers.get("x-cart-id")).toBe(body.data.cartId);
     await db.delete(carts).where(eq(carts.id, body.data.cartId));

@@ -10,27 +10,95 @@ import {
   isSecureProviderUrl,
   readSessionResponse,
   requireIdempotencyKey,
+  requireWebhookAmount,
+  requireWebhookCurrency,
   toHttpPaymentError,
   toNetworkPaymentError,
   validatePaymentOrder,
 } from "./types";
+import { resolveWebhookVerificationSecret } from "./webhook-verification";
 
 const CONEKTA_ORDERS_URL = "https://api.conekta.io/orders";
 
+/** The provider-object fields the settlement classifier may read. */
+interface ConektaWebhookObject {
+  id: string;
+  amount?: number;
+  currency?: string;
+  payment_intent?: string | null;
+  latest_charge?: string | null;
+  metadata?: Record<string, string>;
+}
+
+interface ConektaEventClassification {
+  amountInCents: number;
+  currency: string;
+  status: ParsedWebhookEvent["status"];
+  retryableFailure: boolean;
+}
+
 /**
- * Resolves the Conekta webhook verification secret (ISS-122).
+ * Explicit settlement classification (FE-SETTLE AC-02/AC-03).
  *
- * Precedence: the documented `CONEKTA_WEBHOOK_SECRET` (the variable named by
- * `.env.example` and CI) wins; `CONEKTA_SECRET_KEY` remains a legacy fallback
- * for existing deployments; the dev-only default applies only when neither is
- * set. Evaluated at call time so tests can stub the environment per case.
+ * `succeeded` is produced only by Conekta's positive payment controls,
+ * `order.paid` / `charge.paid`, with explicit positive funds and currency.
+ * A paid claim with zero or absent funds is contradictory and rejected.
+ * `order.canceled` / `order.expired` are definitive failures (non-retryable).
+ * Unsupported event types map to `pending` with best-effort money: they can
+ * never produce a success transition nor suppress a later valid event.
  */
-function resolveWebhookSecret(): string {
-  return (
-    process.env.CONEKTA_WEBHOOK_SECRET?.trim() ||
-    process.env.CONEKTA_SECRET_KEY?.trim() ||
-    "key_default_dev_secret"
-  );
+function classifyConektaEvent(
+  eventType: string,
+  obj: ConektaWebhookObject,
+): ConektaEventClassification {
+  switch (eventType) {
+    case "order.paid":
+    case "charge.paid": {
+      const amountInCents = requireWebhookAmount(obj.amount);
+      if (amountInCents <= 0) throw new WebhookValidationError();
+      return {
+        amountInCents,
+        currency: requireWebhookCurrency(obj.currency),
+        status: "succeeded",
+        retryableFailure: false,
+      };
+    }
+    case "order.canceled":
+    case "order.expired": {
+      const amountInCents = requireWebhookAmount(obj.amount);
+      if (amountInCents < 0) throw new WebhookValidationError();
+      return {
+        amountInCents,
+        currency: requireWebhookCurrency(obj.currency),
+        status: "failed",
+        retryableFailure: false,
+      };
+    }
+    default: {
+      const rawAmount = obj.amount;
+      return {
+        amountInCents: Number.isSafeInteger(rawAmount) ? (rawAmount as number) : Number.NaN,
+        currency: typeof obj.currency === "string" ? obj.currency.trim().toUpperCase() : "",
+        status: "pending",
+        retryableFailure: false,
+      };
+    }
+  }
+}
+
+/**
+ * Resolves the Conekta webhook verification secret (ISS-122, FE-SETTLE AC-01).
+ *
+ * Precedence is owned by `webhook-verification.ts` (shared with the release
+ * checks): the documented `CONEKTA_WEBHOOK_SECRET` wins when set,
+ * `CONEKTA_SECRET_KEY` remains a legacy fallback for existing deployments, and
+ * the development default applies only outside deployed environments when
+ * neither is set. In deployed environments missing, blank or development-only
+ * material refuses verification instead of accepting the public dev secret.
+ */
+function resolveWebhookSecret(explicitSecret?: string): string | null {
+  const resolution = resolveWebhookVerificationSecret("conekta", process.env, explicitSecret);
+  return resolution.status === "resolved" ? resolution.secret : null;
 }
 
 export class ConektaAdapter implements PaymentProviderAdapter {
@@ -49,15 +117,23 @@ export class ConektaAdapter implements PaymentProviderAdapter {
 
   /**
    * Validates Conekta webhook digest or header signature.
+   *
+   * The verification secret is resolved through the shared fail-closed policy
+   * (see `webhook-verification.ts`): in deployed environments missing, blank or
+   * development-only material refuses verification. An explicit `secret`
+   * argument (isolated fixtures) wins over environment resolution everywhere
+   * except when it is development-only material in a deployed environment.
    */
-  verifyWebhookSignature(
-    rawBody: string,
-    signatureHeader: string,
-    secret = resolveWebhookSecret(),
-  ): boolean {
+  verifyWebhookSignature(rawBody: string, signatureHeader: string, secret?: string): boolean {
     if (!signatureHeader || !rawBody) return false;
 
-    const computed = crypto.createHmac("sha256", secret).update(rawBody, "utf8").digest("hex");
+    const resolvedSecret = resolveWebhookSecret(secret);
+    if (!resolvedSecret) return false;
+
+    const computed = crypto
+      .createHmac("sha256", resolvedSecret)
+      .update(rawBody, "utf8")
+      .digest("hex");
 
     try {
       return crypto.timingSafeEqual(
@@ -69,11 +145,15 @@ export class ConektaAdapter implements PaymentProviderAdapter {
     }
   }
 
-  parseWebhookEvent(
-    rawBody: string,
-    signatureHeader: string,
-    secret = resolveWebhookSecret(),
-  ): ParsedWebhookEvent {
+  /**
+   * Parses a signed Conekta event. The raw body is verified before parsing
+   * (FE-SETTLE AC-02); supported event types are classified by explicit
+   * settlement evidence (`order.paid` / `charge.paid` are positive controls),
+   * and every supported type requires its monetary fields. Missing, malformed
+   * or contradictory evidence raises `WebhookValidationError` before any state
+   * change.
+   */
+  parseWebhookEvent(rawBody: string, signatureHeader: string, secret?: string): ParsedWebhookEvent {
     if (!this.verifyWebhookSignature(rawBody, signatureHeader, secret)) {
       throw new WebhookValidationError();
     }
@@ -100,14 +180,7 @@ export class ConektaAdapter implements PaymentProviderAdapter {
       id: string;
       type: string;
       data: {
-        object: {
-          id: string;
-          amount?: number;
-          currency?: string;
-          payment_intent?: string | null;
-          latest_charge?: string | null;
-          metadata?: Record<string, string>;
-        };
+        object: ConektaWebhookObject;
       };
     };
 
@@ -127,12 +200,10 @@ export class ConektaAdapter implements PaymentProviderAdapter {
       throw new WebhookValidationError();
     }
 
-    let status: ParsedWebhookEvent["status"] = "pending";
-    if (event.type === "order.paid" || event.type === "charge.paid") {
-      status = "succeeded";
-    } else if (event.type === "order.canceled" || event.type === "order.expired") {
-      status = "failed";
-    }
+    // Conekta event types require explicit monetary fields and settlement
+    // evidence: `order.paid` / `charge.paid` are positive controls, and
+    // nothing may borrow a value from the local order (FE-SETTLE AC-02).
+    const classification = classifyConektaEvent(event.type, obj);
 
     return {
       provider: "conekta",
@@ -148,10 +219,10 @@ export class ConektaAdapter implements PaymentProviderAdapter {
           ),
         ),
       ],
-      amountInCents: Number.isSafeInteger(obj.amount) ? (obj.amount as number) : Number.NaN,
-      currency: typeof obj.currency === "string" ? obj.currency.trim().toUpperCase() : "",
-      status,
-      retryableFailure: false,
+      amountInCents: classification.amountInCents,
+      currency: classification.currency,
+      status: classification.status,
+      retryableFailure: classification.retryableFailure,
       rawPayload: event as unknown as Record<string, unknown>,
     };
   }

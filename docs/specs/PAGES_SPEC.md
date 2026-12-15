@@ -43,8 +43,8 @@ Every public and customer-facing route is wrapped in the localized root shell:
 | `NextIntlClientProvider`              | `next-intl`                                           | Supplies bilingual translations (`en`, `es-MX`)                                                                                                                                                                |
 | Generated theme CSS + `ThemeProvider` | `src/app/layout.tsx`, `src/themes/theme-provider.tsx` | Root layout loads the checked-in preset CSS; the locale layout server-renders allowlisted `data-theme`, `data-mode`, and `data-density`. Activated pack presets override cookie and client selection; screens alone do not. |
 | `CookieConsentProvider`               | `src/components/consent/*`                            | Manages GDPR/Privacy consent state (`commerce_cookie_consent`)                                                                                                                                                 |
-| `CartProvider`                        | `src/providers/cart-provider.tsx`                     | Checks the current server receipt on open, mutations and invalidation. No browser cart restore.                            |
-| `PromoBar` (Slot)                     | `src/components/layout/promo-bar.tsx`                 | Receives nullable store currency and its shipping policy; hides the threshold when either is unavailable                                                                                                       |
+| `CartProvider`                        | `src/providers/cart-provider.tsx`                     | Renders server-owned cart snapshots; serializes mutations, rejects stale revisions, blocks checkout while unsynchronized, and broadcasts same-session refresh signals across tabs. Legacy unconfirmed storage is discarded |
+| `PromoBar` (Slot)                     | `Header` top bar                                      | Receives nullable store currency and its shipping policy; hides the threshold when either is unavailable                                                                                                       |
 | `Header` (Slot)                       | `src/components/layout/header.tsx`                    | `[BrandLogo] <-> [Nav Menu] <-> [Search, Locale, Cart, AccountPopover]`                                                                                                                                        |
 | `CartDrawer`                          | `src/components/cart/CartDrawer.tsx`                  | Slide-over cart with free-shipping progress bar & checkout trigger                                                                                                                                             |
 | `Footer` (Slot)                       | `src/components/layout/footer.tsx`                    | Shop, company, policy, identity and copyright. Static labels use `Navigation`; category links use live merchant names. On `/status` the shell skips catalog reads.                                   |
@@ -288,9 +288,15 @@ Every public and customer-facing route is wrapped in the localized root shell:
 - **Currency and recovery:** the cart service validates populated carts against the locked store
   currency; an empty cart has `currency: null` when the profile is unconfigured. Checkout redirect
   query errors are notices only when a fresh cart read succeeds. Only a current currency validation
-  failure offers a destructive recovery action. On confirmed clear, reconcile remaining lines
-  and return to the clean localized cart URL. A currency mismatch is never a partial total,
-  a conversion or permission to relabel a line.
+  failure replaces the lines with recovery UI. Clearing an incompatible cart clears the server rows,
+  resets drawer/session storage only after success, and navigates back to the clean localized cart URL.
+  Legacy drawer storage is discarded and never rehydrated as a cart; the server cookie-scoped
+  snapshot is the only cart source. The drawer consumes authoritative cart snapshots: server
+  revision orders updates for the same cart, client mutations are serialized, and an uncertain write
+  is reconciled with a fresh read before checkout is enabled. BroadcastChannel plus a storage-event
+  fallback asks other tabs in the same browser session to refresh; it never shares cart contents or
+  guest-session identifiers. Displayed line and subtotal amounts come from the server summary, and
+  free-shipping progress uses the policy for the active store currency only.
 
 ### 3.4 Checkout & Order Confirmation (`/[locale]/checkout` & `/[locale]/orders/[orderNumber]`)
 

@@ -1,7 +1,6 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { updateCartItemFormAction, removeCartItemFormAction } from "@/app/actions/commerce";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { CartLine } from "@/modules/cart/snapshot";
@@ -9,8 +8,8 @@ import { useCart } from "@/providers/cart-provider";
 
 export function CartLineControls({ line }: { line: CartLine }) {
   const t = useTranslations("Cart");
-  const { updateItem, removeItem, isUpdating, needsRefresh } = useCart();
-  const disabled = isUpdating || needsRefresh;
+  const { updateItem, removeItem, isUpdating, isSynchronized } = useCart();
+  const disabled = isUpdating || !isSynchronized;
   const label = [
     line.productTitle,
     line.variantName,
@@ -23,7 +22,6 @@ export function CartLineControls({ line }: { line: CartLine }) {
       ) : (
         line.isActive && (
           <form
-            action={updateCartItemFormAction}
             className="flex items-center gap-2"
             onSubmit={(event) => {
               event.preventDefault();
@@ -59,7 +57,6 @@ export function CartLineControls({ line }: { line: CartLine }) {
         )
       )}
       <form
-        action={removeCartItemFormAction}
         onSubmit={(event) => {
           event.preventDefault();
           if (!disabled) void removeItem(line.id);
