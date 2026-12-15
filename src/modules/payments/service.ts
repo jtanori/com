@@ -25,6 +25,7 @@ import {
 } from "./types";
 import { createLogger } from "@/infrastructure/logging/logger";
 import {
+  releasePendingBookingHoldsForOrder,
   confirmPendingBookingsForOrder,
   dispatchConfirmedBookingNotifications,
 } from "@/modules/booking/service";
@@ -65,6 +66,22 @@ export function nextPaymentStatus(existingStatus: string | null, incomingStatus:
     return existingStatus ?? incomingStatus;
   }
   return incomingStatus;
+}
+
+/**
+ * PAY-TERM-AC-03 (#293): rows linked by explicit provider aliases describe one
+ * payment, so they must not disagree about its terminal status. `nextPaymentStatus`
+ * orders statuses as `pending < failed < succeeded < refunded`; folding it across
+ * the evidence statuses yields the status all linked rows should hold.
+ *
+ * Callers exclude a linked row's `failed` status from the evidence — an attempt
+ * outcome is not proof about the payment — but always include the incoming
+ * event's own status, so a non-retryable `failed` event still fails a linked
+ * pending row exactly as before. Returns null when there is no evidence.
+ */
+export function reconcileLinkedPaymentStatus(statuses: ReadonlyArray<string>): string | null {
+  if (statuses.length === 0) return null;
+  return statuses.reduce((reconciled, status) => nextPaymentStatus(reconciled, status));
 }
 
 function isSecureProviderUrl(value: unknown): value is string {
@@ -221,7 +238,8 @@ function mergeProviderIdentifiers(payment: PaymentRow, identifiers: Set<string>)
   const known = paymentRowIdentifiers(payment);
   for (const id of identifiers) addIdentifier(known, id);
   known.delete(payment.externalId);
-  return [...known];
+  // Sorted so a replayed link/event writes a byte-identical alias list.
+  return [...known].sort();
 }
 
 function mergeSessionPayload(
@@ -522,13 +540,23 @@ export class PaymentService {
       // separate rows. Explicit Stripe IDs in the session/event payload prove
       // their relationship; enrich every linked row without deleting history
       // or rewriting its external ID, amount, or currency snapshot.
+      //
+      // PAY-TERM-AC-03 (#293): because the session proves these rows are one
+      // payment, they must not disagree about its terminal status. An earlier
+      // webhook may have settled or refunded the intent row while the historical
+      // session row stayed `pending`; reconcile the linked rows under the same
+      // order lock. A linked row's `failed` status is an attempt outcome, not
+      // payment truth, so it is never folded into the reconciled status.
+      const reconciledStatus = reconcileLinkedPaymentStatus(
+        matchingPayments.map((payment) => payment.status).filter((status) => status !== "failed"),
+      );
       for (const payment of matchingPayments) {
-        await tx
-          .update(payments)
-          .set({
-            payload: mergeSessionPayload(payment, session, externalId, sessionIdentifiers),
-          })
-          .where(eq(payments.id, payment.id));
+        const payload = mergeSessionPayload(payment, session, externalId, sessionIdentifiers);
+        const status =
+          reconciledStatus === null
+            ? payment.status
+            : nextPaymentStatus(payment.status, reconciledStatus);
+        await tx.update(payments).set({ payload, status }).where(eq(payments.id, payment.id));
       }
     });
   }
@@ -659,11 +687,24 @@ export class PaymentService {
       });
 
       if (matchingPayments.length > 0) {
+        // PAY-TERM-AC-03: linked rows describe one payment, so a signed event
+        // reconciles all of them to the same terminal status instead of leaving
+        // a linked session row pending beside a refunded/settled intent row.
+        // The incoming event status is always part of the evidence.
+        const reconciledStatus = reconcileLinkedPaymentStatus([
+          ...matchingPayments
+            .map((payment) => payment.status)
+            .filter((status) => status !== "failed"),
+          event.status,
+        ]);
         for (const payment of matchingPayments) {
           await tx
             .update(payments)
             .set({
-              status: nextPaymentStatus(payment.status, event.status),
+              status:
+                reconciledStatus === null
+                  ? nextPaymentStatus(payment.status, event.status)
+                  : nextPaymentStatus(payment.status, reconciledStatus),
               payload: mergeEventPayload(payment, event),
             })
             .where(eq(payments.id, payment.id));
@@ -706,6 +747,20 @@ export class PaymentService {
         await inventoryService.commitStock(stockItems, tx);
         confirmedBookings = await confirmPendingBookingsForOrder(order.id, tx);
         transitionedToPaid = true;
+      } else if (event.status === "refunded" && order.status === "pending_payment") {
+        // PAY-TERM-AC-01 (#293): a verified full refund of a pending order is a
+        // terminal transition. Release the reservation and resolve linked
+        // booking holds in this same transaction; the order is never fulfilled
+        // or marked paid, and the payment rows above stay `refunded`.
+        const [refundedOrder] = await tx
+          .update(orders)
+          .set({ status: "refunded", updatedAt: new Date() })
+          .where(and(eq(orders.id, order.id), eq(orders.status, "pending_payment")))
+          .returning({ id: orders.id });
+        if (refundedOrder) {
+          await inventoryService.releaseReservation(stockItems, tx);
+          await releasePendingBookingHoldsForOrder(order.id, tx, "payment_refunded");
+        }
       } else if (
         event.status === "failed" &&
         !event.retryableFailure &&

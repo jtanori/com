@@ -4,6 +4,7 @@ import { ConektaAdapter } from "../../src/modules/payments/conekta";
 import {
   paymentService,
   nextPaymentStatus,
+  reconcileLinkedPaymentStatus,
   upsertPaymentRecord,
   validateWebhookOrderSnapshot,
   type PaymentStore,
@@ -546,6 +547,20 @@ describe("Webhook payment status reconciliation", () => {
     { existing: "succeeded", incoming: "refunded", expected: "refunded" },
   ])("keeps $existing monotonic against $incoming", ({ existing, incoming, expected }) => {
     expect(nextPaymentStatus(existing, incoming)).toBe(expected);
+  });
+
+  it.each([
+    { statuses: ["pending"], expected: "pending" },
+    { statuses: ["pending", "succeeded"], expected: "succeeded" },
+    { statuses: ["failed", "succeeded"], expected: "succeeded" },
+    { statuses: ["pending", "refunded"], expected: "refunded" },
+    { statuses: ["failed", "refunded"], expected: "refunded" },
+    { statuses: ["pending", "failed"], expected: "failed" },
+    { statuses: ["succeeded", "failed"], expected: "succeeded" },
+    { statuses: ["failed"], expected: "failed" },
+    { statuses: [], expected: null },
+  ])("reconciles linked rows $statuses to $expected", ({ statuses, expected }) => {
+    expect(reconcileLinkedPaymentStatus(statuses)).toBe(expected);
   });
 
   it("uses Stripe's attempted amount and marks a declined PaymentIntent retryable", () => {

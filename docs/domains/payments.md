@@ -187,6 +187,17 @@ same transaction as the event-ledger insert, and only once. A payment row that r
 negative state (`refunded`) can never settle its order, even if a valid success event arrives later.
 A return URL or browser result is never treated as proof of payment.
 
+**Full refund of a pending order is terminal (`refunded`)** (PAY-TERM-AC-01, #293). A verified full
+refund (`charge.refunded` classified as `refunded`) against a `pending_payment` order moves the order
+to `refunded`, releases its stock reservation back to available inventory, and cancels its pending
+linked booking holds (`cancelledBy: "system"`, `cancelReason: "payment_refunded"`) in the same
+transaction as the event-ledger insert. The order is never marked `paid`, never fulfils, and never
+confirms a booking. A full refund against an already-settled (`paid`) order updates the payment rows
+to `refunded` and leaves the settled order, committed stock, and confirmed bookings untouched —
+refund handling for settled orders remains manual/operator work (#175). A later `succeeded` event for
+an already-refunded payment is recorded in the ledger but cannot move the order, commit stock, or
+confirm the cancelled booking; duplicate or repeated refund events stay idempotent (one release).
+
 ## Persistence contract
 
 `payments.external_id` is UNIQUE globally, but this release does **not** enforce one payment row per
@@ -215,6 +226,15 @@ matching row. A webhook that lands before session persistence wins its terminal 
 `pending`/`failed` events cannot downgrade a success or refund. `payments.payload` is the **only**
 place `clientSecret` and `redirectUrl` live; it also retains provider status, raw session/webhook
 bodies, and confirmed alias identifiers.
+
+**Linked historical rows share one terminal status** (PAY-TERM-AC-03, #293). When explicit provider
+aliases prove a historical session row and an intent/charge row describe the same payment (for
+example, session persistence receives a session whose `payment_intent` matches an already-settled or
+already-refunded row), the linked rows are reconciled to the payment's terminal status under the same
+order lock instead of leaving the session row `pending`. Both rows keep their own `external_id`,
+`amount_in_cents`, and `currency` snapshot; only the status and payload are updated. A replayed link
+writes a byte-identical payload and status. `failed` is not payment truth from a linked row, so it is
+never promoted into a settled or refunded payment.
 
 ## Checkout failure handling
 
@@ -310,7 +330,9 @@ gating and production fail-closed), `tests/integration/conekta-webhook-secret.te
 `tests/integration/payments-checkout.test.ts` (checkout-persist → webhook upsert, cancel → fresh
 order retry, and FE-SETTLE AC-04: exactly-once settlement under duplicate/reordered signed events
 and concurrent session persistence, with inventory, linked-booking and confirmation checks plus a
-terminal negative control). Integration suites run in CI Gate 4; the checkout journey runs in Gate 6.
+terminal negative control; plus the #293 terminal refund/session-link orderings and the #297
+alias-only ownership conflicts, same-order replay and concurrent claim). Integration suites run in
+CI Gate 4; the checkout journey runs in Gate 6.
 
 Signed local fixtures prove application handling only; provider behavior (async payment methods,
 `payment_status` values) can only be proven in authorized Stripe/Conekta test environments.

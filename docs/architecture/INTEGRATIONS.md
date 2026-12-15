@@ -83,6 +83,10 @@ another order's identifier raises `external_id_conflict` (session persistence) o
 order lock (#297). It preserves external IDs and money snapshots, rejects conflicting rows, and
 does not require a one-row-per-order migration in this rollout. The created session and verified
 aliases live in `payments.payload`; that is also the only home for `clientSecret` / `redirectUrl`.
+A verified full refund of a `pending_payment` order is terminal: the order becomes `refunded`, its
+reservation is released, and its pending booking holds are cancelled in the same transaction; linked
+historical session/intent rows are reconciled to one terminal status when aliases prove they are
+the same payment (#293).
 
 Inbound webhooks verify the raw body with HMAC-SHA256 before parsing. The verification secret is
 resolved per request by `src/modules/payments/webhook-verification.ts` — one fail-closed policy

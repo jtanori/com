@@ -34,6 +34,11 @@ so an inactive-only schedule contributes no slots and cannot create a hold (ISS-
   order, and rechecks status, order link and age inside the transaction. A confirmation that lands
   between selection and write therefore survives; a hold linked to a `pending_payment` order is not
   released (ISS-301).
+- A verified full refund of a `pending_payment` order cancels its pending linked holds in the same
+  payment transaction (`releasePendingBookingHoldsForOrder`, `cancelledBy: "system"`,
+  `cancelReason: "payment_refunded"`), so the slot is freed immediately instead of waiting for the
+  expiry sweep, which only selects holds on `cancelled` orders. Confirmed or completed bookings are
+  never touched by that refund path (#293).
 - **Rollback gate:** the pre-ISS-280 expiry worker updated by id alone and could release an aged hold
   linked to a payable order, including a hold created after any one-time drain. No fence that the
   legacy build respects exists (the per-collaborator preference is user-editable), so that build is
