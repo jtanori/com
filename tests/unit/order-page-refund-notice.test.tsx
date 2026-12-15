@@ -1,58 +1,70 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-// With `isolate: false` the module cache outlives a file; reset so the page's
-// imports bind to these mocks only.
-vi.hoisted(() => vi.resetModules());
-
+// `isolate: false` shares one module registry per worker. Register these mocks
+// with `vi.doMock`, import the page dynamically after a reset, and unmock +
+// reset in `afterAll` so later files (e.g. cart-quantity-action) keep their own
+// `next/headers` and db mocks instead of a cached module graph from this file.
 type Row = Record<string, unknown>;
 const mocks = vi.hoisted(() => ({
   order: { current: null as Row | null },
-  items: { current: [] as Row[] },
 }));
 
-vi.mock("@/infrastructure/db/client", async () => {
-  const { getTableName } = await import("drizzle-orm");
-  const db = {
-    select: () => ({
-      from: (table: Parameters<typeof getTableName>[0]) => {
-        const tableName = getTableName(table);
-        const rows =
-          tableName === "orders"
-            ? mocks.order.current
-              ? [mocks.order.current]
-              : []
-            : tableName === "order_items"
-              ? mocks.items.current
-              : [];
-        const query = {
-          where: () => query,
-          limit: () => Promise.resolve(rows),
-          then: (resolve: (value: Row[]) => unknown, reject: (reason: unknown) => unknown) =>
-            Promise.resolve(rows).then(resolve, reject),
-        };
-        return query;
-      },
+let OrderPage: typeof import("@/app/[locale]/orders/[orderNumber]/page").default;
+
+beforeAll(async () => {
+  vi.resetModules();
+  vi.doMock("@/infrastructure/db/client", async () => {
+    const { getTableName } = await import("drizzle-orm");
+    const db = {
+      select: () => ({
+        from: (table: Parameters<typeof getTableName>[0]) => {
+          const rows =
+            getTableName(table) === "orders" && mocks.order.current ? [mocks.order.current] : [];
+          const query = {
+            where: () => query,
+            limit: () => Promise.resolve(rows),
+            then: (resolve: (value: Row[]) => unknown, reject: (reason: unknown) => unknown) =>
+              Promise.resolve(rows).then(resolve, reject),
+          };
+          return query;
+        },
+      }),
+    };
+    return { db };
+  });
+  vi.doMock("@/modules/auth/service", () => ({
+    getCurrentUser: async () => ({ id: "staff-1", role: "admin" }),
+  }));
+  vi.doMock("next/headers", () => ({
+    cookies: async () => ({
+      get: () => undefined,
+      set: () => undefined,
     }),
-  };
-  return { db };
+  }));
+  vi.doMock("next/navigation", () => ({
+    notFound: () => {
+      throw new Error("NEXT_NOT_FOUND");
+    },
+  }));
+  vi.doMock("next-intl/server", () => ({
+    getTranslations: async () => (key: string) => key,
+  }));
+  OrderPage = (await import("@/app/[locale]/orders/[orderNumber]/page")).default;
 });
-vi.mock("@/modules/auth/service", () => ({
-  getCurrentUser: async () => ({ id: "staff-1", role: "admin" }),
-}));
-vi.mock("next/headers", () => ({
-  cookies: async () => ({ get: () => undefined }),
-}));
-vi.mock("next/navigation", () => ({
-  notFound: () => {
-    throw new Error("NEXT_NOT_FOUND");
-  },
-}));
-vi.mock("next-intl/server", () => ({
-  getTranslations: async () => (key: string) => key,
-}));
 
-import OrderPage from "@/app/[locale]/orders/[orderNumber]/page";
+afterAll(() => {
+  for (const moduleName of [
+    "@/infrastructure/db/client",
+    "@/modules/auth/service",
+    "next/headers",
+    "next/navigation",
+    "next-intl/server",
+  ]) {
+    vi.doUnmock(moduleName);
+  }
+  vi.resetModules();
+});
 
 function baseOrder(status: string): Row {
   return {
@@ -68,6 +80,7 @@ function baseOrder(status: string): Row {
     totalInCents: 5000,
   };
 }
+
 async function renderOrder(status: string, searchParams: Record<string, string>) {
   mocks.order.current = baseOrder(status);
   return renderToStaticMarkup(
