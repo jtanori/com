@@ -346,6 +346,68 @@ describe("ISS-126 web/API consent persistence on real PostgreSQL", () => {
     },
   );
 
+  it("returns a distinct refunded replay outcome without reopening the order or rewriting consent", async () => {
+    const cartId = await cart();
+    const current = (await cartService.getCart(cartId))!;
+    const acceptedAt = new Date();
+    const original = await orderService.checkout({
+      cartId,
+      guestEmail: "buyer@merchant.test",
+      shippingAddress: address,
+      billingAddress: address,
+      clearCart: false,
+      idempotencyKey: stableCheckoutIdempotencyKey(
+        cartId,
+        current.items.map((item) => ({ id: item.id, quantity: item.quantity })),
+      ),
+      consent: { privacyVersion, termsVersion, consentAcceptedAt: acceptedAt },
+    });
+    orderIds.push(original.id);
+    await orderService.updateOrderStatus(original.id, "refunded");
+    const before = await db.select({ count: count() }).from(orders);
+    await db.update(legalSettings).set({ complianceMode: "live" });
+    stripeConfigured = false;
+    try {
+      await expect(web(form(false))).rejects.toMatchObject({ code: "consent_required" });
+      expect(await web(form(true))).toMatchObject({
+        orderNumber: original.orderNumber,
+        paymentStatus: "refunded",
+        redirectUrl: null,
+      });
+      const response = await api(
+        request(
+          {
+            shippingAddress: address,
+            guestEmail: "buyer@merchant.test",
+            locale: "es-MX",
+            acceptTerms: true,
+            acceptPrivacy: true,
+          },
+          cartId,
+        ),
+        context,
+      );
+      expect(response.status).toBe(200);
+      expect((await response.json()).data).toMatchObject({
+        orderNumber: original.orderNumber,
+        paymentStatus: "refunded",
+        redirectUrl: null,
+      });
+      // A refunded order is terminal: replay creates no order, reopens nothing,
+      // and never rewrites the stored consent snapshot.
+      expect(await db.select({ count: count() }).from(orders)).toEqual(before);
+      expect(await orderService.getOrderById(original.id)).toMatchObject({
+        status: "refunded",
+        privacyVersion,
+        termsVersion,
+        consentAcceptedAt: acceptedAt,
+      });
+    } finally {
+      stripeConfigured = true;
+      await db.update(legalSettings).set({ complianceMode: "demo" });
+    }
+  });
+
   it("idempotent order replays never rewrite acceptance; legacy/internal rows remain nullable", async () => {
     const cartId = await cart();
     const input = {

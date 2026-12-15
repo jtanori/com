@@ -187,6 +187,7 @@
     "paymentUnavailable": "Esta tienda no tiene un proveedor de pagos configurado. Tu carrito está intacto; pide al propietario que habilite Stripe o Conekta para esta moneda.",
     "paymentFailed": "No pudimos iniciar el pago. Tu pedido fue cancelado y no se realizó ningún cargo.",
     "paymentPending": "Aún no pudimos confirmar el pago. Tu pedido está pendiente; inténtalo de nuevo o espera la confirmación.",
+    "paymentRefunded": "Este pedido fue reembolsado en su totalidad antes de completarse el pago. Está cerrado y no se puede volver a pagar; contacta a la tienda si tienes dudas.",
     "acceptTerms": "Acepto los Términos y Condiciones",
     "acceptPrivacy": "Acepto el Aviso de Privacidad",
     "consentRequired": "Acepta los términos y el aviso de privacidad antes de comprar.",

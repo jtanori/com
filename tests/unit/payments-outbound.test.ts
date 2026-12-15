@@ -604,7 +604,7 @@ describe("Checkout payment guards", () => {
     expect(planCheckoutReplay("cancelled")).toBe("retry_new_order");
     expect(planCheckoutReplay("pending_payment")).toBe("create_session");
     expect(planCheckoutReplay("paid")).toBe("settled");
-    expect(planCheckoutReplay("refunded")).toBe("settled");
+    expect(planCheckoutReplay("refunded")).toBe("refunded");
   });
 
   it("derives a fresh, bounded order key for a cancelled attempt", () => {

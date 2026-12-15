@@ -1,34 +1,38 @@
 # #293 — reconcile refund and historical payment terminal states (PAY-TERM)
 
 Date: 2026-12-15. Branch: `arena/3c0a215d-com`.
-Tested revision: working-tree changes on `67097645ff74addfd96632bb51db3ca3a97cae66`
-(`fix(payments): make full refund of a pending order terminal and reconcile linked rows (#293)`),
-which builds on `ab8a2a57e3cf6ceafaf05425ab62447357a7b24b` (#297) and
+Tested revision: working-tree changes on `266915e78fe7f9563d46998ffe3e26a1f8a4624f`
+(`fix(payments,docs): address PR #354 review — provider-scoped aliases, transitive linked-row reconciliation`),
+which builds on `67097645ff74addfd96632bb51db3ca3a97cae66` (#293),
+`ab8a2a57e3cf6ceafaf05425ab62447357a7b24b` (#297) and
 `b383f9b4ebfb4767b5958f7dbe94e7ce5b377221` (`main`). This revision additionally carries the
-PR #354 review round (see "Review follow-up" below).
+second PR #354 review round (see "Review follow-up (round 2)" below).
 Node 22.22.3, npm 10.9.8. No live provider charge, no provider sandbox call.
 
 **Implementation: Implemented. PAY-TERM-AC-01…AC-04 local PostgreSQL regression evidence: Verified.**
-**Full integration suite: 673/700 tests pass; the 27 failures are the S3/MinIO and Mailpit stub
-suites (`ECONNREFUSED` on ports 9002/8026, unowned services absent in this sandbox), identical in
-kind to the storage failures documented in `reports/gh-296/VERIFICATION.md` and `reports/gh-288/VERIFICATION.md`. They are unrelated to payments/booking.**
+**Full integration suite (observed run on this revision): 675 passed / 27 failed of 702; the 27
+failures are the S3/MinIO and Mailpit stub suites (`ECONNREFUSED` on ports 9002/8026, unowned
+services absent in this sandbox), identical in kind to the storage failures documented in
+`reports/gh-296/VERIFICATION.md` and `reports/gh-288/VERIFICATION.md`. They are unrelated to
+payments/booking.**
 **Provider-sandbox acceptance: not claimed (provider hosts are outside this sandbox's network allowlist).**
 
 ## Scope and change
 
-| File                                                                                                                                                    | Change                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/modules/payments/service.ts`                                                                                                                       | `event.status === "refunded"` on a `pending_payment` order is a terminal transition (order → `refunded`, `releaseReservation`, cancel pending linked booking holds, same tx). New `reconcileLinkedPaymentStatus` folds statuses across alias-linked payment rows; both `persistPaymentSession` and `processWebhook` reconcile linked rows to one terminal status under the order lock while preserving each row's `external_id`, amount and currency snapshot. `mergeProviderIdentifiers` sorts aliases so a replay writes a byte-identical payload. |
-| `src/modules/booking/service.ts`                                                                                                                        | New `releasePendingBookingHoldsForOrder(orderId, tx, cancelReason)` — cancels only `pending` bookings linked to the order (`cancelledBy: "system"`), never confirmed/completed rows. Runs inside the payment transaction that already holds the order lock, so it reuses the ADR-047 lock order (`order → cart → booking`) and does not double-cancel anything #353's `cancelPendingBookingHoldsForOrder` handles on the definitive-failure path.                                                                                                    |
-| `tests/fixtures/iss-156-access-inventory.ts`                                                                                                            | Access-inventory entries updated for the new `bookings` queries (`releasePendingBookingHoldsForOrder :: bookings×2`) and the additional `orders` update in `processWebhook`.                                                                                                                                                                                                                                                                                                                                                                         |
-| `tests/integration/payments-checkout.test.ts`                                                                                                           | 5 new/updated real-PostgreSQL signed-event tests (see table). The existing "terminal negative control" now asserts the PAY-TERM-AC-01 terminal order state and reservation release instead of the old `pending_payment` expectation.                                                                                                                                                                                                                                                                                                                 |
-| `tests/unit/payments-outbound.test.ts`                                                                                                                  | 7 table cases for `reconcileLinkedPaymentStatus` (`pending/failed/succeeded/refunded` join, empty → null).                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `docs/domains/payments.md`, `docs/domains/booking.md`, `docs/architecture/INTEGRATIONS.md`, `docs/domains/collaborators.md`, `docs/specs/PAGES_SPEC.md` | Terminal refund semantics, linked-row reconciliation (transitive), provider-scoped alias ownership, and booking-hold release documented; ADR-030 doc-touch files updated for the booking hold/refund lifecycle.                                                                                                                                                                                                                                                                                                                                      |
+| File                                                                                                                                                                                                                                                    | Change                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/modules/payments/service.ts`                                                                                                                                                                                                                       | `event.status === "refunded"` on a `pending_payment` order is a terminal transition (order → `refunded`, `releaseReservation`, cancel pending linked booking holds, same tx). New `reconcileLinkedPaymentStatus` folds statuses across alias-linked payment rows; both `persistPaymentSession` and `processWebhook` reconcile linked rows to one terminal status under the order lock while preserving each row's `external_id`, amount and currency snapshot. `mergeProviderIdentifiers` sorts aliases so a replay writes a byte-identical payload. Round 2: `processWebhook` now takes `lockProviderIdentifierOwners` (provider-identifier advisory locks + owner rows) before locking the order's payment rows, matching `persistPaymentSession`'s lock order; both payment-row queries order by `payments.id`. |
+| `src/modules/payments/checkout.ts`, `src/modules/checkout/service.ts`, `src/app/actions/commerce.ts`                                                                                                                                                    | Round 2: a `refunded` order replays as the distinct `paymentStatus=refunded` outcome (no reopen, no new attempt, never `already_settled`); `planCheckoutNavigation` routes a refunded replay to the order page without `placed=1` and with the `Checkout.paymentRefunded` notice.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `src/app/[locale]/orders/[orderNumber]/page.tsx`, `messages/en.json`, `messages/es-MX.json`, `src/modules/api/openapi.ts`, `src/modules/api/agent-spec.ts`                                                                                              | Round 2: order page renders the `paymentRefunded` notice for `?payment=payment_refunded`; OpenAPI `paymentStatus` enum and agent contract document `refunded`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `src/modules/booking/service.ts`                                                                                                                                                                                                                        | New `releasePendingBookingHoldsForOrder(orderId, tx, cancelReason)` — cancels only `pending` bookings linked to the order (`cancelledBy: "system"`), never confirmed/completed rows. Runs inside the payment transaction that already holds the order lock, so it reuses the ADR-047 lock order (`order → cart → booking`) and does not double-cancel anything #353's `cancelPendingBookingHoldsForOrder` handles on the definitive-failure path.                                                                                                                                                                                                                                                                                                                                                                  |
+| `tests/fixtures/iss-156-access-inventory.ts`                                                                                                                                                                                                            | Access-inventory entries updated for the new `bookings` queries (`releasePendingBookingHoldsForOrder :: bookings×2`) and the additional `orders` update in `processWebhook`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `tests/integration/payments-checkout.test.ts`                                                                                                                                                                                                           | 6 new/updated real-PostgreSQL signed-event tests (see table), including round 2: per-event ledger rows and post-replay inventory/booking assertions in the success-before-refund test, and the deterministic lock-order regression test (payment-row lock held externally; `pg_try_advisory_lock` proves the waiting webhook already holds the provider-identifier advisory lock). The existing "terminal negative control" now asserts the PAY-TERM-AC-01 terminal order state and reservation release instead of the old `pending_payment` expectation.                                                                                                                                                                                                                                                          |
+| `tests/integration/checkout-consent.test.ts`, `tests/unit/checkout-navigation.test.ts`, `tests/unit/payments-outbound.test.ts`, `tests/unit/openapi-spec.test.ts`                                                                                       | Round 2: refunded replay integration test (web + API return `paymentStatus: "refunded"` without reopening or rewriting consent, even after legal becomes live-unready); unit tests for `planCheckoutReplay("refunded")`, refunded navigation plan, and the OpenAPI enum.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `tests/unit/payments-outbound.test.ts`                                                                                                                                                                                                                  | 7 table cases for `reconcileLinkedPaymentStatus` (`pending/failed/succeeded/refunded` join, empty → null).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `docs/domains/payments.md`, `docs/domains/booking.md`, `docs/architecture/INTEGRATIONS.md`, `docs/domains/collaborators.md`, `docs/specs/PAGES_SPEC.md`, `docs/guides/HEADLESS-API.md`, `docs/domains/compliance.md`, `docs/guides/LEGAL-COMPLIANCE.md` | Terminal refund semantics, linked-row reconciliation (transitive), provider-scoped alias ownership, refunded replay outcome, lock order, and booking-hold release documented; ADR-030 doc-touch files updated for the booking hold/refund lifecycle. Round 2 corrected the cancellation metadata claim (`cancelledBy`/`cancelReason` are not guaranteed for customer/staff cancellations), described failed-payment hold release separately (expiry sweep, not immediate), and added `paymentStatus=refunded`.                                                                                                                                                                                                                                                                                                     |
 
 Out of scope and untouched: currency conversion, provider capability policy, deleting historical
 payment rows, #288 validation, new retry/shipping logic, #286. No migration or schema change.
-The checkout `replayAction === "settled"` path already treats `refunded` as non-payable
-(`planCheckoutReplay`), so no checkout change was needed.
 
 ## AC evidence
 
@@ -47,6 +51,8 @@ was called; the Stripe adapter is exercised for signature verification and event
 | treats a full refund that lands before session persistence as terminal and reconciles on late persistence | 01, 03, 04 | pass   |
 | never settles from terminal negative evidence (FE-SETTLE AC-04 terminal negative control, updated)        | 01, 02     | pass   |
 | scopes alias claims to the claiming provider while keeping primary IDs global (#297 review)               | 01, 02     | pass   |
+| returns a distinct refunded replay outcome without reopening the order or rewriting consent (round 2)     | 01         | pass   |
+| takes provider-identifier advisory locks before payment row locks (#354 lock order, round 2)              | 01         | pass   |
 
 Assertions per scenario (so the report matches the tests line by line):
 
@@ -87,6 +93,18 @@ Assertions per scenario (so the report matches the tests line by line):
 - **provider-scoped alias claims (review follow-up)**: a Conekta order may claim alias text already
   stored on a Stripe order (alias ownership is provider-scoped) while a primary `external_id`
   owned by another order is still rejected under Conekta with `external_id_conflict`.
+- **refunded replay outcome (round 2, `checkout-consent.test.ts`)**: a `refunded` order re-submitted
+  through `checkoutAction` and `POST /api/v1/checkout` returns `paymentStatus: "refunded"` with
+  `redirectUrl: null`, creates no new order, leaves order status `refunded`, and preserves the
+  original consent snapshot — even when legal readiness is live-unready and the provider is
+  unconfigured. Unit coverage: `planCheckoutReplay("refunded") === "refunded"`;
+  `planCheckoutNavigation` produces `{kind: "order_confirmation", placed: false, notice: "payment_refunded"}`;
+  OpenAPI `CheckoutResult.paymentStatus` enum includes `refunded`.
+- **lock order (round 2, `payments-checkout.test.ts`)**: an external transaction holds the payment
+  row `FOR UPDATE`; a signed `payment_intent.succeeded` webhook blocks at its payment-row lock step,
+  and a probe transaction's `pg_try_advisory_lock` for the provider identifier returns `false`,
+  proving the webhook already holds the advisory lock while waiting on the row. After the row lock
+  is released the webhook completes as `processed` and the order becomes `paid`.
 
 Other orderings covered elsewhere in the file: partial refund stays non-terminal and a later success
 can settle (existing test); delayed failure/pending cannot downgrade success or refund (existing
@@ -112,6 +130,15 @@ Review-round red (PR #354 CodeRabbit findings): the two new regression tests
 `/tmp/gh293/evidence/red-297-293-review.log`; with the review fix they pass and the whole file is
 **35 passed (35)**.
 
+Round 2 red (PR #354 CodeRabbit re-review, head `266915e`): the lock-order test fails against the
+pre-fix `payments/service.ts` (**1 failed / 35 skipped**, log
+`/tmp/gh293/evidence/red-lockorder.log` — the waiting webhook does not yet hold the advisory lock),
+and the refunded-replay coverage fails against the pre-fix `checkout.ts`/service
+(**1 failed / 81 skipped** for the integration test, `/tmp/gh293/evidence/red-refunded-replay.log`;
+**2 failed / 62 passed** for the unit tests, `/tmp/gh293/evidence/red-refunded-unit.log`). With the
+fixes restored: `payments-checkout.test.ts` **36 passed (36)**, `checkout-consent.test.ts`
+**18 passed (18)**, and the unit files pass.
+
 ## Commands and outcomes
 
 Run against an owned disposable PostgreSQL 16 at `localhost:5433` (migrated/seeded in this
@@ -120,16 +147,21 @@ placeholders below, not credentials.
 
 ```sh
 npx vitest run tests/integration/payments-checkout.test.ts
-# exit 0; 35 passed (35)
+# exit 0; 36 passed (36)
 
-npx vitest run tests/integration/payments-checkout.test.ts tests/integration/payments.test.ts \
-  tests/integration/webhooks.test.ts tests/integration/payments-ambiguity.test.ts \
-  tests/integration/checkout.test.ts tests/unit/payments.test.ts \
-  tests/unit/payments-outbound.test.ts tests/unit/iss-156-access-inventory.test.ts
-# exit 0; 183 passed (183) / 8 files
+npx vitest run tests/integration/checkout-consent.test.ts
+# exit 0; 18 passed (18)
+
+npx vitest run tests/integration/payments-checkout.test.ts tests/integration/checkout-consent.test.ts \
+  tests/integration/payments.test.ts tests/integration/webhooks.test.ts \
+  tests/integration/payments-ambiguity.test.ts tests/integration/checkout.test.ts \
+  tests/unit/payments.test.ts tests/unit/payments-outbound.test.ts \
+  tests/unit/checkout-navigation.test.ts tests/unit/openapi-spec.test.ts \
+  tests/unit/iss-156-access-inventory.test.ts tests/unit/i18n.test.ts
+# exit 0; 227 passed (227) / 12 files
 
 npx vitest run tests/unit
-# exit 0; 172 files, 2,124 tests passed
+# exit 0; 172 files, 2,125 tests passed
 
 npx tsc --noEmit            # exit 0
 npm run lint                # exit 0
@@ -141,14 +173,14 @@ npx vitest run tests/integration/booking-engine.test.ts tests/integration/bookin
 # exit 0; 19 passed (19) / 3 files
 
 npx vitest run tests/integration
-# exit 1; 668 passed / 32 failed of 700 across 82 files on the review-round rerun — 27 failures
-# are ECONNREFUSED against the absent MinIO (9002) or Mailpit (8026) stubs
+# exit 1; 675 passed / 27 failed of 702 across 82 files on this revision. All 27 failures are
+# ECONNREFUSED against the absent MinIO (9002) or Mailpit (8026) stubs
 # (storage/catalog-import-upload/ai-deliverables/deliverables/booking-email/
-# booking-reminders/contact-helpdesk/email/newsletter-lifecycle/worker-route), identical to the
-# pre-review run (671/698); the other 5 were seeded-users cases failing because the rebuilt
-# sandbox DB had not run `scripts/seed.ts`. After running `scripts/seed.ts` and
-# `src/infrastructure/db/seed-legal.ts`, seeded-users passes 5/5 — leaving 673 passed / 27
-# failed of 700 (the first full run showed the same 27 stub failures: 671/698).
+# booking-reminders/contact-helpdesk/email/newsletter-lifecycle/worker-route).
+# Not a seeded-users failure: this observed full run includes the 5 seeded-users tests passing.
+# (An earlier review-round run before seeding showed 668 passed / 32 failed of 700: the same 27
+# stub failures plus 5 seeded-users cases; after running `scripts/seed.ts` and
+# `src/infrastructure/db/seed-legal.ts`, seeded-users passed 5/5 separately.)
 ```
 
 Typecheck, lint, formatting and the access-inventory contract test all pass on the final tree.
@@ -174,10 +206,15 @@ based on `main` (`b383f9b`), not on #353's head, and must be rebased/merged befo
 ## Tested file fingerprints (SHA-256)
 
 ```text
-d2af07a4100855890bafc1dbf490a8a9d925d48637961f3373e83f9b48fa157d  src/modules/payments/service.ts
+3486a2a57f5aadaed5f884df98f1cd6212d3ac43fe399de3090ced093fcd43ed  src/modules/payments/service.ts
+f86cfda8142cc89d090a8748a2e3a194546218303b99801c178ecc59d665d113  src/modules/payments/checkout.ts
+1480112f9a2659d64e61ad87df5cd8393b7412b9e117a9867e5276de84dca0b2  src/modules/checkout/service.ts
 0dbb98e4b42fa0d84e943de898d08fd1f5e0c0e1202cdcfab4bfd987887a2311  src/modules/booking/service.ts
-6c5844b6dbcc6ec6420a22ea8c6de609cccebe21910389c5bf1ddbbcecb11f85  tests/integration/payments-checkout.test.ts
-391e2c7bba6dd8c04516b75fe166f0d569097b3df4f588bd8a3f7a1d30352abf  tests/unit/payments-outbound.test.ts
+6d3ef9c15e42fcdd98638fc8046238b85f0bcebeed4db2c7e5fe8c3dd86c55fc  tests/integration/payments-checkout.test.ts
+52b0519d6c5130bc42aaf330b189f84cbc6ed777bb517fe1b8a9b8e31d5ca118  tests/integration/checkout-consent.test.ts
+71404b9b36575504998a97d029a599b92b158465b749be5ea01322027c3aed7d  tests/unit/payments-outbound.test.ts
+34a3e7e718349af867e5d9504673e51e1aad4bef2353d29964095379869c35c5  tests/unit/checkout-navigation.test.ts
+8e007f876ae8190e771a3ea5fd72ff574fc01a57efd3624e962d61a4ea589bc6  tests/unit/openapi-spec.test.ts
 658780dd490b594254bb05f2017733ac5e5f503c12759b400e5b93bf420cce13  tests/fixtures/iss-156-access-inventory.ts
 ```
 
@@ -193,3 +230,17 @@ Six inline findings were evaluated against the code; all six were valid and fixe
 | `src/modules/booking/service.ts:507` (4923687678) — ADR-030 required `PAGES_SPEC.md` and `collaborators.md`                  | `PAGES_SPEC.md` §3.4 now describes the `pending` hold → confirmed-on-settlement → refund-release lifecycle; `collaborators.md` gained a "System-released holds and cancelled sessions" section matching `/admin/sessions` badges and `cancelledBy`/`cancelReason` API fields. |
 | `src/modules/payments/service.ts:199` (4923687686) — alias claims not provider-scoped                                        | `providerIdentifierClaimCondition` now keeps primary `external_id` global and scopes payload-alias predicates to the claiming provider; advisory lock keys include the provider. Regression test added (red before fix).                                                      |
 | `src/modules/payments/service.ts:551` (4923687696) — charge-only refund leaves linked rows with different statuses           | New `expandLinkedPaymentRows` expands the matched set transitively through shared explicit aliases (same helper used by session persistence and webhooks); regression test with a charge-only refund added (red before fix).                                                  |
+
+## Review follow-up (round 2, PR #354 CodeRabbit re-review of `266915e`)
+
+Six findings (five inline + one architecture blocker) were evaluated against the code; all were
+valid and fixed in this revision:
+
+| Finding (comment id)                                                                                                                                | Resolution                                                                                                                                                                                                                                                                                                                                                                                                  |
+| --------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Architecture: checkout replay can certify a never-paid (`refunded`) order as settled (`already_settled`)                                            | `planCheckoutReplay("refunded")` returns `"refunded"`; `createCheckoutSession` returns `paymentStatus: "refunded"` (keeps the order closed, no new attempt, no reopen); `planCheckoutNavigation` routes to the order page without `placed=1` and with `Checkout.paymentRefunded`; OpenAPI enum, agent contract, messages (en/es-MX), docs, and unit/integration tests updated. Red before fix, green after. |
+| `src/modules/payments/service.ts:715` (4924641339) — webhook locks payment rows before advisory locks, deadlock with a conflicting session claim    | `processWebhook` now calls `lockProviderIdentifierOwners` (advisory locks + owner rows) before locking the order's payment rows, matching `persistPaymentSession`; both payment-row queries order by `payments.id`. Deterministic regression test (`payments-checkout.test.ts`) proves the waiting webhook holds the advisory lock before the row lock (red before fix).                                    |
+| `docs/domains/collaborators.md:69` (4924641322) — cancellation metadata claim wrong for customer/staff cancellations                                | Doc now says only system cancellations (refund/sweep) are documented to set `cancelledBy` / `cancelReason`; customer cancellation writes the reason to `customerNotes` and staff status updates leave those fields unchanged.                                                                                                                                                                               |
+| `docs/domains/collaborators.md:69`, `docs/specs/PAGES_SPEC.md:195` (4924641322) — failed-payment hold release conflated with refund release         | Docs now describe them separately: a verified full refund cancels the pending hold immediately in the payment transaction (`cancelledBy: "system"`, `cancelReason: "payment_refunded"`); a definitive payment failure cancels the order and releases stock but leaves the pending hold for the expiry sweep (which selects no-order or `cancelled`-order holds).                                            |
+| `reports/gh-293/VERIFICATION.md:12` (4924641325) — 673/700 was a derived count, not an observed full-suite result                                   | Report now states the observed full run on this revision (675 passed / 27 failed of 702, all 27 the absent MinIO/Mailpit stubs) and records the earlier 668/32 run and separate seeded-users rerun distinctly.                                                                                                                                                                                              |
+| `reports/gh-293/VERIFICATION.md:66` (4924641329) — success-before-refund test did not assert per-event ledger rows or post-replay inventory/booking | Test now asserts exactly one ledger row per event ID and, after the success replay, inventory equals the post-settlement state and the booking remains `confirmed`.                                                                                                                                                                                                                                         |

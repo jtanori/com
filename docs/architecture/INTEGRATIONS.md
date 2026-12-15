@@ -81,13 +81,15 @@ order/provider alone. Every primary identifier and every payload alias is an own
 `external_id` ownership is global, payload-alias ownership is scoped to the claiming provider; claiming
 another order's identifier raises `external_id_conflict` (session persistence) or a 400
 `WebhookValidationError` (signed event) before any state change, serialized per (provider, identifier)
-under the order lock (#297). It preserves external IDs and money snapshots, rejects conflicting rows,
+under the order lock with the advisory lock taken before any payment row lock in both entry points
+(#297). It preserves external IDs and money snapshots, rejects conflicting rows,
 and does not require a one-row-per-order migration in this rollout. The created session and verified
 aliases live in `payments.payload`; that is also the only home for `clientSecret` / `redirectUrl`.
 A verified full refund of a `pending_payment` order is terminal: the order becomes `refunded`, its
 reservation is released, and its pending booking holds are cancelled in the same transaction; linked
 historical session/intent rows are reconciled transitively to one terminal status when aliases prove
-they are the same payment (#293).
+they are the same payment (#293). Checkout replay of a `refunded` order keeps it closed and returns
+the distinct `paymentStatus=refunded` outcome instead of `already_settled`.
 
 Inbound webhooks verify the raw body with HMAC-SHA256 before parsing. The verification secret is
 resolved per request by `src/modules/payments/webhook-verification.ts` — one fail-closed policy

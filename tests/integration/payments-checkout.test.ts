@@ -1,7 +1,9 @@
 import { describe, it, expect, beforeAll, afterEach, vi } from "vitest";
 import { testCategoryId } from "./helpers/catalog-fixtures";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
+import postgres from "postgres";
 import { db } from "../../src/infrastructure/db/client";
+import { runtimeDatabaseUrl } from "../../src/infrastructure/db/urls";
 import {
   orders,
   payments,
@@ -1255,6 +1257,140 @@ describe("Integration: checkout session persistence then webhook update", () => 
     expect(rows[0]?.payload).toMatchObject({ externalPaymentAliases: [ownedIdentifier] });
   });
 
+  it("takes provider-identifier advisory locks before payment row locks (#354 lock order)", async () => {
+    const order = await createStripePendingOrder("lock-order-webhook");
+    const token = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const sessionId = `cs_lock_order_${token}`;
+    const paymentIntentId = `pi_lock_order_${token}`;
+    const chargeId = `ch_lock_order_${token}`;
+    await paymentService.persistPaymentSession({
+      orderId: order.id,
+      provider: "stripe",
+      session: {
+        status: "created",
+        provider: "stripe",
+        externalId: sessionId,
+        clientSecret: null,
+        redirectUrl: `https://checkout.stripe.test/${sessionId}`,
+        amountInCents: order.totalInCents,
+        currency: order.currency,
+        providerStatus: "open",
+        raw: { id: sessionId, payment_intent: paymentIntentId, status: "open" },
+      },
+    });
+    const [paymentRow] = await db.select().from(payments).where(eq(payments.orderId, order.id));
+    if (!paymentRow) throw new Error("Expected the persisted payment row");
+
+    // An unrelated transaction holds the payment row FOR UPDATE, so the webhook
+    // must wait at its payment-row lock step while holding lock order A.
+    const holderConnection = postgres(runtimeDatabaseUrl(), {
+      max: 1,
+      prepare: false,
+      connect_timeout: 5,
+    });
+    const probeConnection = postgres(runtimeDatabaseUrl(), {
+      max: 1,
+      prepare: false,
+      connect_timeout: 5,
+    });
+    let markRowLocked!: () => void;
+    let releaseRowLock!: () => void;
+    const rowLocked = new Promise<void>((resolve) => {
+      markRowLocked = resolve;
+    });
+    const hold = new Promise<void>((resolve) => {
+      releaseRowLock = resolve;
+    });
+    const holder = holderConnection.begin(async (tx) => {
+      await tx`select id from payments where id = ${paymentRow.id} for update`;
+      markRowLocked();
+      await hold;
+    });
+    const holderSettled = holder.then(
+      () => ({ status: "fulfilled" as const }),
+      (reason: unknown) => ({ status: "rejected" as const, reason }),
+    );
+
+    const advisoryKey = `payments.provider_identifier:stripe:${paymentIntentId}`;
+    let webhookSettled: Promise<
+      | { status: "fulfilled"; result: Awaited<ReturnType<typeof paymentService.processWebhook>> }
+      | { status: "rejected"; reason: unknown }
+    > | null = null;
+    try {
+      // The row lock is held before the webhook starts, so the webhook cannot
+      // run past its payment-row lock step until this transaction releases it.
+      await rowLocked;
+      const webhook = paymentService.processWebhook({
+        provider: "stripe",
+        ...signedStripeEvent({
+          id: `evt_lock_order_${token}`,
+          type: "payment_intent.succeeded",
+          data: {
+            object: {
+              id: paymentIntentId,
+              latest_charge: chargeId,
+              amount: order.totalInCents,
+              amount_received: order.totalInCents,
+              currency: order.currency.toLowerCase(),
+              metadata: { orderId: order.id },
+            },
+          },
+        }),
+        secret: webhookSecret,
+      });
+      webhookSettled = webhook.then(
+        (result) => ({ status: "fulfilled" as const, result }),
+        (reason: unknown) => ({ status: "rejected" as const, reason }),
+      );
+
+      // Wait until the webhook transaction is actually blocked on the held
+      // payment row, so the probe observes that transaction's lock state.
+      const deadline = Date.now() + 5_000;
+      let waiting = false;
+      while (Date.now() < deadline && !waiting) {
+        const rows = await db.execute<{ count: number }>(
+          sql`select count(*)::int as count from pg_stat_activity
+              where state = 'active' and wait_event_type = 'Lock'
+                and query ilike '%"payments"%'`,
+        );
+        waiting = ((rows as unknown as Array<{ count: number }>)[0]?.count ?? 0) > 0;
+        if (!waiting) await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      expect(waiting).toBe(true);
+
+      // pg_try_advisory_lock conflicts with the webhook's transaction-scoped
+      // advisory lock. It returns false only when the webhook already holds
+      // the provider-identifier advisory lock while waiting on the payment row.
+      await probeConnection.begin(async (tx) => {
+        const rows = await tx`
+          select pg_try_advisory_lock(hashtextextended(${advisoryKey}, 0)) as acquired
+        `;
+        const acquired = Boolean(rows[0]?.acquired);
+        if (acquired) {
+          await tx`select pg_advisory_unlock(hashtextextended(${advisoryKey}, 0))`;
+        }
+        expect(acquired).toBe(false);
+      });
+
+      releaseRowLock();
+      await holderSettled;
+      const settled = await webhookSettled;
+      if (settled.status !== "fulfilled") throw settled.reason;
+      expect(settled.result.status).toBe("processed");
+    } finally {
+      // Release the held row first so a webhook stuck on the lock step can
+      // finish and close its transaction before cleanup runs.
+      releaseRowLock();
+      await holderSettled.catch(() => {});
+      await webhookSettled;
+      await holderConnection.end().catch(() => {});
+      await probeConnection.end().catch(() => {});
+    }
+
+    const [settledOrder] = await db.select().from(orders).where(eq(orders.id, order.id));
+    expect(settledOrder?.status).toBe("paid");
+  });
+
   it("treats a verified full refund of a pending order as terminal and releases its holds (PAY-TERM-AC-01/AC-02)", async () => {
     const order = await createStripePendingOrder("ac01-refund-first");
     const sessionId = `cs_ac01_${Date.now()}`;
@@ -1568,6 +1704,9 @@ describe("Integration: checkout session persistence then webhook update", () => 
         .from(processedWebhookEvents)
         .where(inArray(processedWebhookEvents.eventId, [successEventId, refundEventId]));
       expect(ledger).toHaveLength(2);
+      for (const eventId of [successEventId, refundEventId]) {
+        expect(ledger.filter((row) => row.eventId === eventId)).toHaveLength(1);
+      }
       const successReplay = await paymentService.processWebhook({
         provider: "stripe",
         ...signedStripeEvent({
@@ -1594,6 +1733,16 @@ describe("Integration: checkout session persistence then webhook update", () => 
         .from(payments)
         .where(eq(payments.orderId, order.id));
       expect(paymentAfterReplay?.status).toBe("refunded");
+      const [stockAfterSuccessReplay] = await db
+        .select()
+        .from(inventoryLevels)
+        .where(eq(inventoryLevels.variantId, testVariantId));
+      expect(stockAfterSuccessReplay).toEqual(stockAfterSettlement);
+      const [bookingAfterSuccessReplay] = await db
+        .select()
+        .from(bookings)
+        .where(eq(bookings.id, booking.id));
+      expect(bookingAfterSuccessReplay?.status).toBe("confirmed");
       expect(confirmationSpy).toHaveBeenCalledTimes(1);
     } finally {
       confirmationSpy.mockRestore();

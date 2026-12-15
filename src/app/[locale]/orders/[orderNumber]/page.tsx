@@ -11,7 +11,11 @@ import { formatMoney } from "@/modules/pricing/calculator";
 import { CurrencyCode } from "@/modules/pricing/types";
 import DeliverableDownloadButton from "./download-button";
 import ReconcileCartOnMount from "./clear-cart-on-mount";
-import { isFallbackDeliverable, isSkippedDeliverable } from "@/modules/ai-deliverables/cost-controls";
+import {
+  isFallbackDeliverable,
+  isSkippedDeliverable,
+} from "@/modules/ai-deliverables/cost-controls";
+import { Alert } from "@/components/ui/alert";
 import { CommerceScreen } from "@/themes/screen-registry";
 import { toOrderConfirmationScreenProps } from "@/themes/screen-props";
 
@@ -29,7 +33,11 @@ export default async function OrderPage({ params, searchParams }: OrderPageProps
   const t = await getTranslations({ locale, namespace: "orders" });
   const tCheckout = await getTranslations({ locale, namespace: "Checkout" });
 
-  const [order] = await db.select().from(orders).where(eq(orders.orderNumber, orderNumber)).limit(1);
+  const [order] = await db
+    .select()
+    .from(orders)
+    .where(eq(orders.orderNumber, orderNumber))
+    .limit(1);
 
   // ISS-181 / ACCOUNT-AUDIT U-C02. This page rendered any order to anyone, and
   // order numbers are guessable (`ORD-${Date.now().toString(36)}-${4 chars}`),
@@ -48,8 +56,7 @@ export default async function OrderPage({ params, searchParams }: OrderPageProps
   });
 
   const hasProof =
-    Boolean(order) &&
-    hasValidStoredProof(cookieStore.get(ORDER_PROOF_COOKIE)?.value, order!.id);
+    Boolean(order) && hasValidStoredProof(cookieStore.get(ORDER_PROOF_COOKIE)?.value, order!.id);
 
   if (!order || (!access.allowed && !hasProof)) {
     notFound();
@@ -62,7 +69,7 @@ export default async function OrderPage({ params, searchParams }: OrderPageProps
     .where(eq(deliverables.orderId, order.id));
   // ISS-157: budget-skipped rows carry no file and must never appear as downloads.
   const visibleDeliverables = orderDeliverables.filter(
-    (item) => !isSkippedDeliverable(item.metadata as Record<string, unknown>)
+    (item) => !isSkippedDeliverable(item.metadata as Record<string, unknown>),
   );
 
   const content = (
@@ -77,12 +84,18 @@ export default async function OrderPage({ params, searchParams }: OrderPageProps
           {tCheckout("paymentNotConfigured")}
         </div>
       )}
+      {payment === "payment_refunded" && (
+        <Alert tone="warning" live="polite" data-testid="payment-refunded-notice" className="mb-6">
+          {tCheckout("paymentRefunded")}
+        </Alert>
+      )}
       <div className="rounded-lg border border-zinc-200 bg-white p-8 shadow-sm">
         <div className="flex items-center justify-between border-b border-zinc-100 pb-6">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-zinc-900">{t("confirmed")}</h1>
             <p className="mt-1 text-sm text-zinc-500">
-              {t("orderNumber")}: <span className="font-mono font-medium text-zinc-900">{order.orderNumber}</span>
+              {t("orderNumber")}:{" "}
+              <span className="font-mono font-medium text-zinc-900">{order.orderNumber}</span>
             </p>
           </div>
           <span className="inline-flex items-center rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700 capitalize">
@@ -139,7 +152,12 @@ export default async function OrderPage({ params, searchParams }: OrderPageProps
                           {option.optionName}: {option.text ?? option.valueLabel ?? ""}
                           {option.priceDeltaInCents > 0 && (
                             <span className="ml-1 font-semibold text-emerald-700">
-                              +{formatMoney(option.priceDeltaInCents, order.currency as CurrencyCode, locale)}
+                              +
+                              {formatMoney(
+                                option.priceDeltaInCents,
+                                order.currency as CurrencyCode,
+                                locale,
+                              )}
                             </span>
                           )}
                         </p>
@@ -157,7 +175,9 @@ export default async function OrderPage({ params, searchParams }: OrderPageProps
           <div className="mt-6 space-y-2 text-sm text-zinc-600">
             <div className="flex justify-between">
               <span>Subtotal</span>
-              <span>{formatMoney(order.subtotalInCents, order.currency as CurrencyCode, locale)}</span>
+              <span>
+                {formatMoney(order.subtotalInCents, order.currency as CurrencyCode, locale)}
+              </span>
             </div>
             {order.taxInCents > 0 && (
               <div className="flex justify-between">
@@ -168,7 +188,9 @@ export default async function OrderPage({ params, searchParams }: OrderPageProps
             {order.shippingInCents > 0 && (
               <div className="flex justify-between">
                 <span>Shipping</span>
-                <span>{formatMoney(order.shippingInCents, order.currency as CurrencyCode, locale)}</span>
+                <span>
+                  {formatMoney(order.shippingInCents, order.currency as CurrencyCode, locale)}
+                </span>
               </div>
             )}
             <div className="flex justify-between border-t border-zinc-200 pt-3 text-base font-bold text-zinc-900">
@@ -206,4 +228,3 @@ export default async function OrderPage({ params, searchParams }: OrderPageProps
     />
   );
 }
-

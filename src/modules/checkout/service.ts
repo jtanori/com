@@ -67,7 +67,7 @@ export interface CheckoutSessionInput extends ApiCheckoutRequest {
   baseUrl: string;
 }
 
-export type CheckoutSessionStatus = "session_created" | "already_settled";
+export type CheckoutSessionStatus = "session_created" | "already_settled" | "refunded";
 
 export interface CheckoutSessionResult {
   orderNumber: string;
@@ -205,6 +205,19 @@ export async function createCheckoutSession(
       orderId: order.id,
       redirectUrl: null,
       paymentStatus: "already_settled",
+      provider: order.paymentProvider ?? provider,
+    };
+  }
+
+  if (replayAction === "refunded") {
+    // PAY-TERM-AC-01 (#293): a fully refunded order is terminal and must not
+    // reopen or create a new attempt, but replaying checkout must not tell the
+    // buyer/API client that it was settled. Return the distinct refunded state.
+    return {
+      orderNumber: order.orderNumber,
+      orderId: order.id,
+      redirectUrl: null,
+      paymentStatus: "refunded",
       provider: order.paymentProvider ?? provider,
     };
   }

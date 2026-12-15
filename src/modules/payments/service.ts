@@ -547,6 +547,7 @@ export class PaymentService {
         .select()
         .from(payments)
         .where(eq(payments.orderId, orderId))
+        .orderBy(payments.id)
         .for("update");
       if (
         orderPayments.some(
@@ -685,10 +686,31 @@ export class PaymentService {
         return;
       }
 
+      // Lock order (#354 review): both entry points take the provider-identifier
+      // advisory locks before any payment row lock. Taking the order's payment
+      // rows first would let a conflicting session claim (advisory lock held,
+      // waiting on a row) deadlock with this valid webhook (row held, waiting
+      // on the advisory lock) instead of that claim returning
+      // `external_id_conflict`.
+      const eventIdentifiers = eventPaymentIdentifiers(event);
+      const externalRows = await lockProviderIdentifierOwners(tx, event.provider, eventIdentifiers);
+      if (
+        externalRows.some(
+          (payment) =>
+            payment.orderId !== order.id ||
+            payment.provider !== event.provider ||
+            payment.amountInCents !== order.totalInCents ||
+            payment.currency.trim().toUpperCase() !== order.currency.trim().toUpperCase(),
+        )
+      ) {
+        throw new WebhookValidationError();
+      }
+
       const orderPayments = await tx
         .select()
         .from(payments)
         .where(eq(payments.orderId, order.id))
+        .orderBy(payments.id)
         .for("update");
       if (
         (order.paymentProvider && order.paymentProvider !== event.provider) ||
@@ -709,20 +731,6 @@ export class PaymentService {
           .update(orders)
           .set({ paymentProvider: event.provider, updatedAt: new Date() })
           .where(and(eq(orders.id, order.id), isNull(orders.paymentProvider)));
-      }
-
-      const eventIdentifiers = eventPaymentIdentifiers(event);
-      const externalRows = await lockProviderIdentifierOwners(tx, event.provider, eventIdentifiers);
-      if (
-        externalRows.some(
-          (payment) =>
-            payment.orderId !== order.id ||
-            payment.provider !== event.provider ||
-            payment.amountInCents !== order.totalInCents ||
-            payment.currency.trim().toUpperCase() !== order.currency.trim().toUpperCase(),
-        )
-      ) {
-        throw new WebhookValidationError();
       }
 
       const matchingPayments = expandLinkedPaymentRows(eventIdentifiers, orderPayments);

@@ -218,8 +218,9 @@ Every supported provider identifier is an **ownership claim** (PAY-ALIAS-AC-01):
 array. Primary `external_id` ownership is checked globally; payload-alias ownership is scoped to the
 claiming provider, so a Stripe alias and a Conekta alias with the same text do not conflict. The
 check runs under the order lock with a transaction-scoped advisory lock per (provider, identifier),
-so two orders racing to claim the same new alias serialize and exactly one succeeds
-(PAY-ALIAS-AC-02). A conflicting session persistence raises `PaymentProviderError`
+taken before any payment row lock in both session persistence and webhook processing, so two orders
+racing to claim the same new alias serialize and exactly one succeeds (PAY-ALIAS-AC-02), and a
+conflicting claim cannot deadlock a valid webhook. A conflicting session persistence raises `PaymentProviderError`
 (`external_id_conflict`); a conflicting signed event raises `WebhookValidationError` (HTTP 400).
 Neither error names the foreign identifier, and neither changes payment, order, inventory, booking,
 or replay-ledger state. A same-order replay remains idempotent.
@@ -278,13 +279,17 @@ After an order is reserved:
 A `cancelled` order is a failed attempt, not a settled checkout. Re-submitting the same cart creates a
 new order attempt and a new provider session. `paid` and later statuses are settled and never create
 another session. `pending_payment` replays reuse the per-order provider key, so the provider returns
-the original session instead of duplicating it.
+the original session instead of duplicating it. A `refunded` order (PAY-TERM-AC-01): replay keeps the
+order closed — no new attempt, no reopened provider session — and returns the distinct
+`paymentStatus=refunded` outcome, never `already_settled`, so no storefront or API client presents a
+refunded order as a paid confirmation.
 
 Checkout errors use stable message keys for the UI:
 
 - `Checkout.paymentNotConfigured`
 - `Checkout.paymentFailed`
 - `Checkout.paymentPending`
+- `Checkout.paymentRefunded` (order-page notice for a `refunded` replay)
 
 ## Failure codes
 
@@ -312,7 +317,7 @@ ISS-105 orchestration as the storefront action (order attempt/retry keys, provid
 preflight, definitive-failure compensation, ambiguous-pending retention, cart cleared only after a
 provider session is persisted). If no eligible provider is configured, it returns `402
 payment_not_configured` without creating an order or reserving inventory. Successful API responses
-use `paymentStatus=session_created` or `already_settled`, and include only `orderNumber`,
+use `paymentStatus=session_created`, `already_settled`, or `refunded` (a terminal refunded order replay), and include only `orderNumber`,
 `redirectUrl`, `paymentStatus`, `provider`, and a money-safe order summary; `payments.payload`
 (client secrets/redirect internals) is never serialized. The storefront `checkoutAction` delegates
 to the same service, so the orchestration exists in one place (ADR-031).
@@ -323,8 +328,9 @@ Server half (PR #23): order → provider session → `payments.payload` → redi
 Client half: a created provider session redirects the buyer to the provider `redirectUrl`;
 `payment_not_configured`, `payment_failed`, and `payment_pending` re-render `/checkout` with the
 translated `Checkout.payment*` banner and leave the cart available. An already-settled order routes
-to its confirmation. A `session_created` result without a `redirectUrl` is never presented as a
-placed order.
+to its confirmation. A `refunded` replay routes to the order page without `placed=1` and shows the
+`Checkout.paymentRefunded` notice. A `session_created` result without a `redirectUrl` is never
+presented as a placed order.
 
 ## Tests
 
@@ -351,9 +357,9 @@ acceptance; API `acceptTerms` / `acceptPrivacy` are literal true and omission is
 then resolves idempotency before consulting current legal readiness. Only a new
 order resolves versions/time from the uncached DB, never client version fields.
 Unknown/legal-unready live state rejects new orders before provider/stock side
-effects (API 503). A settled replay still returns `already_settled`; an existing
-pending replay uses its original acceptance/session even after legal becomes
-unready. Cancelling/retrying or changing the cart creates a new gated order. Known demo remains deterministic with `demo:`-prefixed IDs.
+effects (API 503). A settled replay still returns `already_settled` (a refunded replay
+returns `refunded`); an existing pending replay uses its original acceptance/session
+even after legal becomes unready. Cancelling/retrying or changing the cart creates a new gated order. Known demo remains deterministic with `demo:`-prefixed IDs.
 `orderService.checkout` writes privacy/terms version and accepted-at in the order
 transaction. Existing idempotent orders retain the first snapshot; cancelled
 attempts that create a new order receive the new submit's snapshot. Nullable

@@ -164,7 +164,7 @@ Orders persist `privacy_version`, `terms_version`, `consent_accepted_at` with
 inventory, prices and addresses. Replaying an existing order does not rewrite
 acceptance. Both required literal acceptances and the order-input schema are
 still validated on a replay, but an existing settled order returns
-`already_settled` even if legal readiness later fails. Existing pending orders
+`already_settled` (a refunded replay returns `refunded`) even if legal readiness later fails. Existing pending orders
 reuse their original snapshot/session; a cancelled retry or changed cart that
 needs a new order must pass current readiness. Internal/legacy order creation can
 still leave NULLs; every public
