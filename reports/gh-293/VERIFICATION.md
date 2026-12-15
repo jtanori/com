@@ -1,7 +1,9 @@
 # #293 — reconcile refund and historical payment terminal states (PAY-TERM)
 
 Date: 2026-12-15. Branch: `arena/3c0a215d-com`.
-Tested revision: `1d96f43b479ba24dfea599bbc5b542f061ddfa5a`
+Tested revision: `9549b716db4ba80727ad94134ab286b58a20d17b`
+(`fix(checkout,docs): address PR #354 follow-up — re-read order after failed cancel, staff-confirmed hold wording`),
+on top of `1d96f43b479ba24dfea599bbc5b542f061ddfa5a`
 (`fix(checkout,docs): address PR #354 round-4 review — refunded outcome on retryable errors, rollback webhook gate, staff-confirmed hold docs`),
 on top of `ee8e5a63acc9570a38b41c75594cd98a41effd98`
 (`test(orders): isolate order-page mocks under shared unit module registry`, a test-only
