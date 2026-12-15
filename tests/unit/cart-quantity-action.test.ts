@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   getOrCreateGuestCart: vi.fn(),
+  findGuestCartId: vi.fn(),
   updateItemQuantity: vi.fn(),
 }));
 
@@ -18,6 +19,7 @@ vi.mock("next-intl/server", () => ({ getLocale: async () => "en" }));
 vi.mock("@/modules/cart/service", () => ({
   cartService: {
     getOrCreateGuestCart: mocks.getOrCreateGuestCart,
+    findGuestCartId: mocks.findGuestCartId,
     updateItemQuantity: mocks.updateItemQuantity,
   },
   ProvisionalBookingCartAddFailure: class ProvisionalBookingCartAddFailure extends Error {},
@@ -50,7 +52,7 @@ function quantityForm(quantity: string): FormData {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.getOrCreateGuestCart.mockResolvedValue("22222222-2222-4222-8222-222222222222");
+  mocks.findGuestCartId.mockResolvedValue("22222222-2222-4222-8222-222222222222");
   mocks.updateItemQuantity.mockResolvedValue({
     id: "cart",
     userId: null,
