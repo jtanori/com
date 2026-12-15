@@ -588,6 +588,69 @@ describe("ISS-126 web/API consent persistence on real PostgreSQL", () => {
     }
   });
 
+  it.each([
+    { status: "refunded" as const, expected: "refunded" },
+    { status: "paid" as const, expected: "already_settled" },
+  ])(
+    "returns $expected when a $status transition commits between a failed cancel and the status check",
+    async ({ status, expected }) => {
+      const cartId = await cart();
+      const suffix = randomUUID();
+      let orderIdInFlight = "";
+      const sessionImpl = (
+        paymentService.createPaymentSession as unknown as {
+          getMockImplementation: () => (
+            provider: "stripe",
+            order: { id: string; totalInCents: number; currency: string },
+          ) => Promise<PaymentSessionCreated>;
+        }
+      ).getMockImplementation()!;
+      (
+        paymentService.createPaymentSession as unknown as {
+          mockImplementationOnce: (fn: typeof sessionImpl) => void;
+        }
+      ).mockImplementationOnce(async (_provider, order) => {
+        orderIdInFlight = order.id;
+        const { PaymentProviderError } = await import("@/modules/payments/types");
+        throw new PaymentProviderError({
+          provider: "stripe",
+          code: "invalid_request",
+          message: `definitive failure ${suffix}`,
+          retryable: false,
+        });
+      });
+      // The refund/settlement commits after the checkout has entered the
+      // cancellation attempt: cancelPendingOrderAndReleaseStock then returns
+      // false and the post-cancel status read must see the terminal state.
+      const originalCancel = orderService.cancelPendingOrderAndReleaseStock.bind(orderService);
+      const originalUpdate = orderService.updateOrderStatus.bind(orderService);
+      const cancelSpy = vi
+        .spyOn(orderService, "cancelPendingOrderAndReleaseStock")
+        .mockImplementation(async (id) => {
+          await originalUpdate(id, status);
+          return originalCancel(id);
+        });
+      try {
+        const result = await web(form(true));
+        if (!orderIdInFlight) throw new Error("provider session stub did not run");
+        orderIds.push(orderIdInFlight);
+        expect(cancelSpy).toHaveBeenCalledWith(orderIdInFlight);
+        expect(result).toMatchObject({
+          paymentStatus: expected,
+          redirectUrl: null,
+        });
+        expect(await orderService.getOrderById(orderIdInFlight)).toMatchObject({ status });
+      } finally {
+        cancelSpy.mockRestore();
+        (
+          paymentService.createPaymentSession as unknown as {
+            mockImplementation: (fn: typeof sessionImpl) => void;
+          }
+        ).mockImplementation(sessionImpl);
+      }
+    },
+  );
+
   it("idempotent order replays never rewrite acceptance; legacy/internal rows remain nullable", async () => {
     const cartId = await cart();
     const input = {

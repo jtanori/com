@@ -282,29 +282,44 @@ export async function createCheckoutSession(
     );
   } catch (error) {
     if (error instanceof PaymentProviderError) {
-      // PAY-TERM-AC-01 (#293): a full refund can close the order while the
-      // provider request is in flight. Whether the provider then failed
-      // definitively, timed out, or returned an ambiguous error, the buyer must
-      // receive the terminal refunded outcome rather than `payment_failed` or
-      // `payment_pending`. Genuinely pending attempts keep their existing path.
-      const current = await orderService.getOrderById(order.id);
-      if (current && planCheckoutReplay(current.status) === "refunded") {
-        return {
-          orderNumber: current.orderNumber,
-          orderId: current.id,
-          redirectUrl: null,
-          paymentStatus: "refunded",
-          provider,
-        };
-      }
+      // PAY-TERM-AC-01 (#293): a full refund or settlement can close the order
+      // while the provider request is in flight. Whether the provider then
+      // failed definitively, timed out, or returned an ambiguous error, the
+      // buyer must receive the terminal refunded/settled outcome rather than
+      // `payment_failed` or `payment_pending`. The status is read *after* any
+      // cancellation attempt: a refund or settlement that commits between the
+      // initial read and the failed cancel must still win.
       if (paymentFailureDisposition(error) === "cancel_and_release") {
         const cancelled = await orderService.cancelPendingOrderAndReleaseStock(order.id);
-        if (!cancelled && current && planCheckoutReplay(current.status) === "settled") {
+        if (!cancelled) {
+          const current = await orderService.getOrderById(order.id);
+          if (current && planCheckoutReplay(current.status) === "settled") {
+            return {
+              orderNumber: current.orderNumber,
+              orderId: current.id,
+              redirectUrl: null,
+              paymentStatus: "already_settled",
+              provider,
+            };
+          }
+          if (current && planCheckoutReplay(current.status) === "refunded") {
+            return {
+              orderNumber: current.orderNumber,
+              orderId: current.id,
+              redirectUrl: null,
+              paymentStatus: "refunded",
+              provider,
+            };
+          }
+        }
+      } else {
+        const current = await orderService.getOrderById(order.id);
+        if (current && planCheckoutReplay(current.status) === "refunded") {
           return {
             orderNumber: current.orderNumber,
             orderId: current.id,
             redirectUrl: null,
-            paymentStatus: "already_settled",
+            paymentStatus: "refunded",
             provider,
           };
         }
