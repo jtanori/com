@@ -5,6 +5,29 @@ It applies to AI agents and human engineers equally.
 
 ## 1. The Sequence
 
+Apply the following four phases to the numbered steps below. Keep the plan and
+review notes in the existing issue or handoff, not a parallel tracking system.
+
+1. **Planning and scope audit (steps 1–4).** Follow [Planning](PLANNING.md).
+   State non-goals, affected entry points, domain invariants and a test for each.
+   Inspect sibling actions/routes without refactoring them unless required. For
+   payments plan raw-body verification, replay and out-of-order handling; for
+   collaborators enforce assigned rows and financial redaction before serialization;
+   for schema changes update `src/infrastructure/db/schema.ts`, run `npm run db:generate`
+   and plan direct migrations (ADR-029). Try documented sandbox routes before
+   declaring a blocker and record what failed.
+2. **Execution (steps 5–7).** Preserve strict typing (no new `any`; validate
+   untrusted inputs with Zod 4), ADR-030 and the cheapest sufficient gates in §7.
+   Follow the [verification standard](VERIFICATION-STANDARD.md) and capture
+   [evidence](EVIDENCE-STANDARD.md) without overstating provider coverage.
+3. **Adversarial review (step 8).** Run `npm run review:diff`, inspect the entire
+   batch and answer the [checklist](ADVERSARIAL-REVIEW.md). Return defects to
+   execution; run full verification once the batch is review-clean.
+4. **PR and CI triage (step 9 and §7).** When updating a PR, run `npm run review:pr`.
+   [Classify findings](PR-TRIAGE.md) and report CI, review and merge status separately.
+
+### Detailed steps
+
 1. Understand - Read AGENTS.md, PRODUCT-CONTRACT.md, ARCHITECTURE.md,
    DOMAIN-MAP.md, relevant ADRs, domain specs, and current issue state.
 2. Inspect - Inspect actual code, dependencies, env, tests, and integration
@@ -26,7 +49,7 @@ It applies to AI agents and human engineers equally.
 5. Implement - Work through approved issues in dependency order. Keep
    changes scoped. Preserve architectural boundaries.
 6. Verify - Run required tests and real integration checks for the batch
-   (cheapest sufficient gate during iteration; full suite once at completion -
+   (cheapest sufficient gate during iteration; full suite once after step 8 -
    see §7 and `VERIFICATION-STANDARD.md` §4). Capture evidence for each
    acceptance criterion.
 7. Document - Apply the ADR-030 Doc-Touch Matrix: update every mandatory

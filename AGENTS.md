@@ -3,6 +3,11 @@
 Operating rules for AI coding agents working in this repository.
 The core principle of this project: **evidence over assertions**.
 
+Follow the [four phases](docs/agent-workflow/WORKFLOW.md#1-the-sequence). Before
+pushing, run `npm run review:diff` and complete the [adversarial review](docs/agent-workflow/ADVERSARIAL-REVIEW.md).
+When updating an existing PR, run `npm run review:pr` and follow [PR triage](docs/agent-workflow/PR-TRIAGE.md).
+Neither helper replaces verification.
+
 ## Every new sandbox session
 
 Before planning **any task** in a restricted or unfamiliar sandbox, run
