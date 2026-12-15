@@ -55,7 +55,7 @@ catch the mistake. This keeps feedback fast without weakening evidence.
   integration behavior adds `npm run test:integration` and affected E2E; audited
   env/config/design-system surfaces add their required checks. When in doubt,
   default to the stricter/larger gate; for mixed changes, use the union.
-- **Completion (before reporting complete).** Run the full verification suite
+- **Completion (before reporting complete).** Docs/comments-only batches run the relevant checks in `WORKFLOW.md` §7 rule 4 and name the service gates skipped because no runtime behavior changed. Reconcile evidence per [SR-5](SELF-REVIEW.md#rules). For all other batches run the full verification suite
   once per review-clean batch (`npm run verify` or `bash scripts/verify.sh`, all
   gates). In a **resource-capable environment** (cloud/agent runner, CI,
   devcontainer, or a machine with sufficient CPU/RAM/disk/network), run it
@@ -70,7 +70,7 @@ catch the mistake. This keeps feedback fast without weakening evidence.
   is not a waiver; it is a way to catch mistakes before the full suite.
 - **CI is not the first reviewer.** Self-review the full diff and verify claims
   against code before pushing. If CI finds an issue, fix the whole batch locally
-  and push once more (one follow-up batch). After pushing, check CI/review status
+  and push once per reviewed batch under [workflow §7 rule 6](WORKFLOW.md#7-batching-and-pre-push-review). After pushing, check CI/review status
   once when it completes; do not watch/poll in a push-fix-push loop per finding.
   See `WORKFLOW.md` §7 (Batching and Pre-Push Review) for the full
   batching/one-push/one-final-check discipline.

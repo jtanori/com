@@ -11,6 +11,16 @@ Closes #
 | --------- | ----- | ------- | ------ | ------------- |
 | `AC-01`   |       |         |        |               |
 
+## Known issues / unverified
+
+**Deferred findings**
+
+<!-- List minor/nit deferrals and owner-approved majors with follow-up links, or write None. Blockers keep the PR draft/Blocked. -->
+
+**Gates not run**
+
+<!-- Name each skipped gate, guide consulted and why the fallback did not apply. Write None. if all ran. -->
+
 ## Pre-Merge Checklist
 
 - [ ] `npm run typecheck` passes
