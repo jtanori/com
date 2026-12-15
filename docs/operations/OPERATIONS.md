@@ -104,9 +104,11 @@ CI runs both. `scripts/seed.ts --clean` truncates domain data first (destructive
 
 `POST /api/jobs/process` (auth: `Bearer $CRON_SECRET`, production fails closed when unset) does:
 
-1. cancel `pending` bookings older than 15 minutes,
+1. cancel expired pending holds without a live order,
 2. send 24h/1h booking reminders (idempotent stamps),
-3. drain registered worker queues (currently `deliverables`).
+3. process due account deletions and enqueue daily retention,
+4. drain registered queues (`deliverables`, `privacy`, `maintenance`, `product-images`)
+   unless a specific queue was requested.
 
 Schedule externally (Vercel cron or an external pinger every 1-5 min); see `docs/guides/BACKGROUND-JOBS.md`.
 A 5-minute cadence releases slots within ~20 minutes instead of 15.
@@ -139,9 +141,22 @@ current envelope (`reports/iss-190/benchmark-10k.json`).
 
 ## Verification
 
-`bash scripts/verify.sh` runs 6 gates: typecheck, lint, unit, integration (live Postgres/MinIO/Mailpit),
-production build, Playwright E2E. Reports go to `reports/verify-*.md` and `reports/latest.md`.
+`npm run verify` (`bash scripts/verify.sh`) runs nine stages: typecheck, lint,
+component catalog freshness, design-system audit and theme CSS freshness (both
+in 2c), unit tests, integration, production build, Playwright, and themed E2E.
+Gate 6 runs `npx playwright test` once. Gate 6b runs the slot (`atelier-sample`)
+and screens (`editorial-reference`) checks once each, on separate servers.
 Playwright needs `npx playwright install --with-deps chromium` once per machine/CI runner.
+Use disposable PostgreSQL, MinIO and Mailpit services; see the
+[service map](../guides/SANDBOX-TOOLCHAINS.md#service-map).
+
+The Markdown in `reports/FINAL_RELEASE_REPORT.md` lists only attempted gates.
+The first command failure stops the run with its exit code. The summary,
+including a failing row if applicable, is copied to `reports/latest.md`; that
+copy is cleared at startup. Report write and copy errors are fatal. Require a
+zero process exit, and check the log for skips, retries and actual services
+before making integration claims. Preserve the tracked historical report when
+capturing local evidence (see [EVIDENCE.md](EVIDENCE.md)).
 
 ## Headless API and spec (ISS-119 / ADR-031)
 
@@ -193,8 +208,8 @@ never prints a value. `OWNER_SETUP_TOKEN` is temporary and needs `--include-temp
 
 ## Production release gate (ISS-118)
 
-`scripts/release-audit.sh` is the release gate distinct from the PR test gate. It runs the six
-`verify.sh` gates (including the themed Gate 6b) plus five audit checks and writes
+`scripts/release-audit.sh` is the release gate distinct from the PR test gate. It runs the nine
+`verify.sh` stages (including the themed Gate 6b) plus five audit checks and writes
 `reports/release-audit.md`.
 
 ```bash
@@ -261,7 +276,7 @@ allowlist (`check-migration-safety.ts`), an empty `VERIFICATION-DEBT.md`
 - It is the **only** workflow permitted to deploy code; the contract and rollback workflows
   may bind the same protected `production` environment for secrets and approvals, but they
   never deploy.
-- The six verification gates run against ephemeral Docker services. Production
+- The nine verification stages run against ephemeral Docker services. Production
   preflight then receives `PROD_*` values and checks the env contract, migration
   plan/drift, verification debt and actual legal readiness. The standalone audit
   above is read-only; the ISS-128 release pipeline below deliberately performs
@@ -301,19 +316,30 @@ workflow is the sole production deploy path.
 | Smoke                        | `npx tsx scripts/deploy/smoke.ts` with deployment ID/SHA, verified aliases, and base URL | `smoke.json` with tested deployment/SHA and final response hosts |
 | Evidence                     | `npx tsx scripts/deploy/evidence.ts`                                                     | `reports/releases/<tag>.json/.md`                                |
 
-Release order is fixed: six gates → exact-SHA CI assertion → preflight → backup →
+Release order is fixed: verification → exact-SHA CI assertion → preflight → backup →
 expand migration → insert-only legal seed → applied-count check → legal compliance
 check → exact-SHA Vercel deploy → verified production-target promotion/aliases → smoke → evidence. The
 applied-migration check never runs before the migration.
 
 Release and rollback smoke require `--deployment-id`, `--tested-sha`, `--allowed-hosts`, and Vercel read credentials so the exact target is checked before and after probes. Maintenance-mode contract smoke remains separate because it does not promote a deployment. The rollback drill's `--preview` mode is deliberately separate and makes no production-target claim.
 
+Supply the [storefront profile](DEPLOYMENT.md#storefront-language-rollout-275)
+at build and mirror the pair to the protected `PROD_*` keys for preflight,
+creation and the contract window. New release/contract tags must include the
+v2 profile-aware tools. Check `storefront-profile` and `compiled-storefront`
+against the verified destination, not a different release's settings. Probe
+the build's own HTTPS origin before explicit promotion/rollback, then the
+assigned origin at smoke. A matching 200 and language alone are insufficient:
+verify each versioned legal document, direct admin → login redirect and sign-in
+form. Unmarked legacy targets need both languages and all 12 legal URLs.
+
 The Vercel deploy step selects a rollback target that owns every configured
 production hostname: the active target if it owns them, otherwise the newest READY
 production deployment whose aliases own them. If no such deployment exists, the release
 stops before creating a candidate; it never uses an unaliased active target as the
-rollback. It validates the candidate project/SHA/production target and READY state,
-sends at most one promotion request unless the candidate and all aliases are already
+rollback. It requests a staged candidate, validates identity, READY/STAGED
+state and compiled profile, sends at most one explicit promotion request unless
+the candidate and all aliases are already
 verified, then polls the project production target and aliases for every configured
 public hostname. A timed-out or lost promotion response is reconciled through reads only;
 release smoke is not run unless the candidate and aliases are verified. If deployment
@@ -332,6 +358,11 @@ hosts; the second is the actual anti-bypass control for Git pushes. Both values 
 recorded in release evidence. Do not use `autoAssignCustomDomains=false` as the
 anti-bypass lever. If `autoAssignCustomDomains` is disabled, promotion moves the target
 pointer but not the custom domains, and the release must fail before mutating.
+The **individual deployment** request to defer assignment (CLI `--skip-domain`)
+is not a project update. Require `STAGED` evidence and recheck both settings
+and the live pointer after the build probe.
+If staging, origin access or profile verification fails, stop and check the
+actual pointer and aliases before taking any other action.
 
 The release also runs `deploy:bucket-cors:check` before deploying the catalog-import UI:
 the bucket must allow `POST` only from the configured production origins, with `*` form
@@ -457,7 +488,10 @@ still fails without it.
 
 `Production Rollback` accepts `previous` or a deployment ID. It refuses contract releases
 and database outages. Auto-rollback in the release workflow is limited to schema-compatible
-(smoke-failed) releases; it promotes the previous READY deployment and re-runs smoke.
+(smoke-failed) releases with a completed, conclusive target verification; missing
+results or a compiled-profile mismatch on a 200 health response require manual
+reconciliation. When eligible, it checks the previous READY deployment's profile,
+rolls back to it and re-runs smoke.
 Evidence records the rollback target and post-rollback smoke.
 
 Rollback reconciles the separate `contract-evidence-<tag>` artifact before opening the
@@ -523,7 +557,9 @@ The preview must be a deployment of `--previous`. Both
 `--previous-deployment-id` and `--preview-deployment-id` are resolved through
 Vercel metadata; both must match the previous tag's commit, and the supplied
 `--preview-url` must belong to the preview deployment (its URL or an alias). The
-drill refuses to smoke a mismatch. It refuses a preview that resolves to
+drill refuses to smoke a mismatch. The preview must serve the previous target's
+URL profile (bilingual for an unmarked legacy target); a conflicting preview
+marker blocks the drill. It refuses a preview that resolves to
 `PROD_APP_URL`/`APP_URL`, validates the rollback decision with `rollback.ts
 --dry-run` against the bound previous deployment, and writes
 `reports/drills/rollback-<date>.md`. Rollback and smoke child state is isolated
@@ -719,11 +755,13 @@ place and keep it pending.
 ### Rollback and the delivery freeze
 
 The guarded rollback (`scripts/deploy/rollback.ts`) refuses while any retained
-delivery claim exists. For a real promotion it takes an exclusive advisory lock
-that blocks new claim transactions, sets
+delivery claim or [unfinished image cleanup](DEPLOYMENT.md#rollback-with-private-images)
+exists. The exclusive advisory lock blocks new claim and private detach
+transactions on the compatible build. For a real promotion the script sets
 `app_settings.configuration["contact.deliveryFreeze"] = true`, promotes the
-previous deployment, and keeps the freeze after a successful promotion. A
-failed or aborted promotion clears it. The direct
+previous deployment, and keeps the freeze after a successful or ambiguous
+promotion. Only a known pre-mutation failure can restore the prior state
+automatically. Check `freezeRestored` if restoration was attempted. The direct
 `scripts/deploy/vercel.ts --rollback` path is disabled; use the guarded script.
 
 While frozen, a new contact submission is stored with
@@ -763,7 +801,8 @@ For an `unknown` status, inspect
 - If the request is pending, in progress, or unreadable, wait and keep contact
   notifications frozen.
 
-Clear the freeze only after a claim-aware build is live, using the generation
+Clear the freeze only after a claim-aware build with the `product-images`
+worker and private-detach fence is live. Use the generation
 printed by the rollback (also recorded as `rollback.generation` in the release
 state):
 
@@ -973,9 +1012,9 @@ permits backup and migration in their existing order. An absent journal is not
 proof when any public relation exists. Preflight dry-run explicitly skips reads and
 is not release clearance.
 
-`--report` creates missing parent directories. All six public legal routes in
-both locales are unconditional smoke checks; no `LEGAL_ROUTES_ENABLED` variable
-is required. The former variable read returned HTTP 403, so its production value
+`--report` creates missing parent directories. Smoke checks all six public legal
+routes per enabled language (12 by default); both data evaluations remain
+mandatory. The `LEGAL_ROUTES_ENABLED` variable cannot change these checks. The former variable read returned HTTP 403, so its production value
 is unverified, not assumed false. No variable was changed.
 
 Archive recovery is in the owner editor: **Restore to draft**, then edit, explicitly

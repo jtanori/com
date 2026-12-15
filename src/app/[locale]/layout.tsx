@@ -1,6 +1,7 @@
+import { localePath } from "@/i18n/paths";
 import { cookies, headers } from "next/headers";
 import { ThemeProvider } from "@/themes/theme-provider";
-import { activateThemePacks, getActiveThemePreset } from "@/themes/activate";
+import { getDeploymentTheme } from "@/themes/activate";
 import { resolveThemeSettings, THEME_COOKIE_NAMES } from "@/lib/theme-cookie";
 import { StoreSlot } from "@/themes/slot-registry";
 import { getLegalBundle, getLegalIdentity } from "@/config/legal";
@@ -28,16 +29,10 @@ import { CartDrawer } from "@/components/cart/CartDrawer";
 import { CookieBanner } from "@/components/consent/cookie-banner";
 import { CookiePreferencesModal } from "@/components/consent/preferences-modal";
 import { getCurrentUser } from "@/modules/auth/service";
+import { getShoppingInfo, getStorefrontCurrency } from "./shopping-info";
+import { getCategoryPromotions } from "./category-promotions";
 import { createLogger } from "@/infrastructure/logging/logger";
-import {
-  configuredShippingPolicy,
-  getStoreCurrencyProfile,
-} from "@/modules/store-currency/service";
-import {
-  StoreCurrencySchema,
-  type ShippingPolicy,
-  type StoreCurrency,
-} from "@/modules/store-currency/types";
+import type { ShippingPolicy, StoreCurrency } from "@/modules/store-currency/types";
 
 const logger = createLogger("theme");
 
@@ -56,12 +51,11 @@ interface RootLayoutProps {
 export default async function RootLayout({ children, params }: RootLayoutProps) {
   const { locale } = await params;
 
-  if (!routing.locales.includes(locale as any)) {
+  if (!routing.locales.some((value) => value === locale)) {
     notFound();
   }
 
-  activateThemePacks();
-  const activeTheme = getActiveThemePreset();
+  const { preset, locked } = getDeploymentTheme();
   const cookieStore = await cookies();
   const themeSettings = resolveThemeSettings(
     {
@@ -69,7 +63,8 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
       mode: cookieStore.get(THEME_COOKIE_NAMES.mode)?.value,
       density: cookieStore.get(THEME_COOKIE_NAMES.density)?.value,
     },
-    activeTheme?.id ?? "minimal-mono",
+    preset.id,
+    { locked },
   );
   const invalidThemeSettings = Object.entries(themeSettings.invalid)
     .filter(([, invalid]) => invalid)
@@ -106,52 +101,30 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
     legalIdentity = resolveLegalIdentity(null, {}, "live");
     statutory = { visible: true, unavailable: true, identity: legalIdentity };
   } else {
-    const [currentUser, identity, legalBundle, currencyProfile] = await Promise.all([
+    const [currentUser, identity, legalBundle, pricing] = await Promise.all([
       getCurrentUser(),
       getLegalIdentity(locale),
       getLegalBundle(locale),
-      getStoreCurrencyProfile().catch((error: unknown) => {
-        logger.warn("Store currency profile unavailable; using display-safe defaults", {
-          error: error instanceof Error ? error.message : String(error),
-        });
-        return null;
-      }),
+      getStorefrontCurrency(),
     ]);
     user = currentUser;
     legalIdentity = identity;
     statutory = statutoryIdentityState(legalBundle);
-    const parsedCurrency = StoreCurrencySchema.safeParse(currencyProfile?.currency);
-    if (parsedCurrency.success) {
-      storeCurrency = parsedCurrency.data;
-      shippingPolicy = configuredShippingPolicy(currencyProfile, parsedCurrency.data);
-    }
+    storeCurrency = pricing.currency;
+    shippingPolicy = pricing.shippingPolicy;
   }
-  let initialCart: CartResponseSnapshot | null = null;
-  let initialCartErrorCode: string | null = null;
-  const initialCartLoaded = !statusRoute;
-  if (!statusRoute) {
-    const guestSessionId = cookieStore.get("commerce_guest_session")?.value;
-    if (guestSessionId) {
-      try {
-        const cartId = await cartService.getOrCreateGuestCart(guestSessionId);
-        const cart = await cartService.getCart(cartId);
-        initialCart = cart ? toCartResponse(cart) : null;
-      } catch (error) {
-        initialCartErrorCode = error instanceof DomainError ? error.code : "cart_sync_failed";
-        logger.warn(
-          "Cart snapshot unavailable; client will keep checkout blocked until reconciliation",
-          {
-            code: initialCartErrorCode,
-          },
-        );
-      }
-    }
-  }
-
+  const categories = statusRoute ? [] : await getCategoryPromotions(locale);
+  const checkoutProvider = statusRoute ? null : (await getShoppingInfo(locale)).checkoutProvider;
   const tLegal = await getTranslations({ locale, namespace: "Legal" });
 
   const HeaderFallback = (_props: NavbarSlotProps) => <Header user={user} />;
-  const FooterFallback = (_props: FooterSlotProps) => <Footer legalIdentity={legalIdentity} />;
+  const FooterFallback = (props: FooterSlotProps) => (
+    <Footer
+      legalIdentity={legalIdentity}
+      categories={props.categories}
+      checkoutProvider={props.checkoutProvider}
+    />
+  );
 
   return (
     <html
@@ -165,6 +138,7 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
         <NextIntlClientProvider messages={messages}>
           <ThemeProvider
             defaultThemeId={themeSettings.themeId}
+            themeLocked={locked}
             defaultMode={themeSettings.mode}
             defaultDensity={themeSettings.density}
           >
@@ -172,10 +146,7 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
               <CartProvider
                 storeCurrency={storeCurrency}
                 shippingPolicy={shippingPolicy}
-                initialCart={initialCart}
-                initialCartErrorCode={initialCartErrorCode}
-                initialCartLoaded={initialCartLoaded}
-                enabled={!statusRoute}
+                hasSession={Boolean(cookieStore.get("commerce_guest_session")?.value)}
               >
                 <StoreSlot
                   name="PromoBar"
@@ -201,7 +172,12 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
                   slotProps={{
                     brandName: brandConfig.name,
                     currentYear: new Date().getFullYear(),
-                    policyLinks: navigationConfig.footerLegalLinks,
+                    policyLinks: navigationConfig.footerLegalLinks.map((link) => ({
+                      ...link,
+                      href: localePath(locale, link.href),
+                    })),
+                    categories,
+                    checkoutProvider,
                     legalIdentity,
                   }}
                 />

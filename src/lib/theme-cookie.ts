@@ -52,6 +52,7 @@ export function isThemeDensity(value: unknown): value is ThemeDensity {
 export function resolveThemeSettings(
   cookies: ThemeCookieValues,
   configuredDefault: string = DEFAULT_THEME_ID,
+  { locked = false }: { locked?: boolean } = {},
 ): ResolvedThemeSettings {
   const invalidDefaultTheme = !isBundledThemeId(configuredDefault);
   const defaultTheme = invalidDefaultTheme ? DEFAULT_THEME_ID : configuredDefault;
@@ -63,7 +64,9 @@ export function resolveThemeSettings(
   };
 
   return {
-    themeId: isBundledThemeId(cookies.theme) ? cookies.theme : defaultTheme,
+    // A preset attached to globally registered slots wins over a valid
+    // preference. Keep the cookie intact for a future unlocked deployment.
+    themeId: !locked && isBundledThemeId(cookies.theme) ? cookies.theme : defaultTheme,
     // Storefront default is light. `system` remains an explicit cookie value;
     // a no-cookie or invalid cookie must not inherit a dark OS preference.
     mode: isThemeMode(cookies.mode) ? cookies.mode : "light",

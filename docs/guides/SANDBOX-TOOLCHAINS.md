@@ -586,6 +586,24 @@ not emulate all Mailpit/MinIO behavior, SMTP, or cloud-provider semantics.
 Use real CI services for release evidence and compare failures against CI before
 attributing them to a code change.
 
+### Distinguish the gate's exit from the enclosing shell
+
+Run `npm run verify` directly or capture its exit in a non-login child shell.
+In a headless Bash **login** shell with `set -e` and `SHLVL=1`, even an explicit
+`exit 0` can return 1: the default `.bash_logout` invokes `clear_console -q`,
+which fails without a terminal. Compare `bash -ec 'exit 0'` with the enclosing
+runner before attributing a discrepancy to a gate. Do not suppress a failing
+exit or rely on a banner. The gate report records command results, not shell
+teardown; preserve both results when they differ.
+
+For contact E2E, a fresh browser context does not reset PostgreSQL's IP or
+email buckets. On a local production build, check for cross-test contention
+with `npx playwright test tests/e2e/contact-admin.spec.ts tests/e2e/storefront.spec.ts --repeat-each=2`.
+Use the shared `setContactVisitor` fixture for genuine contact submissions;
+it isolates the local contact POST and email without clearing counters or
+relaxing the limiter. Check the visible error state before assuming a timeout
+means mail delivery failed.
+
 ## 6. What still cannot be done from here
 
 - **CI logs and artifacts.** `gh run view --log` and artifact downloads resolve

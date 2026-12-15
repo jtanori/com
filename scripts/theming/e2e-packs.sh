@@ -15,6 +15,7 @@
 #
 #   atelier-sample      slot pack    -> hero slot override
 #   editorial-reference screens pack -> catalog paging under an override
+#   both -> localized promotions and shopper facts in isolated production apps with that pack
 #
 # Usage: bash scripts/theming/e2e-packs.sh [port]
 set -euo pipefail
@@ -130,7 +131,8 @@ run_pack() {
 
   local rc=0
   THEME_PACKS="$pack" PLAYWRIGHT_TEST_BASE_URL="$BASE_URL" \
-    npx playwright test tests/e2e/theme-override.spec.ts || rc=$?
+    npx playwright test tests/e2e/theme-override.spec.ts tests/e2e/catalog-promotions.spec.ts \
+      tests/e2e/storefront-facts.spec.ts || rc=$?
 
   # Fail the pack if the port is not actually released: continuing would run
   # the next pack against a stale registry.

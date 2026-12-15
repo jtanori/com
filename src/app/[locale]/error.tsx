@@ -1,5 +1,6 @@
 "use client";
 
+import { localePath } from "@/i18n/paths";
 import { useEffect } from "react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
@@ -41,13 +42,13 @@ export default function LocaleError({
             {t("retry")}
           </Button>
           <Button asChild variant="outline">
-            <Link href="/">{t("home")}</Link>
+            <Link href={localePath(locale)}>{t("home")}</Link>
           </Button>
           {/* ISS-164: "retry" is the wrong only option when the cause is an
               outage. This gives the visitor a page that says whether it is
               them or the store, without needing to find the footer. */}
           <Button asChild variant="ghost">
-            <Link href={`/${locale}/status`}>{t("statusLink")}</Link>
+            <Link href={localePath(locale, "/status")}>{t("statusLink")}</Link>
           </Button>
         </>
       }

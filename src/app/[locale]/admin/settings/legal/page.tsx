@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
@@ -74,7 +75,7 @@ export default async function LegalSettingsPage({
   const documentId = z.string().uuid().safeParse(query.document);
   const editor = await readLegalEditor(actor, documentId.success ? documentId.data : undefined);
   const { settings, documents } = editor;
-  const base = `/${locale}/admin/settings/legal`;
+  const base = localePath(locale, "/admin/settings/legal");
   const required = enabledLegalPacks(settings?.jurisdictionPacks ?? []).flatMap(
     (pack) => pack.requiredIdentityFields,
   );

@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { getCurrentUser } from "@/modules/auth/service";
@@ -45,7 +46,7 @@ export default async function EditCategoryPage({ params, searchParams }: EditCat
   const { locale, id } = await params;
   const { error, success } = await searchParams;
   const user = await getCurrentUser();
-  if (!user || !can(user.role, "catalog:manage")) redirect(`/${locale}/login`);
+  if (!user || !can(user.role, "catalog:manage")) redirect(localePath(locale, "/login"));
 
   const category = await getCategory(id);
   if (!category) notFound();

@@ -62,12 +62,13 @@ export async function getBookingConfigForVariant(
   connection: BookingDatabase = db,
 ) {
   const [config] = await connection
-    .select()
+    .select({ config: bookingConfigs })
     .from(bookingConfigs)
-    .where(eq(bookingConfigs.variantId, variantId))
+    .innerJoin(productVariants, eq(bookingConfigs.variantId, productVariants.id))
+    .where(and(eq(bookingConfigs.variantId, variantId), eq(productVariants.isActive, true)))
     .limit(1);
 
-  return config || null;
+  return config?.config ?? null;
 }
 
 export async function getAvailableSlotsForVariant(params: {
@@ -256,12 +257,14 @@ export async function reserveSlotForCheckout(params: {
       // not sell in its configured denomination.
       const currencyProfile = await lockStoreCurrencyForCheckout(tx);
       const [variant] = await tx
-        .select({ currency: productVariants.currency })
+        .select({ currency: productVariants.currency, active: productVariants.isActive })
         .from(productVariants)
         .where(eq(productVariants.id, params.variantId))
         .for("share")
         .limit(1);
-      if (!variant) throw new DomainError("not_found", "Booking variant not found.");
+      // Availability/configuration reads are not authorization. Retirement
+      // conflicts with this share lock, held until the new hold commits.
+      if (!variant?.active) throw new DomainError("not_found", "Booking variant not found.");
       if (variant.currency !== currencyProfile.currency) {
         throw new DomainError(
           "currency_mismatch",
@@ -345,6 +348,7 @@ export async function reserveSlotForCheckout(params: {
  * verified add-to-cart path can call it, and linked/ordered holds are ineligible.
  */
 export async function compensateProvisionalBookingCartAddFailure(params: {
+  bookingId: string;
   bookingNumber: string;
   userId: string;
   variantId: string;
@@ -356,7 +360,7 @@ export async function compensateProvisionalBookingCartAddFailure(params: {
       .where(eq(bookings.bookingNumber, params.bookingNumber))
       .for("update")
       .limit(1);
-    if (!booking || booking.userId !== params.userId) {
+    if (!booking || booking.id !== params.bookingId || booking.userId !== params.userId) {
       throw new DomainError("not_found", "Booking reservation not found.");
     }
     if (

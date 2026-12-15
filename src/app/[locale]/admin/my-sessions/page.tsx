@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import { withListBoundary } from "../_list-boundary";
 import { PAGE_SIZE, pageNumber, paginationFooter, type ListQuery } from "../_pagination";
 import { redirect } from "next/navigation";
@@ -36,7 +37,7 @@ async function CollaboratorSessionsContent({ params, searchParams, user }: MySes
   const sessions = result.sessions.slice(0, PAGE_SIZE);
   const footer = await paginationFooter(
     locale,
-    `/${locale}/admin/my-sessions`,
+    localePath(locale, "/admin/my-sessions"),
     query,
     page,
     result.sessions.length > PAGE_SIZE,
@@ -153,7 +154,7 @@ export default async function CollaboratorSessionsRoute({
   const { locale } = await params;
   const user = await requirePortalPage(locale, "bookings:conduct_session");
   if (!(await isBookingEnabledForUser(user.id))) {
-    redirect(`/${locale}/admin`);
+    redirect(localePath(locale, "/admin"));
   }
   return <MySessionsBoundary params={params} searchParams={searchParams} user={user} />;
 }

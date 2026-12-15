@@ -1,5 +1,6 @@
 "use client";
 
+import { localePath } from "@/i18n/paths";
 import { useActionState, useEffect, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -54,7 +55,7 @@ export function LegalActionForm({
           {messages[state.code]} {state.fields?.join(", ")}
           {state.code === "currency_unconfigured" && (
             <Link
-              href={`/${locale}/admin/settings/currency`}
+              href={localePath(locale, "/admin/settings/currency")}
               className="ml-2 font-semibold text-fg-link underline underline-offset-2 hover:text-fg-link-hover"
             >
               {t("openCurrencySettings")}

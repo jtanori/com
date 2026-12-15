@@ -57,7 +57,7 @@ MEASURE (paste command + summary + file:line)
    legacy aliases), presets.ts, and used in TSX. Name any that are undefined or invalid.
 2. Adoption: palette-class occurrences and files (a comment-stripped census, not a raw grep —
    prose names forbidden classes legitimately); var(--…) in TSX; hardcoded shell; theme-aware
-   components still hardcoding. Current baseline to beat: 350 palette classes in 27 files, 0
+   components still hardcoding. Current baseline to beat: 195 palette classes in 18 files, 0
    var(--…) in TSX, 0 dark:.
 3. Modes: data-theme/data-mode/data-density applied? dark: count? inline <style>? setThemeId consumers?
    Note that ThemeSwitcher does not exist yet, so setThemeId has no consumer.
@@ -108,7 +108,52 @@ headings, not line numbers.
 Do not mark remediation Done; this is an audit.
 ```
 
+## Catalog navigation
+
+Run `catalog-promotions.spec.ts` in both locales and pack modes. Follow the links, check the
+actual matching products, and verify no promotion remains after its category is deactivated.
+
+Compare initial price, currency and stock with the PDP. Check disabled choices, offers,
+the in-stock filter and booking selection after deactivation, not just the product URL.
+
+Run `storefront-facts.spec.ts` with both packs. Match visible FAQ answers to JSON-LD,
+check provider and policy links, and verify unsupported claims disappear in both locales.
+Try a configured demo draft, Conekta with USD and MXN, and a missing shipping policy.
+Compare a zero fee with a missing fee. Revisit a confirmation after a new add and
+compare the drawer and full cart with the server, not the order summary.
+
+## Storefront component checks
+
+Run `theme-override`, `product-media`, `card-contrast` and `privacy-consent`
+browser specs. Check a conflicting cookie and setter, portrait and initial badge
+bounds, link focus on inverse hover/selected surfaces, and both checkbox states
+on contact and newsletter. A successful policy popup alone cannot detect nesting.
+
+## Checkout recovery
+
+Run `checkout-country.spec.ts` in both locales. Check native required and server
+errors, keyboard focus, accessible descriptions, retained entries and no address leaks.
+Run `checkout-retirement.spec.ts` too: after retirement check the announced SKU,
+keyboard return to the cart, removal and a new order with only the retained line.
+
 ## Admin feature components
+
+Check both mobile and desktop page links on prefixed and bare routes. Flag disabled-language links, a single-language switcher, double prefixes and browser-default formatting.
+
+Reuse `SettingsForm` for admin configuration. Preserve changed-field submission,
+explicit resets and conflict feedback. Reload to check an unconfirmed save;
+retry only refresh after a confirmed commit. In the `ImageDropzone` gallery,
+announce queued cleanup without inviting another removal. These are admin
+behaviors, not theme overrides.
+
+Exercise both cart-sync currency fixtures in both languages. Delay one tab's
+increment until another removes the line, drop a successful add reply and
+refuse an increase just below free shipping. Compare server lines, option
+labels, amounts and alerts; do not treat a theme screenshot as evidence.
+Press Escape mid-refresh. Check focus both with and without a subsequent
+keyboard move before the response arrives. During a pending checkout, change a
+quantity and verify that the drawer, cart and checkout require reconciliation.
+Verify peer refresh before the hosted return, not only after confirmation.
 
 Admin-only components such as `CatalogImportWizard` (ISS-213) follow the same
 manifest, semantic-token, and catalog rules. Reuse the registered component

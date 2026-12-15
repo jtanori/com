@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import { withListBoundary } from "../_list-boundary";
 import { PAGE_SIZE, pageNumber, paginationFooter } from "../_pagination";
 import Link from "next/link";
@@ -85,7 +86,7 @@ async function AdminContactPage({ params, searchParams }: AdminContactPageProps)
   const messages = result.slice(0, PAGE_SIZE);
   const footer = await paginationFooter(
     locale,
-    `/${locale}/admin/contact`,
+    localePath(locale, "/admin/contact"),
     { ...query, status: filter },
     page,
     result.length > PAGE_SIZE,
@@ -98,7 +99,7 @@ async function AdminContactPage({ params, searchParams }: AdminContactPageProps)
       exportParams.set(name, value);
     }
   }
-  const exportHref = `/${locale}/admin/contact/export?${exportParams.toString()}`;
+  const exportHref = localePath(locale, `/admin/contact/export?${exportParams.toString()}`);
 
   return (
     <AdminTemplate
@@ -172,7 +173,7 @@ async function AdminContactPage({ params, searchParams }: AdminContactPageProps)
           filter={filter}
           totals={totals}
           outOfRange={page > 1}
-          allHref={`/${locale}/admin/contact?status=all`}
+          allHref={localePath(locale, "/admin/contact?status=all")}
           labels={{
             firstRunTitle: t("contactEmpty"),
             pageEmptyTitle: t("inboxPageEmpty"),
@@ -201,6 +202,6 @@ export default async function AuthorizedAdminContactPage(
 ) {
   const { locale } = await props.params;
   const actor = await getCurrentUser();
-  if (!actor || !can(actor.role, "contact:manage")) redirect(`/${locale}/admin`);
+  if (!actor || !can(actor.role, "contact:manage")) redirect(localePath(locale, "/admin"));
   return <AuthorizedList {...props} />;
 }

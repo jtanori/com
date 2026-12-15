@@ -37,6 +37,9 @@
  * Exit codes: 0 all selected phases passed, 1 an assertion failed, 2 usage error.
  */
 
+import { pagePrefix } from "../../src/i18n/profile";
+import { configuredStorefrontProfile } from "./storefront-profile";
+
 export interface PhaseResult {
   phase: string;
   ok: boolean;
@@ -62,10 +65,11 @@ function trimBase(baseUrl: string): string {
  */
 export async function runPhase(phase: Phase, baseUrl: string, probe: Probe): Promise<PhaseResult> {
   const base = trimBase(baseUrl);
+  const prefix = pagePrefix(configuredStorefrontProfile());
 
   if (phase === "nominal") {
     const ready = await probe(`${base}/api/ready`);
-    const status = await probe(`${base}/en/status`);
+    const status = await probe(`${base}${prefix}/status`);
     const body = await status.text();
     const overall = /data-state="(ok|degraded|outage)"/.exec(body)?.[1] ?? "unknown";
     return {
@@ -79,7 +83,7 @@ export async function runPhase(phase: Phase, baseUrl: string, probe: Probe): Pro
     // The storefront may still render if it serves cached content, so the
     // readiness endpoint is the assertion: it is what a load balancer reads.
     const ready = await probe(`${base}/api/ready`);
-    const status = await probe(`${base}/en/status`);
+    const status = await probe(`${base}${prefix}/status`);
     const body = await status.text();
     const overall = /data-state="(ok|degraded|outage)"/.exec(body)?.[1] ?? "unknown";
     return {
@@ -90,10 +94,10 @@ export async function runPhase(phase: Phase, baseUrl: string, probe: Probe): Pro
   }
 
   if (phase === "maintenance") {
-    const storefront = await probe(`${base}/en`, { redirect: "manual" });
+    const storefront = await probe(base + (prefix || "/"), { redirect: "manual" });
     const ready = await probe(`${base}/api/ready`);
-    const status = await probe(`${base}/en/status`);
-    const admin = await probe(`${base}/en/admin`, { redirect: "manual" });
+    const status = await probe(`${base}${prefix}/status`);
+    const admin = await probe(`${base}${prefix}/admin`, { redirect: "manual" });
     // Admin must answer with something a human can act on: the login redirect
     // (307) for a signed-out operator, or a 2xx. A 5xx means the admin surface
     // died — the operator has nowhere to look and the drill should say so rather
@@ -107,7 +111,7 @@ export async function runPhase(phase: Phase, baseUrl: string, probe: Probe): Pro
   }
 
   // recovery
-  const storefront = await probe(`${base}/en`, { redirect: "manual" });
+  const storefront = await probe(base + (prefix || "/"), { redirect: "manual" });
   const ready = await probe(`${base}/api/ready`);
   return {
     phase,

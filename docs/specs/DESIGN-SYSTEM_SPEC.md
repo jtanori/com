@@ -541,7 +541,7 @@ export default {
 
 ### 3.5 Mode and runtime contract
 
-`<html>` carries three attributes, rendered by the server from cookies:
+`<html>` carries three attributes, rendered from deployment activation and validated cookies:
 
 ```html
 <html lang="en" data-theme="minimal-mono" data-mode="light" data-density="comfortable"></html>
@@ -549,9 +549,9 @@ export default {
 
 | Attribute      | Values                    | Resolution                                                                                                                  |
 | -------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `data-theme`   | a known preset/pack id    | Server reads `theme` cookie; falls back to `activeThemeConfig.activeTheme`; unknown → default + warning.                    |
-| `data-mode`    | `light`, `dark`, `system` | Server reads `mode` cookie; **default `light`**. `system` is an explicit value; CSS resolves it via `prefers-color-scheme`. |
-| `data-density` | `comfortable`, `compact`  | Server reads `density` cookie; default `comfortable`; admin surfaces may set compact.                                       |
+| `data-theme`   | a known preset/pack id    | First activated pack preset, else valid `commerce_theme` cookie, else configured core preset.                    |
+| `data-mode`    | `light`, `dark`, `system` | Server reads `commerce_theme_mode`; **default `light`**. `system` is an explicit value; CSS resolves it via `prefers-color-scheme`. |
+| `data-density` | `comfortable`, `compact`  | Server reads `commerce_theme_density`; default `comfortable`; admin surfaces may set compact.                                       |
 
 **No inline `<style>` and no inline theme script.** The generated CSS contains all presets, and `color-scheme` is declared per block. This is CSP-safe (ISS-161) and flash-free (no FOUC), because the server renders the correct attributes in the first HTML byte.
 
@@ -592,14 +592,14 @@ interface ThemeContextValue {
   themeId: string;
   mode: "light" | "dark" | "system";
   density: "comfortable" | "compact";
-  availableThemes: Array<{ id: string; name: string }>;
-  setTheme(id: string): void; // writes data-theme + cookie
+  availableThemes: readonly { id: string; name: string }[];
+  setThemeId(id: string): void; // writes data-theme + cookie only when unlocked
   setMode(mode: "light" | "dark" | "system"): void;
   setDensity(density: "comfortable" | "compact"): void;
 }
 ```
 
-It **must not** generate CSS, read `localStorage` during render, or hold the only copy of the active theme. The server cookie is the source of truth; `localStorage` may be a dev fallback only.
+It **must not** generate CSS, read `localStorage` during render, or hold the only copy of the active theme. With a deployed pack preset, expose only that preset and ignore `setThemeId` without writing the cookie. A standalone default or a screens-only deployment stays switchable. The lock never changes mode or density.
 
 ### 3.6 Build pipeline
 
@@ -648,7 +648,7 @@ Every preset/pack must satisfy:
 src/components/
   ui/          shared atoms (button.tsx, input.tsx, field.tsx, card.tsx, badge.tsx, alert.tsx, …)
   surfaces/    surface contracts and default screen/template implementations
-  cart/ catalog/ pdp/ layout/ sections/ compliance/ consent/ account/ booking/
+  cart/ catalog/ checkout/ pdp/ layout/ sections/ compliance/ consent/ account/ booking/
                domain-scoped molecules and organisms in the established owning area
 ```
 
@@ -755,7 +755,10 @@ implementation makes a decision this section left open, it is recorded here:
 | `Breadcrumbs`                      | trail + current                                                                   |
 | `FileUpload`                       | dropzone + file list + errors — implemented as `ImageDropzone` (§5.4.1, state 10) |
 | `CartEmptyState`                   | empty cart: explanation + continue shopping + browse catalog                      |
-| `CartRecoveryButton`               | clear an incompatible server cart; reset local drawer state only after success    |
+| `CartRecoveryButton`               | clear an incompatible server cart, then check current lines                       |
+| `CartFeedback`                     | shared assertive refusal, uncertainty, dismiss and recheck states                 |
+| `CartLineControls`                 | quantity and removal forms bound to a saved line UUID                             |
+| `CartCheckoutButton`               | checkout link or disabled button, never an active link while reconciling         |
 | `DatePicker` / `Combobox`          | future-ready; headless primitive                                                  |
 
 > The built `Field` atom owns label/control/hint/error composition; do not create a separate
@@ -772,17 +775,55 @@ implementation makes a decision this section left open, it is recorded here:
 | `Footer`                                      | nav groups, legal identity, policy links                                            |
 | `PromoBar`                                    | currency-keyed free-shipping message; hidden when currency or policy is unavailable |
 | `ProductCard` / `ProductGrid`                 | catalog presentation; serializable product data                                     |
-| `CartDrawer`                                  | lines, summary, checkout CTA, empty state                                           |
+| `CartDrawer`                                  | confirmed lines, shipping progress, summary, checkout CTA, recovery, empty state    |
+| `CartReceipt`                                 | one server-priced line list for full cart and checkout, optional editable controls |
 | `PdpMediaGallery` / `PdpBuyBox`               | media and purchase controls, separate organisms                                     |
 | `BookingSlotPicker`                           | slot grid + selection + timezone; requires the selected variant's explicit currency |
-| `CheckoutForm` / `CheckoutSummary`            | form regions and totals/consent                                                     |
+| `CheckoutForm` / `CheckoutSummary`            | address and SKU recovery, explicit subtotal, consent, blocked submit                 |
 | `OrderTimeline`                               | status history                                                                      |
 | `AdminShell` / `AdminSidebar` / `AdminTopbar` | admin chrome                                                                        |
 | `AdminDataTable`                              | toolbar + table + empty + pagination                                                |
 | `LegalEditor` / `ReadinessPanel`              | owner-only compliance UI                                                            |
 | `CookieBanner` / `PreferencesModal`           | consent                                                                             |
-| `ContactForm` / `NewsletterForm`              | marketing surfaces                                                                  |
+| `ContactContent` / `NewsletterSection`        | marketing surfaces                                                                  |
 | `CommandMenu` / `NotificationCenter`          | future-ready                                                                        |
+
+`ContactContent` and `NewsletterSection` share `ConsentCheckbox`. Use a complete
+localized string as the `Label`, a separate notice link and `aria-describedby`
+for the link and any assertive error. Require a positive choice on the server.
+Do not nest links in labels or preselect the control.
+
+Use `aspect-product` on the default 4:3 featured, catalog and PDP frames. Images
+placed directly inside fill the frame with `object-cover`; keep badges in bounds.
+Interactive `Card` is a container, not a synthetic button. Its title inherits the
+surface foreground. For `tone="inverse"` retain the inverse foreground and
+background even on hover or selection; use the border and inset ring for state.
+Validate text **and** a real link's keyboard outline on the rendered background.
+
+`CheckoutForm` composes `Card`, `Field` and `Input`. The route passes the action,
+`LegalConsent`, subtotal and submit `Button`. Use `Field` for a localized country
+error, `Alert` for checkout-wide consent or payment failures. Keep validation and
+navigation decisions on the server, not in the organism.
+A cart denial and a missing response need different localized `Alert` copy.
+Keep the last confirmed quantity while editing; withhold the drawer's threshold
+message until rechecked. For `replay`, omit a new shipping quote and keep
+access to checkout even after retirement. For `needsReconciliation`, show a
+localized order-status warning instead of a retry invitation. Disable checkout
+and omit any new shipping quote. For fresh, active lines, a zero
+standard fee or threshold means no minimum: use `Navigation.shippingFree`,
+not an amount-left bar. On confirmation, reload the current basket; a later
+increment can have a new line ID. A failed read is not an empty cart. Offer refresh
+instead of a blind write retry. Use `Money` for every amount and the server's
+extended total for the line. A booking remains one line per hold; do not render
+ordinary quantity controls or imply that a timeout released a slot.
+
+`aria-busy` on the cart dialog must not trap the shopper. Close immediately on
+Escape. If the opener is temporarily disabled, defer focus return, not dismissal.
+Do not move focus away from another control when the refresh finishes.
+
+A retired variant is a cart problem, not an invalid address. Use the same
+form's assertive `Alert`, with the server-returned SKU in the message and
+the focused cart link in `action`. Do not rely on a transient toast.
 
 ### 4.5 API conventions (all components)
 
@@ -999,6 +1040,13 @@ The localized root layout owns shared chrome and overlays (`PromoBar`, `Header`,
 statutory identity, and `CartDrawer`). It also wraps account/admin routes, so `StorefrontTemplate` is a
 page-content surface and must not duplicate that global shell.
 
+For shopping claims, [route-provided facts](PAGES_SPEC.md#public-shopping-information)
+are the boundary. Render applicable policy links instead of free-text guarantees.
+Use the supplied provider name instead of guessing payment methods. Demo
+drafts and key presence do not qualify. Use `Money` for shipping with an
+explicit currency and matching policy. Omit unknown promotions. FAQ
+answers, including structured data, come from a single localized list.
+
 Regions marked _(pack)_ are rendered only by a screen-pack implementation; the built-in default
 template renders the route's own markup inside one page-content region. All ten keys have a built-in
 default surface. `LandingScreen` and `CatalogScreen` also have bundled pack implementations; the
@@ -1021,6 +1069,11 @@ remaining region lists below are the **contracted target for pack authors**, not
 | Admin form          | `header`, `sections`, `errors`, `actions`                               |
 | Legal               | `toc`, `body`, `meta`, `warnings`                                       |
 | Error/NotFound      | `code`, `message`, `actions`                                            |
+
+Price and availability are separate states. `ProductCard` and `FeaturedGrid` must not
+label a display-only price as in stock. Keep retired options disabled and unpressed in
+`PdpBuyBox`, with a localized next step if no selection is available. `PdpBooking` must
+not offer a different variant from the one shown in the buy box.
 
 ### 5.4 States
 
@@ -1049,6 +1102,7 @@ it is:
 | Variant                        | When                                                                     | Required content                                                                   | Must not say                                   |
 | ------------------------------ | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- | ---------------------------------------------- |
 | **first run**                  | The store has never had this data (no products, no messages, no orders). | What this region is for, and the action that creates the first item.               | "Reset filters", "inbox zero"                  |
+| **no featured products**       | No eligible titles in the featured region.                                | A localized `EmptyState` and the link to the full catalog.                          | "Nothing is published" or nonexistent categories |
 | **filtered / no results**      | Data exists; the current query excluded it.                              | The active filter acknowledged, plus a clear/reset action and the unfiltered path. | "You have no orders"                           |
 | **inbox zero / all caught up** | The work queue is clear and the history is not empty.                    | An affirmative statement that nothing is waiting.                                  | Anything that reads as a failure               |
 | **no tasks**                   | An assigned queue (a collaborator's sessions or orders) is empty.        | Who fills it and how it arrives.                                                   | A create action the viewer cannot perform      |
@@ -1110,6 +1164,16 @@ Admin gets the same rigor as the storefront:
 | `AdminFilterBar`  | search, filters, active-filter chips, reset                                       |
 | `AdminEmptyState` | message + create/import action                                                    |
 
+`SettingsForm` uses `Field` for per-control rejection and `Checkbox` with a
+separate `Label` to explicitly restore a default. The route replaces unreadable
+settings with `AdminStateRegion` and a retry link. Within the editor, `Alert`
+distinguishes conflict (nothing saved), an unconfirmed write (copy and
+reload to check) and a committed change (retry refresh without resubmitting).
+The gallery panel around `ImageDropzone` likewise distinguishes failed removal
+from a committed detach with file cleanup pending. Use an assertive alert for
+failure and a polite status for the completed or queued outcome. Keep the
+controls and status text accessible without relying on badge color.
+
 The admin shell is density-aware through the root `<html data-density>` contract. `DensitySwitch`
 lives in the shell's utilities slot; it toggles the root attribute and persists the shared cookie,
 while geometry tokens—not per-surface props—change compact sizing. The browser contract in
@@ -1132,6 +1196,11 @@ A refactor must not move these into a surface or component.
 ---
 
 ## 6. Theme pack standard
+
+**Routing is not a theme token.** Reuse supplied public hrefs, or `localePath`
+for a new page destination. Do not render a language control for one language.
+Number/date formatting uses the page language; `Money` still takes the actual
+currency. See [public URLs in packs](THEMING_SPEC.md#public-urls-in-packs-275).
 
 ### 6.1 Pack schema (v1)
 
@@ -1189,7 +1258,7 @@ portal slot keys are future work; adding them is a spec change plus a validator 
 3. `npm run theme:css` regenerates the CSS; `theme:check` fails if stale or over the gzip budget.
 4. Server activation reads `activeThemeConfig.themePacks` / `THEME_PACKS` — a **bundled name**, not a
    disk path. An unknown name is ignored without a warning today; do not depend on it failing loudly.
-5. Precedence: pack tokens > preset tokens > default preset. Slot/screen overrides are last-registered-wins, validated.
+5. The first activated pack with a preset locks that ID for the same activation as the slots (§3.5). Slot/screen overrides are last-registered-wins, validated.
 6. Unknown/invalid **cookie** value → validated default + a server warning; never a blank page.
    Unknown **configured** `activeTheme` is different: `getActiveThemePreset()` resolves through
    `getThemePreset()`, which silently returns `minimal-mono`, so the layout sees a valid id and logs
@@ -1300,6 +1369,10 @@ Exists today (names are runnable as written):
   admin+account+auth files that stream owns, plus the admin page size budget.
 - `tests/e2e/theme-token-contract.spec.ts` — cookie-driven attributes, computed token values, no
   injected `<style>` (needs a browser).
+- `tests/e2e/theme-override.spec.ts` — conflicting preset and setter during deployment
+  activation; `card-contrast.spec.ts` checks light/dark default and inverse cards at rest,
+  hover and focus, including selection. `product-media.spec.ts` checks frame and badge
+  bounds; `privacy-consent.spec.ts` covers navigation and refusal in both languages.
 - `npm run catalog:check` — Gate 2b in `scripts/verify.sh` and a CI step.
 - `npm run audit:design-system -- --error` — Gate 2c static audit; existing debt is count-bounded in
   `scripts/audit/design-system-allowlist.json`.

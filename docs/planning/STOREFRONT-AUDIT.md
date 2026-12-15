@@ -618,3 +618,28 @@ restated (procedure §5).
   product schema has no `brand`/`gtin`/`mpn` (`F-SEO14`), sale price never
   reaches structured data (`F-SEO15`), slug renames have no redirect map
   (`F-SEO19`). Features and issue list: `SEO-AUDIT.md` §11–§12.
+
+### 2026-12-13 UTC addendum — #275 MED-05 and F-C02 presentation
+
+The catalog lateral, featured and PDP reads now share `displayVariantOrder`.
+This supersedes F-C04's first-in-stock suggestion: stock does not reorder an
+active variant. The first inactive fallback remains visible but not selectable,
+bookable or in structured offers. See the [before cases](BASELINE.md#275-commerce-baseline-2026-12-13-utc).
+This does **not** close HIGH-06 or ISS-192: transaction-time eligibility is
+separate, as are ranges, aggregate stock and additional filters.
+
+### 2026-12-13 UTC addendum — #275 HIGH-04, non-transactional facts
+
+Supersedes the F-C03 claim of promo/drawer/checkout agreement: local client
+subtotal and untagged policy values are insufficient. The promo now waits for
+an explicit server currency and matching policy. The landing, FAQ and product
+surfaces no longer assert unconditional delivery, timing, returns or individual
+payment methods. Public support hours are opt-in by language. The drawer and
+cross-currency proof remain open. See [display rules](../specs/PAGES_SPEC.md#public-shopping-information).
+
+### 2026-12-13 UTC addendum — #275 HIGH-06 reservation boundary
+
+The [new hold check](../domains/catalog-inventory.md#concurrency-safe-reservations)
+now covers inactive variants after the PDP or checkout page was rendered.
+The shopper can remove the SKU on the full cart page. This does not resolve
+add, increase, merge, drawer synchronization or ISS-192's other findings.

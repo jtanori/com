@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { localePath, storefrontLocale } from "@/i18n/paths";
 import { db } from "@/infrastructure/db/client";
 import { users, bookings, orders, jobs } from "@/infrastructure/db/schema";
 import { eq } from "drizzle-orm";
@@ -449,12 +450,12 @@ function revalidateAccountSecurity(): void {
 
 /** Security actions report through bounded query flags, never through state. */
 function accountSecurityRedirect(locale: string, params: Record<string, string>): never {
-  redirect(`/${locale}/account?tab=security&${new URLSearchParams(params).toString()}`);
+  redirect(localePath(locale, `/account?tab=security&${new URLSearchParams(params)}`));
 }
 
 function securityFields(formData: FormData) {
   return {
-    locale: String(formData.get("locale") || "en"),
+    locale: storefrontLocale(formData.get("locale")),
     currentPassword: String(formData.get("currentPassword") || ""),
     totpCode: String(formData.get("totpCode") || ""),
   };
@@ -482,7 +483,7 @@ async function securityAllowed(scope: "password_change" | "mfa_setup" | "mfa_ver
 export async function changeCustomerPasswordAction(formData: FormData): Promise<void> {
   const { locale, currentPassword, totpCode } = securityFields(formData);
   const actor = await getCurrentUser();
-  if (!actor) redirect(`/${locale}/login`);
+  if (!actor) redirect(localePath(locale, "/login"));
 
   const newPassword = String(formData.get("newPassword") || "");
   if (newPassword.length < 8) {
@@ -520,7 +521,7 @@ export async function changeCustomerPasswordAction(formData: FormData): Promise<
 export async function beginMfaSetupAction(formData: FormData): Promise<void> {
   const { locale, currentPassword, totpCode } = securityFields(formData);
   const actor = await getCurrentUser();
-  if (!actor) redirect(`/${locale}/login`);
+  if (!actor) redirect(localePath(locale, "/login"));
 
   if (!(await securityAllowed("mfa_setup", actor.id))) {
     accountSecurityRedirect(locale, { securityError: "rate_limited" });
@@ -545,9 +546,9 @@ export async function beginMfaSetupAction(formData: FormData): Promise<void> {
 
 /** Step 2: a valid code enables the pending factor exactly once. */
 export async function confirmMfaSetupAction(formData: FormData): Promise<void> {
-  const locale = String(formData.get("locale") || "en");
+  const locale = storefrontLocale(formData.get("locale"));
   const actor = await getCurrentUser();
-  if (!actor) redirect(`/${locale}/login`);
+  if (!actor) redirect(localePath(locale, "/login"));
 
   const context = await enrollmentContext();
   if (!(await securityAllowed("mfa_verify", actor.id))) {
@@ -575,9 +576,9 @@ export async function confirmMfaSetupAction(formData: FormData): Promise<void> {
 }
 
 export async function cancelMfaSetupAction(formData: FormData): Promise<void> {
-  const locale = String(formData.get("locale") || "en");
+  const locale = storefrontLocale(formData.get("locale"));
   const actor = await getCurrentUser();
-  if (!actor) redirect(`/${locale}/login`);
+  if (!actor) redirect(localePath(locale, "/login"));
 
   const submitted = String(formData.get("pendingSecret") || "").trim();
   const expected = submitted
@@ -601,7 +602,7 @@ export async function cancelMfaSetupAction(formData: FormData): Promise<void> {
 export async function disableMfaAction(formData: FormData): Promise<void> {
   const { locale, currentPassword, totpCode } = securityFields(formData);
   const actor = await getCurrentUser();
-  if (!actor) redirect(`/${locale}/login`);
+  if (!actor) redirect(localePath(locale, "/login"));
 
   const context = await enrollmentContext();
   if (!(await securityAllowed("mfa_verify", actor.id))) {

@@ -236,8 +236,13 @@ any public relation exists. Stop and investigate rather than manually provisioni
 outside the workflow or misclassifying an outage as demo. The narrow exception is
 not permission to initialize an unmanaged database.
 
-All six legal routes in both locales are unconditional post-deploy smoke checks;
-`LEGAL_ROUTES_ENABLED` is no longer consulted. Its former production value could
+[Post-deploy and rollback smoke](../operations/DEPLOYMENT.md#storefront-language-rollout-275)
+require all six public legal routes in each enabled language: 12 URLs for the
+starter or six in a one-language build. In the latter case the runner also
+checks canonicalization and disabled-prefix 404s outside maintenance. This
+changes no legal evaluation: both locales, including the simplified notice,
+are checked against the database. `LEGAL_ROUTES_ENABLED` cannot suppress any
+probe. Its former production value could
 not be read (HTTP 403); it was never verified false or changed here.
 
 No release variable, production database or secret is configured by this

@@ -10,7 +10,12 @@ import {
   productVariants,
 } from "../../src/infrastructure/db/schema";
 import { createDisposableDatabase } from "../helpers/disposable-database";
-import { loadCatalogPage, loadFeaturedProducts } from "../../src/modules/catalog/browse";
+import {
+  loadCatalogPage,
+  loadFeaturedProducts,
+  loadStorefrontCategories,
+} from "../../src/modules/catalog/browse";
+import { loadProductPageData } from "../../src/app/[locale]/products/[slug]/product-data";
 import { parseCatalogFilters } from "../../src/modules/catalog/browse-filters";
 
 /**
@@ -29,6 +34,8 @@ import { parseCatalogFilters } from "../../src/modules/catalog/browse-filters";
 const FIXTURE_PREFIX = "iss190-";
 
 interface FixtureVariant {
+  id?: string;
+  currency?: "USD" | "MXN";
   name: string;
   sku: string;
   priceInCents: number;
@@ -78,11 +85,12 @@ async function insertFixture(
     const [row] = await db
       .insert(productVariants)
       .values({
+        id: variant.id,
         productId: product.id,
         name: variant.name,
         sku: `${FIXTURE_PREFIX}${variant.sku}`,
         priceInCents: variant.priceInCents,
-        currency: "USD",
+        currency: variant.currency ?? "USD",
         compareAtPriceInCents: variant.compareAtPriceInCents ?? null,
         isActive: variant.isActive ?? true,
         // Deterministic variant order for the display-variant rule.
@@ -165,6 +173,41 @@ beforeAll(async () => {
       variants: [
         { name: "Old", sku: "all-inactive-a", priceInCents: 333, isActive: false, stock: 2 },
         { name: "Older", sku: "all-inactive-b", priceInCents: 444, isActive: false, stock: 3 },
+      ],
+    },
+    // Reverse insertion order, same creation time. An active, empty variant
+    // still wins on ID; this is not first-in-stock, cheapest or aggregated stock.
+    {
+      slug: "variant-tie",
+      title: "Variant tie",
+      variants: [
+        {
+          id: "abc00000-0000-4000-8000-000000000002",
+          name: "Second",
+          sku: "tie-b",
+          priceInCents: 200,
+          currency: "MXN",
+          stock: 4,
+          createdAt: new Date("2025-01-01"),
+        },
+        {
+          id: "abc00000-0000-4000-8000-000000000001",
+          name: "First",
+          sku: "tie-a",
+          priceInCents: 250,
+          currency: "MXN",
+          stock: 0,
+          createdAt: new Date("2025-01-01"),
+        },
+        {
+          id: "abc00000-0000-4000-8000-000000000000",
+          name: "Latest",
+          sku: "tie-c",
+          priceInCents: 100,
+          currency: "MXN",
+          stock: 8,
+          createdAt: new Date("2025-01-02"),
+        },
       ],
     },
     // Display variant: no inventory row at all — stock is 0, not a crash.
@@ -419,6 +462,65 @@ describe("catalog browse: pagination (ISS-190 SR-AC-05)", () => {
 });
 
 describe("display variant rule (ISS-190 decision 5)", () => {
+  it.each([
+    ["inactive-first", "inactive-first-b", 222, "USD", 6, true],
+    ["all-inactive", "all-inactive-a", 333, "USD", 2, false],
+    ["variant-tie", "tie-a", 250, "MXN", 0, true],
+    ["no-inventory", "no-inventory-a", 555, "USD", 0, true],
+  ] as const)(
+    "#275 MED-05: one identity, price, currency and stock on all three surfaces: %s",
+    async (suffix, sku, priceInCents, currency, availableStock, isActive) => {
+      const db = database.connection;
+      const slug = FIXTURE_PREFIX + suffix;
+      const [expected] = await db
+        .select({ id: productVariants.id })
+        .from(productVariants)
+        .where(eq(productVariants.sku, FIXTURE_PREFIX + sku));
+      expect(expected).toBeDefined();
+      const id = expected!.id;
+      const moneyAndStock = { priceInCents, currency, availableStock };
+      const detail = await loadProductPageData(slug, db);
+      expect(detail?.enrichedVariants[0]).toMatchObject({ id, isActive, ...moneyAndStock });
+      expect(detail?.product.variants[0]?.id).toBe(id);
+      const catalog = await loadCatalogPage({ ...filters({}), pageSize: 100 }, db);
+      const featured = await loadFeaturedProducts(100, db);
+      for (const rows of [catalog.rows, featured]) {
+        expect(rows.find((row) => row.slug === slug)).toMatchObject({
+          displayVariantId: id,
+          hasActiveVariant: isActive,
+          ...moneyAndStock,
+        });
+      }
+    },
+  );
+
+  it("#275: never counts inactive stock or another variant's stock for inStock=1", async () => {
+    const db = database.connection;
+    for (const q of ["All Variants Inactive", "Variant tie"]) {
+      const page = await loadCatalogPage(filters({ inStock: "1", q }), db);
+      expect(page.totalCount).toBe(0);
+      expect(page.rows).toHaveLength(0);
+    }
+    const { rows, totalCount } = await loadCatalogPage(
+      { ...filters({ inStock: "1" }), pageSize: 100 },
+      db,
+    );
+    expect(rows).toHaveLength(totalCount);
+    const slugs = rows.map((row) => row.slug);
+    expect(slugs).toContain(FIXTURE_PREFIX + "inactive-first");
+    expect(slugs).not.toContain(FIXTURE_PREFIX + "all-inactive");
+    expect(slugs).not.toContain(FIXTURE_PREFIX + "variant-tie");
+  });
+
+  it("#275: keeps active and retired choices in one PDP read and archived products hidden", async () => {
+    const statements = await measure(async (db) => {
+      const detail = await loadProductPageData(FIXTURE_PREFIX + "inactive-first", db);
+      expect(detail?.enrichedVariants.map((v) => v.name)).toEqual(["Current", "Retired"]);
+    });
+    expect(statements).toHaveLength(1);
+    expect(await loadProductPageData(FIXTURE_PREFIX + "archived", database.connection)).toBeNull();
+  });
+
   it("prefers the active variant even when an inactive one was created first", async () => {
     const result = await loadCatalogPage(
       filters({ q: "Inactive First" }),
@@ -563,6 +665,249 @@ describe("statement counts (ISS-190 SR-AC-02/03, AC-08)", () => {
     const counted = await measure((db) => loadCatalogPage(filters({ inStock: "1" }), db as never));
     expect(counted).toHaveLength(3);
     expect(counted.some((statement) => statement.includes("display_variant"))).toBe(true);
+  });
+});
+
+describe("#275 storefront eligibility", () => {
+  it("excludes newer legacy blanks before the featured limit, not from the catalog", async () => {
+    const db = database.connection;
+    const older = await loadFeaturedProducts(8, db);
+    expect(older).toHaveLength(8);
+    const blanks = [
+      "",
+      " ",
+      "\t",
+      "\r\n",
+      "\u00a0",
+      " \n\u00a0\t",
+      "\ufeff",
+      // Exercise the entire current ECMAScript trim set without copying the SQL list.
+      Array.from({ length: 65536 }, (_, n) => String.fromCharCode(n))
+        .filter((c) => !c.trim())
+        .join(""),
+    ];
+    const categoryId = categoryIds.get("misc")!;
+    const added = await db
+      .insert(products)
+      .values([
+        ...blanks.map((title, index) => ({
+          categoryId,
+          slug: `${FIXTURE_PREFIX}blank-${index}`,
+          title,
+          createdAt: new Date("2099-02-01"),
+        })),
+        {
+          categoryId,
+          slug: `${FIXTURE_PREFIX}hidden-newest`,
+          title: "Archived",
+          isArchived: true,
+          createdAt: new Date("2099-03-01"),
+        },
+        {
+          categoryId,
+          slug: `${FIXTURE_PREFIX}padded`,
+          title: "Árbol  de  紙",
+          createdAt: new Date("2099-01-01"),
+        },
+        {
+          categoryId,
+          slug: `${FIXTURE_PREFIX}letter`,
+          title: "A",
+          createdAt: new Date("2099-01-01"),
+        },
+      ])
+      .returning();
+    try {
+      const ties = added
+        .slice(-2)
+        .map((p) => p.id)
+        .sort()
+        .reverse();
+      const statements = await measure(async (counted) => {
+        const result = await loadFeaturedProducts(8, counted);
+        expect(result.map((row) => row.id)).toEqual([
+          ...ties,
+          ...older.slice(0, 6).map((row) => row.id),
+        ]);
+      });
+      expect(statements).toHaveLength(1);
+      expect(statements[0]).toContain("inventory_levels");
+      expect(
+        (await loadCatalogPage(filters({}), db)).rows.slice(0, 8).map((row) => row.title.trim()),
+      ).toEqual(blanks.map(() => ""));
+    } finally {
+      await db.delete(products).where(
+        inArray(
+          products.id,
+          added.map((row) => row.id),
+        ),
+      );
+    }
+  });
+
+  it("does not advertise or match inactive categories, but keeps their products browsable", async () => {
+    const db = database.connection;
+    const [category] = await db
+      .insert(categories)
+      .values({ slug: "old", name: "Old", isActive: false })
+      .returning();
+    const [product] = await db
+      .insert(products)
+      .values({ categoryId: category!.id, slug: `${FIXTURE_PREFIX}kept`, title: "Kept" })
+      .returning();
+    try {
+      const result = await loadCatalogPage(filters({ category: "old" }), db);
+      expect.soft(result.categories.map((row) => row.slug)).not.toContain("old");
+      expect.soft(result.totalCount).toBe(0);
+      expect.soft(result.rows).toEqual([]);
+      const direct = await loadCatalogPage(filters({ q: "Kept" }), db);
+      expect(direct.rows).toMatchObject([{ id: product!.id, categorySlug: "" }]);
+      // The contract migration now prevents the loss of a referenced category.
+      await expect(
+        db.delete(categories).where(eq(categories.id, category!.id)),
+      ).rejects.toMatchObject({
+        cause: { code: "23503" },
+      });
+      expect((await loadCatalogPage(filters({ q: "Kept" }), db)).rows).toMatchObject([
+        { id: product!.id, categorySlug: "" },
+      ]);
+    } finally {
+      await db.delete(products).where(eq(products.id, product!.id));
+      await db.delete(categories).where(eq(categories.id, category!.id));
+    }
+  });
+
+  it("keeps a product discoverable across category removal before the contract and backfill", async () => {
+    const legacy = await createDisposableDatabase();
+    try {
+      await legacy.migrateThrough("0023_categories_translations_tokens");
+      const db = legacy.connection;
+      const [category] = await db
+        .insert(categories)
+        .values({ name: "Old", slug: "old" })
+        .returning();
+      const [product] = await db
+        .insert(products)
+        .values({
+          categoryId: category!.id,
+          slug: "legacy",
+          title: "Kept",
+        })
+        .returning();
+      await db.delete(categories).where(eq(categories.id, category!.id));
+      const before = await loadCatalogPage(filters({}), db);
+      expect(before.categories).toEqual([]);
+      expect(before.rows).toMatchObject([{ id: product!.id, categorySlug: "" }]);
+
+      await legacy.migrateThrough("0024_require_product_category");
+      const after = await loadCatalogPage(filters({ category: "uncategorized" }), db);
+      expect(after.categories).toMatchObject([{ slug: "uncategorized" }]);
+      expect(after.rows).toMatchObject([{ id: product!.id, categorySlug: "uncategorized" }]);
+    } finally {
+      await legacy.close();
+    }
+  });
+
+  it("#275 MED-04: category counts and pages use the same title rule as the promotion", async () => {
+    const db = database.connection;
+    const category = "books+art";
+    const [cat] = await db.insert(categories).values({ slug: category, name: "Books" }).returning();
+    const categoryId = cat!.id;
+    const before = (await loadCatalogPage(filters({}), db)).totalCount;
+    try {
+      await db.insert(products).values([
+        { categoryId, title: "Book", slug: "named-book", createdAt: new Date("2000-01-01") },
+        { categoryId, title: "Removed", slug: "archived-book", isArchived: true },
+        ...Array.from({ length: 24 }, (_, n) => ({
+          categoryId,
+          title: "\u00a0\t\ufeff",
+          slug: `nameless-${n}`,
+          createdAt: new Date("2099-01-01"),
+        })),
+      ]);
+      const plain = await loadCatalogPage(filters({}), db);
+      expect(plain.totalCount).toBe(before + 25);
+      expect(plain.rows.filter((row) => !row.title.trim())).toHaveLength(24);
+      expect(plain.categories.some((cat) => cat.slug === category)).toBe(true);
+      const statements = await measure(async (counted) => {
+        const first = await loadCatalogPage(filters({ category }), counted);
+        expect.soft(first.rows.map((row) => row.title)).toEqual(["Book"]);
+        expect.soft(first.totalCount).toBe(1);
+      });
+      expect(statements).toHaveLength(3);
+      const next = await loadCatalogPage(filters({ category, page: "2" }), db);
+      expect(next.rows).toEqual([]);
+      expect(next.totalCount).toBe(1);
+    } finally {
+      await db.delete(products).where(eq(products.categoryId, categoryId));
+      await db.delete(categories).where(eq(categories.id, categoryId));
+    }
+  });
+
+  it("checks category eligibility before the landing limit, outside the featured window", async () => {
+    const db = database.connection;
+    const existing = await loadStorefrontCategories(undefined, db);
+    const rows = await db
+      .insert(categories)
+      .values([
+        ...Array.from({ length: 12 }, (_, i) => ({
+          slug: `inactive-${i}`,
+          name: `Retired ${i}`,
+          isActive: false,
+          sortOrder: -5,
+        })),
+        { slug: "archived-only", name: "Archived", sortOrder: -4 },
+        { slug: "blank-only", name: "Blanks", sortOrder: -4 },
+        { slug: "empty", name: "Empty", sortOrder: -4 },
+        { slug: "bad-name", name: "\t\u00a0", sortOrder: -4 },
+        { slug: " apparel ", name: "Wrong destination", sortOrder: -4 },
+        { slug: "tied-b", name: "Tied", sortOrder: -1 },
+        { slug: "tied-a", name: "Tied", sortOrder: -1 },
+      ])
+      .returning();
+    const added = await db
+      .insert(products)
+      .values(
+        rows
+          .filter((row) => row.slug !== "empty")
+          .map((category, i) => ({
+            slug: `${FIXTURE_PREFIX}category-${i}`,
+            categoryId: category.id,
+            title: category.slug === "blank-only" ? "\ufeff\t" : "Older product",
+            createdAt: new Date("2000-01-01"),
+            isArchived: category.slug === "archived-only",
+          })),
+      )
+      .returning();
+    try {
+      const ties = rows
+        .filter((row) => row.slug.startsWith("tied-"))
+        .map((row) => row.id)
+        .sort();
+      const statements = await measure(async (counted) => {
+        const promoted = await loadStorefrontCategories(12, counted);
+        expect(promoted.map((row) => row.id)).toEqual([...ties, ...existing.map((row) => row.id)]);
+      });
+      expect(statements).toHaveLength(1);
+      expect((await loadStorefrontCategories(1, db)).map((row) => row.id)).toEqual([ties[0]]);
+      expect((await loadCatalogPage(filters({}), db)).categories.map((c) => c.id)).toEqual([
+        ...ties,
+        ...existing.map((c) => c.id),
+      ]);
+    } finally {
+      await db.delete(products).where(
+        inArray(
+          products.id,
+          added.map((row) => row.id),
+        ),
+      );
+      await db.delete(categories).where(
+        inArray(
+          categories.id,
+          rows.map((row) => row.id),
+        ),
+      );
+    }
   });
 });
 

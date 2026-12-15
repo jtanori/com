@@ -1,68 +1,26 @@
-import type { CartItem } from "./cart-provider";
-
-const VALID_CURRENCIES = new Set(["USD", "MXN"]);
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isSafeInteger(value: unknown): value is number {
-  return Number.isSafeInteger(value);
-}
-
-function isNonNegativeInteger(value: unknown): value is number {
-  return isSafeInteger(value) && (value as number) >= 0;
-}
-
-function isStoredCartItem(value: unknown): value is CartItem {
-  if (!isRecord(value)) return false;
-  if (
-    typeof value.id !== "string" ||
-    typeof value.variantId !== "string" ||
-    typeof value.title !== "string" ||
-    typeof value.variantName !== "string" ||
-    typeof value.sku !== "string" ||
-    !isNonNegativeInteger(value.unitPriceInCents) ||
-    !Number.isSafeInteger(value.quantity) ||
-    (value.quantity as number) < 1 ||
-    typeof value.currency !== "string" ||
-    !VALID_CURRENCIES.has(value.currency) ||
-    (value.bookingNumber !== undefined &&
-      (typeof value.bookingNumber !== "string" ||
-        value.bookingNumber.length === 0 ||
-        value.quantity !== 1))
-  ) {
-    return false;
-  }
-
-  if (value.optionsDeltaInCents !== undefined && !isSafeInteger(value.optionsDeltaInCents)) {
-    return false;
-  }
-  if (value.optionSummaries !== undefined) {
-    if (
-      !Array.isArray(value.optionSummaries) ||
-      value.optionSummaries.some(
-        (option) =>
-          !isRecord(option) ||
-          typeof option.name !== "string" ||
-          typeof option.label !== "string" ||
-          !isSafeInteger(option.priceDeltaInCents),
-      )
-    ) {
-      return false;
-    }
-  }
-
-  return true;
-}
-
-/** Parse display-only drawer state without inferring a missing denomination. */
-export function parseStoredCartItems(serialized: string): CartItem[] {
+/** Legacy browser lines (including otherwise valid UUIDs and prices) never
+ * establish what is in the current HTTP-only session's cart. */
+export function discardStoredCart() {
   try {
-    const parsed: unknown = JSON.parse(serialized);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(isStoredCartItem);
+    sessionStorage.removeItem("commerce_drawer_cart_v1");
+    sessionStorage.removeItem("commerce_drawer_cart_v2");
   } catch {
-    return [];
+    // Storage may be disabled. There is deliberately no restore path.
+  }
+}
+
+/** Invalidation only: other tabs must re-read with their own cookie, not
+ * trust a peer's prices, booking numbers, quantities or order of replies. */
+export function cartInvalidations(onChange: () => void) {
+  try {
+    const channel = new BroadcastChannel("commerce_cart_changed");
+    channel.onmessage = onChange;
+    return {
+      notify: () => channel.postMessage("changed"),
+      close: () => channel.close(),
+    };
+  } catch {
+    // Focus, pageshow, opening the drawer and every mutation also reconcile.
+    return null;
   }
 }

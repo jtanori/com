@@ -8,5 +8,5 @@ export const GET = handleApi<{ slug: string }>(async (_request, context) => {
   if (!product) {
     throw new ApiError(404, "product_not_found", "Product not found");
   }
-  return json({ data: toProductDetail(product) });
+  return json({ data: toProductDetail(product, "public") });
 });

@@ -1,22 +1,22 @@
 "use client";
 
+import { localePath } from "@/i18n/paths";
 import React, { useEffect, useRef } from "react";
 import Link from "next/link";
-import { useTranslations } from "next-intl";
-import { useParams } from "next/navigation";
+import { useLocale, useTranslations } from "next-intl";
 import { useCart } from "@/providers/cart-provider";
-import { formatMoney } from "@/modules/pricing/calculator";
+import { Money } from "@/components/ui/money";
 import { freeShippingProgress } from "@/config/policy";
-import type { CurrencyCode } from "@/modules/pricing/types";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
-import { cartErrorMessageKey, isCartCheckoutDisabled } from "@/components/cart/cart-drawer-logic";
+import { isCartCheckoutDisabled } from "@/components/cart/cart-drawer-logic";
+import { CartCheckoutButton } from "./cart-checkout-button";
 import { CartDrawerItems } from "@/components/cart/cart-drawer-items";
 
 export function CartDrawer() {
   const t = useTranslations("Cart");
-  const params = useParams();
-  const locale = (params?.locale as string) || "en";
+  const navigation = useTranslations("Navigation");
+  const locale = useLocale();
   const {
     isCartDrawerOpen,
     closeCartDrawer,
@@ -25,17 +25,14 @@ export function CartDrawer() {
     currency,
     currencyMismatch,
     shippingPolicy,
-    cartErrorCode,
-    clearCartError,
+    replay,
+    needsReconciliation,
+    needsRefresh,
     isUpdating,
-    isSynchronized,
-    canMutate,
-    refreshCart,
-    updateItem,
-    removeItem,
     drawerReturnFocusRef,
   } = useCart();
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!isCartDrawerOpen) return;
@@ -43,28 +40,38 @@ export function CartDrawer() {
     if (!dialog || dialog.open) return;
 
     const activeElement = document.activeElement;
-    const previouslyFocused =
+    opener.current =
       drawerReturnFocusRef.current ?? (activeElement instanceof HTMLElement ? activeElement : null);
     dialog.showModal();
     dialog.querySelector<HTMLElement>("[data-cart-drawer-close]")?.focus();
 
     return () => {
       if (dialog.open) dialog.close();
-      if (previouslyFocused?.isConnected) previouslyFocused.focus();
       drawerReturnFocusRef.current = null;
     };
   }, [isCartDrawerOpen, drawerReturnFocusRef]);
 
+  useEffect(() => {
+    if (isCartDrawerOpen) return;
+    // Escape can beat the page refresh. A disabled Add button ignores focus(),
+    // so wait for it to be usable. Never override a later focus choice.
+    const target = opener.current;
+    if (isUpdating && target?.matches(":disabled")) return;
+    opener.current = null;
+    if (target?.isConnected && document.activeElement === document.body) target.focus();
+  }, [isCartDrawerOpen, isUpdating]);
+
   const progress = freeShippingProgress(subtotalInCents, shippingPolicy);
-  const pricesAvailable = isSynchronized && !currencyMismatch && currency !== null;
+  const hasReceipt = items.length > 0 && !needsRefresh;
+  const available = items.every((item) => item.isActive);
   const checkoutDisabled = isCartCheckoutDisabled({
     currencyMismatch,
     hasCurrency: currency !== null,
     hasShippingPolicy: shippingPolicy !== null,
     hasItems: items.length > 0,
-    isSynchronized,
+    hasInactiveItems: !available,
+    replay,
   });
-  const errorMessageKey = cartErrorMessageKey(cartErrorCode, currencyMismatch);
 
   if (!isCartDrawerOpen) return null;
 
@@ -73,6 +80,7 @@ export function CartDrawer() {
       ref={dialogRef}
       className="fixed inset-0 z-50 m-0 h-dvh w-screen max-h-none max-w-none overflow-hidden border-0 bg-transparent p-0"
       data-testid="cart-drawer"
+      aria-busy={isUpdating}
       aria-modal="true"
       aria-labelledby="cart-drawer-title"
       onCancel={(event) => {
@@ -89,12 +97,7 @@ export function CartDrawer() {
       />
 
       <div className="fixed inset-y-0 right-0 flex max-w-full pl-10">
-        <div
-          className="flex w-screen max-w-dialog-md flex-col bg-surface-card shadow-overlay"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="cart-drawer-title"
-        >
+        <div className="flex w-screen max-w-dialog-md flex-col bg-surface-card shadow-overlay">
           <div className="flex items-center justify-between border-b border-border-subtle px-6 py-4">
             <h2 id="cart-drawer-title" className="text-lg font-bold text-fg-default">
               {t("title")}
@@ -116,86 +119,80 @@ export function CartDrawer() {
             </IconButton>
           </div>
 
-          <div className="border-b border-border-subtle bg-surface-muted px-6 py-3">
-            {isSynchronized && progress && currency && !currencyMismatch ? (
-              <>
-                <div className="flex justify-between text-xs font-medium text-fg-default">
-                  <span>{t("freeShipping")}</span>
-                  <span>
-                    {progress.amountLeftInCents > 0
-                      ? `${formatMoney(progress.amountLeftInCents, currency as CurrencyCode, locale)} ${t("away")}`
-                      : t("unlockedFreeShipping")}
-                  </span>
-                </div>
-                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-pill bg-surface-hover">
-                  <div
-                    className="h-full rounded-pill bg-status-success transition-all duration-300"
-                    style={{ width: `${progress.percent}%` }}
-                  />
-                </div>
-              </>
-            ) : !isSynchronized ? (
-              <div className="flex items-center justify-between gap-3 text-xs text-fg-muted">
-                <p role="status">{t("cartSyncing")}</p>
-                <button
-                  type="button"
-                  disabled={canMutate}
-                  onClick={() => void refreshCart()}
-                  className="shrink-0 font-semibold underline disabled:opacity-50"
-                >
-                  {t("refreshCart")}
-                </button>
-              </div>
-            ) : (
-              <p className="text-xs text-fg-muted">
-                {currencyMismatch ? t("currencyMismatch") : t("shippingPolicyUnavailable")}
-              </p>
-            )}
-          </div>
-
-          <CartDrawerItems
-            items={items}
-            locale={locale}
-            errorMessageKey={errorMessageKey}
-            cartErrorCode={cartErrorCode}
-            clearCartError={clearCartError}
-            isUpdating={isUpdating}
-            canMutate={canMutate}
-            pricesAvailable={pricesAvailable}
-            updateItem={updateItem}
-            removeItem={removeItem}
-            closeCartDrawer={closeCartDrawer}
-          />
-
-          <div className="border-t border-border-subtle bg-surface-muted px-6 py-4">
-            <div className="flex justify-between text-base font-bold text-fg-default">
-              <p>{t("subtotal")}</p>
-              <p>
-                {!isSynchronized || currencyMismatch || !currency
-                  ? t("subtotalUnavailable")
-                  : formatMoney(subtotalInCents, currency as CurrencyCode, locale)}
-              </p>
-            </div>
-            <p className="mt-1 text-xs text-fg-muted">{t("shippingTaxes")}</p>
-            <div className="mt-4 grid grid-cols-2 gap-3">
-              <Button asChild variant="outline" className="w-full">
-                <Link href={`/${locale}/cart`} onClick={closeCartDrawer}>
-                  {t("viewFullCart")}
-                </Link>
-              </Button>
-              {checkoutDisabled ? (
-                <Button type="button" variant="primary" className="w-full" disabled>
-                  {t("checkout")}
-                </Button>
+          {hasReceipt && available && !replay && !needsReconciliation && !isUpdating && (
+            <div className="border-b border-border-subtle bg-surface-muted px-6 py-3">
+              {!progress || !currency || currencyMismatch ? (
+                <p className="text-xs text-fg-muted">
+                  {currencyMismatch ? t("currencyMismatch") : t("shippingPolicyUnavailable")}
+                </p>
+              ) : progress.thresholdInCents === 0 ? (
+                <p className="text-xs font-medium text-fg-default">{navigation("shippingFree")}</p>
               ) : (
-                <Button asChild variant="primary" className="w-full">
-                  <Link href={`/${locale}/checkout`} onClick={closeCartDrawer}>
-                    {t("checkout")}
-                  </Link>
-                </Button>
+                <>
+                  <div className="flex justify-between text-xs font-medium text-fg-default">
+                    <span>{t("freeShipping")}</span>
+                    <span>
+                      {progress.amountLeftInCents > 0 ? (
+                        <>
+                          <Money
+                            amountInCents={progress.amountLeftInCents}
+                            currency={currency}
+                            locale={locale}
+                          />{" "}
+                          {t("away")}
+                        </>
+                      ) : (
+                        t("unlockedFreeShipping")
+                      )}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-pill bg-surface-hover">
+                    <div
+                      className="h-full rounded-pill bg-status-success transition-all duration-300"
+                      style={{ width: `${progress.percent}%` }}
+                    />
+                  </div>
+                </>
               )}
             </div>
-          </div>
+          )}
+
+          <CartDrawerItems locale={locale} />
+
+          {hasReceipt ? (
+            <div className="border-t border-border-subtle bg-surface-muted px-6 py-4">
+              <div className="flex justify-between text-base font-bold text-fg-default">
+                <p>{t("subtotal")}</p>
+                <p>
+                  {currencyMismatch || !currency ? (
+                    t("subtotalUnavailable")
+                  ) : (
+                    <Money
+                      data-testid="cart-subtotal"
+                      amountInCents={subtotalInCents}
+                      currency={currency}
+                      locale={locale}
+                    />
+                  )}
+                </p>
+              </div>
+              <p className="mt-1 text-xs text-fg-muted">{t("shippingTaxes")}</p>
+              <div className="mt-4 grid grid-cols-2 gap-3">
+                <Button asChild variant="outline" className="w-full">
+                  <Link href={localePath(locale, "/cart")} onClick={closeCartDrawer}>
+                    {t("viewFullCart")}
+                  </Link>
+                </Button>
+                <CartCheckoutButton disabled={checkoutDisabled || needsReconciliation} drawer />
+              </div>
+            </div>
+          ) : needsRefresh ? (
+            <Button asChild variant="outline" className="m-4">
+              <Link href={localePath(locale, "/cart")} onClick={closeCartDrawer}>
+                {t("viewFullCart")}
+              </Link>
+            </Button>
+          ) : null}
         </div>
       </div>
     </dialog>

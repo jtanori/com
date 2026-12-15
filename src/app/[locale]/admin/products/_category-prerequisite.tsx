@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import Link from "next/link";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -22,7 +23,7 @@ export function CategoryPrerequisite({
   testId?: string;
   t: (key: string) => string;
 }) {
-  const href = hasAny ? `/${locale}/admin/categories?active=0` : `/${locale}/admin/categories/new`;
+  const href = localePath(locale, hasAny ? "/admin/categories?active=0" : "/admin/categories/new");
 
   return (
     <>

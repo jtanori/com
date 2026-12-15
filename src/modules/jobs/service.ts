@@ -1,5 +1,5 @@
 import { eq, and, lte, or, isNull, asc, sql } from "drizzle-orm";
-import { db } from "../../infrastructure/db/client";
+import { db, type DrizzleTx } from "../../infrastructure/db/client";
 import { jobs } from "../../infrastructure/db/schema";
 import { EnqueueJobOptions, JobHandler, JobRecord, JobStatus, safeJobFailure } from "./types";
 
@@ -14,12 +14,13 @@ export class JobService {
     name: string,
     payload: Record<string, unknown>,
     options?: EnqueueJobOptions,
+    tx?: DrizzleTx,
   ): Promise<JobRecord> {
     const delaySeconds = options?.delaySeconds ?? 0;
     const scheduledAt = new Date(Date.now() + delaySeconds * 1000);
     const maxAttempts = options?.maxAttempts ?? 3;
 
-    const [created] = await db
+    const [created] = await (tx ?? db)
       .insert(jobs)
       .values({
         queue,
@@ -82,11 +83,36 @@ export class JobService {
     });
   }
 
+  /** Try a just-enqueued task immediately, without racing a scheduled worker.
+   * The job must already be committed. SKIP LOCKED lets the other path win;
+   * a crash or exception leaves the pending job for its normal retry budget.
+   * Use only for idempotent work. The callback must use the provided tx. */
+  async tryCompletePending(
+    jobId: string,
+    run: (tx: DrizzleTx, job: JobRecord) => Promise<void>,
+  ): Promise<boolean> {
+    return db.transaction(async (tx) => {
+      const [job] = await tx
+        .select()
+        .from(jobs)
+        .where(and(eq(jobs.id, jobId), eq(jobs.status, "pending")))
+        .for("update", { skipLocked: true });
+      if (!job) return false;
+      await run(tx, job as JobRecord);
+      await this.completeJob(jobId, {}, tx);
+      return true;
+    });
+  }
+
   /**
    * Marks a job as completed with optional result payload.
    */
-  async completeJob(jobId: string, result: Record<string, unknown> = {}): Promise<void> {
-    await db
+  async completeJob(
+    jobId: string,
+    result: Record<string, unknown> = {},
+    tx?: DrizzleTx,
+  ): Promise<void> {
+    await (tx ?? db)
       .update(jobs)
       .set({
         status: "completed",

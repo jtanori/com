@@ -1,7 +1,8 @@
 import { DomainError } from "@/infrastructure/errors/domain-error";
+import { createLogger } from "@/infrastructure/logging/logger";
 import { z } from "zod";
 import { cartService } from "@/modules/cart/service";
-import { orderService } from "@/modules/orders/service";
+import { assertCheckoutBuyer, orderService } from "@/modules/orders/service";
 import { paymentService } from "@/modules/payments/service";
 import {
   CheckoutPaymentError,
@@ -19,15 +20,18 @@ import {
   type PaymentProviderName,
   type PaymentSessionResult,
 } from "@/modules/payments/types";
-import { AddressSchema, CheckoutInputSchema, type AddressInput } from "@/modules/orders/types";
-import { routing } from "@/i18n/routing";
+import { AddressSchema, CheckoutInputSchema } from "@/modules/orders/types";
+import { SUPPORTED_LOCALES } from "@/i18n/profile";
+import { localePath } from "@/i18n/paths";
 import {
   CheckoutConsentSchema,
   requireCheckoutConsent,
   resolveCheckoutConsent,
 } from "@/modules/compliance/consent";
 import { readLegalBundle } from "@/modules/compliance/repository";
-import { StoreCurrencySchema } from "@/modules/store-currency/types";
+import { StoreCurrencySchema, type StoreCurrency } from "@/modules/store-currency/types";
+
+const logger = createLogger("checkout");
 
 /** Fresh order attempts allowed for one submit after cancelled replays. */
 const MAX_CHECKOUT_ATTEMPTS = 3;
@@ -36,8 +40,8 @@ const MAX_CHECKOUT_ATTEMPTS = 3;
  * Server-side checkout pricing policy (single source of truth for both the
  * storefront action and the headless API). These values are never client input:
  * an API caller must not be able to zero out tax or shipping by omitting or
- * overriding them in the request body. Shipping is computed from the cart
- * subtotal by `shippingForSubtotal` so the promo, drawer, and checkout agree.
+ * overriding them in the request body. The order transaction resolves shipping
+ * from the locked currency policy, not a client-provided quote.
  */
 export const CHECKOUT_TAX_RATE_BPS = 1600;
 
@@ -46,15 +50,17 @@ export const ApiCheckoutSchema = CheckoutConsentSchema.extend({
   shippingAddress: AddressSchema,
   billingAddress: AddressSchema.optional(),
   paymentProvider: z.enum(["stripe", "conekta"]).optional(),
-  // Shipping and tax are server-side policy (CHECKOUT_* constants above); they
+  // Shipping and tax are server-side policy; they
   // are deliberately NOT part of the request contract.
+  // Headless clients can still present either supported legal bundle. Page
+  // availability changes the return destination, not the consent contract.
   locale: z
     .string()
     .min(2)
     .max(10)
     .refine(
-      (value) => (routing.locales as readonly string[]).includes(value),
-      `Unsupported locale; expected one of: ${routing.locales.join(", ")}`,
+      (value) => SUPPORTED_LOCALES.some((locale) => locale === value),
+      `Unsupported locale; expected one of: ${SUPPORTED_LOCALES.join(", ")}`,
     )
     .default("en"),
 });
@@ -83,6 +89,11 @@ function configuredProviders(): PaymentProviderName[] {
   );
 }
 
+/** Use checkout's actual priority and currency capabilities for public copy. */
+export function configuredCheckoutProvider(currency: StoreCurrency): PaymentProviderName | null {
+  return selectConfiguredProvider(undefined, currency, configuredProviders());
+}
+
 function requireConfiguredProvider(
   requested: PaymentProviderName | undefined,
   currency: string,
@@ -105,6 +116,9 @@ export async function createCheckoutSession(
   input: CheckoutSessionInput,
 ): Promise<CheckoutSessionResult> {
   requireCheckoutConsent(input);
+  // Direct callers have the same address boundary as the API, before any
+  // cart or provider work. Only omitted billing can inherit shipping.
+  const { shippingAddress, billingAddress = shippingAddress } = ApiCheckoutSchema.parse(input);
   // Audit G-C05: read the bundle exactly once, up front, so cancelled retries
   // cannot re-read it per attempt. readLegalBundle never throws (an outage
   // returns databaseAvailable:false), so hoisting the read is safe; the
@@ -116,6 +130,9 @@ export async function createCheckoutSession(
     throw new DomainError("not_found", "Cart is empty or not found.");
   }
 
+  if (cart.userId && cart.userId !== input.userId?.toLowerCase()) {
+    throw new DomainError("cart_changed", "Checkout owner changed.");
+  }
   const cartCurrency = StoreCurrencySchema.safeParse(cart.currency);
   if (!cartCurrency.success) {
     throw new DomainError("currency_unconfigured", "The cart has no validated store currency.");
@@ -125,15 +142,12 @@ export async function createCheckoutSession(
   // orders always keep their stored provider binding.
   let provider: PaymentProviderName = input.paymentProvider ?? "stripe";
   const checkoutCartSnapshot = cart.items.map((item) => ({ id: item.id, quantity: item.quantity }));
-  const baseKey = stableCheckoutIdempotencyKey(input.cartId, checkoutCartSnapshot);
-
-  const shippingAddress: AddressInput = input.shippingAddress;
-  const billingAddress: AddressInput = input.billingAddress ?? shippingAddress;
+  const baseKey = stableCheckoutIdempotencyKey(cart.id, checkoutCartSnapshot);
 
   // Preserve all order-input validation even when a replay avoids order creation.
   const checkoutInput = CheckoutInputSchema.parse({
     idempotencyKey: baseKey,
-    cartId: input.cartId,
+    cartId: cart.id,
     paymentProvider: input.paymentProvider,
     userId: input.userId,
     guestEmail: input.guestEmail,
@@ -168,6 +182,7 @@ export async function createCheckoutSession(
       checkoutCartSnapshot,
     );
   let order = await orderService.getLatestOrderByIdempotencyPrefix(baseKey);
+  const previousOrderId = order?.id;
   if (!order) {
     // Fail closed on current legal readiness before reporting provider
     // availability. A missing payment provider must not mask a consent-policy
@@ -199,35 +214,94 @@ export async function createCheckoutSession(
     throw new CheckoutPaymentError("payment_failed", provider);
   }
 
-  if (replayAction === "settled") {
-    return {
-      orderNumber: order.orderNumber,
-      orderId: order.id,
-      redirectUrl: null,
-      paymentStatus: "already_settled",
-      provider: order.paymentProvider ?? provider,
-    };
+  assertCheckoutBuyer(order, checkoutInput);
+  provider = order.paymentProvider ?? provider;
+  // A signed event can settle the order before either lookup. Recovery must
+  // consume the same snapshot as a successful session, not a later cart read.
+  const finish = async (result: CheckoutSessionResult) => {
+    try {
+      await cartService.clearCheckoutSnapshot(cart.id, checkoutCartSnapshot, result.orderId);
+    } catch (error) {
+      throw new CheckoutPaymentError("payment_pending", result.provider, error);
+    }
+    return result;
+  };
+  const orderId = order.id;
+  if (previousOrderId === orderId && cart.items.some((line) => line.checkoutOrderId !== orderId)) {
+    // An N-1 order may have no claims yet. A matching pending retry or a
+    // provider settlement is recoverable. An internal order manually marked
+    // paid with clearCart:false and no payment never requested consumption.
+    if (replayAction !== "settled" || (await orderService.getOrderById(orderId))?.payments.length) {
+      await cartService.claimCheckoutLines(cart.id, checkoutCartSnapshot, orderId);
+    }
   }
+  if (replayAction === "settled") return finish(settled(order, provider));
 
-  const fullOrder = await orderService.getOrderById(order.id);
-  if (!fullOrder) {
-    throw new Error("Failed to load the created order for payment.");
+  // An unbound legacy order may already have a payment. Do not substitute a
+  // different provider when that original account is no longer configured.
+  if (!order.paymentProvider) {
+    const historical = (await orderService.getOrderById(order.id))?.payments[0]?.provider;
+    provider =
+      historical === "stripe" || historical === "conekta"
+        ? historical
+        : requireConfiguredProvider(input.paymentProvider, order.currency);
   }
-  const historicalProvider = fullOrder.payments[0]?.provider;
-  const providerPreference =
-    order.paymentProvider ??
-    (historicalProvider === "stripe" || historicalProvider === "conekta"
-      ? historicalProvider
-      : requireConfiguredProvider(input.paymentProvider, cartCurrency.data));
-  provider = await orderService.bindPaymentProvider(order.id, providerPreference);
-  if (!paymentService.isConfigured(provider)) {
-    // Never create or rebind to an unconfigured provider. Keep the existing
-    // cart/order intact and let the owner restore the provider configuration.
-    throw new CheckoutPaymentError("payment_not_configured", provider);
-  }
+  provider = await orderService.bindPaymentProvider(order.id, provider);
 
-  const shipping = fullOrder.addresses.find((address) => address.type === "shipping");
-  const paymentItems: NonNullable<PaymentOrderInput["items"]> = fullOrder.items.map((item) => ({
+  // Cart serialization ends at order commit. A second submit can also arrive
+  // *after* that commit but before the first session response. Use the order
+  // itself to elect one caller, never a transaction spanning provider HTTP.
+  const dispatchId = await orderService.claimCheckoutDispatch(order.id);
+  try {
+    const current = await orderService.getOrderById(order.id);
+    if (!current) throw new CheckoutPaymentError("payment_pending", provider);
+    assertCheckoutBuyer(current, checkoutInput);
+    if (current.status === "cancelled") throw new CheckoutPaymentError("payment_failed", provider);
+    if (planCheckoutReplay(current.status) === "settled")
+      return await finish(settled(current, provider));
+    if (!dispatchId) throw new CheckoutPaymentError("payment_pending", provider);
+    if (!paymentService.isConfigured(provider)) {
+      throw new CheckoutPaymentError("payment_not_configured", provider);
+    }
+
+    const result = await dispatchPayment(input, current, provider, dispatchId);
+    return await finish(result);
+  } finally {
+    if (dispatchId) {
+      try {
+        await orderService.releaseCheckoutDispatch(order.id, dispatchId);
+      } catch {
+        // The lease expires on its own. Do not turn a committed redirect (or
+        // the original provider outcome) into an apparent checkout failure.
+        logger.warn("Checkout dispatch release failed; waiting for expiry");
+      }
+    }
+  }
+}
+
+type PaymentOrder = NonNullable<Awaited<ReturnType<typeof orderService.getOrderById>>>;
+
+function settled(
+  order: Pick<PaymentOrder, "id" | "orderNumber" | "paymentProvider">,
+  provider: PaymentProviderName,
+): CheckoutSessionResult {
+  return {
+    orderId: order.id,
+    orderNumber: order.orderNumber,
+    provider: order.paymentProvider ?? provider,
+    paymentStatus: "already_settled",
+    redirectUrl: null,
+  };
+}
+
+async function dispatchPayment(
+  input: CheckoutSessionInput,
+  order: PaymentOrder,
+  provider: PaymentProviderName,
+  dispatchId: string,
+): Promise<CheckoutSessionResult> {
+  const shipping = order.addresses.find((address) => address.type === "shipping");
+  const paymentItems: NonNullable<PaymentOrderInput["items"]> = order.items.map((item) => ({
     title: item.productTitle,
     unitPriceInCents: item.unitPriceInCents,
     quantity: item.quantity,
@@ -256,12 +330,22 @@ export async function createCheckoutSession(
     customerEmail: order.guestEmail ?? null,
     customerName: shipping?.fullName ?? null,
     items: paymentItems,
-    successUrl: `${input.baseUrl}/${input.locale}/orders/${order.orderNumber}?placed=1`,
-    cancelUrl: `${input.baseUrl}/${input.locale}/checkout`,
+    successUrl: `${input.baseUrl}${localePath(input.locale, `/orders/${order.orderNumber}`)}?placed=1`,
+    cancelUrl: `${input.baseUrl}${localePath(input.locale, "/checkout")}`,
   };
 
   let paymentSession: PaymentSessionResult;
   try {
+    const redirectUrl = paymentService.savedCheckoutRedirect(order.payments, provider);
+    if (redirectUrl) {
+      return {
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        provider,
+        redirectUrl,
+        paymentStatus: "session_created",
+      };
+    }
     paymentSession = await paymentService.createPaymentSession(
       provider,
       paymentOrder,
@@ -270,18 +354,17 @@ export async function createCheckoutSession(
   } catch (error) {
     if (error instanceof PaymentProviderError) {
       if (paymentFailureDisposition(error) === "cancel_and_release") {
-        const cancelled = await orderService.cancelPendingOrderAndReleaseStock(order.id);
+        const cancelled = await orderService.cancelPendingOrderAndReleaseStock(
+          order.id,
+          dispatchId,
+        );
         if (!cancelled) {
           const current = await orderService.getOrderById(order.id);
           if (current && planCheckoutReplay(current.status) === "settled") {
-            return {
-              orderNumber: current.orderNumber,
-              orderId: current.id,
-              redirectUrl: null,
-              paymentStatus: "already_settled",
-              provider,
-            };
+            return settled(current, provider);
           }
+          if (current?.status !== "cancelled")
+            throw new CheckoutPaymentError("payment_pending", provider, error);
         }
       }
       throw checkoutErrorForPaymentFailure(error);
@@ -295,9 +378,11 @@ export async function createCheckoutSession(
     throw new CheckoutPaymentError("payment_not_configured", provider);
   }
 
+  let status: string;
   try {
-    await paymentService.persistPaymentSession({
+    status = await paymentService.persistPaymentSession({
       orderId: order.id,
+      dispatchId,
       provider,
       session: paymentSession,
     });
@@ -308,10 +393,10 @@ export async function createCheckoutSession(
     throw new CheckoutPaymentError("payment_pending", provider, error);
   }
 
-  await cartService.clearCheckoutSnapshot(
-    input.cartId,
-    cart.items.map((item) => ({ id: item.id, quantity: item.quantity })),
-  );
+  // Webhooks share the persistence lock. A paid order needs no redirect;
+  // a cancelled order has released its stock and must keep the cart.
+  if (status === "cancelled") throw new CheckoutPaymentError("payment_failed", provider);
+  if (planCheckoutReplay(status) === "settled") return settled(order, provider);
 
   return {
     orderNumber: order.orderNumber,

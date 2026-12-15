@@ -1,5 +1,5 @@
 import { DomainError } from "@/infrastructure/errors/domain-error";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
 import { db, DrizzleTx } from "../../infrastructure/db/client";
 import {
@@ -20,7 +20,12 @@ import {
 } from "@/modules/store-currency/service";
 import type { CurrencyCode } from "../pricing/types";
 import { BOOKING_PROVISIONAL_HOLD_TTL_MS } from "@/modules/booking/constants";
-import { providerSupportsCurrency, type PaymentProviderName } from "@/modules/payments/types";
+import {
+  PROVIDER_TIMEOUT_MS,
+  providerSupportsCurrency,
+  type PaymentProviderName,
+} from "@/modules/payments/types";
+import { canAccessOrder, type AuthorizableOrder } from "./authorization";
 import { CheckoutInput, CheckoutInputSchema, OrderStatus } from "./types";
 
 const POSTGRES_INTEGER_MAX = 2_147_483_647;
@@ -42,6 +47,19 @@ function assertPostgresMoney(value: number, field: string): void {
   if (!Number.isSafeInteger(value) || value < 0 || value > POSTGRES_INTEGER_MAX) {
     throw new DomainError("money_out_of_range", `${field} does not fit a PostgreSQL integer.`);
   }
+}
+
+/** The web cart can outlive a login or be used through the guest API.
+ * A cart key identifies an attempt, not permission to replay another buyer's
+ * order. There is no staff override for issuing a checkout or a guest proof. */
+export function assertCheckoutBuyer(
+  order: AuthorizableOrder,
+  buyer: Pick<CheckoutInput, "userId" | "guestEmail">,
+) {
+  const matches = order.userId
+    ? order.userId === buyer.userId?.toLowerCase()
+    : !buyer.userId && canAccessOrder(order, null, { email: buyer.guestEmail }).allowed;
+  if (!matches) throw new DomainError("cart_changed", "Checkout buyer changed.");
 }
 
 export class OrderService {
@@ -77,7 +95,8 @@ export class OrderService {
       throw new Error("Checkout requires either an authenticated userId or a guestEmail.");
     }
 
-    // 1. Check idempotency: if an order with this key already exists, return it directly
+    // Fast replay also works after the cart is empty. A miss does not grant
+    // permission to insert: a competing checkout may not have committed yet.
     const [existingOrder] = await db
       .select()
       .from(orders)
@@ -85,6 +104,7 @@ export class OrderService {
       .limit(1);
 
     if (existingOrder) {
+      assertCheckoutBuyer(existingOrder, input);
       const existing = await this.getOrderById(existingOrder.id);
       if (!existing) throw new Error("Existing idempotent order could not be loaded.");
       return existing;
@@ -113,20 +133,37 @@ export class OrderService {
         input.cartId,
         currencyProfile.currency,
       );
-      if (!cart || cart.items.length === 0) {
-        throw new DomainError("not_found", "Cart is empty or not found.");
+      // A separate statement *after* the cart lock sees the winner's commit
+      // at READ COMMITTED, even if the lock wait began before the insert.
+      // Do this before examining stock, bookings or a now-empty cart.
+      const [winner] = await tx
+        .select()
+        .from(orders)
+        .where(eq(orders.idempotencyKey, input.idempotencyKey))
+        .limit(1);
+      if (winner) {
+        assertCheckoutBuyer(winner, input);
+        return winner;
       }
       if (
         expectedCartSnapshot &&
-        !matchesCheckoutCartSnapshot(
-          cart.items.map((item) => ({ id: item.id, quantity: item.quantity })),
-          expectedCartSnapshot,
-        )
+        (!cart ||
+          (cart.userId && cart.userId !== input.userId?.toLowerCase()) ||
+          !matchesCheckoutCartSnapshot(cart.items, expectedCartSnapshot))
       ) {
         throw new DomainError(
           "cart_changed",
           "The cart changed while checkout was being prepared. Review it and try again.",
         );
+      }
+      if (!cart || cart.items.length === 0) {
+        throw new DomainError("not_found", "Cart is empty or not found.");
+      }
+      // The cart row serializes this check with both order insertion and
+      // consumption. A different snapshot must not reserve the same UUIDs
+      // while HTTP is in flight, or after a lost reply / cleanup rollback.
+      if (await cartService.hasUnconsumedCheckoutLines(cart.items, tx)) {
+        throw new DomainError("checkout_reconciliation_required", "Unconsumed checkout lines.");
       }
       const shippingPolicy = configuredShippingPolicy(currencyProfile, currencyProfile.currency);
       if (!shippingPolicy) {
@@ -324,10 +361,47 @@ export class OrderService {
       // clearing so a definitive payment failure keeps the cart retryable.
       if (input.clearCart) {
         await cartService.clearCartInTransaction(tx, input.cartId, currencyProfile.currency);
+      } else if (expectedCartSnapshot) {
+        // The line claim commits with the order and stock, not with the
+        // shorter-lived dispatch lease or the remote provider response.
+        await cartService.claimCheckoutLines(cart.id, expectedCartSnapshot, order.id, tx);
       }
 
       return order;
     });
+  }
+
+  /** Serialize dispatch across workers *without* holding a transaction or
+   * a pooled connection over HTTP. An abandoned claim can be replaced after
+   * twice the provider timeout. It never changes the provider idempotency key.
+   * A late holder cannot cancel, persist, or release its successor's work. */
+  async claimCheckoutDispatch(orderId: string): Promise<string | null> {
+    const id = randomUUID();
+    const [claimed] = await db
+      .update(orders)
+      .set({
+        metadata: sql`jsonb_set(${orders.metadata}, '{checkoutDispatch}', jsonb_build_object(
+          'id', ${id}::text, 'expiresAt', clock_timestamp() + ${2 * PROVIDER_TIMEOUT_MS}::int * interval '1 millisecond'
+        ))`,
+      })
+      .where(
+        and(
+          eq(orders.id, orderId),
+          eq(orders.status, "pending_payment"),
+          sql`coalesce((${orders.metadata} #>> '{checkoutDispatch,expiresAt}')::timestamptz, '-infinity') <= clock_timestamp()`,
+        ),
+      )
+      .returning({ id: orders.id });
+    return claimed ? id : null;
+  }
+
+  async releaseCheckoutDispatch(orderId: string, id: string) {
+    await db
+      .update(orders)
+      .set({ metadata: sql`${orders.metadata} - 'checkoutDispatch'` })
+      .where(
+        and(eq(orders.id, orderId), sql`${orders.metadata} #>> '{checkoutDispatch,id}' = ${id}`),
+      );
   }
 
   /** Atomically bind a pending order before any remote provider request. */
@@ -457,12 +531,20 @@ export class OrderService {
    * provider failure and this call; in that case nothing is cancelled or
    * released.
    */
-  async cancelPendingOrderAndReleaseStock(orderId: string): Promise<boolean> {
+  async cancelPendingOrderAndReleaseStock(orderId: string, dispatchId?: string): Promise<boolean> {
     return db.transaction(async (tx) => {
       const [cancelled] = await tx
         .update(orders)
         .set({ status: "cancelled", updatedAt: new Date() })
-        .where(and(eq(orders.id, orderId), eq(orders.status, "pending_payment")))
+        .where(
+          and(
+            eq(orders.id, orderId),
+            eq(orders.status, "pending_payment"),
+            dispatchId === undefined
+              ? undefined
+              : sql`${orders.metadata} #>> '{checkoutDispatch,id}' = ${dispatchId}`,
+          ),
+        )
         .returning({ id: orders.id });
 
       if (!cancelled) return false;

@@ -1,4 +1,17 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
+
+// These cases assert both languages in the prefixed starter. Pin it before
+// importing the profile singleton and release it for the next suite.
+vi.hoisted(() => {
+  vi.resetModules();
+  vi.stubEnv("NEXT_PUBLIC_STOREFRONT_LOCALES", "en,es-MX");
+  vi.stubEnv("NEXT_PUBLIC_LOCALE_PREFIX", "always");
+  vi.stubEnv("DEFAULT_LOCALE", "en");
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+  vi.resetModules();
+});
 import { NextRequest } from "next/server";
 import enMessages from "../../messages/en.json";
 import esMxMessages from "../../messages/es-MX.json";
@@ -12,7 +25,8 @@ import {
   parseExplicitLocale,
   resolveMessageLocale,
 } from "@/i18n/locales";
-import { pageProfile, readPageProfile } from "@/i18n/profile";
+import { readPageProfile } from "@/i18n/profile";
+import { storefront } from "@/i18n/paths";
 import {
   API_ERROR_CODES,
   API_ERROR_NAMESPACE,
@@ -105,7 +119,7 @@ describe("API locale precedence (API-I18N-AC-01)", () => {
       ...MESSAGE_LOCALES,
     ]);
     expect(profile.defaultLocale).toBe(defaultMessageLocale());
-    expect(pageProfile.locales.length).toBeGreaterThan(0);
+    expect(storefront).toEqual(profile);
   });
 });
 

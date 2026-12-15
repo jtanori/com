@@ -119,6 +119,10 @@ jobs:
         run: |
           git checkout --detach "${RELEASE_SHA}"
           test "$(git rev-parse HEAD)" = "${RELEASE_SHA}"
+          if ! grep -Fq 'GH_275_STOREFRONT_SMOKE_VERSION = 2' scripts/deploy/smoke.ts; then
+            echo "Contract tag lacks profile-aware maintenance smoke; refusing before backup or migration." >&2
+            exit 1
+          fi
 
       - name: Setup Node.js 20
         uses: actions/setup-node@v7
@@ -144,6 +148,8 @@ jobs:
           PROD_DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
           PROD_DATABASE_URL_UNPOOLED: ${{ secrets.PROD_DATABASE_URL_UNPOOLED }}
           PROD_NEXT_PUBLIC_APP_URL: ${{ secrets.PROD_NEXT_PUBLIC_APP_URL }}
+          PROD_NEXT_PUBLIC_STOREFRONT_LOCALES: ${{ secrets.PROD_NEXT_PUBLIC_STOREFRONT_LOCALES }}
+          PROD_NEXT_PUBLIC_LOCALE_PREFIX: ${{ secrets.PROD_NEXT_PUBLIC_LOCALE_PREFIX }}
           PROD_APP_URL: ${{ secrets.PROD_APP_URL }}
           PROD_STRIPE_SECRET_KEY: ${{ secrets.PROD_STRIPE_SECRET_KEY }}
           PROD_STRIPE_WEBHOOK_SECRET: ${{ secrets.PROD_STRIPE_WEBHOOK_SECRET }}
@@ -184,6 +190,8 @@ jobs:
         env:
           APP_URL: ${{ secrets.PROD_APP_URL }}
           NEXT_PUBLIC_APP_URL: ${{ secrets.PROD_NEXT_PUBLIC_APP_URL }}
+          PROD_NEXT_PUBLIC_STOREFRONT_LOCALES: ${{ secrets.PROD_NEXT_PUBLIC_STOREFRONT_LOCALES }}
+          PROD_NEXT_PUBLIC_LOCALE_PREFIX: ${{ secrets.PROD_NEXT_PUBLIC_LOCALE_PREFIX }}
         run: npx tsx scripts/deploy/maintenance-check.ts --base-url "${APP_URL:-$NEXT_PUBLIC_APP_URL}"
 
       - name: Backup before contract
@@ -198,6 +206,8 @@ jobs:
         env:
           APP_URL: ${{ secrets.PROD_APP_URL }}
           NEXT_PUBLIC_APP_URL: ${{ secrets.PROD_NEXT_PUBLIC_APP_URL }}
+          PROD_NEXT_PUBLIC_STOREFRONT_LOCALES: ${{ secrets.PROD_NEXT_PUBLIC_STOREFRONT_LOCALES }}
+          PROD_NEXT_PUBLIC_LOCALE_PREFIX: ${{ secrets.PROD_NEXT_PUBLIC_LOCALE_PREFIX }}
         run: npx tsx scripts/deploy/maintenance-check.ts --base-url "${APP_URL:-$NEXT_PUBLIC_APP_URL}"
 
       - name: Record contract migration start
@@ -260,8 +270,9 @@ jobs:
         env:
           APP_URL: ${{ secrets.PROD_APP_URL }}
           NEXT_PUBLIC_APP_URL: ${{ secrets.PROD_NEXT_PUBLIC_APP_URL }}
+          PROD_NEXT_PUBLIC_STOREFRONT_LOCALES: ${{ secrets.PROD_NEXT_PUBLIC_STOREFRONT_LOCALES }}
+          PROD_NEXT_PUBLIC_LOCALE_PREFIX: ${{ secrets.PROD_NEXT_PUBLIC_LOCALE_PREFIX }}
           DATABASE_URL_UNPOOLED: ${{ secrets.PROD_DATABASE_URL_UNPOOLED }}
-          LEGAL_ROUTES_ENABLED: ${{ vars.LEGAL_ROUTES_ENABLED }}
         run: npx tsx scripts/deploy/smoke.ts --tag "${RELEASE_TAG}" --sha "${RELEASE_SHA}" --base-url "${APP_URL:-$NEXT_PUBLIC_APP_URL}" --contract
 
       - name: Cutover completion note

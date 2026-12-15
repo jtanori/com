@@ -1,80 +1,96 @@
-import { describe, expect, it } from "vitest";
-import { parseStoredCartItems } from "@/providers/cart-storage";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cartInvalidations, discardStoredCart } from "@/providers/cart-storage";
+import { toCartSnapshot } from "@/modules/cart/snapshot";
 
-describe("cart drawer storage", () => {
-  it("discards legacy entries without an explicit currency instead of relabelling them", () => {
-    const legacy = {
-      id: "legacy-line",
-      variantId: "variant-1",
-      title: "Legacy product",
-      variantName: "Standard",
-      sku: "LEGACY-1",
-      unitPriceInCents: 1200,
-      quantity: 1,
-    };
-    const current = {
-      ...legacy,
-      id: "current-line",
+// Previously the display cache parsed select entries, including legacy IDs
+// and possibly forged prices. None of them should be restored, even briefly.
+describe("drawer storage and invalidations", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("deletes both retired cache versions without reading a line", () => {
+    const getItem = vi.fn();
+    const removeItem = vi.fn();
+    vi.stubGlobal("sessionStorage", { getItem, removeItem });
+    discardStoredCart();
+    expect(getItem).not.toHaveBeenCalled();
+    expect(removeItem.mock.calls).toEqual([
+      ["commerce_drawer_cart_v1"],
+      ["commerce_drawer_cart_v2"],
+    ]);
+  });
+
+  it("works with disabled storage or cross-tab messaging", () => {
+    vi.stubGlobal("sessionStorage", undefined);
+    vi.stubGlobal("BroadcastChannel", undefined);
+    expect(discardStoredCart).not.toThrow();
+    expect(cartInvalidations(vi.fn())).toBeNull();
+  });
+
+  it("shares an invalidation, not a receipt or owner identity", () => {
+    const postMessage = vi.fn(),
+      close = vi.fn();
+    vi.stubGlobal(
+      "BroadcastChannel",
+      class {
+        postMessage = postMessage;
+        close = close;
+      },
+    );
+    const channel = cartInvalidations(vi.fn());
+    channel?.notify();
+    channel?.close();
+    expect(postMessage.mock.calls).toEqual([["changed"]]);
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it("preserves signed server deltas and the exact hold number, without internal IDs", () => {
+    const receipt = toCartSnapshot({
+      id: "private-cart",
+      guestSessionId: "private-secret",
+      userId: "private-owner",
+      revision: 1,
       currency: "MXN",
-      optionSummaries: [],
-      optionsDeltaInCents: 0,
-    };
-
-    expect(parseStoredCartItems(JSON.stringify([legacy, current]))).toEqual([current]);
-  });
-
-  it("restores signed customization deltas as server-resolved display state", () => {
-    const item = {
-      id: "customized-line",
-      variantId: "variant-2",
-      title: "Custom product",
-      variantName: "Standard",
-      sku: "CUSTOM-2",
-      unitPriceInCents: 1200,
-      quantity: 1,
-      currency: "USD",
-      optionsDeltaInCents: -250,
-      optionSummaries: [{ name: "Finish", label: "Discounted", priceDeltaInCents: -250 }],
-      bookingNumber: "BK-20261212-ABC123",
-    };
-
-    expect(parseStoredCartItems(JSON.stringify([item]))).toEqual([item]);
-  });
-
-  it("rejects a booking cart line whose stored quantity is not exactly one", () => {
-    const booking = {
-      id: "booking-line",
-      variantId: "variant-booking",
-      title: "Consultation",
-      variantName: "Standard",
-      sku: "BOOKING-1",
-      unitPriceInCents: 5000,
-      quantity: 2,
-      currency: "USD",
-      bookingNumber: "BK-20261212-ABC123",
-    };
-    expect(parseStoredCartItems(JSON.stringify([booking]))).toEqual([]);
-  });
-
-  it("discards malformed storage and unsupported currencies without dropping valid lines", () => {
-    const supported = {
-      id: "supported-line",
-      variantId: "variant-supported",
-      title: "Supported product",
-      variantName: "Standard",
-      sku: "SUPPORTED-1",
-      unitPriceInCents: 1200,
-      quantity: 1,
-      currency: "MXN",
-      selectedOptions: {},
-      optionSummaries: [],
-      optionsDeltaInCents: 0,
-    };
-    const unsupported = { ...supported, currency: "EUR" };
-
-    expect(parseStoredCartItems("not-json")).toEqual([]);
-    expect(parseStoredCartItems(JSON.stringify([supported, unsupported, null]))).toEqual([
-      supported,
+      itemCount: 1,
+      subtotalInCents: 950,
+      items: [
+        {
+          id: "line",
+          variantId: "variant",
+          productType: "booking",
+          isActive: true,
+          bookingId: "private-hold",
+          bookingNumber: "BK-EXAMPLE",
+          quantity: 1,
+          productTitle: "Session",
+          variantName: "Standard",
+          sku: "SESSION",
+          availableStock: 2,
+          currency: "MXN",
+          unitPriceInCents: 1200,
+          optionsDeltaInCents: -250,
+          totalPriceInCents: 950,
+          selectedOptions: [
+            {
+              optionId: "finish",
+              optionName: "Finish",
+              valueType: "select",
+              valueLabel: "Discounted",
+              priceDeltaInCents: -250,
+            },
+          ],
+          selectedOptionRefs: { finish: { valueId: "option-value" } },
+        },
+      ],
+    });
+    expect(JSON.stringify(receipt)).not.toContain("private");
+    expect(receipt.items).toMatchObject([
+      {
+        bookingNumber: "BK-EXAMPLE",
+        quantity: 1,
+        optionsDeltaInCents: -250,
+        totalPriceInCents: 950,
+        selectedOptions: [{ priceDeltaInCents: -250 }],
+      },
     ]);
   });
 });

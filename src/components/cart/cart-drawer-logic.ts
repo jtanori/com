@@ -6,6 +6,12 @@ export type CartErrorMessageKey =
   | "insufficientStock"
   | "itemUnavailable"
   | "bookingUnavailable"
+  | "outcomeUnknown"
+  | "syncFailed"
+  | "variantInactive"
+  | "bookingReleased"
+  | "bookingReleaseUnknown"
+  | "bookingSignIn"
   | "cartMutationFailed"
   | "cartMutationUncertain"
   | "cartSyncFailed"
@@ -17,15 +23,16 @@ export function isCartCheckoutDisabled(input: {
   hasCurrency: boolean;
   hasShippingPolicy: boolean;
   hasItems: boolean;
-  isSynchronized: boolean;
+  isSynchronized?: boolean;
+  hasInactiveItems?: boolean;
+  replay?: boolean;
 }): boolean {
-  return (
-    !input.isSynchronized ||
-    input.currencyMismatch ||
-    !input.hasCurrency ||
-    !input.hasShippingPolicy ||
-    !input.hasItems
-  );
+  if (input.currencyMismatch || !input.hasCurrency || !input.hasItems) return true;
+  // A surface that cannot confirm its snapshot blocks checkout outright.
+  if (input.isSynchronized === false) return true;
+  // Only a new order requires today's policy and active selections. The
+  // checkout service still verifies the buyer and saved attempt on submit.
+  return !input.replay && (!input.hasShippingPolicy || Boolean(input.hasInactiveItems));
 }
 
 export function cartErrorMessageKey(
@@ -48,6 +55,17 @@ export function cartErrorMessageKey(
       return "itemUnavailable";
     case "booking_conflict":
       return "bookingUnavailable";
+    case "cart_outcome_unknown":
+      return "outcomeUnknown";
+    case "variant_inactive":
+      return "variantInactive";
+    case "booking_hold_released":
+      return "bookingReleased";
+    case "booking_cart_add_failed":
+      return "bookingReleaseUnknown";
+    case "forbidden":
+      return "bookingSignIn";
+    case "validation_error":
     case "cart_mutation_failed":
       return "cartMutationFailed";
     case "cart_mutation_uncertain":

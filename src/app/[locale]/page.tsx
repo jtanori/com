@@ -1,10 +1,11 @@
+import { localePath } from "@/i18n/paths";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import type { Metadata } from "next";
 import { buildPageMetadata } from "@/modules/seo/metadata";
-import { db } from "@/infrastructure/db/client";
-import { categories } from "@/infrastructure/db/schema";
-import { asc, eq } from "drizzle-orm";
+import { getShoppingInfo, getStorefrontFaq } from "./shopping-info";
+import { getCategoryPromotions } from "./category-promotions";
+import { toLandingScreenProps } from "@/themes/screen-props";
 import { loadFeaturedProducts } from "@/modules/catalog/browse";
 import { formatMoney } from "@/modules/pricing/calculator";
 import { CurrencyCode } from "@/modules/pricing/types";
@@ -14,7 +15,6 @@ import type { HeroSlotProps, SlotPropsMap } from "@/themes/slot-contracts";
 import { CommerceScreen } from "@/themes/screen-registry";
 import { TrustStrip } from "@/components/sections/trust-strip";
 import { FeaturedCategories } from "@/components/sections/featured-categories";
-import { categoryName } from "@/modules/catalog/categories";
 import { BrandStory } from "@/components/sections/brand-story";
 import { FaqPreview } from "@/components/sections/faq-preview";
 import { NewsletterSection } from "@/components/sections/newsletter-section";
@@ -23,10 +23,7 @@ import { Button } from "@/components/ui/button";
 
 const HeroFallback = (_props: HeroSlotProps) => <HeroSection />;
 
-const FeaturedCategoriesFallback = (_props: { locale: string }) => <FeaturedCategories />;
-const TrustStripFallback = (_props: Record<string, never>) => <TrustStrip />;
 const BrandStoryFallback = (_props: Record<string, never>) => <BrandStory />;
-const FaqPreviewFallback = (_props: Record<string, never>) => <FaqPreview />;
 const NewsletterFallback = (_props: Record<string, never>) => <NewsletterSection />;
 
 interface HomePageProps {
@@ -62,32 +59,44 @@ export default async function HomePage({ params }: HomePageProps) {
   // One relational read (ISS-190 / #176): products + display-ordered variants +
   // inventory in a constant number of statements. The previous 1 + 8x2 loop
   // grew with the catalog; this does not.
-  const enrichedProducts = await loadFeaturedProducts(8);
+  const [enrichedProducts, categories, shoppingInfo, faqs] = await Promise.all([
+    loadFeaturedProducts(8),
+    getCategoryPromotions(locale),
+    getShoppingInfo(locale),
+    getStorefrontFaq(locale),
+  ]);
 
-  // Deterministic storefront category order rather than physical table order.
-  const categoryRows = await db
-    .select()
-    .from(categories)
-    .where(eq(categories.isActive, true))
-    .orderBy(asc(categories.sortOrder), asc(categories.name))
-    .limit(12);
-
-  const landingProps = {
+  const catalogLink = (
+    <Link
+      href={localePath(locale, "/catalog")}
+      className="text-sm font-semibold text-fg-link hover:underline"
+    >
+      {tHome("viewAllProducts")} →
+    </Link>
+  );
+  // An empty feature window says nothing about the rest of the catalog.
+  const featuredEmpty =
+    enrichedProducts.length === 0 ? (
+      <EmptyState
+        data-testid="featured-grid-empty"
+        className="mt-8 bg-surface-card py-10"
+        title={tHome("featuredEmptyTitle")}
+        description={tHome("featuredEmptyHint")}
+        action={
+          <Button asChild variant="primary">
+            <Link href={localePath(locale, "/catalog")}>{tHome("featuredEmptyCta")}</Link>
+          </Button>
+        }
+      />
+    ) : null;
+  const landingProps = toLandingScreenProps({
     locale,
     heroBadge: tHome("heroBadge"),
-    featuredProducts: enrichedProducts.map((product) => ({
-      id: product.id,
-      slug: product.slug,
-      title: product.title,
-      priceInCents: product.priceInCents,
-      currency: product.currency,
-    })),
-    categories: categoryRows.map((category) => ({
-      id: category.id,
-      slug: category.slug,
-      name: categoryName(category, locale),
-    })),
-  };
+    featuredProducts: enrichedProducts,
+    categories,
+    catalogLink,
+    featuredEmpty,
+  });
 
   const featuredGridProducts = enrichedProducts.map((product) => ({
     id: product.id,
@@ -96,7 +105,7 @@ export default async function HomePage({ params }: HomePageProps) {
     description: product.description,
     priceInCents: product.priceInCents,
     currency: product.currency,
-    availableStock: product.availableStock,
+    availableStock: product.hasActiveVariant ? product.availableStock : undefined,
   }));
 
   const FeaturedGridFallback = ({ products }: SlotPropsMap["FeaturedGrid"]) => (
@@ -108,39 +117,21 @@ export default async function HomePage({ params }: HomePageProps) {
           </h2>
           <p className="mt-1 text-sm text-fg-muted">{tHome("featuredSubtitle")}</p>
         </div>
-        <Link
-          href={`/${locale}/catalog`}
-          className="text-sm font-semibold text-fg-link hover:underline"
-        >
-          {tHome("viewAllProducts")} →
-        </Link>
+        {catalogLink}
       </div>
 
       {products.length === 0 ? (
-        // State 4 (first launch): a brand-new store used to render a heading, a
-        // subtitle, and then nothing. The `featured` region keeps its heading and
-        // explains why it is empty, with the one action that makes sense.
-        <EmptyState
-          data-testid="featured-grid-empty"
-          className="mt-8 bg-surface-card py-10"
-          title={tHome("featuredEmptyTitle")}
-          description={tHome("featuredEmptyHint")}
-          action={
-            <Button asChild variant="primary">
-              <Link href={`/${locale}/catalog`}>{tHome("featuredEmptyCta")}</Link>
-            </Button>
-          }
-        />
+        featuredEmpty
       ) : (
         <div className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
           {products.map((product) => (
             <Link
               key={product.id}
-              href={`/${locale}/products/${product.slug}`}
+              href={localePath(locale, `/products/${product.slug}`)}
               className="group flex flex-col justify-between rounded-xl border border-border-subtle bg-surface-card p-5 shadow-xs transition hover:border-border-strong hover:shadow-md"
             >
               <div>
-                <div className="flex aspect-4/3 w-full items-center justify-center rounded-lg bg-surface-muted text-2xl font-bold text-fg-subtle group-hover:bg-surface-hover transition">
+                <div className="flex aspect-product min-h-0 w-full items-center justify-center overflow-hidden rounded-lg bg-surface-muted text-2xl font-bold text-fg-subtle group-hover:bg-surface-hover transition">
                   {product.title.charAt(0)}
                 </div>
                 <div className="mt-4 flex items-start justify-between gap-2">
@@ -163,7 +154,7 @@ export default async function HomePage({ params }: HomePageProps) {
                   </span>
                 ) : (
                   <span className="inline-flex items-center rounded-full bg-status-error-bg px-2.5 py-0.5 text-xs font-medium text-status-error-fg">
-                    {tCatalog("outOfStock")}
+                    {tCatalog(product.availableStock == null ? "unavailable" : "outOfStock")}
                   </span>
                 )}
               </div>
@@ -184,9 +175,9 @@ export default async function HomePage({ params }: HomePageProps) {
           title: tHome("heroTitle"),
           subtitle: tHome("heroSubtitle"),
           ctaText: tHome("shopCollection"),
-          ctaHref: `/${locale}/catalog`,
+          ctaHref: localePath(locale, "/catalog"),
           secondaryCtaText: tHome("ourStory"),
-          secondaryCtaHref: `/${locale}/about`,
+          secondaryCtaHref: localePath(locale, "/about"),
         }}
       />
 
@@ -198,12 +189,12 @@ export default async function HomePage({ params }: HomePageProps) {
 
       <StoreSlot
         name="FeaturedCategories"
-        fallback={FeaturedCategoriesFallback}
-        slotProps={{ locale }}
+        fallback={FeaturedCategories}
+        slotProps={{ locale, categories }}
       />
-      <StoreSlot name="TrustStrip" fallback={TrustStripFallback} slotProps={{}} />
+      <StoreSlot name="TrustStrip" fallback={TrustStrip} slotProps={shoppingInfo} />
       <StoreSlot name="BrandStory" fallback={BrandStoryFallback} slotProps={{}} />
-      <StoreSlot name="FaqPreview" fallback={FaqPreviewFallback} slotProps={{}} />
+      <StoreSlot name="FaqPreview" fallback={FaqPreview} slotProps={{ faqs }} />
       <StoreSlot name="NewsletterSection" fallback={NewsletterFallback} slotProps={{}} />
     </div>
   );

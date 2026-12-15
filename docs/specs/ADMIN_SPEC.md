@@ -29,6 +29,7 @@ availability windows, so a denied request performs no write.
 | My calendar (`/admin/my-calendar`)                                         | `bookings:manage_own_schedule`                                                                                              |
 | My sessions (`/admin/my-sessions`)                                         | `bookings:conduct_session`                                                                                                  |
 | Legal settings, compliance and every `actions/legal.ts` mutation (ISS-126) | `legal:manage` — owner only; nonowners rejected before legal access, navigation hidden                                      |
+| Configuration page, `saveSettingsAction`, `refreshSettingsAction`         | `settings:manage` — admin or owner; fresh session check on each request, including refresh-only retries                       |
 | Inventory page + `adjustInventoryAction`                                   | `inventory:manage`                                                                                                          |
 | Products list + product create, edit, and import pages                     | `catalog:manage`                                                                                                            |
 | `createProductAction`                                                      | `catalog:manage`                                                                                                            |
@@ -63,6 +64,10 @@ database. Regression guard: `tests/integration/admin-actions.test.ts`.
   at `/api/v1/admin/categories`. Category names are localized with a canonical fallback.
 - **Products list** (`/admin/products`): search (title/slug), filter by productType
   and archive state, per-product stock badge with low-stock highlight, links to edit.
+- **Product titles**: create, edit and import use the same 1–255 limit after trimming
+  both ends, preserving internal whitespace. A blank title rejects the write; fixing
+  the title of an older blank row makes it eligible for the featured query again if
+  it is not archived. No backfill or automatic archive.
 - **Product import** (`/admin/products/import`): `catalog:manage` plus
   `inventory:manage` when the file creates inventory or changes stock;
   uploads directly to private object storage via `POST /api/v1/admin/products/import/upload`
@@ -91,7 +96,14 @@ database. Regression guard: `tests/integration/admin-actions.test.ts`.
 - **Product edit** (`/admin/products/[id]/edit`): tab container —
   _Details_ edits scalars + attributes + variants + customization options
   (ISS-113/115 fields) and posts nested `variants`/`options`/`attributes` JSON to
-  `updateProductAction`; _Prompts_ (ISS-116) renders the 5 deterministic marketing
+  `updateProductAction`; _Images_ lists, uploads and detaches gallery images under
+  `catalog:manage`. Use the returned image UUID for removal; a mismatched product
+  or private key returns 404 and leaves the row in place. Disable gallery
+  edits while a write is pending. Only 204 and 202 remove the displayed row.
+  A 202 announces queued cleanup in a warning `Alert`, not a failed detach.
+  For a missing or unexpected response, check the gallery before retrying. See the
+  [image contract](../domains/catalog-inventory.md#product-image-storage-contract-iss-218).
+  _Prompts_ (ISS-116) renders the 5 deterministic marketing
   drafts (`src/modules/catalog/marketing-prompts.ts`) with copy-to-clipboard and
   `.txt` download. No LLM or network calls; drafts are pure functions of product data.
   Variant reconciliation never deletes: omitted existing variants are deactivated
@@ -198,6 +210,21 @@ database. Regression guard: `tests/integration/admin-actions.test.ts`.
   zones, analytics beyond dashboard basics, webhook event log viewer, bulk ops /
   CSV import, activity log).
 
+## Runtime configuration (ISS-182, #275 HIGH-03)
+
+`/{locale}/admin/settings/configuration` uses a fresh read, not the runtime
+cache. A missing row is editable; a failed read or malformed row is not. The
+form sends changed keys with their observed versions. The server validates the
+whole patch, creates the row if needed with `ON CONFLICT DO NOTHING`, then
+locks it and compares those keys before merging. Different keys can proceed;
+a mismatch rejects the entire patch. Each actual change and its audit entry
+commit together. The write acknowledges `committed` **before** a second,
+independently authorized request schedules cache invalidation. Even failure
+during Next's deferred flush only offers a refresh retry. A lost write
+response instead requires reloading the uncached editor; don't assert a
+rollback or resubmit. See the [settings matrix](../operations/SETTINGS-MATRIX.md) for
+reset and recovery behavior. This is separate from legal settings revisions.
+
 ## Owner legal workflow (ISS-126)
 
 - `/{locale}/admin/settings/legal` has Identity, Jurisdiction, Documents and
@@ -277,7 +304,7 @@ actor's email/name or customer/order data; the only actor-derived shell display
 is the role label. Page data stays in route-owned children. Each page owns its
 authorization again before data access.
 
-All 24 admin screen pages use `AdminTemplate`, in the order `page-header` →
+Admin screen pages, including the owner-only [currency settings](PAGES_SPEC.md#42-shared-admin--collaborator-portal-localeadmin), use `AdminTemplate`, in the order `page-header` →
 optional `toolbar` → `content`; `/admin/bookings` is a redirect-only alias, not
 a screen. Create forms and the first-run wizard use the same template while
 keeping their route-specific fields and workflow content. No page redeclares

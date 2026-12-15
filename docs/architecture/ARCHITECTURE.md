@@ -40,7 +40,7 @@ Do not describe them as working code; either implement them or remove them in a 
 `ai-deliverables`, `api` (transport projections/spec), `auth`, `authorization`, `booking`, `cart`,
 `catalog`, `checkout` (headless orchestration), `collaborators`, `compliance` (legal documents), `contact`, `deliverables`, `email`,
 `identity`, `inventory`, `jobs`, `marketing` (newsletter), `orders`, `payments`, `pricing`, `seo`,
-`storage`.
+`storage`, `store-currency` (profile and shipping policies).
 
 Details per domain: `docs/domains/*.md`; map in `DOMAIN-MAP.md`.
 
@@ -49,27 +49,42 @@ Details per domain: `docs/domains/*.md`; map in `DOMAIN-MAP.md`.
 1. **Schema is the source of truth** (`schema.ts`, ADR-029). Migrations are generated with `drizzle-kit` and
    applied by the journaled migrator; hand-written DDL in batch scripts is prohibited.
 2. **Server-authoritative commerce**: cart and checkout go through server actions and PostgreSQL; the client
-   provider mirrors server state, it does not own it.
+   drawer is a display cache, not the source for order lines or a payment amount.
 3. **Row locking for money/stock**: inventory reservations use `SELECT ... FOR UPDATE`; the job queue uses
    `SELECT ... FOR UPDATE SKIP LOCKED`.
 4. **RBAC at the action boundary**: `assertCan` in server actions; `/api/v1` uses
    `requireApiUser()` + `requireCapability()`; admin layout guards `/admin/*`; collaborators only
    receive operational fields for assigned work — the API projections omit every monetary field.
 5. **Documentation is part of Done** (ADR-030): update the matrix rows for every touched subsystem.
-6. **Evidence over assertions**: `bash scripts/verify.sh` (6 gates) before claiming completion.
+6. **Evidence over assertions**: `bash scripts/verify.sh` (nine stages) before claiming completion.
 
 ## 4. Request/background flow
 
 - Page (RSC) -> domain service -> Drizzle -> PostgreSQL.
-- Mutations -> server action -> domain service -> revalidatePath.
+- Mutations -> server action -> domain service -> revalidatePath. For runtime
+  configuration, return the durable patch result first. A separate authorized
+  action schedules invalidation so deferred cache failures cannot mask a commit.
 - External API -> `/api/v1/*` route handler -> Zod -> domain service -> JSON (Bearer or cookie
   auth; `X-Cart-Id` for carts). Middleware applies the CORS allowlist and the optional
   `HEADLESS_STOREFRONT_ONLY` 404 guard. `/spec` and `/spec/agent` are generated from
   `src/modules/api/*` without a database call.
 - Async: enqueue row in `jobs` -> `POST /api/jobs/process` (CRON_SECRET) drains queues and runs booking
   maintenance (expiry sweep + 24h/1h reminders) plus the due account-deletion sweep and the daily retention job.
-- AI deliverables: job -> provider adapter or deterministic fallback -> PDF -> MinIO -> presigned URL.
-- Payments: order created `pending_payment` -> provider webhook (HMAC + replay ledger) -> paid/cancelled + stock.
+- Private image detach: the row change and `product-images` task share a
+  transaction. Only a committed task can delete bytes. The request and
+  [worker](../guides/BACKGROUND-JOBS.md#detached-product-images) coordinate
+  through the job row and the gallery lock. Enqueue and contact claims share the
+  [rollback fence](../operations/DEPLOYMENT.md#rollback-with-private-images).
+- AI deliverables: read committed policy at enqueue and again at job execution,
+  independent of page caching. Only eligible jobs reach generation, PDF rendering,
+  storage and presigned delivery.
+- Checkout: lock the store profile and cart, verify the attempt snapshot and any booking
+  holds, then price, reserve and claim the original lines for that order (0034).
+  Persist the bound provider's session or confirm settlement before consuming
+  purchased units by cart, line and order ID. Give any increment a
+  fresh line ID so replay cannot consume it. Webhook settlement commits inventory
+  and confirms linked pending bookings. The [expiry sweep](../guides/BACKGROUND-JOBS.md) must not cancel
+  a hold on a payable order. See [payment and retry limits](../domains/payments.md).
 
 ### Storefront browsing data access (ISS-190 / #176)
 

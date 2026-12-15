@@ -7,9 +7,9 @@ A modular monolith e-commerce & consultation booking starter built on **Next.js 
 **Design-system status (2026-12-09):** the token contract, atom library, admin/account/auth surfaces,
 all 14 storefront slots, and all ten built-in `CommerceScreen` defaults are implemented and tested.
 Only `LandingScreen` and `CatalogScreen` have bundled screen-pack overrides; additional pack coverage is
-optional and separate from default-screen completeness (**ISS-204**). 350 palette utilities remain in 27
-files (**ISS-205**), and the broader design-system gates are not wired into `verify`/CI (**ISS-207**);
-catalog freshness is wired as Gate 2b/2c. Details:
+optional and separate from default-screen completeness (**ISS-204**). Catalog freshness and the
+design-system audit/theme check run in both `verify` (2b/2c) and CI (2c/2d). For outstanding
+allowlisted migration work, see:
 [`docs/specs/THEMING_SPEC.md` §1.1](docs/specs/THEMING_SPEC.md) and
 [`docs/planning/DESIGN-SYSTEM-AUDIT.md`](docs/planning/DESIGN-SYSTEM-AUDIT.md).
 
@@ -25,25 +25,26 @@ catalog freshness is wired as Gate 2b/2c. Details:
   - `collaborator`: Operational-only specialist portal scoped strictly to assigned orders and consultation sessions with **zero revenue exposure**. Assigned-order and session lists are filtered, searched, paged, and counted in SQL (backed by `idx_orders_assigned_created_id`), so a portal page never loads the full table. Each personal page (`dashboard`, `my-profile`, `my-orders`, `my-calendar`, `my-sessions`) authorizes in the page before reading or bootstrapping a profile; the layout is presentation only.
   - `admin`: Store backoffice, catalog, inventory, order, booking, and specialist management.
   - `owner`: All admin capabilities plus owner governance and legal/compliance management.
+- **[Runtime configuration](docs/operations/SETTINGS-MATRIX.md)**: Admins and owners can edit `/{locale}/admin/settings/configuration`. Only edited settings are submitted. If someone else changed the same setting, reload and review their change. If the save succeeded but refresh failed, retry the refresh, not the save.
 - **Calendar & Consultation Booking Engine**:
   - Weekly recurring specialist availability (`dayOfWeek`, `startMinutes`, `endMinutes`) + date-range exceptions (`blocked` / `open`).
   - Per-variant session durations (`booking_configs.durationMinutes`, `bufferMinutes`, `assigneeMode: "any" | "specific"`).
   - State machine enforcing a 24-hour customer cancellation cutoff and 10-minute specialist no-show grace period. Rescheduling cutoff/availability limitations require operational review (see the legal guide).
   - Open-source **Jitsi Meet** integration with unguessable room names and one-click voice-only fallback URLs.
 - **3-Layer Theming, Slot & Full-Screen Override Engine** (contract: `docs/specs/DESIGN-SYSTEM_SPEC.md`, runtime in `docs/specs/THEMING_SPEC.md`):
-  - **Layer 1 (Tokens)**: three core presets plus the bundled `atelier-sample` token preset emit the complete §3.3 color, type, spacing, shape, elevation, motion, layout, geometry, and density contract as checked-in CSS (64 semantic colors per light/dark mode, every one with raw and `-rgb` channels so Tailwind alpha utilities work). 33 contrast pairs per preset per mode are asserted by unit tests. The server renders allowlisted `<html data-theme data-mode data-density>` cookie values (no inline theme style/script); reduced-motion and compact-density rules are included.
+  - **Layer 1 (Tokens)**: three core presets plus the bundled `atelier-sample` token preset emit the complete §3.3 color, type, spacing, shape, elevation, motion, layout, geometry, and density contract as checked-in CSS (64 semantic colors per light/dark mode, every one with raw and `-rgb` channels so Tailwind alpha utilities work). 33 contrast pairs per preset per mode are asserted by unit tests. The server renders `<html data-theme data-mode data-density>` without an inline theme script. A deployment-selected preset pack (`THEME_PACKS=atelier-sample`) keeps its tokens with its slots, ahead of a theme cookie or client switch. Mode and density remain independent, and screens-only deployments retain preset switching.
   - **Layer 2 (Slots)**: 14 typed `StorefrontSlotName` regions (`<StoreSlot />`), each with a props contract, a real default component, and at least one usage (`tests/unit/storefront-slot-usage.test.ts` enforces usage or an explicit reservation). Packs register overrides through `registerThemePack`.
   - **Layer 3 (Full Screens)**: `<CommerceScreen />` + `registerCommerceScreensPack` for the ten storefront screen keys. All ten keys resolve to a built-in default template (`src/components/surfaces/commerce-screen-defaults.tsx`), retain route-authored content as `children` when overridden, and have integration contract coverage. **2 of 10** have bundled pack implementations (`LandingScreen`, `CatalogScreen` in `editorial-reference`); the other eight are complete defaults, not missing screens. Portal surfaces (admin shell/template, account, auth, legal, error) are implemented as templates, not as screen-pack keys. A **2-Step AI Agent Prompt Pipeline** plus component-build and audit prompts live in [`docs/prompts/`](docs/prompts/).
 - **Theme reference rule**: supplied pages are approved visual targets; theme packs should recreate as much of their visual composition as current stack contracts allow. Capture filenames do not create routes or features. Preserve stack-owned behavior, authorization, data boundaries and governed legal content; evaluate feature gaps separately, with upstream deciding shared support and downstream extensions carrying downstream risk. Custom landing/screen compositions and bespoke flows require explicit scope. See the [reference-to-pack workflow](docs/guides/THEME-REFERENCE-WORKFLOW.md).
-- **Idempotent Checkout & Multi-Provider Payments**: Point-in-time immutable order and address snapshots with unique idempotency keys across Stripe Checkout and Conekta (OXXO cash vouchers + cards), signed-webhook deduplication (`processed_webhook_events`), fail-closed webhook verification material in deployed environments, and verified settlement required before fulfillment — a completed hosted checkout session alone never marks an order paid.
+- **Idempotent Checkout & Multi-Provider Payments**: Point-in-time immutable order and address snapshots with unique idempotency keys across Stripe Checkout (USD/MXN) and Conekta (MXN cash vouchers + cards), [buyer-checked retries](docs/domains/identity-auth.md#checkout-replay-289) with a stable provider key, signed-webhook deduplication (`processed_webhook_events`), fail-closed webhook verification material in deployed environments, and verified settlement required before fulfillment — a completed hosted checkout session alone never marks an order paid. [Reconcile pending outcomes](docs/domains/payments.md#retry-semantics) before resubmitting. No test-provider fallback.
 - **Headless JSON API & Agent Spec**: Versioned `/api/v1/*` endpoints over the existing domain services, Bearer-token auth (cookie optional), `X-Cart-Id` carts with zero cookie dependency, strict CORS allowlist, collaborator revenue-opacity projections, and self-describing `GET /spec` (OpenAPI 3.1) + `GET /spec/agent` (Markdown build recipes).
-- **Production Release Gate**: `scripts/release-audit.sh` adds env/security/migration/debt and legal-readiness checks to the six verification gates. `.github/workflows/release.yml` is the sole production deploy path; preflight and the post-migration legal gate evaluate actual legal state and upload release evidence. The manual `npm run deploy:booking-0021-cutover` launcher dispatches its protected app-first release and, only after successful deployment smoke, the reusable 0021 contract workflow; it does not alter production settings itself. See [Database migrations](docs/guides/DATABASE-MIGRATIONS.md).
+- **Production Release Gate**: `scripts/release-audit.sh` adds env/security/migration/debt and legal-readiness checks to the nine verification stages. `.github/workflows/release.yml` is the sole production deploy path; preflight and the post-migration legal gate evaluate actual legal state and upload release evidence. The manual `npm run deploy:booking-0021-cutover` launcher dispatches its protected app-first release and, only after successful deployment smoke, the reusable 0021 contract workflow; it does not alter production settings itself. See [Database migrations](docs/guides/DATABASE-MIGRATIONS.md).
 - **Contact Inbox**: storefront enquiries persist to `contact_messages` **before** the store is notified, so a mail outage never loses a message. Notifications send from the store address with the visitor as `Reply-To` (no `From` spoofing), a hidden honeypot plus a fixed-window limit keep spam out, and `/admin/contact` exposes audited status transitions (`contact:manage`). Contract: `docs/domains/compliance.md` §Contact inbox.
 - **Durable Async Background Queue**: PostgreSQL-backed job queue leveraging `SELECT FOR UPDATE SKIP LOCKED` for concurrent workers with exponential retry backoff.
 - **Privacy / ARCO**: data-subject access export plus a staff-operated request inbox (`/admin/arco`) for access, rectification, cancellation, and opposition requests. Requests are session-scoped from accounts or recorded by staff for email/offline channels, carry 20+15 business-day anchors, enforce a state machine, and write audit rows. Account deletion is a 30-day, cancellable request that is blocked by open commerce and then anonymizes the account while preserving financial totals. Email ownership is proven with a single-use token before newsletter state is exported or the address is changed. A daily retention job defaults to dry-run, anonymizes financial records rather than deleting totals, and skips legally held entities. Legal-hold storage exists as a foundation; staff controls and retention enforcement are deferred to the retention phase. See ADR-043.
 - **AI Digital Deliverables**: Structured JSON schema output generation (OpenAI + deterministic fallback), HTML/PDF rendering, and time-limited S3 presigned download URLs.
 - **Internationalization (i18n)**: English (`en`) and Mexican Spanish (`es-MX`) with 100% key parity, ICU placeholder validation, and zero unreferenced namespaces.
-- **Accessible Design & Compliance**: Semantic design tokens with unit-tested contrast (33 required pairs per preset per light/dark mode), an atom layer (`src/components/ui/`) with keyboard, focus, label, and ARIA rules, and shared admin/account/auth/legal/error surfaces; granular Cookie Consent banner/preferences modal; and 9 institutional/legal pages (`/about`, `/contact`, `/faq`, `/terms`, `/privacy`, `/cookies`, `/shipping`, `/refunds`, `/accessibility`). This is **not** a WCAG 2.2 AA conformance claim for the whole UI: token contrast is gated, but no screen-level accessibility audit has run and 350 palette utilities remain in 27 files (ISS-205). Component a11y rules: `docs/specs/DESIGN-SYSTEM_SPEC.md` §4.6; status and gaps: [`DESIGN-SYSTEM-AUDIT.md`](docs/planning/DESIGN-SYSTEM-AUDIT.md).
+- **Accessible Design & Compliance**: Semantic design tokens with unit-tested contrast (33 required pairs per preset per light/dark mode), an atom layer (`src/components/ui/`) with keyboard, focus, label, and ARIA rules, and shared admin/account/auth/legal/error surfaces; granular Cookie Consent banner/preferences modal; and 9 institutional/legal pages (`/about`, `/contact`, `/faq`, `/terms`, `/privacy`, `/cookies`, `/shipping`, `/refunds`, `/accessibility`). This is **not** a WCAG 2.2 AA conformance claim for the whole UI: beyond token tests, Chromium checks interactive Card contrast and both contact and newsletter consent flows. No site-wide accessibility audit has run and 195 palette utilities remain in 18 files (ISS-205). Component a11y rules: `docs/specs/DESIGN-SYSTEM_SPEC.md` §4.6; status and gaps: [`DESIGN-SYSTEM-AUDIT.md`](docs/planning/DESIGN-SYSTEM-AUDIT.md).
 
 ---
 
@@ -93,13 +94,15 @@ normal migration-then-seed flow works. Existing databases are deliberately left 
 legacy records exist: the USD database defaults and stored product prices are not reliable evidence
 of the intended currency. After migrating a legacy store, an owner must open **Admin → Settings →
 Currency**, reconcile the existing prices without automatic conversion, and save a denomination before
-running price-sensitive seeds/imports or adding items to carts. Checkout also requires a shipping
-policy for the active currency; it remains unavailable until the owner configures one. This is a checkout prerequisite, not a GO LIVE gate; an explicitly configured store currency is required before GO LIVE.
+running price-sensitive seeds/imports or adding items to carts. The currency is required for GO LIVE.
+New checkouts also need a compatible payment provider and a shipping policy for that currency.
+The initial policy is **USD only**; configure MXN shipping explicitly. The USD override in the
+CI and release test jobs is for disposable fixtures **before seeding**, not a store upgrade step.
 
 The profile is authoritative for new variant prices, populated-cart totals, currency-specific
-shipping, and the immutable currency snapshot on each order. Empty carts carry no denomination
-(`currency: null`); populated carts and orders never borrow a currency from locale or a database
-fallback. Go-live locks the currency while leaving shipping policies editable. An owner can make
+shipping, and the immutable currency snapshot on each order. Empty cart summaries return the
+configured currency, or `null` if unconfigured. Never infer a denomination from the locale or
+a database default. Go-live locks the currency while leaving shipping policies editable. An owner can make
 an audited post-live currency change only after explicit authorization and price-review confirmation;
 amounts are never converted and the lock remains in place. See
 [`docs/guides/DATABASE-MIGRATIONS.md`](docs/guides/DATABASE-MIGRATIONS.md) for the expand rollout:
@@ -131,13 +134,93 @@ Seeded baseline catalog:
 - **Physical Product**: `Minimalist Wool Hoodie` (`/en/products/minimalist-wool-hoodie`)
 - **Booking Product**: `1-on-1 Architecture Consultation` (`/en/products/1-on-1-architecture-consultation`)
 
+The seed is optional for merchandising. Products need an active category and a nonblank
+title (1–255 characters after trimming). Create a category before adding or importing your
+first product. To deactivate a category, first reassign its products, including archived ones.
+The home page skips legacy blank titles before selecting its newest eight. Category links
+use localized labels and lead to at least one named, non-archived product, without relying
+on starter slugs. See [storefront eligibility](docs/domains/catalog-inventory.md#titles-and-storefront-eligibility).
+
 ### 4. Start Development Server
 
 ```bash
 npm run dev
 ```
 
-Visit [http://localhost:3000/en](http://localhost:3000/en) for the storefront, [http://localhost:3000/en/account](http://localhost:3000/en/account) for the customer portal, or [http://localhost:3000/en/admin](http://localhost:3000/en/admin) for the admin/collaborator backoffice.
+Visit [http://localhost:3000/en](http://localhost:3000/en) for the default storefront, [http://localhost:3000/en/account](http://localhost:3000/en/account) for the customer portal, or [http://localhost:3000/en/admin](http://localhost:3000/en/admin) for the admin/collaborator backoffice.
+
+### Public shopping information
+
+Use `src/config/brand.ts` → `contactHours` only for approved, localized hours
+(including time zone). Missing languages stay blank. No additional env setting.
+The contact route uses the public identity, not a second list of starter addresses.
+Keep shipping and refund text in the legal editor. A template's return-window
+number or list of logos is not a merchant promise. See the [display rules](docs/specs/PAGES_SPEC.md#public-shopping-information).
+The storefront names the default checkout provider only for a **live, ready**
+legal bundle, a compatible configured adapter and a matching shipping policy.
+This does not verify enabled methods or a merchant account. Demo checkout can
+exercise an integration without advertising it.
+
+`PromoBar` reads the currency and policy from `store_currency_settings`. The
+minimum is inclusive; a zero fee or threshold means no minimum. The drawer
+uses the confirmed server subtotal and withholds progress during updates and
+order replay. On return, [refresh the basket](docs/domains/payments.md#consuming-a-checkout-snapshot-290):
+checkout consumes the purchased units, not the shopper's later additions.
+
+Migration `0034_checkout_line_claim` adds the nullable internal
+`cart_items.checkout_order_id`. A different quantity is a new attempt key,
+not permission to reserve the same line twice. On `409 checkout_reconciliation_required`,
+check the original order before taking another payment. See the [cutover and
+rollback checks](docs/guides/DATABASE-MIGRATIONS.md#checkout-line-claims-0034).
+
+### Storefront language and page URLs
+
+The two public build settings are optional. With no locale configuration the
+starter serves both languages. For Spanish without a prefix, for example, set
+`NEXT_PUBLIC_STOREFRONT_LOCALES=es-MX` and `NEXT_PUBLIC_LOCALE_PREFIX=never`.
+
+| `NEXT_PUBLIC_STOREFRONT_LOCALES` | `NEXT_PUBLIC_LOCALE_PREFIX` | Catalog | Language control |
+| --- | --- | --- | --- |
+| `en,es-MX` (default, English fallback) | `always` (default) | `/en/catalog`, `/es-MX/catalog` | Shown |
+| `en` | `always` | `/en/catalog` | Hidden |
+| `en` | `never` | `/catalog` | Hidden |
+| `es-MX` | `always` | `/es-MX/catalog` | Hidden |
+| `es-MX` | `never` | `/catalog` | Hidden |
+
+- For older builds using `LOCALES`, its supported entries still apply if the
+  public list is absent (neither recognized means both). `DEFAULT_LOCALE` can
+  select the bilingual fallback; a single-language site uses its own language.
+  These are **build inputs**, not runtime switches. Both API catalogs always ship.
+- For the public settings use exactly these identifiers and order. Surrounding whitespace is trimmed.
+  Blank, duplicate or unsupported values, and `never` with two languages,
+  fail the build. Use the same values at build and start; **rebuild** after
+  changes. This is not an admin setting, currency selector or legal exemption.
+- In one language, the enabled locale is the default regardless of cookies or
+  `Accept-Language`. With `always`, bare pages redirect to the prefix (307).
+  With `never`, `/` is home. Both `/es-MX/catalog?q=tv` and `/es-MX/catalog/?q=tv`
+  redirect once to `/catalog?q=tv` (308), preserving repeated and encoded
+  query parameters. Disabled prefixes return 404. API, spec and
+  asset URLs do not change. Examples elsewhere use the bilingual default.
+- Account security actions and personal portal pages use the same profile for
+  login and return paths. An invalid form locale selects the configured default;
+  it cannot add a path segment or change the destination host.
+- Run `npm run test:e2e:locales` separately on the isolated starter stack
+  (PostgreSQL, Mailpit, production Next and Chromium). It rebuilds each profile,
+  runs the locale journeys plus normal and maintenance storefront probes with
+  zero retries, and finishes on the bilingual build. An extra server starts
+  each build with the opposite language count and checks the compiled header
+  and exact GET/HEAD redirect queries, as during rollback. Do not share `.next` or
+  the browser ports with another run.
+- [Release and rollback smoke](docs/operations/DEPLOYMENT.md#storefront-language-rollout-275)
+  follow the verified deployment, not today's configuration. The starter keeps
+  both homes and all 12 legal URLs. One language requires its home, all six
+  public legal pages, alias redirects and disabled-prefix 404s. Every profile
+  requires the canonical admin → login redirect, a sign-in form and actual
+  versioned legal documents. Compare the `x-commerce-storefront` header on
+  `/api/health` with the expected build (for example `es-MX:never`). This is
+  public build information, not a live readiness or legal-compliance result.
+  The local matrix does not replace `npm run verify`, production checks or
+  either legal evaluation.
 
 ### 5. Headless API (optional)
 
@@ -151,6 +234,7 @@ curl -s http://localhost:3000/spec/agent | head -n 20     # agent builder pack
 
 - Auth: `Authorization: Bearer <sessionToken>` from `/api/v1/auth/login` (cookie optional).
 - Carts: `X-Cart-Id` header; no third-party cookies required.
+- [Product images](docs/guides/HEADLESS-API.md#product-images): use the returned public URL, not a bucket key. UUID casing does not change the gallery or its ten-image limit. DELETE `202` means detached with [file cleanup queued](docs/guides/BACKGROUND-JOBS.md#detached-product-images); do not repeat it.
 - Errors: one `{ error: { code, message, details? } }` envelope in `en`/`es-MX`; pick the language
   with `?locale=`, `NEXT_LOCALE` or `Accept-Language`, and read the whole catalog from
   `GET /api/v1/errors`. Branch on `code`, never on `message`.
@@ -198,7 +282,10 @@ Full guide: [`docs/guides/HEADLESS-API.md`](docs/guides/HEADLESS-API.md); decisi
 - Other contract migrations run through the protected contract workflow after compatible
   code is live, maintenance mode is verified, and a backup exists.
 - Auto-rollback is limited to schema-compatible releases; contract releases and database
-  outages recover from the recorded backup.
+  outages recover from the recorded backup. Guarded rollback also checks for retained
+  contact claims and [unfinished image jobs](docs/operations/DEPLOYMENT.md#rollback-with-private-images).
+- Generated deliverables check the committed module switch and limits at enqueue and
+  execution, independently of the settings editor's [refresh](docs/operations/SETTINGS-MATRIX.md).
 
 Full policy and runbooks:
 [`docs/guides/DATABASE-MIGRATIONS.md`](docs/guides/DATABASE-MIGRATIONS.md) and
@@ -306,6 +393,9 @@ replays cannot overwrite them. Settled/pending replays use their original
 acceptance even if legal readiness later fails; only a new order (including a
 cancelled retry) resolves current readiness. Mandatory acceptance/input validation
 still runs first. Policy links are separate from checkbox labels.
+Shipping and any supplied billing address need an assigned ISO 3166-1 alpha-2
+country. An invalid code can be corrected inline without placing an order;
+[headless checkout](docs/guides/HEADLESS-API.md#checkout) returns `400 validation_error`.
 Demo IDs carry `demo:` and are not live consent.
 Newsletter and contact consent are implemented (ISS-127, PR #166); the persist-first
 contact inbox core ships with PR #177, and the remaining contact helpdesk work is
@@ -322,7 +412,8 @@ post-migration release step enforce this gate. Only pre-backup preflight may
 record a deferral for an entirely absent legal schema when a verified applied
 journal proves 0007 expand pending. Backup still precedes migrations/seed; the
 strict post-migration gate decides before deploy. No manual provisioning bypass
-is prescribed. All six legal routes/both locales are unconditional smoke checks.
+is prescribed. All six public legal routes per enabled language are mandatory
+smoke checks; both legal evaluations run even on a single-language storefront.
 No production setting is enabled by this implementation. Production acceptance
 of unreviewed **known-demo** orders is an open product/legal decision; existing
 nonblocking demo semantics have not silently changed. See the
@@ -345,15 +436,22 @@ We enforce an evidence-driven verification standard where claims are backed by e
 bash scripts/verify.sh
 ```
 
+Each of the nine stages runs once. A failed command stops the run and records
+its exit code. Check the process exit as well as the [report and logs](docs/operations/OPERATIONS.md#verification).
+
 Individual verification commands:
 
 - **Static Typing**: `npm run typecheck`
 - **Linting & Style**: `npm run lint`
+- **Component catalog**: `npm run catalog:check`
+- **Design system and theme CSS**: `npm run audit:design-system -- --error` then `npm run theme:check`
 - **Unit Tests**: `npm run test:unit`
 - **Integration Tests (Live Containers)**: `npm run test:integration`
-- **E2E Playwright Suite**: `npm run test:e2e`
 - **Production Build**: `npm run build`
-- **Production Release Audit**: `bash scripts/release-audit.sh` (six gates + env/security/migration/debt/legal checks; writes `reports/release-audit.md`)
+- **E2E Playwright Suite**: `npx playwright test`
+- **Themed E2E (slot and screens packs)**: `npm run test:e2e:theme:screens`
+
+**Production Release Audit**: `bash scripts/release-audit.sh` (nine stages + env/security/migration/debt/legal checks; writes `reports/release-audit.md`)
 
 Storefront SEO & lead capture (ISS-114): runtime `sitemap.xml` / `robots.txt`
 (`src/app/sitemap.ts`, `src/app/robots.ts`), Product+Offer+BreadcrumbList JSON-LD
@@ -389,7 +487,8 @@ Metadata contract details: `docs/specs/PAGES_SPEC.md` §6.
 │   │   ├── orders/               # Immutable snapshots & status state machine
 │   │   ├── collaborators/        # Specialist profiles & operational-only order/session queries
 │   │   ├── booking/              # Weekly slot engine, slot locking, state machine, Jitsi, reminders
-│   │   ├── payments/             # Stripe, Conekta & Test adapters, webhooks
+│   │   ├── payments/             # Stripe and Conekta adapters, webhooks
+│   │   ├── store-currency/       # Owner-managed currency and shipping policies
 │   │   ├── storage/              # S3/MinIO presigned object storage
 │   │   ├── email/                # Transport resolver (ISS-211) + Resend / Mailpit HTTP senders
 │   │   ├── jobs/                 # SKIP LOCKED durable PostgreSQL queue & worker
@@ -460,7 +559,9 @@ see [docs/guides/EMAIL-PROVIDERS.md](docs/guides/EMAIL-PROVIDERS.md)).
 
 The **newsletter** stores consent with every signup and unsubscribes through a signed, stateless link (`/[locale]/unsubscribe`) that only mutates on POST, so a mail scanner following the link cannot opt anyone out. The **contact form** persists the enquiry before notifying the store, records the visitor's privacy acceptance, sends a best-effort acknowledgement, and is rate limited per IP/address through a database-backed counter shared with the newsletter. See [docs/domains/communications.md](docs/domains/communications.md).
 
-Payment keys and the optional LLM module are intentionally not configured by default; the application reports them as `not_configured` rather than pretending they work.
+Payment keys and the optional LLM module are intentionally unconfigured by default. Without
+payment credentials a new checkout cannot place an order. The API returns `402 payment_not_configured`
+after input, cart and legal checks; there is no test-provider fallback. See [payments](docs/domains/payments.md).
 
 ---
 

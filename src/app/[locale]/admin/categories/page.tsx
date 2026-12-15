@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
@@ -46,26 +47,21 @@ async function AdminCategoriesPage({ params, searchParams }: AdminCategoriesPage
   });
   const [anyCategory] = await db.select({ id: categories.id }).from(categories).limit(1);
   const hasAnyCategory = Boolean(anyCategory);
-  const footer = await paginationFooter(
-    locale,
-    `/${locale}/admin/categories`,
-    query,
-    page,
-    hasMore,
-  );
+  const categoryPath = localePath(locale, "/admin/categories");
+  const footer = await paginationFooter(locale, categoryPath, query, page, hasMore);
 
   return (
     <AdminTemplate
       title={t("categories")}
       actions={
         <Button asChild variant="primary" size="sm">
-          <Link href={`/${locale}/admin/categories/new`}>+ {t("newCategory")}</Link>
+          <Link href={`${categoryPath}/new`}>+ {t("newCategory")}</Link>
         </Button>
       }
       toolbar={
         <AdminFilterBar
           submitLabel={t("filter")}
-          resetHref={`/${locale}/admin/categories`}
+          resetHref={categoryPath}
           resetLabel={tCommon("resetFilters")}
           controls={[
             {
@@ -124,11 +120,11 @@ async function AdminCategoriesPage({ params, searchParams }: AdminCategoriesPage
         emptyAction={
           hasAnyCategory ? (
             <Button asChild variant="outline" size="sm">
-              <Link href={`/${locale}/admin/categories`}>{tCommon("resetFilters")}</Link>
+              <Link href={categoryPath}>{tCommon("resetFilters")}</Link>
             </Button>
           ) : (
             <Button asChild variant="primary" size="sm">
-              <Link href={`/${locale}/admin/categories/new`}>{t("firstCategoryCta")}</Link>
+              <Link href={`${categoryPath}/new`}>{t("firstCategoryCta")}</Link>
             </Button>
           )
         }
@@ -136,7 +132,7 @@ async function AdminCategoriesPage({ params, searchParams }: AdminCategoriesPage
           <TableRow>
             <TableCell>
               <Link
-                href={`/${locale}/admin/categories/${category.id}/edit`}
+                href={`${categoryPath}/${category.id}/edit`}
                 className="font-medium text-fg-default hover:underline"
               >
                 {category.name}
@@ -152,7 +148,7 @@ async function AdminCategoriesPage({ params, searchParams }: AdminCategoriesPage
             </TableCell>
             <TableCell className="text-end">
               <Button asChild size="sm" variant="outline">
-                <Link href={`/${locale}/admin/categories/${category.id}/edit`}>{t("edit")}</Link>
+                <Link href={`${categoryPath}/${category.id}/edit`}>{t("edit")}</Link>
               </Button>
             </TableCell>
           </TableRow>
@@ -169,6 +165,6 @@ export default async function AuthorizedAdminCategoriesPage(
 ) {
   const { locale } = await props.params;
   const actor = await getCurrentUser();
-  if (!actor || !can(actor.role, "catalog:manage")) redirect(`/${locale}/admin`);
+  if (!actor || !can(actor.role, "catalog:manage")) redirect(localePath(locale, "/admin"));
   return <AuthorizedList {...props} />;
 }

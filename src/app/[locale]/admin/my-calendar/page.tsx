@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import { withListBoundary } from "../_list-boundary";
 import { PAGE_SIZE, pageNumber, paginationFooter, type ListQuery } from "../_pagination";
 import { redirect } from "next/navigation";
@@ -47,7 +48,7 @@ async function CollaboratorCalendarContent({ params, searchParams, user }: MyCal
   const exceptions = result.slice(0, PAGE_SIZE);
   const footer = await paginationFooter(
     locale,
-    `/${locale}/admin/my-calendar`,
+    localePath(locale, "/admin/my-calendar"),
     query,
     page,
     result.length > PAGE_SIZE,
@@ -222,7 +223,7 @@ export default async function CollaboratorCalendarRoute({
   const { locale } = await params;
   const user = await requirePortalPage(locale, "bookings:manage_own_schedule");
   if (!(await isBookingEnabledForUser(user.id))) {
-    redirect(`/${locale}/admin`);
+    redirect(localePath(locale, "/admin"));
   }
   return <MyCalendarBoundary params={params} searchParams={searchParams} user={user} />;
 }

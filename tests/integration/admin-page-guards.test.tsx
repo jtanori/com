@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq, inArray } from "drizzle-orm";
+import { storefront } from "@/i18n/paths";
 import { db } from "@/infrastructure/db/client";
 import {
   users,
@@ -56,7 +57,8 @@ import MySessions from "@/app/[locale]/admin/my-sessions/page";
 import { collaboratorService } from "@/modules/collaborators/service";
 
 const prefix = `fe-portal-${Date.now()}`;
-const params = Promise.resolve({ locale: "en" });
+const params = Promise.resolve({ locale: storefront.defaultLocale });
+const pagePrefix = storefront.localePrefix === "never" ? "" : `/${storefront.defaultLocale}`;
 const userIds: string[] = [];
 let customerId: string;
 let collaboratorId: string;
@@ -141,7 +143,7 @@ describe("ISS-315 page guards run before protected work", () => {
     actor.current = null;
     for (const [name, page] of pages) {
       await expect(page(props()), `${name} must redirect`).rejects.toThrow(
-        "REDIRECT:/en/login",
+        `REDIRECT:${pagePrefix}/login`,
       );
     }
     expect(await rowCounts(customerId)).toEqual({ profiles: 0, windows: 0 });
@@ -187,8 +189,8 @@ describe("ISS-315 page guards run before protected work", () => {
       email: `${prefix}-bookings-off@example.com`,
       role: "collaborator",
     };
-    await expect(MyCalendar(props())).rejects.toThrow("REDIRECT:/en/admin");
-    await expect(MySessions(props())).rejects.toThrow("REDIRECT:/en/admin");
+    await expect(MyCalendar(props())).rejects.toThrow(`REDIRECT:${pagePrefix}/admin`);
+    await expect(MySessions(props())).rejects.toThrow(`REDIRECT:${pagePrefix}/admin`);
     // The dashboard stays reachable; only the booking views redirect.
     await expect(Dashboard(props())).resolves.toBeTruthy();
   });

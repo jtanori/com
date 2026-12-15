@@ -17,6 +17,13 @@ The admin users-page session revocation form (ISS-213) uses the existing Button
 and native confirmation; it introduces no theme token, slot, or screen override.
 Its authorization and session behavior remain server-owned.
 
+`SettingsForm` (#275) remains an admin feature, not an overridable storefront
+region. Its source badges, explicit reset controls and alerts for conflict,
+unknown outcome and committed-but-stale data use existing components. In the
+product editor, `ImageDropzone` and `Alert` communicate upload, detach and
+pending cleanup. Presets style these states through semantic colors; they
+cannot change which fields are submitted or replace the recovery actions.
+
 ## 1. Architectural Overview
 
 Visual token values and replaceable UI regions are separate parts of the theming system. Token presets
@@ -27,12 +34,12 @@ routes, data ownership, and business behavior intact.
 Layer 3: Commerce screen packs       Full-screen surface overrides
 Layer 2: Storefront slot packs       Typed region overrides
 Layer 1: Theme presets               Complete tokens -> generated themes.css
-Runtime: server-rendered cookies     data-theme / data-mode / data-density
+Runtime: deployment + cookies        data-theme / data-mode / data-density
 ```
 
 `ThemeProvider` is a small client context for the theme switcher. It does not generate CSS or inject a
 `<style>` element. The root layout imports the checked-in `src/themes/generated/themes.css`; the locale
-layout resolves the allowlisted theme, mode, and density cookies before rendering the first HTML.
+layout resolves the deployment preset and allowlisted preferences before rendering the first HTML.
 There is no `.dark` class contract, inline theme style, or theme bootstrap script.
 
 A preset is visual configuration only. It may not hide/reorder page regions or change routes, policy,
@@ -52,7 +59,28 @@ registries for region/surface replacements.
 | Bundled **screen pack** overrides | **2 of 10** (`LandingScreen`, `CatalogScreen` in `editorial-reference`); additional pack coverage is optional and separate from default-screen completeness |
 | Surface states                    | `ready`/`loading`/`empty`/`error`/`unauthorized` supported by the shared boundary; catalog loading and empty routes are wired                               |
 | Admin/account/auth surfaces       | `AdminShell` + `AdminTemplate` (22 admin TSX files), `AccountSurface`, `AuthTemplate`, `ErrorTemplate`                                                      |
-| Palette-class debt                | 350 palette utilities in 27 files (comment-stripped census)                                                                                                 |
+| Palette-class debt                | 157 palette utilities in 14 files (#285 / #286 audit)                                                                                                     |
+
+**Shipping and checkout update (#287 / #290).** The drawer reads `replay`
+from `useCart()`. A saved attempt gets no new shipping offer or retirement
+blocker. A changed basket overlapping an earlier order is different:
+`needsReconciliation` disables checkout and suppresses new shipping offers.
+Do not interpret either hint as authorization. On confirmation refresh
+the receipt: an increment can return under a new line ID. Neither bundled
+pack owns cleanup. The editorial landing replaces the trust strip and FAQ
+preview; its absence of those sections is not evidence of their contents.
+
+**Cart and booking update (#285 / #286).** No new slot, screen or token. The
+built-in drawer renders a checked server receipt, not a session-storage copy.
+A `CartDrawer` replacement still takes no props. Use `useCart()` to edit a
+saved UUID, wait for reconciliation and announce uncertainty. Keep Escape
+available during a refresh. Return focus to the opener once enabled, unless
+the shopper has already moved to another control.
+A `BookingSlotPicker` replacement still receives the selected active variant ID
+and duration. Keep the surrounding `PdpBooking` region: it supplies the current
+option references to the client picker. Never let a theme choose a different
+variant, supply a price or confirm a hold from the UI. See the
+[cart page contract](PAGES_SPEC.md#33b-cart-localecart).
 
 Two things are deliberately not claimed: the UI is not "fully themed" (ISS-205 owns adoption and
 density migration), and two bundled screen-pack overrides are not ten bundled pack implementations.
@@ -271,9 +299,18 @@ allowlists (`src/lib/theme-cookie.ts`) and renders `data-theme`, `data-mode`, an
 cookie value that follows `prefers-color-scheme`. Invalid **cookie** values fall back safely and produce a
 server warning; an invalid configured `activeTheme` does not, because `getThemePreset()` maps it to
 `minimal-mono` before the layout can see it.
-The client `ThemeProvider`
-updates the same attributes and persists only validated values. No token values are fetched or injected
-at runtime.
+
+`getDeploymentTheme()` reads the pack names **already activated for this process**
+(activating once if necessary). The first bundled theme pack with a preset locks
+`data-theme` to that ID. `ThemeProvider` exposes just that option; `setThemeId`
+cannot change the attribute, context or cookie. A conflicting valid cookie is not
+invalid and stays intact for a later unlocked deployment. Restart the server to
+change the pack selection. The starter exposes a context, not a public selector.
+
+Without a pack preset, a valid theme cookie wins over `activeThemeConfig.activeTheme`.
+A screens-only pack such as `editorial-reference` does not lock switching. In both
+cases mode and density are independent and editable; invalid values fall back to
+light and comfortable. No tokens are fetched or injected at runtime.
 
 `activateThemePacks()` registers only statically bundled packs, selected by `activeThemeConfig.themePacks`
 or the `THEME_PACKS` env var. There are **two registries** in `src/themes/activate.ts`, and a name is
@@ -286,8 +323,7 @@ looked up in both:
 
 Putting a screens pack in `BUNDLED_THEME_PACKS` (or vice versa) compiles but registers nothing, because
 the loop reads each name out of the registry for its own type. The selected token preset must already
-have generated CSS and an allowlisted ID, and a pack preset only becomes the default when its pack is
-selected here. Screen packs do not implicitly add a token preset.
+have generated CSS and an allowlisted ID, and the pack must be selected here to lock the preset. Screen packs do not implicitly add a token preset.
 
 `globals.css` still carries a temporary block of legacy aliases (`--background`, `--primary`,
 `--text-muted`, …) pointing at the semantic tokens so downstream copies do not break mid-migration. New
@@ -302,27 +338,45 @@ Current wiring: `HeroSection`, `FeaturedGrid`, `FeaturedCategories`, `TrustStrip
 that inventory (usage or an explicit `@slot-reserved` annotation). `SlotPropsMap` is keyed by
 `StorefrontSlotName`.
 
+`FeaturedCategories` and `Footer` receive optional `categories` (public ID, slug and merchant
+name). Render only supplied categories using `catalogCategoryHref(locale, slug)`, not a search
+term or a hardcoded taxonomy. An empty array omits the promotion; the unfiltered catalog link
+remains available. The status route intentionally supplies no category promotions.
+
 `FooterSlotProps.policyLinks` entries carry an optional `labelKey` that resolves through the
 `Navigation` catalog (`footerLinks.*`); `label` remains the untranslated fallback for consumers that do
 not resolve i18n.
 
-The locale layout resolves `PromoBar` and `CartDrawer` through `<StoreSlot>`. `PromoBar` receives
-`{ currency, shippingPolicy }` from the uncached store profile; both may be null, and its fallback
-renders no threshold unless both are available. `CartDrawer` has an empty-props contract and reads
-its shared client context. They are shared-shell slots, not regions inside `StorefrontTemplate`: the
+The locale layout resolves `PromoBar` and `CartDrawer` through typed `<StoreSlot>` calls.
+`CartDrawer` takes no props and reads shared client context. `PromoBar` receives nullable
+`currency` and `shippingPolicy` from the store profile; without a matched pair the fallback
+returns nothing. Include the threshold itself in the offer. A zero fee or zero
+threshold means free standard shipping with no minimum. `/status` skips the read.
+Never choose a currency from the locale or advertise untagged cents. `Footer` and
+`TrustStrip` get at most the compatible `checkoutProvider` name for a live, ready
+legal bundle and matching shipping policy, not a list of accepted methods.
+`TrustStrip` also gets reviewed policy destinations. `FaqPreview` gets the route's `faqs`
+(question `q`, answer `a`, optional canonical `href`); keep the visible answers consistent
+with `/faq` and `FAQPage`. See [shopping information](PAGES_SPEC.md#public-shopping-information).
+
+These are shared-shell or landing slots, not regions inside `StorefrontTemplate`: the
 localized root layout also wraps account/admin routes and retains Header/Footer, statutory identity,
 consent, and overlays. This resolves DS-M02/DS-M03; the original audit evidence remains historical.
 
 Three integrations are worth calling out:
 
 - `ProductCard` is client-bound; its fallback lives in `src/components/catalog/product-card-slot.tsx`
-  and receives only serializable product fields. Product-card and PDP product contracts can carry
-  `currency: null`; theme authors must omit the amount or show the localized unavailable-price state,
-  never substitute USD or infer currency from locale.
+  and receives only serializable product fields. Both `ProductCard` and `FeaturedGrid`
+  omit `availableStock` for a display-only price. Zero means an active option with no
+  stock. Never infer availability from the presence of a price or a link.
+  Product-card and PDP product contracts can carry `currency: null`. Omit the amount
+  or show the localized unavailable-price state, never a USD or locale fallback.
 - `PdpMediaGallery` is resolved on the server and passed into the client PDP component as a React node.
   The fallback keeps the current letter placeholder; the stock badge stays client-side.
 - `BookingSlotPicker` renders on `productType === "booking"` and wraps the existing client picker
   (`src/components/pdp/booking-slot-picker.tsx`) with the `{ variantId, durationMinutes }` slot contract.
+  The route resolves slots for active variants only. The controller mounts the one matching
+  the selected ID. Do not keep the previous variant's time selection when IDs change.
   The picker fallback also receives the selected variant's required explicit `currency`; it must not
   use a currency fallback when formatting the booking price.
 
@@ -340,6 +394,13 @@ confirmation, about, contact, FAQ, terms, privacy (terms and privacy render thro
   `children` unless the route supplied an explicit children value. Institutional prop builders
   populate that body, and `OrderConfirmationScreenProps` also carries public `deliverables`
   metadata while `children` retain authorized download actions.
+- **Product detail:** `product.variants` contains active choices in display order. An empty
+  list with a product price is a read-only fallback. Reuse the route's children to retain
+  disabled choices, availability feedback and selection-bound booking controls.
+- **Landing data:** `featuredProducts` and `categories` are eligible subsets, not publication or
+  stock counts. `catalogLink` and `featuredEmpty` are optional route-authored nodes. The bundled
+  editorial screen renders the localized action or the empty state and uses `FeaturedCategories`
+  with the same data as the default screen. Do not infer that no products are published.
 - **Pack overrides:** `LandingScreen` and `CatalogScreen` have bundled pack implementations
   (`src/themes/screens-packs/editorial-reference/index.ts`). The other eight do not need bundled
   overrides to satisfy the default-screen contract; pack coverage can grow independently.
@@ -347,6 +408,18 @@ confirmation, about, contact, FAQ, terms, privacy (terms and privacy render thro
   `stateContent`. Catalog loading renders through `StorefrontTemplate`, and catalog results pass
   `empty` when no products match. `tests/integration/surfaces/storefront-contract.test.tsx` covers
   all ten defaults, state forwarding, slot overrides, and invariant source guards.
+
+## Public URLs in packs (#275)
+
+A pack does not own the URL profile. Hero CTA and footer policy `href`s are
+already public page paths. For a new destination, call `localePath` with the
+active locale and a route **without** a locale prefix. Keep category links on
+`catalogCategoryHref`. The header switcher belongs only in a bilingual build.
+Use `currentLocale`, screen `locale`, `useLocale()` or the catalog card's
+optional `locale` (supplied by the route) for display. Pass that and the
+provided currency to `Money`; never infer currency from a language. Check
+[all five profiles](../../README.md#storefront-language-and-page-urls) before
+shipping a navigation override.
 
 ## Legal content boundary (ISS-125)
 
@@ -369,6 +442,15 @@ unavailable-identity region with pending fields, including cold starts; a theme 
 configured identity. Review/integrity warnings remain outside Privacy/Terms screen replacement. A
 mismatched published row uses safe immutable history/draft, not unchecked copy; archive restoration does
 not silently republish.
+
+The default checkout uses `CheckoutForm` for in-place country correction. Keep
+`country` explicit and editable, with no preselection, truncation or inference
+from the theme, locale or currency. On `{ fieldError: "country" }` focus the
+field and associate the translated error. Retain editable fields only in memory.
+Never encode addresses in a link, log, error payload or persistent draft.
+On `{ fieldError: "variant", sku }`, retain the localized retirement alert and
+focus a real link to the full cart. Follow the storefront URL policy. An
+in-stock sibling is not permission to change the buyer's choice.
 
 A custom CheckoutScreen must use the reusable `LegalConsent` (or equivalent
 unchecked required terms/privacy controls with localized links outside their

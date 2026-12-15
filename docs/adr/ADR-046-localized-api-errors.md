@@ -35,8 +35,9 @@ confirmed bookings/i`), and no client could branch on a stable reason without st
    Resolution reads only the URL and headers, so it cannot re-read a body or reorder work before
    consent checks.
 2. **The shipped catalogs are not narrowed by the page profile.** `src/i18n/profile.ts` owns the
-   page profile (`LOCALES`, `DEFAULT_LOCALE`) and states explicitly that API messages ship in
-   both languages. A single-language storefront still answers `?locale=es-MX` for a Spanish
+   build-time page profile (see [ADR-017](ADR-017-internationalization.md)). The explicit
+   public locale list takes precedence over legacy `LOCALES`. `DEFAULT_LOCALE` must be
+   enabled to select the fallback. API messages ship in both languages. A single-language storefront still answers `?locale=es-MX` for a Spanish
    client; page availability must not decide which legal bundle a client may submit either.
 3. **`{ error: { code, message, details? } }` is the only error envelope.** `code` is the
    contract; `status` comes from the code table (`src/modules/api/error-codes.ts`); `message` is

@@ -291,6 +291,7 @@ describe("Booking Engine Integration", () => {
     });
 
     const released = await compensateProvisionalBookingCartAddFailure({
+      bookingId: reservation.id,
       bookingNumber: reservation.bookingNumber,
       userId: customerId,
       variantId,
@@ -299,6 +300,7 @@ describe("Booking Engine Integration", () => {
     expect(released.cancelReason).toBe("cart_add_failed");
     await expect(
       compensateProvisionalBookingCartAddFailure({
+        bookingId: reservation.id,
         bookingNumber: reservation.bookingNumber,
         userId: `${customerId}-other`,
         variantId,
@@ -405,40 +407,29 @@ describe("Booking Engine Integration", () => {
   });
 
   it("allows adjacent active slots and ignores cancelled overlaps", async () => {
+    // The first slot across all collaborators may have a booked neighbour
+    // (including a confirmation from an earlier run). Use this fixture's
+    // 09:00–10:00 window, away from today's and tomorrow's reservations.
     const start = new Date();
+    start.setUTCDate(start.getUTCDate() + 2);
+    start.setUTCHours(9, 0, 0, 0);
     const slots = await getAvailableSlotsForVariant({
       variantId,
-      startDate: start,
-      endDate: new Date(start.getTime() + 7 * 24 * 60 * 60 * 1000),
       collaboratorId,
+      startDate: start,
+      endDate: new Date(start.getTime() + 60 * 60 * 1000),
     });
-    const first = slots.find((slot) =>
-      slot.availableCollaboratorIds.some((availableCollaboratorId) =>
-        slots.some(
-          (candidate) =>
-            candidate.start.getTime() === slot.end.getTime() &&
-            candidate.availableCollaboratorIds.includes(availableCollaboratorId),
-        ),
-      ),
-    );
-    expect(first).toBeDefined();
-    const firstSlot = first!;
-    const selectedCollaboratorId = firstSlot.availableCollaboratorIds.find(
-      (availableCollaboratorId) =>
-        slots.some(
-          (candidate) =>
-            candidate.start.getTime() === firstSlot.end.getTime() &&
-            candidate.availableCollaboratorIds.includes(availableCollaboratorId),
-        ),
-    )!;
+    expect(slots).toHaveLength(2);
+    const firstSlot = slots[0]!;
+    expect(firstSlot.availableCollaboratorIds).toEqual([collaboratorId]);
     const adjacent = slots.find(
       (candidate) =>
         candidate.start.getTime() === firstSlot.end.getTime() &&
-        candidate.availableCollaboratorIds.includes(selectedCollaboratorId),
+        candidate.availableCollaboratorIds.includes(collaboratorId),
     );
     expect(adjacent).toBeDefined();
 
-    const [pending, confirmed, cancelled] = await db
+    const inserted = await db
       .insert(bookings)
       .values([
         {
@@ -471,7 +462,20 @@ describe("Booking Engine Integration", () => {
       ])
       .returning();
 
-    expect([pending, confirmed, cancelled].every(Boolean)).toBe(true);
+    try {
+      expect(inserted.map((row) => row.status).sort()).toEqual([
+        "cancelled",
+        "confirmed",
+        "pending",
+      ]);
+    } finally {
+      await db.delete(bookings).where(
+        inArray(
+          bookings.id,
+          inserted.map((row) => row.id),
+        ),
+      );
+    }
   });
 
   it("rolls back a new guest cart when its first booking add fails stock validation", async () => {
@@ -499,7 +503,6 @@ describe("Booking Engine Integration", () => {
     if (!originalStock) throw new Error("Booking test inventory row is missing");
 
     let addError: unknown;
-    let compensatedStatus: string | undefined;
     let cartsAfterFailure: Array<{ id: string }> = [];
     let bookingAfterFailure: typeof bookings.$inferSelect | undefined;
     try {
@@ -520,15 +523,6 @@ describe("Booking Engine Integration", () => {
         addError = error;
       }
 
-      if (addError instanceof ProvisionalBookingCartAddFailure) {
-        compensatedStatus = (
-          await compensateProvisionalBookingCartAddFailure({
-            bookingNumber: hold.bookingNumber,
-            userId: customerId,
-            variantId,
-          })
-        ).status;
-      }
       cartsAfterFailure = await db
         .select({ id: carts.id })
         .from(carts)
@@ -548,7 +542,7 @@ describe("Booking Engine Integration", () => {
     }
 
     expect(addError).toBeInstanceOf(ProvisionalBookingCartAddFailure);
-    expect(compensatedStatus).toBe("cancelled");
+    expect(addError).toMatchObject({ bookingId: hold.id, holdReleased: true });
     expect(cartsAfterFailure).toEqual([]);
     expect(bookingAfterFailure).toMatchObject({ status: "cancelled", cartItemId: null });
   });
@@ -589,6 +583,7 @@ describe("Booking Engine Integration", () => {
     });
     await expect(
       compensateProvisionalBookingCartAddFailure({
+        bookingId: hold.id,
         bookingNumber: hold.bookingNumber,
         userId: customerId,
         variantId,

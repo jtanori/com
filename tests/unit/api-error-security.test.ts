@@ -4,6 +4,8 @@ import { z } from "zod";
 import enMessages from "../../messages/en.json";
 import esMxMessages from "../../messages/es-MX.json";
 import { ApiError, handleApi, toErrorResponse } from "@/app/api/v1/_lib/http";
+import { InactiveVariantError } from "@/modules/inventory/types";
+import { statusForApiErrorCode } from "@/modules/api/error-codes";
 import { DomainError } from "@/infrastructure/errors/domain-error";
 import { ApiError as ApiErrorAlias } from "@/app/api/v1/_lib/http";
 
@@ -69,6 +71,27 @@ describe("API error disclosure", () => {
     expect(esBody.error.message).toBe(es.booking_conflict);
     expect(esBody.error.message).not.toBe(enBody.error.message);
   });
+
+  it.each([
+    [new InactiveVariantError("variant-id", "hidden-sku"), 409, { variantId: "variant-id" }],
+    [new DomainError("checkout_reconciliation_required", "private order"), 409, undefined],
+    [new DomainError("image_cleanup_frozen", "private key"), 503, undefined],
+  ] as const)(
+    "localizes %s without changing the storefront contract",
+    async (error, status, details) => {
+      const { code } = error;
+      expect(statusForApiErrorCode(code)).toBe(status);
+      expect(en[code]).not.toBe(es[code]);
+      for (const [locale, messages] of [
+        ["en", en],
+        ["es-MX", es],
+      ] as const) {
+        const response = await toErrorResponse(error, locale);
+        expect(response.status).toBe(status);
+        expect(await body(response)).toEqual({ error: { code, message: messages[code], details } });
+      }
+    },
+  );
 
   it("interpolates only allowlisted parameters", async () => {
     const response = await toErrorResponse(

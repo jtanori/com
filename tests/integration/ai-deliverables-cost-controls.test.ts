@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-// ISS-182: settings reads go through `unstable_cache`, which needs a Next
-// request store. Passthrough it so the real database path is exercised.
+// Simulate a stale tagged presentation cache. The worker must read PostgreSQL instead.
 vi.mock("next/cache", async () => (await import("../helpers/settings-cache-mock")).nextCacheMock);
 import { randomUUID } from "crypto";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/infrastructure/db/client";
 import {
   adminAuditLog,
+  appSettings,
   deliverables,
   jobs,
   orderItems,
@@ -17,7 +17,11 @@ import {
 import { AiDeliverablesService, SKIPPED_BUDGET_ERROR } from "@/modules/ai-deliverables/service";
 import { AiDeliverableJobPayload } from "@/modules/ai-deliverables/types";
 import { aiDeliverableHandler } from "@/modules/ai-deliverables/handler";
+import { CONFIGURATION_KEY } from "@/modules/settings/registry";
+import { getStoredConfiguration } from "@/modules/settings/service";
 import { isTerminalJobError } from "@/modules/jobs/types";
+import { createDisposableDatabase } from "../helpers/disposable-database";
+import { postgresError } from "../helpers/postgres-error";
 import { enableGeneratedDeliverables, resetSettings } from "../helpers/settings-fixture";
 import { DeterministicAiGeneratorAdapter } from "@/modules/ai-deliverables/adapters/deterministic";
 
@@ -122,6 +126,71 @@ afterAll(async () => {
 });
 
 describe("Integration: ISS-157 cost controls against PostgreSQL + storage", () => {
+  it.each([
+    ["module.generatedDeliverables", false, "module_disabled"],
+    ["llm.maxTokensPerOrder", 1, "order_budget"],
+  ] as const)(
+    "executes with the committed %s even without the browser refresh",
+    async (key, value, reason) => {
+      const order = await createOrder(`FRESH-${reason}`);
+      const cached = await getStoredConfiguration();
+      expect(cached).toMatchObject({
+        "module.generatedDeliverables": true,
+        "llm.maxTokensPerOrder": 8000,
+      });
+      const adapter = new DeterministicAiGeneratorAdapter();
+      const generate = vi
+        .spyOn(adapter, "generateStructured")
+        .mockRejectedValue(new Error("stale policy reached generator"));
+      const service = new AiDeliverablesService({ aiAdapter: adapter });
+      const set = (settings: Record<string, unknown>) =>
+        db
+          .update(appSettings)
+          .set({ value: settings })
+          .where(eq(appSettings.key, CONFIGURATION_KEY));
+      try {
+        // Commit to PostgreSQL, deliberately leave the tagged UI cache warm.
+        await set({ ...cached, [key]: value });
+        expect(await getStoredConfiguration()).toEqual(cached);
+        if (reason === "module_disabled") {
+          await expect(service.enqueueGenerationJob(payloadFor(order))).rejects.toThrow(
+            "module_disabled",
+          );
+        }
+        await expect(service.processGenerationJob(payloadFor(order))).rejects.toThrow(
+          `${SKIPPED_BUDGET_ERROR}: ${reason}`,
+        );
+        expect(generate).not.toHaveBeenCalled();
+      } finally {
+        generate.mockRestore();
+        await set(cached);
+      }
+    },
+  );
+
+  it("does not fall back to a warm enabled cache when the policy query fails", async () => {
+    expect(await getStoredConfiguration()).toMatchObject({ "module.generatedDeliverables": true });
+    const payload = payloadFor(await createOrder("NO-POLICY"));
+    // An empty local database deliberately has no app_settings relation.
+    const isolated = await createDisposableDatabase();
+    const adapter = new DeterministicAiGeneratorAdapter();
+    const generate = vi.spyOn(adapter, "generateStructured");
+    try {
+      const service = new AiDeliverablesService({ db: isolated.connection, aiAdapter: adapter });
+      for (const operation of ["enqueueGenerationJob", "processGenerationJob"] as const) {
+        const failure = await service[operation](payload).catch(postgresError);
+        expect(failure).toMatchObject({
+          code: "42P01",
+          message: expect.stringContaining("app_settings"),
+        });
+      }
+      expect(generate).not.toHaveBeenCalled();
+    } finally {
+      generate.mockRestore();
+      await isolated.close();
+    }
+  });
+
   it("records token usage, cost and generator metadata for a successful generation", async () => {
     const order = await createOrder(`OK-${unique}`);
     const service = new AiDeliverablesService({ aiAdapter: new DeterministicAiGeneratorAdapter() });

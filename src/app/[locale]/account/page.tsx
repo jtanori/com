@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
@@ -21,7 +22,7 @@ import {
   sendEmailVerificationAction,
 } from "@/app/actions/privacy";
 import { getActiveAccountDeletion } from "@/modules/privacy/deletion";
-import { buildAccountSecurityPanelProps } from "./account-labels";
+import { buildAccountSecurityPanelProps, type AccountSecurityQuery } from "./account-labels";
 import {
   isFallbackDeliverable,
   isSkippedDeliverable,
@@ -38,35 +39,17 @@ import DeliverableDownloadButton from "../orders/[orderNumber]/download-button";
 
 interface AccountPageProps {
   params: Promise<{ locale: string }>;
-  searchParams: Promise<{
-    tab?: string;
-    deletionRequested?: string;
-    deletionCancelled?: string;
-    deletionError?: string;
-    emailError?: string;
-    emailVerificationSent?: string;
-    emailChangeSent?: string;
-    emailVerified?: string;
-    mfaSetup?: string;
-    securityError?: string;
-    securityNotice?: string;
-  }>;
+  searchParams: Promise<AccountSecurityQuery & { tab?: string }>;
 }
 
-/**
- * The account route (ISS-203).
- *
- * Responsibilities that stay here (§5.7): the session check and redirect, the
- * four queries, the tab choice, money formatting for the rows, and passing the
- * two server actions. The presentation lives in
- * `src/components/surfaces/account/*`, which cannot reach the session or the DB.
- */
+/** The route owns authorization, queries, canonical links and server actions.
+ * The account surfaces never need a session or database access (ISS-203). */
 export default async function AccountPage({ params, searchParams }: AccountPageProps) {
   const { locale } = await params;
   const query = await searchParams;
   const { tab = "overview" } = query;
   const sessionUser = await getCurrentUser();
-  if (!sessionUser) redirect(`/${locale}/login`);
+  if (!sessionUser) redirect(localePath(locale, "/login"));
   // Projection, not `select()`: the route never needs the password hash or the
   // active factor secret, so they cannot leak into props or an RSC payload.
   const [dbUser] = await db
@@ -136,7 +119,7 @@ export default async function AccountPage({ params, searchParams }: AccountPageP
     { id: "security", label: t("tabSecurity") },
   ].map((item) => ({
     ...item,
-    href: `/${locale}/account?tab=${item.id}`,
+    href: localePath(locale, `/account?tab=${item.id}`),
     current: tab === item.id,
     testId: `account-tab-${item.id}`,
   }));
@@ -151,7 +134,7 @@ export default async function AccountPage({ params, searchParams }: AccountPageP
     <>
       {can(sessionUser.role, "portal:access") && (
         <Button asChild variant="primary" size="sm">
-          <Link href={`/${locale}/admin`}>{tAuth("adminLink")}</Link>
+          <Link href={localePath(locale, "/admin")}>{tAuth("adminLink")}</Link>
         </Button>
       )}
       <form action={logoutAction}>
@@ -218,7 +201,7 @@ export default async function AccountPage({ params, searchParams }: AccountPageP
             status: order.status,
             totalInCents: order.totalInCents,
             currency: order.currency,
-            href: `/${locale}/orders/${order.orderNumber}`,
+            href: localePath(locale, `/orders/${order.orderNumber}`),
           }))}
           title={t("orderHistory")}
           emptyLabel={t("noOrders")}

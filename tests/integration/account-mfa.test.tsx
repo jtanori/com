@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { eq, inArray } from "drizzle-orm";
+import { storefront } from "@/i18n/paths";
 import { db } from "@/infrastructure/db/client";
 import { sessions, users } from "@/infrastructure/db/schema";
 import { hashPassword, verifyPassword } from "@/modules/identity/password";
@@ -121,6 +122,25 @@ afterAll(async () => {
 });
 
 describe("ISS-314 account MFA and re-authentication", () => {
+  it("keeps login and security redirects on the storefront for an invalid form locale", async () => {
+    const prefix = storefront.localePrefix === "never" ? "" : `/${storefront.defaultLocale}`;
+    const invalid = { locale: "not/a/locale" };
+    for (const action of [
+      changeCustomerPasswordAction,
+      beginMfaSetupAction,
+      confirmMfaSetupAction,
+      cancelMfaSetupAction,
+      disableMfaAction,
+    ]) {
+      expect(await captureRedirect(action(form(invalid)))).toBe(`${prefix}/login`);
+    }
+
+    await newAccount();
+    expect(await captureRedirect(changeCustomerPasswordAction(form(invalid)))).toBe(
+      `${prefix}/account?tab=security&securityError=password`,
+    );
+  });
+
   it("never renders the active factor secret", async () => {
     const { id } = await newAccount();
     const sentinel = "ESTABLISHED-FACTOR-SENTINEL-4f1d";

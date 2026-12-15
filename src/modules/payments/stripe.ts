@@ -7,6 +7,9 @@ import {
   PaymentProviderError,
   WebhookValidationError,
   PaymentSessionResult,
+  PROVIDER_TIMEOUT_MS,
+  isSecureProviderUrl,
+  readSessionResponse,
   requireIdempotencyKey,
   requireWebhookAmount,
   requireWebhookCurrency,
@@ -17,15 +20,6 @@ import {
 import { resolveWebhookVerificationSecret } from "./webhook-verification";
 
 const STRIPE_CHECKOUT_SESSIONS_URL = "https://api.stripe.com/v1/checkout/sessions";
-const PROVIDER_TIMEOUT_MS = 30_000;
-
-function isSecureProviderUrl(value: string): boolean {
-  try {
-    return new URL(value).protocol === "https:";
-  } catch {
-    return false;
-  }
-}
 
 const STRIPE_MAX_LINE_ITEMS = 100;
 
@@ -73,13 +67,8 @@ function stripeLineItems(order: PaymentOrderInput): PaymentOrderItem[] {
   return compacted;
 }
 
-interface StripeCheckoutSessionResponse {
-  id?: string;
-  url?: string | null;
-  status?: string;
-  amount_total?: number | null;
-  currency?: string | null;
-  payment_status?: string;
+export function isRetryableStripeDecline(type: unknown) {
+  return type === "payment_intent.payment_failed" || type === "charge.failed";
 }
 
 /** The provider-object fields the settlement classifier may read. */
@@ -499,29 +488,19 @@ export class StripeAdapter implements PaymentProviderAdapter {
       throw await toHttpPaymentError("stripe", response);
     }
 
-    let payload: StripeCheckoutSessionResponse;
-    try {
-      payload = (await response.json()) as StripeCheckoutSessionResponse;
-    } catch (error) {
-      throw new PaymentProviderError({
-        provider: "stripe",
-        code: "invalid_response",
-        message: "Stripe returned a response that was not valid JSON",
-        retryable: true,
-        cause: error,
-      });
-    }
-
+    const payload = await readSessionResponse("stripe", response);
     if (
       !payload ||
       typeof payload !== "object" ||
       Array.isArray(payload) ||
       typeof payload.id !== "string" ||
       !payload.id.trim() ||
+      typeof payload.amount_total !== "number" ||
       !Number.isSafeInteger(payload.amount_total) ||
       typeof payload.currency !== "string" ||
       !payload.currency.trim() ||
-      typeof payload.url !== "string" ||
+      (payload.status != null && typeof payload.status !== "string") ||
+      (payload.payment_status != null && typeof payload.payment_status !== "string") ||
       !isSecureProviderUrl(payload.url)
     ) {
       throw new PaymentProviderError({
@@ -538,11 +517,11 @@ export class StripeAdapter implements PaymentProviderAdapter {
       provider: "stripe",
       externalId: payload.id.trim(),
       clientSecret: null,
-      redirectUrl: payload.url ?? null,
-      amountInCents: payload.amount_total as number,
+      redirectUrl: payload.url,
+      amountInCents: payload.amount_total,
       currency: payload.currency.trim().toUpperCase(),
       providerStatus: payload.status ?? payload.payment_status ?? "unknown",
-      raw: payload as Record<string, unknown>,
+      raw: payload,
     };
   }
 }
