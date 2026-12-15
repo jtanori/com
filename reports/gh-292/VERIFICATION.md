@@ -86,6 +86,14 @@ Commands:
 | Cancelling an already-cancelled booking still ran the transition path | **Fixed.** The early return happens before `validateBookingStatusTransition`, so a repeat call writes nothing and touches no cart line.                                                                                                                                  |
 | A staff-cancelled sibling was not flagged at settlement               | **Fixed.** `hasUnfulfilledLinkedBooking` is `some(status !== "confirmed" && status !== "completed")`; a confirmed sibling no longer masks a cancelled one, so `paid_without_confirmable_booking` fires.                                                                  |
 
+### Third review (#353)
+
+The cancellation docs were corrected to match the code: only an already-`cancelled`
+booking is an idempotent no-op (`completed` is refused for customers and allowed for
+`admin`/`owner`), and an administrator cancelling an unordered linked hold **does**
+remove the customer's matching cart line because `mayEditCart` admits owner and
+`admin`/`owner` (an assigned collaborator leaves the cart untouched).
+
 ## Known limits
 
 - Cancellation is exercised through the services and the shared use cases, not through the

@@ -70,9 +70,11 @@ deadlock against checkout (`cart → booking`) or against the payment recovery s
    booking is **assigned** to. A different customer's booking number — and a staff
    member who merely holds some other role — is reported as `not_found` (no existence
    leak), because storefront actions forward whatever role the session carries.
-   Already `cancelled` / `completed` is an idempotent no-op: cancellation returns the
-   row before the transition validator runs, so nothing is re-written, no cart revision
-   is bumped and no cart line is touched.
+   An already `cancelled` booking is an idempotent no-op: cancellation returns the row
+   before the transition validator runs, so nothing is re-written, no cart revision is
+   bumped and no cart line is touched. A `completed` booking is **not** a no-op: the
+   state machine refuses a customer (`cancel_status` — "can only cancel pending or
+   confirmed bookings") while `admin`/`owner` may move it to `cancelled`.
 2. **Payable-order guard (AC-02).** A booking linked to an order in
    `pending_payment` is refused with `409 booking_payment_pending` and an
    actionable message. The public message tells the customer to complete or
@@ -83,11 +85,13 @@ deadlock against checkout (`cart → booking`) or against the payment recovery s
 3. **Cart-line removal (AC-01).** An unordered hold that owns a cart line
    (`bookings.cart_item_id`) has exactly that line deleted inside the same
    transaction, which nulls the FK and bumps the cart revision. The delete is gated by
-   the same `mayEditCart` authorization (owner or `admin`/`owner`): staff cancelling
-   somebody else's hold removes the booking, not the customer's cart. Only one line,
-   only when it is still the booking's own line; unrelated lines and the cart's
-   currency are untouched. A cart that would become empty stays as an empty cart — it
-   is not silently deleted.
+   `mayEditCart`: the booking's owner **or** an `admin`/`owner`. So an administrator
+   cancelling an unordered linked hold **does** remove the customer's matching cart
+   line (the booking row stays as the audit record), while an assigned collaborator
+   cancelling the same hold removes the booking only and leaves the cart untouched.
+   Only one line, only when it is still the booking's own line; unrelated lines and the
+   cart's currency are untouched. A cart that would become empty stays as an empty cart
+   — it is not silently deleted.
 4. **Audit record (AC-03).** The `bookings` row is retained with `status`,
    `cancelledBy`, `cancelReason` and timestamps; it is never deleted. That row is
    the only evidence that the session existed, so downstream readers must handle a

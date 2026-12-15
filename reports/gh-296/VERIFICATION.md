@@ -31,7 +31,7 @@ written by the new `src/modules/payments/attempts.ts` and read by the new
 
 ## AC evidence
 
-`tests/integration/payment-recovery.test.ts` — 22 tests, real PostgreSQL, real
+`tests/integration/payment-recovery.test.ts` — 24 tests, real PostgreSQL, real
 `checkout`/`payments` services, native `fetch` stubbed only at the provider boundary:
 
 | AC  | Test                                                                                             | Result |
@@ -52,8 +52,10 @@ written by the new `src/modules/payments/attempts.ts` and read by the new
 | 05  | does not declare exhaustion while a worker still holds the lease                                 | pass   |
 | 04  | never releases a marker-less order without a proven marker rollout epoch                         | pass   |
 | 02  | carries the original request snapshot through a re-dispatch of the same attempt                  | pass   |
+| 04  | honours an explicit null marker epoch even when the environment sets one                         | pass   |
+| 05  | keeps reconciling the batch when one order's processing throws                                   | pass   |
 
-`npx vitest run tests/integration/payment-recovery.test.ts` → **22 passed (22)**, exit 0.
+`npx vitest run tests/integration/payment-recovery.test.ts` → **24 passed (24)**, exit 0.
 `tests/unit/worker-route-step-isolation.test.ts` → **3 passed (3)**: one failing maintenance
 step is reported in `failures` and never aborts the others.
 `tests/integration/payments-checkout.test.ts` gained the superseded-session failure case
@@ -157,6 +159,15 @@ a real provider rejection of that replay released the order.
 | Minor — internal exception refunded the run with no operator handoff    | **Fixed.** The error path now charges the run, so a recurring fault reaches `requiresOperator` instead of repeating below the limit forever.                                                                                                  |
 | Inline — `recovery.ts:259` lease vs. run budget                         | **Fixed.** The lease is checked before `runs >= maxRuns`; a live `claimId` is never cleared and its record is never declared exhausted.                                                                                                       |
 | Inline — `payment-recovery.test.ts` `afterAll` left the fetch guard off | **Fixed.** Settings restore runs in `try`, and `finally` restores env then re-installs the guard.                                                                                                                                             |
+
+## Third review (#353) follow-up
+
+| Finding                                                                   | Disposition                                                                                                                                                                                                    |
+| ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `options.markerEpoch ?? …` discarded an explicit `null`                   | **Fixed.** Only `undefined` falls back to `resolvePaymentAttemptMarkerEpoch()`; `markerEpoch: null` is preserved, so a targeted run can refuse to release marker-less orders even with the variable set.       |
+| A rejected result still ended the sweep before later orders were examined | **Fixed.** Each candidate is processed inside its own guard; a throw is logged and counted as `maintenance.paymentRecoveries.failed`, the pass continues, and that record's claim/run budget bounds its retry. |
+| Docs: cancellation idempotence claimed for `completed` too                | **Fixed.** Only `cancelled` is a no-op; `completed` is refused for customers (`cancel_status`) and allowed for `admin`/`owner` — the state machine's actual behaviour.                                         |
+| Docs: cart-line removal did not say staff may remove it                   | **Fixed.** `mayEditCart` is owner **or** `admin`/`owner`, so an administrator removing an unordered linked hold removes the matching cart line; an assigned collaborator leaves the cart untouched.            |
 
 ## Known limits
 

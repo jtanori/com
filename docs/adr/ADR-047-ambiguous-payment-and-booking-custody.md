@@ -104,11 +104,15 @@ pending; only a provably-never-sent request skips provider reconciliation.
   and a live lease outranks the run budget: a worker still deciding an attempt is never
   declared exhausted and its `claimId` is never cleared. Each maintenance step in
   `/api/jobs/process` is also isolated, so a rejection in one does not abort booking
-  expiry, deletion, retention or the queue drain.
+  expiry, deletion, retention or the queue drain — and each candidate inside the
+  payment batch is isolated too: one order's rejected result is logged and counted as
+  `failed`, the pass continues, and that record's own claim/run budget bounds its retry.
 - A missing marker is evidence only if markers are guaranteed to be written.
   `PAYMENT_ATTEMPT_MARKER_EPOCH` is an operational fact supplied once marker coverage
   is verified live (and never a release date); **unset means `null`**, and every
-  marker-less order is then surfaced to an operator rather than auto-released.
+  marker-less order is then surfaced to an operator rather than auto-released. Only
+  `undefined` falls back to the environment — an explicit `null` is a decision and is
+  preserved.
 
 ### 4. Cancellation is fail-closed against a payable order, and keeps the audit row
 
@@ -174,12 +178,12 @@ booking_payment_pending` with its recovery (complete or abandon the payment), an
 
 ## Evidence
 
-- `tests/integration/payment-recovery.test.ts` (22) — marker before network call,
+- `tests/integration/payment-recovery.test.ts` (24) — marker before network call,
   byte-identical replay, heal-missing-row, unavailable lookup, quiet-window release with
   the booking hold, definitive rejection, marker-less pre/post epoch (and no-epoch),
   settlement race with a duplicate webhook, paid-session escalation, minimum-age gate,
   verification gating, quiet-window continuity, lease-before-budget, retry snapshot
-  preservation, marker hygiene.
+  preservation, explicit-null epoch, per-order batch isolation, marker hygiene.
 - `tests/integration/booking-cancellation.test.ts` (8) — single-line removal, payable
   refusal, terminal cancellation, settlement confirmation, late success, definitive
   failure, ownership isolation, and staff/assigned-collaborator authority (a

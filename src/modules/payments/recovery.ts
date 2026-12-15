@@ -103,6 +103,8 @@ export interface PaymentRecoverySummary {
   unknown: number;
   requiresOperator: number;
   superseded: number;
+  /** Candidates whose own processing threw; they stay claimed for the next pass. */
+  failed: number;
 }
 
 export interface PaymentRecoveryOptions {
@@ -178,6 +180,7 @@ function emptySummary(): PaymentRecoverySummary {
     awaitingQuietWindow: 0,
     paidRequiresSettlement: 0,
     unknown: 0,
+    failed: 0,
     requiresOperator: 0,
     superseded: 0,
   };
@@ -829,7 +832,10 @@ export async function reconcilePendingPaymentAttempts(
   options: PaymentRecoveryOptions = {},
 ): Promise<PaymentRecoverySummary> {
   const now = options.now ?? new Date();
-  const markerEpoch = options.markerEpoch ?? resolvePaymentAttemptMarkerEpoch();
+  // An explicit `null` is a decision ("do not release marker-less orders"), not an
+  // absent value: only `undefined` falls back to the environment.
+  const markerEpoch =
+    options.markerEpoch !== undefined ? options.markerEpoch : resolvePaymentAttemptMarkerEpoch();
   const limit = options.limit ?? PAYMENT_RECOVERY_BATCH;
   const minAgeMs = options.minAgeMs ?? PAYMENT_RECOVERY_MIN_AGE_MS;
   const leaseMs = options.leaseMs ?? PAYMENT_RECOVERY_LEASE_MS;
@@ -857,101 +863,116 @@ export async function reconcilePendingPaymentAttempts(
       });
       break;
     }
-    await options.afterSelect?.(orderId);
-    const claimed = await claimAttempt({ orderId, now, leaseMs, maxRuns });
-    if (claimed.kind === "exhausted") {
-      summary.requiresOperator += 1;
-      logger.warn("Payment recovery run budget exhausted; operator review required", { orderId });
-      continue;
-    }
-    if (claimed.kind === "skipped") continue;
-    const claim = claimed.claim;
-    summary.processed += 1;
-
-    // A marker-less order is only releasable once an operator has proven that
-    // every writer records a marker; until then it is surfaced, not released.
-    if (!claim.attempt) {
-      if (markerEpoch === null || claim.createdAt.getTime() < markerEpoch.getTime()) {
-        await finish(claim, {
-          outcome: "unknown_outcome",
-          requiresOperator: true,
-          maxRuns,
-        });
+    // One order's failure is not the batch's failure. The claim, the lease and the
+    // `claimId` fence still bound it: the record keeps its claim and is retried by a
+    // later pass (where the run budget eventually hands it to an operator) instead
+    // of stopping every other reservation from being reconciled.
+    try {
+      await options.afterSelect?.(orderId);
+      const claimed = await claimAttempt({ orderId, now, leaseMs, maxRuns });
+      if (claimed.kind === "exhausted") {
         summary.requiresOperator += 1;
-        logger.warn("Pending order predates the payment attempt marker; operator review required", {
-          orderId,
-        });
+        logger.warn("Payment recovery run budget exhausted; operator review required", { orderId });
         continue;
       }
-      const released = await db.transaction(async (tx) => {
-        // The absence of a marker is the whole proof here, so it must be re-read
-        // under the lock that authorizes the release: a concurrent checkout retry
-        // can commit `dispatching` between the claim and this transaction.
-        const [guard] = await tx
-          .select({ metadata: orders.metadata })
-          .from(orders)
-          .where(eq(orders.id, orderId))
-          .for("update")
-          .limit(1);
-        if (!guard || readPaymentAttempt(guard.metadata) !== null) return false;
-        const locked = readPaymentRecovery(guard.metadata);
-        if (locked && locked.claimId !== claim.claimId) return false;
-        const cancelled = await orderService.cancelPendingOrderAndReleaseStock(orderId, tx);
-        if (cancelled) await markPaymentAttemptTerminal({ orderId, status: "no_payment", tx });
-        return cancelled;
-      });
-      await finish(claim, {
-        outcome: released ? "released_no_request_sent" : "superseded",
-        maxRuns,
-      });
-      if (released) summary.released += 1;
-      else summary.superseded += 1;
-      continue;
-    }
+      if (claimed.kind === "skipped") continue;
+      const claim = claimed.claim;
+      summary.processed += 1;
 
-    let result: NetworkResult;
-    try {
-      result = await runNetworkStep(claim);
+      // A marker-less order is only releasable once an operator has proven that
+      // every writer records a marker; until then it is surfaced, not released.
+      if (!claim.attempt) {
+        if (markerEpoch === null || claim.createdAt.getTime() < markerEpoch.getTime()) {
+          await finish(claim, {
+            outcome: "unknown_outcome",
+            requiresOperator: true,
+            maxRuns,
+          });
+          summary.requiresOperator += 1;
+          logger.warn(
+            "Pending order predates the payment attempt marker; operator review required",
+            {
+              orderId,
+            },
+          );
+          continue;
+        }
+        const released = await db.transaction(async (tx) => {
+          // The absence of a marker is the whole proof here, so it must be re-read
+          // under the lock that authorizes the release: a concurrent checkout retry
+          // can commit `dispatching` between the claim and this transaction.
+          const [guard] = await tx
+            .select({ metadata: orders.metadata })
+            .from(orders)
+            .where(eq(orders.id, orderId))
+            .for("update")
+            .limit(1);
+          if (!guard || readPaymentAttempt(guard.metadata) !== null) return false;
+          const locked = readPaymentRecovery(guard.metadata);
+          if (locked && locked.claimId !== claim.claimId) return false;
+          const cancelled = await orderService.cancelPendingOrderAndReleaseStock(orderId, tx);
+          if (cancelled) await markPaymentAttemptTerminal({ orderId, status: "no_payment", tx });
+          return cancelled;
+        });
+        await finish(claim, {
+          outcome: released ? "released_no_request_sent" : "superseded",
+          maxRuns,
+        });
+        if (released) summary.released += 1;
+        else summary.superseded += 1;
+        continue;
+      }
+
+      let result: NetworkResult;
+      try {
+        result = await runNetworkStep(claim);
+      } catch (error) {
+        logger.warn("Payment recovery step failed", { orderId, error });
+        await finish(claim, {
+          outcome: "lookup_unavailable",
+          // A recurring internal error must not refund its run: that would let it
+          // repeat below the limit forever without an operator handoff.
+          requiresOperator: claim.recovery.runs >= maxRuns,
+          maxRuns,
+        });
+        if (claim.recovery.runs >= maxRuns) summary.requiresOperator += 1;
+        continue;
+      }
+
+      const outcome = await applyNetworkResult(claim, result, { now, quietMs, maxRuns });
+      switch (outcome) {
+        case "session_recovered":
+          summary.sessionRecovered += 1;
+          break;
+        case "released_definitive_no_payment":
+        case "released_no_request_sent":
+          summary.released += 1;
+          break;
+        case "awaiting_quiet_window":
+          summary.awaitingQuietWindow += 1;
+          break;
+        case "paid_requires_settlement":
+          summary.paidRequiresSettlement += 1;
+          break;
+        case "lookup_unavailable":
+          summary.unknown += 1;
+          break;
+        case "unknown_outcome":
+          summary.unknown += 1;
+          break;
+        case "superseded":
+          summary.superseded += 1;
+          break;
+      }
+      if (claim.recovery.runs >= maxRuns && outcome !== "released_definitive_no_payment") {
+        summary.requiresOperator += 1;
+      }
     } catch (error) {
-      logger.warn("Payment recovery step failed", { orderId, error });
-      await finish(claim, {
-        outcome: "lookup_unavailable",
-        // A recurring internal error must not refund its run: that would let it
-        // repeat below the limit forever without an operator handoff.
-        requiresOperator: claim.recovery.runs >= maxRuns,
-        maxRuns,
+      summary.failed += 1;
+      logger.error("Payment recovery failed for one order", {
+        orderId,
+        error: error instanceof Error ? error.message : String(error),
       });
-      if (claim.recovery.runs >= maxRuns) summary.requiresOperator += 1;
-      continue;
-    }
-
-    const outcome = await applyNetworkResult(claim, result, { now, quietMs, maxRuns });
-    switch (outcome) {
-      case "session_recovered":
-        summary.sessionRecovered += 1;
-        break;
-      case "released_definitive_no_payment":
-      case "released_no_request_sent":
-        summary.released += 1;
-        break;
-      case "awaiting_quiet_window":
-        summary.awaitingQuietWindow += 1;
-        break;
-      case "paid_requires_settlement":
-        summary.paidRequiresSettlement += 1;
-        break;
-      case "lookup_unavailable":
-        summary.unknown += 1;
-        break;
-      case "unknown_outcome":
-        summary.unknown += 1;
-        break;
-      case "superseded":
-        summary.superseded += 1;
-        break;
-    }
-    if (claim.recovery.runs >= maxRuns && outcome !== "released_definitive_no_payment") {
-      summary.requiresOperator += 1;
     }
   }
 

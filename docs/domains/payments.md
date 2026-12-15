@@ -186,6 +186,13 @@ be hiding a payment. An internal sweep error consumes its run instead of refundi
 so a recurring fault cannot stay below the run budget forever without an operator
 handoff.
 
+**One order cannot stop the batch.** Each candidate is processed inside its own
+guard: an error raised while reconciling one order (a provider identifier already bound
+to a different order, for example) is logged, counted in `maintenance.paymentRecoveries`
+as `failed`, and the pass continues with the next candidate. The failing record keeps
+its claim, so a later pass retries it and the run budget eventually hands it to an
+operator — the alternative, aborting the sweep, delays every unrelated reservation.
+
 **Bounded, twice.** A pass claims at most 10 orders and stops after a 60-second
 wall-clock budget (`PAYMENT_RECOVERY_BUDGET_MS`), because `/api/jobs/process` still has
 to run booking maintenance, deletion and retention. Unclaimed orders stay eligible for
@@ -234,7 +241,9 @@ must be set (ISO-8601) only once every writer that can create a `pending_payment
 records a dispatch marker, verified live, and every pre-marker order has had time to
 reach a terminal state. **When the variable is unset the epoch is `null`** and every
 marker-less order is surfaced to an operator (`requires_operator`), never
-auto-released — a calendar constant would silently release orders created by a
+auto-released. An explicit `markerEpoch: null` on a targeted run wins over the
+environment default, and the lease/quiet-window/run-budget values remain separately
+overridable — a calendar constant would silently release orders created by a
 pre-marker release that is still serving checkout. With the epoch set, an order created
 after it and carrying no marker provably never sent a request and is released through
 the quiet window.
