@@ -571,7 +571,7 @@ export class PaymentService {
         // A session persisted after the order closed (refunded, settled or
         // cancelled while the provider request was in flight) must not create a
         // stale pending payment row. The caller uses the returned order status
-        // to avoid handing off a live session for a closed order.
+        // to avoid handing off a live session for a refunded order.
         if (order.status === "pending_payment") {
           await tx.insert(payments).values({
             orderId,
