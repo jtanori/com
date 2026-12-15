@@ -45,6 +45,16 @@ describe("Booking Engine Integration", () => {
 
   beforeAll(async () => {
     storeCurrency = await requireStoreCurrency();
+    // Landed checkout contract: a new order needs the active-currency shipping
+    // policy configured (orders service rejects `shipping_unconfigured`).
+    await db
+      .update(schema.storeCurrencySettings)
+      .set({
+        shippingPolicies: {
+          [storeCurrency]: { freeThresholdInCents: 10000, standardInCents: 500 },
+        },
+      })
+      .where(eq(schema.storeCurrencySettings.id, 1));
     // 1. Create collaborator & availability
     const [collab] = await db
       .insert(users)

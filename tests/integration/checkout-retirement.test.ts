@@ -397,6 +397,8 @@ async function finishRetiredCheckout(
         amount_total: 4676,
         currency: "usd",
         metadata: { orderId },
+        // FE-SETTLE evidence contract: settlement needs explicit payment evidence.
+        payment_status: event === "completed" ? "paid" : "unpaid",
       },
     },
   });

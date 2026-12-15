@@ -412,6 +412,9 @@ it.each([
             metadata: { orderId: order.id },
             currency: "MXN",
             [stripe ? "amount_total" : "amount"]: 11984,
+            // FE-SETTLE evidence contract: a completed session settles only
+            // with explicit payment evidence.
+            payment_status: paid ? "paid" : "unpaid",
           },
         },
       });

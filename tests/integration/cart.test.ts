@@ -29,13 +29,25 @@ async function holdCartIdentityLock(
     signalRelease = resolve;
   });
   let holderPid!: number;
-  const transaction = lockConnection.begin(async (tx) => {
-    const [gate] =
-      await tx`select pg_backend_pid() as pid, pg_advisory_xact_lock(hashtextextended(${identityKey}, 0))`;
-    holderPid = gate!.pid;
-    markAcquired();
-    await released;
-  });
+  let transaction!: Promise<void>;
+  try {
+    transaction = lockConnection.begin(async (tx) => {
+      const [gate] =
+        await tx`select pg_backend_pid() as pid, pg_advisory_xact_lock(hashtextextended(${identityKey}, 0))`;
+      holderPid = gate!.pid;
+      markAcquired();
+      await released;
+    });
+  } catch (error) {
+    // A synchronous throw (e.g. a fault-injected begin) still owns the
+    // connection and must close it before the error escapes.
+    try {
+      await lockConnection.end({ timeout: 5 });
+    } catch {
+      // Cleanup must not obscure the original acquisition error.
+    }
+    throw error;
+  }
   // Attach the rejection handler immediately so a failed connection/begin/lock
   // races acquisition instead of becoming an unhandled rejection or a hang.
   const settled = transaction.then(
