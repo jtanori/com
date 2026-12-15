@@ -103,7 +103,7 @@ These were real defects, not test problems; each is covered by the passing tests
 | Theme CSS                  | `npm run theme:check`                    | PASS (74,539 bytes, current)                                           |
 | Formatting (touched files) | `npx prettier --check <touched files>`   | PASS                                                                   |
 | Unit                       | `npx vitest run tests/unit`              | PASS — **172 files / 2,115 tests**                                     |
-| Integration                | `npx vitest run tests/integration`       | **85 files / 701 tests: 680 passed, 21 failed in 6 files** (see below) |
+| Integration                | `npx vitest run tests/integration`       | **85 files / 716 tests: 697 passed, 19 failed in 6 files** (see below) |
 
 ## Integration failures (not caused by this change)
 
@@ -168,6 +168,16 @@ a real provider rejection of that replay released the order.
 | A rejected result still ended the sweep before later orders were examined | **Fixed.** Each candidate is processed inside its own guard; a throw is logged and counted as `maintenance.paymentRecoveries.failed`, the pass continues, and that record's claim/run budget bounds its retry. |
 | Docs: cancellation idempotence claimed for `completed` too                | **Fixed.** Only `cancelled` is a no-op; `completed` is refused for customers (`cancel_status`) and allowed for `admin`/`owner` — the state machine's actual behaviour.                                         |
 | Docs: cart-line removal did not say staff may remove it                   | **Fixed.** `mayEditCart` is owner **or** `admin`/`owner`, so an administrator removing an unordered linked hold removes the matching cart line; an assigned collaborator leaves the cart untouched.            |
+
+## CI regression found and fixed (#353)
+
+The second review's `afterAll` fix (restore settings in `try`, tear down in `finally`)
+kept the fail-loud `fetch` guard armed after the file finished. Locally each integration
+file runs in its own environment, so this was invisible; in CI the files share one, and
+every later suite's storage call died with `Unexpected outbound request:
+http://localhost:9002/commerce-deliverables` (run `49471274509`, 2m03s). The guard now
+stays armed _during_ cleanup and the `finally` tears down both stubs instead of
+re-installing it. Run `49471779851` is green (`Full System Verification` 5m07s).
 
 ## Known limits
 
