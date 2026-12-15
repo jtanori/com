@@ -230,7 +230,7 @@ privacy notice has no separate page. No setting can disable a public-page check.
   URLs. Resolve each `Location` against the request and require the exact
   path and query on the same verified HTTPS origin. Other verified aliases
   are not interchangeable here.
-- On each legal URL check the [HTML tree](../adr/ADR-047-non-executing-release-html-checks.md):
+- On each legal URL check the [HTML tree](../adr/ADR-048-non-executing-release-html-checks.md):
   one `legal-document`, the matching key, a `legal-version` of the form
   `pack/key/locale@number`, a heading and a section with text inside that
   document. Login HTML, comments, templates and embedded data are not evidence

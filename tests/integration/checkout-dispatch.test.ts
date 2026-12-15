@@ -73,7 +73,13 @@ it.each(["success", "decline"])(
     expect(await shop.stock()).toMatchObject({ reservedStock: 2, availableStock: 2 });
     const saved = await shop.saved();
     expect(saved).toMatchObject([{ order: { id: order.id }, payment: { status: "pending" } }]);
-    expect(saved[0]!.order.metadata).toEqual({ unrelated: true });
+    // The fence: only the unrelated seed key and the landed #353 attempt
+    // marker may exist; no stale dispatch or recovery bookkeeping survives.
+    expect(saved[0]!.order.metadata).toMatchObject({
+      unrelated: true,
+      paymentAttempt: expect.anything(),
+    });
+    expect(Object.keys(saved[0]!.order.metadata ?? {}).sort()).toEqual(["paymentAttempt", "unrelated"]);
   },
 );
 

@@ -171,6 +171,26 @@ curl -s ${baseUrl}/api/v1/checkout \\
   -d '{"shippingAddress":{"fullName":"Ada Lovelace","line1":"1 Analytical Way","city":"Austin","state":"TX","postalCode":"78701","country":"US"},"paymentProvider":"stripe","acceptTerms":true,"acceptPrivacy":true}'
 \`\`\`
 
+Step 3 is mandatory and exact: a booking line is accepted **only** together with the
+\`bookingNumber\` returned by step 2, owned by the bearer of the token. There is no
+"variant-only" booking line — the server never pairs a line with "some" hold for the same
+variant, because several holds for one variant can exist at the same time. Failures are
+fixed codes you can branch on, and the recovery is the same for all of them: reserve a new
+slot, then add that new \`bookingNumber\`.
+
+| Code (step 3) | HTTP | Meaning and next action |
+|---|---|---|
+| \`booking_conflict\` | 409 | The line has no usable hold: no \`bookingNumber\`, the hold expired, or it was already consumed. Reserve a new slot. |
+| \`not_found\` | 404 | The \`bookingNumber\` is unknown or belongs to another customer. Never retry it; reserve your own slot. |
+| \`booking_cart_add_failed\` | 409 | The hold was valid but the line could not be written. The hold was already released, so a plain retry fails — reserve a new slot first. |
+| \`authentication_required\` | 401 | A \`bookingNumber\` was sent without a bearer token. |
+
+After the cutover migration \`0028_booking_cart_item_link\`, a cart line written by the older
+flow carries no hold link at all. Checkout refuses it with \`409 booking_conflict\` and
+changes nothing (no order, no payment, no inventory movement). The documented recovery is to
+remove that line from the cart and repeat steps 2–4; never try to "repair" a line by
+guessing a hold.
+
 Checkout requires explicit \`acceptTerms: true\` and \`acceptPrivacy: true\` on every request
 (ISS-126, intentional pre-launch contract change). Present locale-specific terms/privacy
 links outside checkbox labels and unchecked required controls. Missing/false acceptance returns \`422 consent_required\`.
@@ -260,7 +280,7 @@ inventory, and reassignment endpoints return \`403\` for collaborators.
 | 402 | \`payment_not_configured\` / \`payment_failed\` | No provider configured or definitive provider failure |
 | 403 | \`forbidden\` | Missing RBAC capability |
 | 404 | \`not_found\` / \`*_not_found\` | Missing or non-owned resource |
-| 409 | \`cart_changed\` / \`checkout_reconciliation_required\` / \`payment_pending\` / \`insufficient_stock\` / \`booking_conflict\` | Cart snapshot, ambiguous payment, stock, or booking conflict |
+| 409 | \`cart_changed\` / \`checkout_reconciliation_required\` / \`payment_pending\` / \`insufficient_stock\` / \`booking_conflict\` / \`booking_payment_pending\` | Cart snapshot, ambiguous payment, stock, or booking conflict |
 | 409 | \`currency_unconfigured\` / \`currency_mismatch\` / \`shipping_unconfigured\` | Missing store policy or incompatible cart denomination |
 | 409 | \`variant_inactive\` | A selected variant was retired before a quantity increase or new order |
 | 409 | \`booking_cart_add_failed\` | Verified cart rollback; inspect \`error.details.holdReleased\` |

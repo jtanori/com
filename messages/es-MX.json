@@ -1288,6 +1288,7 @@
     "booking_not_found": "No se encontró esa reserva.",
     "booking_update_failed": "No se pudo actualizar la reserva. No se cambió nada.",
     "booking_conflict": "Ese horario se acaba de ocupar o la reserva ya no se puede modificar. Elige otro horario.",
+    "booking_payment_pending": "Esta sesión pertenece a un pedido que aún espera el pago. Termina o abandona ese pago primero; si no se completa, la sesión se libera automáticamente.",
     "booking_cart_add_failed": "No se pudo agregar la sesión reservada al carrito. La reserva temporal se liberó.",
     "invalid_date_range": "La hora de fin debe ser posterior a la hora de inicio.",
     "session_not_found": "No se encontró esa sesión.",

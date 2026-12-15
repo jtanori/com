@@ -234,6 +234,38 @@ attached hold can instead produce `409 booking_conflict`. On a missing reply,
 500 or unconfirmed release, check the cart and find the matching booking number
 in `GET /api/v1/account/bookings` as the same customer before choosing another slot. See [booking lifecycle](../domains/booking.md).
 
+The hold is not a cart line yet. Adding a booking variant requires the exact
+`bookingNumber` returned by `reserve`:
+
+```bash
+curl -s http://localhost:3000/api/v1/cart \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "X-Cart-Id: $CART_ID" \
+  -H 'content-type: application/json' \
+  -d '{"variantId":"<variant-uuid>","quantity":1,"bookingNumber":"<bookingNumber-from-reserve>"}'
+```
+
+There is deliberately no variant-only booking line: more than one hold for one
+variant can exist, so the server never picks one for you. Every failure here has a
+fixed code and the same recovery — reserve a new slot, then add the new
+`bookingNumber`:
+
+| Code                      | HTTP | Meaning                                                                                                         |
+| ------------------------- | ---- | --------------------------------------------------------------------------------------------------------------- |
+| `booking_conflict`        | 409  | No usable hold: missing `bookingNumber`, expired, or already consumed                                           |
+| `not_found`               | 404  | Unknown `bookingNumber`, or one owned by another customer                                                       |
+| `booking_cart_add_failed` | 409  | The hold was valid but the line could not be written; the hold has already been released, so a bare retry fails |
+| `authentication_required` | 401  | A `bookingNumber` was sent without a bearer token                                                               |
+
+A booking line written before migration `0028_booking_cart_item_link` has no link
+to any hold. Checkout refuses such a cart with `409 booking_conflict` and creates
+nothing; remove the line and repeat reserve → add → checkout. See
+[DATABASE-MIGRATIONS.md](./DATABASE-MIGRATIONS.md#booking-cart-link-cutover-0028).
+
+Cancelling a hold that belongs to an order which is still awaiting payment is
+refused with `409 booking_payment_pending`; terminal orders (paid, cancelled,
+expired) do not block cancellation.
+
 ## Checkout
 
 ```bash

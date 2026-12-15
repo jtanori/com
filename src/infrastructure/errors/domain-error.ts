@@ -14,6 +14,12 @@ const CONTRACTS = {
     status: 409,
     message: "The booking cannot be changed or the selected slot is unavailable.",
   },
+  // #292 BOOK-CANCEL AC-02: the refusal is actionable, not a generic conflict.
+  booking_payment_pending: {
+    status: 409,
+    message:
+      "This session belongs to an order that is still awaiting payment. Complete or abandon that payment first; if it does not complete, the session is released automatically.",
+  },
   currency_unconfigured: {
     status: 409,
     message: "Store currency must be explicitly configured before commerce can continue.",

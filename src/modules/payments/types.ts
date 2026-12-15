@@ -123,6 +123,17 @@ export class PaymentProviderError extends Error {
   readonly code: string;
   readonly statusCode: number | undefined;
   readonly retryable: boolean;
+  /**
+   * #296 / PAY-SESSION AC-01 — whether the request can be proven never to have
+   * left this process.
+   *
+   * `false` is only set at sites that fail *before* `fetch` is called (order
+   * validation, a blank idempotency key, missing hosted URLs). A transport
+   * error, a timeout, a 5xx and a malformed 2xx reply do **not** prove the
+   * provider did not receive the request, so they keep the conservative
+   * default of `true`: "a request may have been accepted".
+   */
+  readonly dispatched: boolean;
 
   constructor(params: {
     message: string;
@@ -130,6 +141,7 @@ export class PaymentProviderError extends Error {
     code: string;
     statusCode?: number;
     retryable?: boolean;
+    dispatched?: boolean;
     cause?: unknown;
   }) {
     super(params.message, params.cause !== undefined ? { cause: params.cause } : undefined);
@@ -138,8 +150,53 @@ export class PaymentProviderError extends Error {
     this.code = params.code;
     this.statusCode = params.statusCode;
     this.retryable = params.retryable ?? false;
+    this.dispatched = params.dispatched ?? true;
   }
 }
+
+/**
+ * Normalized provider-session payment state for reconciliation (#296).
+ *
+ * `paid` is positive payment evidence read from the provider record; the
+ * reconciliation sweep never settles an order from it (settlement stays on the
+ * signed-webhook path), it only refuses to release reservations.
+ * `terminal_unpaid` is the only state that can justify releasing a hold, and
+ * only after the documented quiet window.
+ */
+export type PaymentSessionPaymentState = "open" | "paid" | "terminal_unpaid" | "unknown";
+
+export interface PaymentSessionFound {
+  status: "found";
+  provider: PaymentProviderName;
+  externalId: string;
+  paymentState: PaymentSessionPaymentState;
+  providerStatus: string;
+  amountInCents: number | null;
+  currency: string | null;
+  redirectUrl: string | null;
+  raw: Record<string, unknown>;
+}
+
+export interface PaymentSessionNotFound {
+  status: "not_found";
+  provider: PaymentProviderName;
+  externalId: string;
+}
+
+export interface PaymentSessionLookupUnavailable {
+  status: "unavailable";
+  provider: PaymentProviderName;
+}
+
+/**
+ * A provider-state lookup. `not_found` means the provider answered and holds no
+ * such session; `unavailable` means the provider could not be asked (missing
+ * configuration). A transport/HTTP failure throws a `PaymentProviderError`
+ * instead of inventing either answer — an unanswered question must never be
+ * read as "no payment".
+ */
+export type PaymentSessionLookup =
+  PaymentSessionFound | PaymentSessionNotFound | PaymentSessionLookupUnavailable;
 
 /** Validate that one provider request expresses exactly one supported, explicit order amount. */
 export function validatePaymentOrder(
@@ -151,6 +208,7 @@ export function validatePaymentOrder(
       provider,
       code: "unsupported_currency",
       message: `${provider} does not support ${order.currency} for this order`,
+      dispatched: false,
     });
   }
 
@@ -159,6 +217,7 @@ export function validatePaymentOrder(
       provider,
       code: "invalid_order_amount",
       message: "Payment order total must be a non-negative integer number of minor units",
+      dispatched: false,
     });
   }
 
@@ -185,6 +244,7 @@ export function validatePaymentOrder(
         code: "invalid_order_amount",
         message:
           "Payment line items must use non-negative integer prices and positive integer quantities",
+        dispatched: false,
       });
     }
     lineTotal += item.unitPriceInCents * item.quantity;
@@ -202,6 +262,7 @@ export function validatePaymentOrder(
       provider,
       code: "invalid_order_amount",
       message: "Payment line items must add up to the immutable order total",
+      dispatched: false,
     });
   }
 }
@@ -212,6 +273,7 @@ export function requireIdempotencyKey(provider: PaymentProviderName, idempotency
       provider,
       code: "invalid_idempotency_key",
       message: `${provider} createPaymentSession requires a non-empty idempotency key`,
+      dispatched: false,
     });
   }
 }
@@ -260,6 +322,8 @@ export function toNetworkPaymentError(
       ? `${provider} request timed out before a response was received`
       : `${provider} request failed before a response was received`,
     retryable: true,
+    // A transport failure/timeout may still have reached the provider.
+    dispatched: true,
     cause: error,
   });
 }
@@ -309,6 +373,8 @@ export async function toHttpPaymentError(
     code: `http_${response.status}`,
     statusCode: response.status,
     retryable: response.status >= 500 || response.status === 429,
+    // The provider answered, so it received the request.
+    dispatched: true,
     message: `${provider} request failed with HTTP ${response.status}${detail ? `: ${detail}` : ""}`,
   });
 }
@@ -322,4 +388,11 @@ export interface PaymentProviderAdapter {
     order: PaymentOrderInput,
     idempotencyKey: string,
   ): Promise<PaymentSessionResult>;
+  /**
+   * Reads the current provider-side state of one session (#296 AC-02). Recovery
+   * uses it to distinguish "the session exists but was never stored locally"
+   * from "no payment was ever started", instead of inferring either from a
+   * missing local row.
+   */
+  retrievePaymentSession(externalId: string): Promise<PaymentSessionLookup>;
 }

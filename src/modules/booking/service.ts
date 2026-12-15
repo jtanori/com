@@ -7,11 +7,13 @@ import {
   availabilityExceptions,
   bookingConfigs,
   bookings,
+  cartItems,
+  carts,
   orders,
   productVariants,
   users,
 } from "@/infrastructure/db/schema";
-import { eq, and, gte, lte, asc, inArray } from "drizzle-orm";
+import { eq, and, gte, lte, asc, inArray, sql } from "drizzle-orm";
 import { lockStoreCurrencyForCheckout } from "@/modules/store-currency/service";
 import {
   generateDailyTimeSlots,
@@ -26,6 +28,7 @@ import { rethrowBookingOverlap } from "./errors";
 import { sendBookingEmail } from "./email";
 import { createLogger } from "@/infrastructure/logging/logger";
 import { BOOKING_PROVISIONAL_HOLD_TTL_MS } from "./constants";
+import { isStaff } from "@/modules/auth/permissions";
 
 const logger = createLogger("booking");
 type BookingDatabase = Database | DrizzleTx;
@@ -503,6 +506,28 @@ export async function confirmPendingBookingsForOrder(orderId: string, tx: Drizzl
 }
 
 /**
+ * #292 BOOK-CANCEL AC-03 — true when an order that just settled has linked
+ * sessions but none of them could be confirmed (for example a hold cancelled
+ * before payment landed, or a slot that was released and may already be
+ * resold). Settlement never re-confirms a cancelled hold; the caller records
+ * this for operator recovery instead of inventing a booking the customer does
+ * not hold.
+ */
+export async function hasUnfulfilledLinkedBooking(
+  orderId: string,
+  tx: DrizzleTx,
+): Promise<boolean> {
+  const linked = await tx
+    .select({ status: bookings.status })
+    .from(bookings)
+    .where(eq(bookings.orderId, orderId));
+  if (linked.length === 0) return false;
+  // Any linked session that is not confirmed/completed is unfulfilled. Confirming
+  // a sibling must not hide a cancelled one: the buyer paid for both.
+  return linked.some((booking) => booking.status !== "confirmed" && booking.status !== "completed");
+}
+
+/**
  * Cancel every pending hold linked to an order whose payment is terminally
  * negative (a verified full refund, #293 PAY-TERM-AC-01). Runs inside the
  * payment transaction that already holds the order lock, so the order, its
@@ -610,14 +635,20 @@ export async function confirmBookingForOrder(bookingNumber: string, orderId: str
  * Denials reuse the same "Booking not found" message as a missing row so a
  * caller cannot probe which booking numbers exist.
  */
+/**
+ * Who may act on a booking: its owner, an admin/owner, or the collaborator the
+ * session is assigned to. A plain `collaborator` role is **not** a licence to
+ * act on someone else's session — the storefront action forwards whatever role
+ * the session has, so role alone cannot decide access.
+ */
 function assertBookingOwnership(
-  booking: { userId: string | null },
+  booking: { userId: string | null; collaboratorId: string | null },
   params: { userId: string; role: string },
 ): void {
-  if (params.role !== "customer") return;
-  if (booking.userId !== params.userId) {
-    throw new DomainError("not_found", "Booking not found");
-  }
+  if (booking.userId === params.userId) return;
+  if (isStaff(params.role)) return;
+  if (params.role === "collaborator" && booking.collaboratorId === params.userId) return;
+  throw new DomainError("not_found", "Booking not found");
 }
 
 export async function rescheduleBooking(params: {
@@ -668,45 +699,276 @@ export async function rescheduleBooking(params: {
   return updated;
 }
 
+/**
+ * #292 BOOK-CANCEL AC-02 — a booking whose order may still be paid cannot be
+ * cancelled on its own.
+ *
+ * While the linked order is `pending_payment`, a signed success event can still
+ * arrive for it. Cancelling the hold there would leave a paid order with no
+ * valid session and a slot that may already be resold. The refusal names the
+ * recovery path instead of silently cancelling: finish or abandon the payment,
+ * and let the terminal outcome (webhook or the #296 recovery sweep) release the
+ * hold. A `paid` order is *not* blocked here — cancelling a settled session is
+ * the documented customer policy and its refund/entitlement handling belongs to
+ * #293; AC-03 is satisfied because settlement itself refuses to re-confirm a
+ * cancelled hold.
+ */
+function assertBookingPayableOrderCoordination(
+  booking: {
+    orderId: string | null;
+    role: "customer" | "collaborator" | "admin" | "owner";
+  },
+  orderStatus: string | null,
+): void {
+  if (!booking.orderId) return;
+  // Staff cancellation stays available for support work; `cancelledBy` records
+  // the actor and the settlement path surfaces any divergence for recovery.
+  if (booking.role !== "customer") return;
+  if (orderStatus === "pending_payment") {
+    throw new DomainError(
+      "booking_payment_pending",
+      "This session is attached to an order that is still awaiting payment.",
+    );
+  }
+}
+
+/**
+ * Cancel a booking together with the state that depends on it (#292).
+ *
+ * Lock order: `order → cart → booking`, matching the order-driven recovery
+ * paths (`cancelPendingOrderAndReleaseStock`, the payment recovery sweep). The
+ * cart is locked before the booking, exactly like checkout and the expiry sweep,
+ * so a booking-led cancellation cannot deadlock with them. When the hold turns
+ * out to have been linked to an order that was not visible on the first
+ * (unlocked) read, the transaction fails closed instead of taking a late order
+ * lock and inverting that order.
+ */
 export async function cancelBooking(params: {
   bookingNumber: string;
   reason?: string;
   userId: string;
   role: "customer" | "collaborator" | "admin" | "owner";
 }) {
-  const [booking] = await db
-    .select()
+  // Unlocked hint read: it only chooses the lock order. Every decision below is
+  // re-made against the locked rows.
+  const [hint] = await db
+    .select({
+      id: bookings.id,
+      cartItemId: bookings.cartItemId,
+      orderId: bookings.orderId,
+    })
     .from(bookings)
     .where(eq(bookings.bookingNumber, params.bookingNumber))
     .limit(1);
 
-  if (!booking) throw new DomainError("not_found", "Booking not found");
-  assertBookingOwnership(booking, params);
+  if (!hint) throw new DomainError("not_found", "Booking not found");
 
-  const transition = validateBookingStatusTransition(booking.status as any, "cancelled", {
-    role: params.role,
-    scheduledStartAt: booking.scheduledStartAt,
+  // A repeat cancellation is an idempotent no-op, including its notification: the
+  // customer must not receive a second `booking_cancelled` email.
+  let alreadyCancelled = false;
+  const cancelled = await db.transaction(async (tx) => {
+    // 1. Order first when the hold is already owned by an order.
+    let lockedOrderId: string | null = null;
+    let orderStatus: string | null = null;
+    if (hint.orderId) {
+      const [order] = await tx
+        .select({ id: orders.id, status: orders.status })
+        .from(orders)
+        .where(eq(orders.id, hint.orderId))
+        .for("update")
+        .limit(1);
+      lockedOrderId = order?.id ?? null;
+      orderStatus = order?.status ?? null;
+    }
+
+    // 2. Cart before booking, so cart-led mutations keep one global order.
+    let lockedCartId: string | null = null;
+    if (hint.cartItemId) {
+      const [line] = await tx
+        .select({ cartId: cartItems.cartId })
+        .from(cartItems)
+        .where(eq(cartItems.id, hint.cartItemId))
+        .limit(1);
+      if (line) {
+        const [cart] = await tx
+          .select({ id: carts.id, revision: carts.revision })
+          .from(carts)
+          .where(eq(carts.id, line.cartId))
+          .for("update")
+          .limit(1);
+        lockedCartId = cart?.id ?? null;
+      }
+    }
+
+    // 3. Booking.
+    const [booking] = await tx
+      .select()
+      .from(bookings)
+      .where(eq(bookings.id, hint.id))
+      .for("update")
+      .limit(1);
+    if (!booking) throw new DomainError("not_found", "Booking not found");
+    assertBookingOwnership(booking, params);
+
+    if (booking.orderId && booking.orderId !== lockedOrderId) {
+      // A checkout linked this hold after the hint read. Taking the order lock
+      // now would invert the documented order → cart → booking sequence, so the
+      // caller retries instead and observes the link.
+      throw new DomainError(
+        "booking_conflict",
+        "The booking changed while it was being cancelled. Try again.",
+      );
+    }
+
+    // A terminal booking is already cancelled: return it untouched. This is what
+    // makes a repeated cancellation idempotent, and it is also why a non-owner
+    // caller can never mutate a cart line by replaying an already-cancelled
+    // booking number.
+    if (booking.status === "cancelled") {
+      alreadyCancelled = true;
+      return booking;
+    }
+
+    const transition = validateBookingStatusTransition(booking.status as any, "cancelled", {
+      role: params.role,
+      scheduledStartAt: booking.scheduledStartAt,
+    });
+    if (!transition.allowed) {
+      throw new DomainError("booking_conflict", transition.reason || "Cancellation not allowed.");
+    }
+
+    assertBookingPayableOrderCoordination(
+      { orderId: booking.orderId, role: params.role },
+      orderStatus,
+    );
+
+    // 4. An unordered linked hold owns exactly one cart line. Remove that line
+    //    and nothing else; siblings, selected options and the cart's currency
+    //    state stay untouched. The booking row itself is retained as the audit
+    //    record (the FK nulls `cart_item_id` when the line is deleted).
+    // Only the hold's owner or an admin/owner may mutate the customer's cart; an
+    // assigned collaborator cancelling a support case leaves it alone.
+    const mayEditCart = booking.userId === params.userId || isStaff(params.role);
+    let removedCartLine = false;
+    if (mayEditCart && booking.cartItemId && !booking.orderId && lockedCartId) {
+      const [deleted] = await tx
+        .delete(cartItems)
+        .where(and(eq(cartItems.id, booking.cartItemId), eq(cartItems.cartId, lockedCartId)))
+        .returning({ id: cartItems.id });
+      if (deleted) {
+        removedCartLine = true;
+        await tx
+          .update(carts)
+          .set({ revision: sql`${carts.revision} + 1`, updatedAt: new Date() })
+          .where(eq(carts.id, lockedCartId));
+      }
+    }
+
+    // Audit label only — authority was decided by `assertBookingOwnership` above.
+    // A collaborator cancelling their own assigned session is a staff action too.
+    const cancelledByStaff = isStaff(params.role) || booking.collaboratorId === params.userId;
+    const [updated] = await tx
+      .update(bookings)
+      .set({
+        status: "cancelled",
+        cancelledBy: cancelledByStaff ? "staff" : "customer",
+        cancelReason: removedCartLine ? "customer_cancelled_with_cart_line" : "customer_cancelled",
+        customerNotes: params.reason
+          ? `Cancellation reason: ${params.reason}`
+          : booking.customerNotes,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(bookings.id, booking.id), eq(bookings.status, booking.status)))
+      .returning();
+
+    return updated ?? null;
   });
 
-  if (!transition.allowed) {
-    throw new DomainError("booking_conflict", transition.reason || "Cancellation not allowed.");
+  if (cancelled && !alreadyCancelled) {
+    await dispatchBookingLifecycleEmail("booking_cancelled", cancelled);
   }
 
-  const [updated] = await db
-    .update(bookings)
-    .set({
-      status: "cancelled",
-      customerNotes: params.reason
-        ? `Cancellation reason: ${params.reason}`
-        : booking.customerNotes,
-      updatedAt: new Date(),
-    })
-    .where(eq(bookings.id, booking.id))
-    .returning();
+  return cancelled;
+}
 
-  if (updated) {
-    await dispatchBookingLifecycleEmail("booking_cancelled", updated);
+/**
+ * #296 AC-03 / #292 AC-04 — release the *pending* holds of an order that
+ * reached a definitive terminal no-payment outcome, and remove their cart
+ * lines.
+ *
+ * Called inside the order-cancellation transaction, so the caller already holds
+ * the order lock; this function then takes `cart → booking`, the same sequence
+ * the expiry sweep and checkout use. A confirmed hold is never touched: the
+ * slot belongs to the customer and the order is not a no-payment outcome.
+ * Returns the number of holds released.
+ */
+export async function cancelPendingBookingHoldsForOrder(
+  orderId: string,
+  tx: DrizzleTx,
+): Promise<number> {
+  const holds = await tx
+    .select({ id: bookings.id, cartItemId: bookings.cartItemId })
+    .from(bookings)
+    .where(and(eq(bookings.orderId, orderId), eq(bookings.status, "pending")))
+    .orderBy(asc(bookings.id));
+
+  let released = 0;
+  const lockedCarts = new Set<string>();
+  for (const hold of holds) {
+    let cartId: string | null = null;
+    if (hold.cartItemId) {
+      const [line] = await tx
+        .select({ cartId: cartItems.cartId })
+        .from(cartItems)
+        .where(eq(cartItems.id, hold.cartItemId))
+        .limit(1);
+      cartId = line?.cartId ?? null;
+      if (cartId && !lockedCarts.has(cartId)) {
+        await tx.select({ id: carts.id }).from(carts).where(eq(carts.id, cartId)).for("update");
+        lockedCarts.add(cartId);
+      }
+    }
+
+    const [booking] = await tx
+      .select()
+      .from(bookings)
+      .where(eq(bookings.id, hold.id))
+      .for("update")
+      .limit(1);
+    if (
+      !booking ||
+      booking.status !== "pending" ||
+      booking.orderId !== orderId ||
+      booking.cartItemId !== hold.cartItemId
+    ) {
+      continue;
+    }
+
+    if (booking.cartItemId && cartId) {
+      const [deleted] = await tx
+        .delete(cartItems)
+        .where(and(eq(cartItems.id, booking.cartItemId), eq(cartItems.cartId, cartId)))
+        .returning({ id: cartItems.id });
+      if (deleted) {
+        await tx
+          .update(carts)
+          .set({ revision: sql`${carts.revision} + 1`, updatedAt: new Date() })
+          .where(eq(carts.id, cartId));
+      }
+    }
+
+    const [updated] = await tx
+      .update(bookings)
+      .set({
+        status: "cancelled",
+        cancelledBy: "system",
+        cancelReason: "payment_not_completed",
+        updatedAt: new Date(),
+      })
+      .where(and(eq(bookings.id, booking.id), eq(bookings.status, "pending")))
+      .returning({ id: bookings.id });
+    if (updated) released += 1;
   }
 
-  return updated;
+  return released;
 }

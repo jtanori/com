@@ -25,6 +25,11 @@ import {
   nextOrderAttemptKey,
   stableCheckoutIdempotencyKey,
 } from "../../src/modules/payments/checkout";
+import {
+  beginPaymentDispatch,
+  markPaymentSessionCreated,
+  readPaymentAttempt,
+} from "../../src/modules/payments/attempts";
 
 describe("Integration: checkout session persistence then webhook update", () => {
   let testVariantId: string;
@@ -1868,7 +1873,20 @@ describe("Integration: checkout session persistence then webhook update", () => 
         session,
       });
       const afterReplay = await db.select().from(payments).where(eq(payments.orderId, order.id));
-      expect(afterReplay).toEqual(beforeReplay);
+      // Compare stable projections sorted by external id: an unordered
+      // full-row toEqual races under parallel load even when the rows are
+      // unchanged (this file's rowsBefore/rowsAfter use the same idiom).
+      const replayShape = (rows: typeof beforeReplay) =>
+        rows
+          .map((row) => ({
+            externalId: row.externalId,
+            status: row.status,
+            amountInCents: row.amountInCents,
+            currency: row.currency,
+            payload: row.payload,
+          }))
+          .sort((a, b) => (a.externalId < b.externalId ? -1 : 1));
+      expect(replayShape(afterReplay)).toEqual(replayShape(beforeReplay));
       const [stockAfterReplay] = await db
         .select()
         .from(inventoryLevels)
@@ -2417,6 +2435,61 @@ describe("Integration: checkout session persistence then webhook update", () => 
     expect(updatedOrder?.status).toBe("paid");
     expect(stockAfterDelayedEvents?.totalStock).toBe(stockAfterSuccess?.totalStock);
     expect(stockAfterDelayedEvents?.reservedStock).toBe(stockAfterSuccess?.reservedStock);
+  });
+
+  it("ignores a failure event for a session the current attempt no longer uses", async () => {
+    const order = await createStripePendingOrder("superseded-failure");
+    const attemptKey = `checkout_${order.id}`;
+    const currentSessionId = `cs_current_${Date.now()}`;
+    const olderSessionId = `cs_older_${Date.now()}`;
+
+    await beginPaymentDispatch({
+      orderId: order.id,
+      provider: "stripe",
+      idempotencyKey: attemptKey,
+    });
+    await markPaymentSessionCreated({
+      orderId: order.id,
+      provider: "stripe",
+      externalId: currentSessionId,
+      idempotencyKey: attemptKey,
+    });
+
+    const send = (event: Record<string, unknown>) => {
+      const signed = signedStripeEvent(event);
+      return paymentService.processWebhook({
+        provider: "stripe",
+        ...signed,
+        secret: webhookSecret,
+      });
+    };
+    const expired = (sessionId: string, eventId: string) => ({
+      id: eventId,
+      type: "checkout.session.expired",
+      data: {
+        object: {
+          id: sessionId,
+          amount_total: order.totalInCents,
+          currency: order.currency.toLowerCase(),
+          metadata: { orderId: order.id },
+        },
+      },
+    });
+
+    // The buyer retried: an older session expiring must not cancel the order the
+    // successor session can still be paid on.
+    await send(expired(olderSessionId, `evt_older_${Date.now()}`));
+    let [row] = await db.select().from(orders).where(eq(orders.id, order.id));
+    expect(row?.status).toBe("pending_payment");
+    expect((row?.metadata as Record<string, unknown>).settlementConflict).toMatchObject({
+      reason: "failure_for_superseded_session",
+    });
+
+    // The current session's expiry is the real thing.
+    await send(expired(currentSessionId, `evt_current_${Date.now()}`));
+    [row] = await db.select().from(orders).where(eq(orders.id, order.id));
+    expect(row?.status).toBe("cancelled");
+    expect(readPaymentAttempt(row?.metadata)).toMatchObject({ status: "no_payment" });
   });
 
   it("creates a fresh order after a definitive failure cancels the attempt", async () => {

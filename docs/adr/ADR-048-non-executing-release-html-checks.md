@@ -1,4 +1,4 @@
-# ADR-047: Parse storefront smoke HTML without executing it
+# ADR-048: Parse storefront smoke HTML without executing it
 
 - **Status:** Proposed for #275; implements the approved profile-aware smoke coverage. No release authorization.
 - **Context:** A localized sign-in page can pass a language-and-status check on a legal URL. Searching the whole response for version strings or tags also accepts serialized React data, templates, and content outside the document or form. Release and rollback runners must not require a browser, execute remote scripts, follow redirects, or include remote markup in the report.

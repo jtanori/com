@@ -62,6 +62,18 @@ before any network call. When configured, both adapters require a non-empty
 idempotency key and use a 30-second timeout. Transport and HTTP errors raise
 `PaymentProviderError`; neither adapter switches to a test provider.
 
+A request that may have left the process without a stored session is reconciled by the recovery
+sweep: it replays with the original `Idempotency-Key` and the identical body (same `success_url`,
+`cancel_url` and line items) or retrieves the session by id. A provider answer of "paid" is never
+released — it is escalated to an operator (`docs/domains/payments.md`, ADR-047).
+
+Stripe uses hosted Checkout Sessions with `success_url` / `cancel_url` built from `APP_URL` (with
+`NEXT_PUBLIC_APP_URL` accepted as a fallback), locale, and the order number. Conekta uses its hosted
+checkout URL. Stripe supports `USD` and `MXN`; Conekta supports `MXN` only. Checkout validates the
+selected provider against the store currency profile locked in the order transaction before it
+writes the order or reserves stock. An order is bound to that provider before the remote request; a
+retry cannot switch provider midway through a pending attempt.
+
 Stripe `success_url` / `cancel_url` and Conekta `success_url` / `failure_url`
 use `APP_URL`, then `NEXT_PUBLIC_APP_URL`. Without either, the web action uses
 `siteUrl()`'s local development origin and the API uses the request origin

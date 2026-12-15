@@ -75,6 +75,7 @@ const API_ERROR_STATUSES = new Map<string, number>([
   ["booking_not_found", 404],
   ["booking_update_failed", 500],
   ["booking_conflict", 409],
+  ["booking_payment_pending", 409],
   ["not_found", 404],
   ["booking_cart_add_failed", 409],
   ["invalid_date_range", 400],

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { testCategoryId } from "./helpers/catalog-fixtures";
 import { NextRequest } from "next/server";
@@ -32,6 +33,7 @@ import { POST as newsletterPOST } from "@/app/api/v1/newsletter/route";
 import { GET as accountOrdersGET } from "@/app/api/v1/account/orders/route";
 import { GET as accountOrderGET } from "@/app/api/v1/account/orders/[orderNumber]/route";
 import { GET as accountBookingsGET } from "@/app/api/v1/account/bookings/route";
+import { POST as cancelPOST } from "@/app/api/v1/account/bookings/[bookingNumber]/cancel/route";
 import { GET as adminOrdersGET } from "@/app/api/v1/admin/orders/route";
 import { GET as adminOrderGET } from "@/app/api/v1/admin/orders/[orderNumber]/route";
 import { GET as adminProductsGET } from "@/app/api/v1/admin/products/route";
@@ -577,6 +579,146 @@ describe("Integration: Headless API journey (zero-cookie client)", () => {
     expect(ordersBody.data.some((entry) => entry.orderNumber === orderNumber)).toBe(true);
   });
 
+  it("documents the headless reserve-then-add contract codes (#291)", async () => {
+    // The only supported sequence: reserve a slot with the customer token, then
+    // add that exact `bookingNumber` to the caller's own cart. Anything else is a
+    // fixed, retryable failure — never a silent line without a hold.
+    const cartResponse = await cartPOST(
+      request("/api/v1/cart", {
+        method: "POST",
+        token: customerToken,
+        body: { variantId, quantity: 1 },
+      }),
+      emptyContext,
+    );
+    expect(cartResponse.status, await cartResponse.clone().text()).toBe(200);
+    const ownedCartId = ((await cartResponse.json()) as Envelope<CartData>).data.cartId;
+
+    const missingHold = await cartPOST(
+      request("/api/v1/cart", {
+        method: "POST",
+        token: customerToken,
+        cartId: ownedCartId,
+        body: { variantId: bookingVariantId, quantity: 1 },
+      }),
+      emptyContext,
+    );
+    expect(missingHold.status).toBe(409);
+    expect(((await missingHold.json()) as { error: { code: string } }).error.code).toBe(
+      "booking_conflict",
+    );
+
+    const foreignHold = await cartPOST(
+      request("/api/v1/cart", {
+        method: "POST",
+        token: customerToken,
+        cartId: ownedCartId,
+        body: {
+          variantId: bookingVariantId,
+          quantity: 1,
+          bookingNumber: `BK-UNKNOWN-${randomUUID().slice(0, 8)}`,
+        },
+      }),
+      emptyContext,
+    );
+    expect(foreignHold.status).toBe(404);
+    expect(((await foreignHold.json()) as { error: { code: string } }).error.code).toBe(
+      "not_found",
+    );
+
+    // The documented happy path for contrast: reserve, then add the returned
+    // booking number to the customer's cart.
+    const start = new Date();
+    start.setUTCDate(start.getUTCDate() + 1);
+    start.setUTCHours(0, 0, 0, 0);
+    const end = new Date(start);
+    end.setUTCDate(end.getUTCDate() + 2);
+    const slotsResponse = await slotsGET(
+      request(
+        `/api/v1/booking/slots?variantId=${bookingVariantId}&start=${encodeURIComponent(
+          start.toISOString(),
+        )}&end=${encodeURIComponent(end.toISOString())}`,
+      ),
+      emptyContext,
+    );
+    expect(slotsResponse.status, await slotsResponse.clone().text()).toBe(200);
+    const availableSlots = ((await slotsResponse.json()) as Envelope<Slot[]>).data;
+    // Deliberately NOT the first slot: the journey above already holds that one for
+    // the fixture collaborator, and a second hold at the same time would make this
+    // session impossible to reassign back to its owner later in this file.
+    expect(availableSlots.length).toBeGreaterThan(1);
+    const slot = availableSlots[availableSlots.length - 1]!;
+    const reserved = await reservePOST(
+      request("/api/v1/booking/reserve", {
+        method: "POST",
+        token: customerToken,
+        body: {
+          variantId: bookingVariantId,
+          scheduledStartAt: slot.start,
+          scheduledEndAt: slot.end,
+        },
+      }),
+      emptyContext,
+    );
+    expect(reserved.status, await reserved.clone().text()).toBe(201);
+    const { bookingNumber } = ((await reserved.json()) as Envelope<{ bookingNumber: string }>).data;
+
+    const added = await cartPOST(
+      request("/api/v1/cart", {
+        method: "POST",
+        token: customerToken,
+        cartId: ownedCartId,
+        body: { variantId: bookingVariantId, quantity: 1, bookingNumber },
+      }),
+      emptyContext,
+    );
+    expect(added.status, await added.clone().text()).toBe(200);
+    const lines = ((await added.json()) as Envelope<CartData>).data.items;
+    expect(lines.some((line) => line.bookingNumber === bookingNumber)).toBe(true);
+
+    // Re-adding the same hold is a fixed 409 that changes nothing: the customer
+    // must pick a new slot (reserve again) rather than replay the add.
+    const repeated = await cartPOST(
+      request("/api/v1/cart", {
+        method: "POST",
+        token: customerToken,
+        cartId: ownedCartId,
+        body: { variantId: bookingVariantId, quantity: 1, bookingNumber },
+      }),
+      emptyContext,
+    );
+    expect(repeated.status).toBe(409);
+    const repeatedCode = ((await repeated.json()) as { error: { code: string } }).error.code;
+    expect(["booking_conflict", "booking_cart_add_failed"]).toContain(repeatedCode);
+    const reread = await cartGET(
+      request("/api/v1/cart", { token: customerToken, cartId: ownedCartId }),
+      emptyContext,
+    );
+    const rereadLines = ((await reread.json()) as Envelope<CartData>).data.items;
+    expect(rereadLines.filter((line) => line.bookingNumber === bookingNumber)).toHaveLength(1);
+
+    // Release the hold (and with it, its cart line) so this fixture leaves no
+    // reservation behind for the other cases in this file.
+    const cancelled = await cancelPOST(
+      request(`/api/v1/account/bookings/${bookingNumber}/cancel`, {
+        method: "POST",
+        token: customerToken,
+        body: {},
+      }),
+      { params: Promise.resolve({ bookingNumber }) },
+    );
+    expect(cancelled.status, await cancelled.clone().text()).toBe(200);
+    const afterCancel = await cartGET(
+      request("/api/v1/cart", { token: customerToken, cartId: ownedCartId }),
+      emptyContext,
+    );
+    expect(
+      ((await afterCancel.json()) as Envelope<CartData>).data.items.some(
+        (line) => line.bookingNumber === bookingNumber,
+      ),
+    ).toBe(false);
+  });
+
   it("validates the checkout locale against the routing config (F3)", () => {
     const address = {
       fullName: "API Buyer",
@@ -666,7 +808,7 @@ describe("Integration: Headless API journey (zero-cookie client)", () => {
     // Restore the booking to the fixture collaborator, then clean up the
     // inserted users (profiles cascade; the bookings FK requires the restore).
     const restore = await reassignTo(collaboratorUserId);
-    expect(restore.status).toBe(200);
+    expect(restore.status, await restore.clone().text()).toBe(200);
     await db.delete(users).where(inArray(users.id, [deactivated.id, plainUser.id, active.id]));
   });
 
