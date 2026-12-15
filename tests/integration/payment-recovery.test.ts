@@ -141,10 +141,13 @@ afterAll(async () => {
       await db.update(legalSettings).set(originalLegal).where(eq(legalSettings.id, 1));
     await cleanupFixtures();
   } finally {
-    // Restore the environment, then re-arm the guard: tearing a test file down
-    // must never leave a later file able to reach a real provider.
+    // Cleanup above ran with the guard still armed. Tear both down afterwards, in a
+    // `finally` so a failed settings restore cannot leak stubs into the next file —
+    // and do **not** leave the guard installed: this repo's CI runs integration
+    // files in one shared environment, where a surviving `fetch` stub would reject
+    // every later suite's real (stubbed) storage calls.
     vi.unstubAllEnvs();
-    installFetchGuard();
+    vi.unstubAllGlobals();
   }
 });
 
