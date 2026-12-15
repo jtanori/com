@@ -102,12 +102,37 @@ export function planCheckoutReplay(status: string): CheckoutReplayAction {
 export type PaymentFailureDisposition = "cancel_and_release" | "keep_pending";
 
 /**
- * Ambiguous provider outcomes keep the order and inventory reservation intact so
- * a webhook or idempotent retry can settle them. Only definitive client errors
- * cancel the order and release stock.
+ * #296 PAY-SESSION AC-01 — what a provider failure *proves* about the request.
+ *
+ * - `no_request_sent`: the adapter failed before its network call, so the
+ *   provider cannot hold a session for this attempt.
+ * - `definitive_rejection`: the provider answered and refused, so no session was
+ *   created (a declined/expired/refunded session arrives later as a signed
+ *   event, not as an outbound error).
+ * - `unknown_outcome`: a transport error, timeout, 5xx or malformed 2xx reply.
+ *   The request may have been accepted; nothing may be released on the
+ *   assumption that it was not.
+ */
+export type PaymentFailureEvidence = "no_request_sent" | "definitive_rejection" | "unknown_outcome";
+
+export function classifyPaymentFailureEvidence(
+  error: PaymentProviderError,
+): PaymentFailureEvidence {
+  if (!error.dispatched) return "no_request_sent";
+  if (!error.retryable) return "definitive_rejection";
+  return "unknown_outcome";
+}
+
+/**
+ * Ambiguous provider outcomes keep the order, inventory reservation and booking
+ * holds intact so a signed event or an idempotent replay can resolve them. Only
+ * proven pre-send failures and definitive rejections cancel the order and
+ * release what it reserved.
  */
 export function paymentFailureDisposition(error: PaymentProviderError): PaymentFailureDisposition {
-  return error.retryable ? "keep_pending" : "cancel_and_release";
+  return classifyPaymentFailureEvidence(error) === "unknown_outcome"
+    ? "keep_pending"
+    : "cancel_and_release";
 }
 
 export function checkoutErrorForPaymentFailure(error: PaymentProviderError): CheckoutPaymentError {

@@ -2,6 +2,14 @@
 
 `/api/jobs/process` drains durable queues and runs booking maintenance:
 
+0. `reconcilePendingPaymentAttempts()` — the payment recovery sweep (#296), run **before**
+   everything else so a slot it releases is not also worked by the booking sweep. It replays
+   or looks up provider sessions for `pending_payment` orders whose local attempt marker is
+   ambiguous, releases only on definitive evidence (plus a 30-minute quiet window), never
+   releases when the provider cannot be reached, and flags an operator when a session is paid
+   but unsettled. Per-run counts are returned as `maintenance.paymentRecoveries`. Budgets and
+   the full outcome table are in `docs/domains/payments.md`.
+
 1. `processExpiredPendingBookings()` — cancels `pending` bookings older than 15 minutes. It reads a
    bounded batch (50) of pending rows with no order or a `cancelled` order, then per booking takes the
    cart → booking lock order, rechecks status/order/age and updates conditionally. A confirmation

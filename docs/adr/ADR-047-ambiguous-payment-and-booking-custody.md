@@ -1,0 +1,155 @@
+# ADR-047: Ambiguous payment attempts and booking-line custody
+
+- **Status:** Proposed — implemented and CI-verified; owner acceptance pending
+- **Date:** 2026-12-15
+- **Issues:** #296 (PAY-SESSION), #292 (BOOK-CANCEL), #291 (BOOK-CUTOVER)
+- **Related:** ADR-008 (cart and guest checkout), ADR-009 (order lifecycle), ADR-010 (payment provider abstraction), ADR-011 (inventory consistency), ADR-013 (background jobs), ADR-019 (evidence standards), ADR-029 (migration workflow), ADR-030 (documentation sync), ADR-031 (headless API contract), ADR-046 (localized API errors), #301/#280 (order-aware hold expiry)
+
+## Context
+
+Three gaps shared one root cause: **the system had no record of what it had already
+asked the provider to do**, so every recovery decision was a guess.
+
+1. **A lost reply.** Checkout created a provider session and stored it. If the process
+   died, the HTTP call timed out, or the deploy restarted mid-request, the order stayed
+   `pending_payment` with a live provider session, reserved stock and a held booking
+   slot — and nothing distinguished "the request never left" from "the provider charged
+   the customer". Retries risked a second session for the same order; a cleanup that
+   assumed failure could release stock for a session that would later succeed.
+2. **Cancellation raced payment.** Cancelling a booking while its order was awaiting
+   payment freed a slot whose payment could still settle. Cancelling an unordered hold
+   left its cart line behind, so the cart kept an unpayable line and the customer could
+   not get out of the loop; deleting the booking row instead would have destroyed the
+   only audit record.
+3. **The cart-link cutover had no stated contract.** Migration `0028` added a nullable
+   `bookings.cart_item_id` with no backfill. Lines written before it had no hold link,
+   and nothing said what checkout should do with them or how a customer recovers. Issue
+   #291 also referred to the migration as `0026`, which is the unrelated nullable legacy
+   cart currency.
+
+## Decision
+
+### 1. An attempt marker is written before the network call, and it is not payment truth
+
+`orders.metadata.paymentAttempt` carries `{status, provider, idempotencyKey,
+externalId?, successUrl?, cancelUrl?, startedAt, updatedAt, lastErrorCode?}` with
+statuses `dispatching` → `session_created` → `persisted`, plus the terminal
+`not_sent` / `no_payment` / `settled`.
+
+- `dispatching` is committed **before** the first network byte. If it cannot be
+  committed, the request is not sent (`already_settled`, or `payment_pending`).
+- Every writer locks the order row first (`order → cart → booking`), so the marker and
+  the order status can never disagree inside one transaction.
+- The marker is bookkeeping. Whether money moved is decided by the provider and the
+  `payments` row, never by the marker.
+- No new table and no migration: this is metadata on a row that is already locked by
+  the flows that need it.
+
+### 2. `dispatched` is a proof, not a guess
+
+`PaymentProviderError.dispatched === false` is reserved for failures that provably
+happened before `fetch`: request-shape validation, a blank idempotency key, a missing
+required return URL. Transport errors, timeouts, 5xx responses and malformed 2xx bodies
+stay `true` — a request may have been received. Only `unknown_outcome` keeps an order
+pending; only a provably-never-sent request skips provider reconciliation.
+
+### 3. Recovery replays byte-identically, then waits for definitive evidence
+
+`reconcilePendingPaymentAttempts` runs first in `POST /api/jobs/process`:
+
+- `dispatching` → replay with the marker's **original** idempotency key, `successUrl`,
+  `cancelUrl` and item snapshot, so the provider either returns the same session or
+  proves the original request never arrived. (Writers now carry those fields forward;
+  a replay without them was a validation failure misclassified as "provider
+  unavailable".)
+- `session_created` → `retrievePaymentSession(externalId)`; the provider is asked, not
+  assumed.
+- A **paid** session is never released: it becomes `paid_requires_settlement` and an
+  operator flag.
+- `not_found` / `terminal_unpaid` release only after a 30-minute quiet window;
+  a definitive replay rejection releases immediately.
+- Unreachable provider or unconfigured provider is `lookup_unavailable`: operator flag
+  after the run budget, never a release.
+- Claims are buyer-isolated (`FOR UPDATE` + a 2-minute lease) and bounded (5-minute
+  minimum age, 6 runs, batch 10), so two processes cannot double-release and a sweep
+  cannot become a hot loop.
+- Orders with **no** marker created before
+  `PAYMENT_ATTEMPT_MARKER_EPOCH = 2026-12-15T00:00:00Z` are surfaced to an operator and
+  never auto-released: before that epoch the absence of a marker proves nothing.
+
+### 4. Cancellation is fail-closed against a payable order, and keeps the audit row
+
+`cancelBooking` is the single writer for customer, staff and system cancellation, in the
+fixed lock order `order → cart → booking`:
+
+- A booking linked to a `pending_payment` order is refused with `409
+booking_payment_pending` and an actionable message; nothing changes. Freeing a slot
+  whose payment may still settle is worse than a support conversation.
+- An unordered hold that owns a cart line deletes **exactly that line** inside the
+  status-flip transaction (the FK nulls, the cart revision bumps). Unrelated lines and
+  the cart currency are untouched; a cart left empty stays an empty cart.
+- The `bookings` row is never deleted. It stays as the cancelled audit record with
+  `cancelledBy` and a stable `cancelReason`.
+- Repeated cancellation is idempotent: same terminal state, no new revision.
+
+### 5. Late settlement evidence is recorded, never acted on
+
+A signed event proving funds after a release records
+`orders.metadata.settlementConflict = { reason: "paid_after_cancellation" }` (or
+`paid_without_confirmable_booking`) once, keeps the `payments` row's money evidence,
+and logs an error. The order stays `cancelled`; the hold is not re-confirmed and the
+slot is not re-reserved. Reconciliation is operator work.
+
+### 6. The cart link is required at checkout, and never inferred
+
+After `0028`, a booking-variant cart line is only payable together with the
+`bookingNumber` of the hold it represents:
+
+- The headless contract is reserve → add with `bookingNumber` → checkout. There is no
+  variant-only booking line, because several holds for one variant can exist; the
+  server never chooses one.
+- Failures are fixed codes with one recovery: `booking_conflict` (no usable hold),
+  `not_found` (unknown or foreign hold), `booking_cart_add_failed` (provisional hold was
+  compensated, so re-reserve before retrying), `authentication_required`.
+- Pre-`0028` lines have no link and **cannot** be recovered: matching by variant,
+  timestamps or quantities would invent associations. Checkout refuses them with `409
+booking_conflict` and changes nothing; the customer removes the line and repeats
+  reserve → add → checkout. No backfill, no operator data patch, no drop of the columns
+  on rollback.
+
+## Consequences
+
+- A lost reply is now a bounded, evidence-driven state instead of an unbounded leak:
+  stock and a held slot are released only on provider-confirmed absence of payment, and
+  a paid-but-unsettled session always reaches a human.
+- Recovery can duplicate a provider session only if the provider ignores its own
+  idempotency key; the replay uses the identical key and identical body.
+- Two operator-visible states are new and must be watched:
+  `requiresOperator` on the attempt/recovery bookkeeping and `settlementConflict` on the
+  order. Neither blocks checkout, and neither is auto-cleared.
+- Cancellation can now legitimately fail. Callers must present `409
+booking_payment_pending` with its recovery (complete or abandon the payment), and the
+  account UI must not retry it blindly.
+- Pre-`0028` carts fail checkout once. That is the safe outcome and is documented for
+  customers and agents rather than papered over with a backfill.
+- The marker lives in `orders.metadata`, which is not indexed. Selection uses the order
+  status plus age, bounded to a batch of 10 per run; no query depends on a metadata
+  predicate being fast.
+- Rollback: the add-only `0028` columns and the metadata keys are ignored by an older
+  build. Do not run a pre-#296 build while a recovery sweep is deployed — that build
+  cannot translate `booking_payment_pending` and would release holds it should keep.
+
+## Evidence
+
+- `tests/integration/payment-recovery.test.ts` (11) — marker before network call,
+  byte-identical replay, heal-missing-row, unavailable lookup, quiet-window release with
+  the booking hold, definitive rejection, marker-less pre/post epoch, settlement race
+  with a duplicate webhook, paid-session escalation, minimum-age gate, marker hygiene.
+- `tests/integration/booking-cancellation.test.ts` (7) — single-line removal, payable
+  refusal, terminal cancellation, settlement confirmation, late success, definitive
+  failure, ownership isolation.
+- `tests/integration/booking-cart-cutover.test.ts` (3) and the `#291` case in
+  `tests/integration/headless-api.test.ts` — unlinked legacy line, linked line, and the
+  documented reserve-then-add codes over HTTP.
+- `reports/gh-296/VERIFICATION.md`, `reports/gh-292/VERIFICATION.md`,
+  `reports/gh-291/VERIFICATION.md`.

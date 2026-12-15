@@ -25,9 +25,16 @@ import {
 } from "./types";
 import { createLogger } from "@/infrastructure/logging/logger";
 import {
+  cancelPendingBookingHoldsForOrder,
   confirmPendingBookingsForOrder,
   dispatchConfirmedBookingNotifications,
+  hasUnfulfilledLinkedBooking,
 } from "@/modules/booking/service";
+import {
+  markPaymentAttemptPersisted,
+  markPaymentAttemptTerminal,
+  recordSettlementConflict,
+} from "./attempts";
 
 const logger = createLogger("payments");
 
@@ -306,6 +313,14 @@ export class PaymentService {
     orderId: string;
     provider: PaymentProviderName;
     session: PaymentSessionCreated;
+    /** Provider idempotency key of the attempt, recorded with the stored session. */
+    idempotencyKey?: string;
+    /**
+     * #296 — the recovery sweep persists an already-created session inside its
+     * own order-locked transaction, so "store the session" and "record the
+     * recovery outcome" commit or roll back together.
+     */
+    tx?: DrizzleTx;
   }): Promise<void> {
     const { orderId, provider, session } = params;
     if (
@@ -335,7 +350,7 @@ export class PaymentService {
     });
     addIdentifier(sessionIdentifiers, externalId);
 
-    await db.transaction(async (tx) => {
+    const storeSession = async (tx: DrizzleTx) => {
       // Webhooks and outbound persistence take the same order lock. The provider
       // binding is committed before the network request, so a conflicting retry
       // is rejected without creating a second remote session.
@@ -432,6 +447,12 @@ export class PaymentService {
             externalPaymentAliases: [...sessionIdentifiers].filter((id) => id !== externalId),
           },
         });
+        await markPaymentAttemptPersisted(tx, {
+          orderId,
+          provider,
+          idempotencyKey: params.idempotencyKey ?? "",
+          externalId,
+        });
         return;
       }
 
@@ -447,7 +468,15 @@ export class PaymentService {
           })
           .where(eq(payments.id, payment.id));
       }
-    });
+      await markPaymentAttemptPersisted(tx, {
+        orderId,
+        provider,
+        idempotencyKey: params.idempotencyKey ?? "",
+        externalId,
+      });
+    };
+
+    await (params.tx ? storeSession(params.tx) : db.transaction(storeSession));
   }
 
   /**
@@ -489,6 +518,7 @@ export class PaymentService {
 
     let transitionedToPaid = false;
     let alreadyProcessed = false;
+    let settlementConflict: string | null = null;
     let confirmedBookings: Awaited<ReturnType<typeof confirmPendingBookingsForOrder>> = [];
     await db.transaction(async (tx) => {
       const [order] = await tx
@@ -626,7 +656,30 @@ export class PaymentService {
           .where(and(eq(orders.id, order.id), eq(orders.status, "pending_payment")));
         await inventoryService.commitStock(stockItems, tx);
         confirmedBookings = await confirmPendingBookingsForOrder(order.id, tx);
+        // #292 AC-03: a paid order must not silently end up without a valid
+        // session. Never re-confirm a cancelled hold (its slot may already be
+        // resold); record the divergence for operator recovery instead.
+        if (confirmedBookings.length === 0 && (await hasUnfulfilledLinkedBooking(order.id, tx))) {
+          settlementConflict = "paid_without_confirmable_booking";
+          await recordSettlementConflict(tx, {
+            orderId: order.id,
+            reason: settlementConflict,
+            eventId: event.eventId,
+          });
+        }
         transitionedToPaid = true;
+      } else if (event.status === "succeeded" && order.status === "cancelled") {
+        // #296 AC-03: the reservation was already released by a definitive
+        // no-payment outcome, but signed evidence now says funds were
+        // collected. The payment row keeps that evidence; the order is not
+        // resurrected, its stock is not re-reserved and no cancelled hold is
+        // re-confirmed. An operator decides how to refund or re-book.
+        settlementConflict = "paid_after_cancellation";
+        await recordSettlementConflict(tx, {
+          orderId: order.id,
+          reason: settlementConflict,
+          eventId: event.eventId,
+        });
       } else if (
         event.status === "failed" &&
         !event.retryableFailure &&
@@ -638,8 +691,20 @@ export class PaymentService {
           .set({ status: "cancelled", updatedAt: new Date() })
           .where(and(eq(orders.id, order.id), eq(orders.status, "pending_payment")));
         await inventoryService.releaseReservation(stockItems, tx);
+        // #296 AC-03 — a definitive failure resolves the holds too, instead of
+        // leaving the appointment slot reserved until the 15-minute sweep.
+        await cancelPendingBookingHoldsForOrder(order.id, tx);
+        await markPaymentAttemptTerminal({ orderId: order.id, status: "no_payment", tx });
       }
     });
+
+    if (settlementConflict) {
+      logger.error("Settlement evidence conflicts with the order's booking/reservation state", {
+        orderId: event.orderId,
+        eventId: event.eventId,
+        reason: settlementConflict,
+      });
+    }
 
     if (alreadyProcessed) {
       return {
@@ -650,6 +715,18 @@ export class PaymentService {
     }
 
     if (transitionedToPaid) {
+      // #296 — the signed event is the terminal outcome for this attempt, so the
+      // recovery sweep stops counting it as unknown.
+      void markPaymentAttemptTerminal({
+        orderId: event.orderId,
+        status: "settled",
+        externalId: event.externalPaymentId,
+      }).catch((err) => {
+        logger.warn("Failed to close the recovered payment attempt", {
+          orderId: event.orderId,
+          error: err,
+        });
+      });
       emailService.sendOrderConfirmation(event.orderId).catch((err) => {
         logger.warn("Failed to send order confirmation email", {
           orderId: event.orderId,

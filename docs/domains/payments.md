@@ -102,6 +102,65 @@ this does not prove provider acceptance. `payments-checkout.test.ts` and
 `webhooks.test.ts` separately exercise signed-event settlement and late session
 persistence under the existing order lock.
 
+## Payment attempt marker and recovery sweep (#296)
+
+A process that loses its reply — a restart, a timeout, a deploy mid-request — cannot
+tell whether the provider ever received the request. Two failures follow from that
+silence, and the marker exists to close both: an order that stays `pending_payment`
+forever holding stock and a booking slot, and a retry that creates a _second_ provider
+session for the same order.
+
+The marker is `orders.metadata.paymentAttempt`, written by
+`src/modules/payments/attempts.ts`. It is recovery bookkeeping, **never** a source of
+payment truth — the provider and the `payments` row decide what happened.
+
+| Status            | Written when                                                                               |
+| ----------------- | ------------------------------------------------------------------------------------------ |
+| `dispatching`     | Committed **before** the first network byte. If it cannot be committed, nothing is sent.   |
+| `session_created` | The provider answered and a session id exists locally.                                     |
+| `persisted`       | The session row is stored; the normal path ends here.                                      |
+| `not_sent`        | The request provably never left the process (`PaymentProviderError.dispatched === false`). |
+| `no_payment`      | Definitive: no funds were collected; the order may be released.                            |
+| `settled`         | A signed event already settled the order. The sweep never touches it.                      |
+
+`dispatched` is only `false` for provably pre-`fetch` failures: request-shape
+validation, a blank idempotency key, a missing required return URL. Transport errors,
+timeouts, 5xx responses and malformed 2xx bodies stay `true`, because a request may
+have been received.
+
+`reconcilePendingPaymentAttempts` runs first in `POST /api/jobs/process` and reports
+`maintenance.paymentRecoveries`. Budgets: 5-minute minimum age, 2-minute lease — a
+claim is buyer-isolated with `SELECT … FOR UPDATE` plus a lease so two processes never
+work the same order — 30-minute quiet window, 6 runs, batch 10. Outcomes:
+
+| Marker on entry   | Evidence gathered                                                                             | Outcome                                                                   |
+| ----------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `dispatching`     | Replayed with the **same** idempotency key and the marker's original `successUrl`/`cancelUrl` | session healed, or `replay_rejected`                                      |
+| `session_created` | `retrievePaymentSession(externalId)`                                                          | see the next rows                                                         |
+| any               | provider says `paid`                                                                          | `paid_requires_settlement` + operator flag; **never** released            |
+| any               | lookup `not_found` / `terminal_unpaid`                                                        | `awaiting_quiet_window` → released after 30 quiet minutes                 |
+| any               | provider not configured, transport error                                                      | `lookup_unavailable`; operator flag after the run budget, never a release |
+| any               | definitive replay rejection                                                                   | released immediately                                                      |
+| any               | order or marker changed mid-flight                                                            | `superseded`, nothing written                                             |
+
+Recovery bookkeeping lives in `orders.metadata.paymentRecovery`
+(`runs`, `claimedAt`, `firstTerminalObservedAt`, `lastRunAt`, `outcome`,
+`requiresOperator`). A release always cancels the pending order, releases stock,
+cancels the linked booking hold through the same guarded path as the expiry sweep, and
+writes the marker `no_payment` — all in one transaction under the order → cart →
+booking lock order. Orders created before `PAYMENT_ATTEMPT_MARKER_EPOCH`
+(`2026-12-15T00:00:00Z`) carry no marker at all, so their silence proves nothing: they
+are surfaced to an operator (`requires_operator`) and never auto-released. Orders
+created after it with no marker provably never sent a request and are released after
+the quiet window.
+
+A settlement event that arrives after a release is recorded once as
+`orders.metadata.settlementConflict = { reason: "paid_after_cancellation" }` with an
+error log; the order stays `cancelled`, the `payments` row keeps the money evidence,
+and nothing is re-confirmed or re-reserved. A paid order whose booking can no longer
+be confirmed is recorded as `paid_without_confirmable_booking`. Both are operator
+work, never automatic repairs.
+
 ## Webhook verification material (fail closed)
 
 FE-SETTLE AC-01. The verification secret is resolved per request by

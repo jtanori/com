@@ -1,0 +1,683 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { eq } from "drizzle-orm";
+import { db } from "@/infrastructure/db/client";
+import {
+  bookings,
+  cartItems,
+  carts,
+  inventoryLevels,
+  legalSettings,
+  orderItems,
+  orders,
+  payments,
+  products,
+  storeCurrencySettings,
+} from "@/infrastructure/db/schema";
+import { testCategoryId } from "./helpers/catalog-fixtures";
+import { seedLegalDefaults } from "@/modules/compliance/seed";
+import { stripeAdapter } from "@/modules/payments/stripe";
+import { paymentService } from "@/modules/payments/service";
+import { createCheckoutSession } from "@/modules/checkout/service";
+import { orderService } from "@/modules/orders/service";
+import { cartService } from "@/modules/cart/service";
+import { catalogService } from "@/modules/catalog/service";
+import { readPaymentAttempt, readPaymentRecovery } from "@/modules/payments/attempts";
+import {
+  reconcilePendingPaymentAttempts,
+  PAYMENT_RECOVERY_MAX_RUNS,
+  type PaymentRecoveryOptions,
+} from "@/modules/payments/recovery";
+import type { PaymentSessionLookup } from "@/modules/payments/types";
+
+/**
+ * #296 / PAY-SESSION AC-05 — reconciliation of `pending_payment` orders that
+ * have no persisted provider session.
+ *
+ * Real PostgreSQL, real checkout/order/inventory/booking writes. Only Next
+ * request plumbing and the provider adapter's *state lookup* are doubled; the
+ * outbound create call is replaced by the saved-`fetch` seam already used by
+ * `payments-ambiguity.test.ts` (serialized request bytes, synthetic reply).
+ * These are persistence/state-transition proofs. They are **not** remote
+ * provider acceptance: Stripe idempotency-key replay, session expiry and
+ * Conekta parity are simulated, not sandbox-verified.
+ */
+const address = {
+  fullName: "Recovery Fixture",
+  line1: "1 Recovery Road",
+  city: "Test",
+  state: "Sonora",
+  postalCode: "83550",
+  country: "US",
+};
+
+let originalProfile: typeof storeCurrencySettings.$inferSelect;
+let originalLegal: typeof legalSettings.$inferSelect;
+const productIds: string[] = [];
+const cartIds: string[] = [];
+const orderIds: string[] = [];
+
+/** Removes every fixture this file created so candidates never leak between tests. */
+async function cleanupFixtures() {
+  for (const orderId of orderIds.splice(0)) {
+    await orderService.cancelPendingOrderAndReleaseStock(orderId).catch(() => undefined);
+    await db.delete(payments).where(eq(payments.orderId, orderId));
+    await db.delete(orderItems).where(eq(orderItems.orderId, orderId));
+    await db.delete(bookings).where(eq(bookings.orderId, orderId));
+    await db.delete(orders).where(eq(orders.id, orderId));
+  }
+  for (const cartId of cartIds.splice(0)) {
+    await db.delete(cartItems).where(eq(cartItems.cartId, cartId));
+    await db.delete(carts).where(eq(carts.id, cartId));
+  }
+  for (const productId of productIds.splice(0)) {
+    await db.delete(products).where(eq(products.id, productId));
+  }
+}
+
+beforeAll(async () => {
+  vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_recovery_fixture");
+  vi.stubEnv("CONEKTA_PRIVATE_KEY", "");
+  vi.stubEnv("STRIPE_WEBHOOK_SECRET", "whsec_recovery_fixture");
+  [originalProfile] = (await db.select().from(storeCurrencySettings)) as [typeof originalProfile];
+  await db
+    .update(storeCurrencySettings)
+    .set({
+      currency: "USD",
+      currencyLockedAt: null,
+      shippingPolicies: { USD: { freeThresholdInCents: 10000, standardInCents: 500 } },
+    })
+    .where(eq(storeCurrencySettings.id, 1));
+  await seedLegalDefaults(db);
+  [originalLegal] = (await db.select().from(legalSettings)) as [typeof originalLegal];
+  await db
+    .update(legalSettings)
+    .set({ complianceMode: "demo", jurisdictionPacks: [] })
+    .where(eq(legalSettings.id, 1));
+});
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_recovery_fixture");
+  vi.stubEnv("STRIPE_WEBHOOK_SECRET", "whsec_recovery_fixture");
+  await cleanupFixtures();
+});
+
+afterAll(async () => {
+  if (originalProfile)
+    await db
+      .update(storeCurrencySettings)
+      .set(originalProfile)
+      .where(eq(storeCurrencySettings.id, 1));
+  if (originalLegal)
+    await db.update(legalSettings).set(originalLegal).where(eq(legalSettings.id, 1));
+  await cleanupFixtures();
+  vi.unstubAllEnvs();
+});
+
+async function physicalVariant(priceInCents = 5900) {
+  const product = await catalogService.createProduct({
+    categoryId: await testCategoryId(),
+    title: `Recovery ${randomUUID()}`,
+    slug: `recovery-${randomUUID()}`,
+    variants: [
+      { name: "Standard", sku: randomUUID(), priceInCents, currency: "USD", initialStock: 25 },
+    ],
+  });
+  productIds.push(product.id);
+  const full = await catalogService.getProductById(product.id);
+  return full!.variants[0]!.id;
+}
+
+/** A cart + checkout input for one isolated attempt. */
+async function checkoutInput(variantId: string, quantity = 1) {
+  const session = `recovery-${randomUUID()}`;
+  const cartId = await cartService.getOrCreateGuestCart(session);
+  cartIds.push(cartId);
+  await cartService.addItem(cartId, { variantId, quantity });
+  return {
+    cartId,
+    baseUrl: "https://store.test",
+    locale: "en",
+    guestEmail: `recovery-${randomUUID()}@merchant.test`,
+    shippingAddress: address,
+    acceptTerms: true as const,
+    acceptPrivacy: true as const,
+    paymentProvider: "stripe" as const,
+  };
+}
+
+/**
+ * Forces the `session_created` state: the provider answered, the marker was
+ * committed, and the local payment row is genuinely absent.
+ */
+async function markSessionCreatedOnly(orderId: string, externalId: string) {
+  await db.transaction(async (tx) => {
+    const [current] = await tx
+      .select({ metadata: orders.metadata })
+      .from(orders)
+      .where(eq(orders.id, orderId))
+      .for("update");
+    const metadata = (current!.metadata ?? {}) as Record<string, unknown>;
+    const previous = (metadata.paymentAttempt ?? {}) as Record<string, unknown>;
+    await tx
+      .update(orders)
+      .set({
+        metadata: {
+          ...metadata,
+          paymentAttempt: {
+            ...previous,
+            status: "session_created",
+            provider: "stripe",
+            idempotencyKey: `checkout_${orderId}`,
+            externalId,
+            startedAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          },
+        },
+      })
+      .where(eq(orders.id, orderId));
+  });
+}
+
+function stripeSessionReply(amountInCents: number, id = `cs_${randomUUID()}`) {
+  return {
+    id,
+    amount_total: amountInCents,
+    currency: "usd",
+    url: `https://checkout.stripe.test/${id}`,
+    status: "open",
+    payment_status: "unpaid",
+  };
+}
+
+/** Replaces only the outbound network call; serialized request bodies are kept. */
+function stubCreateSession(handler: (init: RequestInit) => Response | never) {
+  const requests: Array<{ body: string; key: string }> = [];
+  const fetchMock = vi.fn(async (_url: unknown, init: RequestInit) => {
+    requests.push({
+      body: String(init.body),
+      key: new Headers(init.headers).get("Idempotency-Key")!,
+    });
+    return handler(init);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return requests;
+}
+
+function stubLookup(lookup: PaymentSessionLookup | (() => Promise<PaymentSessionLookup>)) {
+  return vi
+    .spyOn(stripeAdapter, "retrievePaymentSession")
+    .mockImplementation(typeof lookup === "function" ? lookup : async () => lookup);
+}
+
+/**
+ * A pending order whose provider request was accepted but whose reply never
+ * arrived: exactly the "accepted-but-reply-lost" shape.
+ */
+async function pendingOrderWithLostReply(variantId: string, quantity = 1) {
+  const input = await checkoutInput(variantId, quantity);
+  stubCreateSession(() => {
+    throw new TypeError("Synthetic lost response");
+  });
+  await expect(createCheckoutSession(input)).rejects.toMatchObject({ code: "payment_pending" });
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+
+  const order = await orderService.getLatestOrderByIdempotencyPrefix(
+    (await import("@/modules/payments/checkout")).stableCheckoutIdempotencyKey(
+      input.cartId,
+      (await cartService.getCart(input.cartId))!.items,
+    ),
+  );
+  if (!order) throw new Error("Pending order fixture was not created");
+  orderIds.push(order.id);
+  return { input, order };
+}
+
+async function stockFor(variantId: string) {
+  const [level] = await db
+    .select()
+    .from(inventoryLevels)
+    .where(eq(inventoryLevels.variantId, variantId));
+  return { available: level!.availableStock, reserved: level!.reservedStock };
+}
+
+async function orderRow(orderId: string) {
+  const [row] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
+  return row!;
+}
+
+function later(minutes: number) {
+  return new Date(Date.now() + minutes * 60_000);
+}
+
+/**
+ * Options scoped to this file's fixtures: the regression database is shared with
+ * other suites, so a global sweep would also act on their leftovers and make
+ * the counts meaningless. The global batch selection is still exercised by the
+ * jobs-route wiring, not by these assertions.
+ */
+function recoveryOptions(
+  now: Date,
+  orderIds: string[],
+  extra: PaymentRecoveryOptions = {},
+): PaymentRecoveryOptions {
+  return {
+    now,
+    // The fixtures create their orders during the run, so the release epoch only
+    // has to be older than the fixture; the production value is exercised by
+    // the pre-marker test below.
+    markerEpoch: new Date(0),
+    onlyOrderIds: orderIds,
+    ...extra,
+  };
+}
+
+describe("Integration: payment attempt reconciliation (#296)", () => {
+  it("records that a request may have left the process before the network call", async () => {
+    const variantId = await physicalVariant();
+    const { order } = await pendingOrderWithLostReply(variantId);
+
+    const row = await orderRow(order.id);
+    expect(row.status).toBe("pending_payment");
+    expect(await db.select().from(payments).where(eq(payments.orderId, order.id))).toHaveLength(0);
+    expect(readPaymentAttempt(row.metadata)).toMatchObject({
+      status: "dispatching",
+      provider: "stripe",
+      idempotencyKey: `checkout_${order.id}`,
+    });
+    // The reservation is still held: an unknown outcome may not be released.
+    expect((await stockFor(variantId)).reserved).toBe(1);
+  });
+
+  it("replays with the original idempotency key and stores the recovered session", async () => {
+    const variantId = await physicalVariant();
+    const { order } = await pendingOrderWithLostReply(variantId);
+    const before = await orderRow(order.id);
+
+    const externalId = `cs_${randomUUID()}`;
+    const requests = stubCreateSession(() =>
+      Response.json(stripeSessionReply(before.totalInCents, externalId)),
+    );
+
+    const summary = await reconcilePendingPaymentAttempts(recoveryOptions(later(6), [order.id]));
+    expect(summary.sessionRecovered).toBeGreaterThanOrEqual(1);
+
+    // One provider request, carrying the *original* key: a retry, not a second attempt.
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.key).toBe(`checkout_${order.id}`);
+
+    const [payment] = await db.select().from(payments).where(eq(payments.orderId, order.id));
+    expect(payment).toMatchObject({ externalId, status: "pending", provider: "stripe" });
+    const after = await orderRow(order.id);
+    expect(after.status).toBe("pending_payment");
+    expect(readPaymentAttempt(after.metadata)).toMatchObject({
+      status: "persisted",
+      externalId,
+    });
+    expect((await stockFor(variantId)).reserved).toBe(1);
+  });
+
+  it("heals a session that was created but never stored locally", async () => {
+    const variantId = await physicalVariant();
+    const input = await checkoutInput(variantId);
+    const externalId = `cs_${randomUUID()}`;
+    let amount = 0;
+    stubCreateSession(() => {
+      throw new TypeError("Synthetic lost response");
+    });
+    await expect(createCheckoutSession(input)).rejects.toMatchObject({ code: "payment_pending" });
+    vi.unstubAllGlobals();
+
+    const order = (await orderService.getLatestOrderByIdempotencyPrefix(
+      (await import("@/modules/payments/checkout")).stableCheckoutIdempotencyKey(
+        input.cartId,
+        (await cartService.getCart(input.cartId))!.items,
+      ),
+    ))!;
+    orderIds.push(order.id);
+    amount = order.totalInCents;
+
+    // The provider created the session; persist the marker only, so the local
+    // payment row is genuinely missing.
+    await markSessionCreatedOnly(order.id, externalId);
+    expect(await db.select().from(payments).where(eq(payments.orderId, order.id))).toHaveLength(0);
+
+    stubLookup({
+      status: "found",
+      provider: "stripe",
+      externalId,
+      paymentState: "open",
+      providerStatus: "open",
+      amountInCents: amount,
+      currency: "USD",
+      redirectUrl: `https://checkout.stripe.test/${externalId}`,
+      raw: {},
+    });
+
+    const summary = await reconcilePendingPaymentAttempts(recoveryOptions(later(6), [order.id]));
+    expect(summary.sessionRecovered).toBeGreaterThanOrEqual(1);
+
+    const [payment] = await db.select().from(payments).where(eq(payments.orderId, order.id));
+    expect(payment).toMatchObject({ externalId, amountInCents: amount, currency: "USD" });
+    expect((await stockFor(variantId)).reserved).toBe(1);
+  });
+
+  it("never releases while the provider lookup is unavailable, then flags an operator", async () => {
+    const variantId = await physicalVariant();
+    const { order } = await pendingOrderWithLostReply(variantId);
+    stubCreateSession(() => {
+      const error = new TypeError("Synthetic provider outage");
+      throw error;
+    });
+
+    // `toNetworkPaymentError` marks this retryable, so recovery keeps it pending.
+    const summary = await reconcilePendingPaymentAttempts(recoveryOptions(later(6), [order.id]));
+    expect(summary.released).toBe(0);
+    expect((await orderRow(order.id)).status).toBe("pending_payment");
+    expect((await stockFor(variantId)).reserved).toBe(1);
+
+    // Bounded: after the run budget the attempt is surfaced, still not released.
+    for (let run = 0; run < PAYMENT_RECOVERY_MAX_RUNS + 1; run += 1) {
+      await reconcilePendingPaymentAttempts(
+        recoveryOptions(later(6 + run * 5), [order.id], { leaseMs: 0, minAgeMs: 0 }),
+      );
+    }
+    const finalRow = await orderRow(order.id);
+    expect(finalRow.status).toBe("pending_payment");
+    expect(readPaymentRecovery(finalRow.metadata)).toMatchObject({
+      requiresOperator: true,
+      outcome: "lookup_unavailable",
+    });
+    const before = await stockFor(variantId);
+    expect(before.reserved).toBe(1);
+
+    // A released pass must never happen after the operator flag is set.
+    const afterBudget = await reconcilePendingPaymentAttempts(
+      recoveryOptions(later(120), [order.id], { leaseMs: 0, minAgeMs: 0 }),
+    );
+    expect(afterBudget.released).toBe(0);
+  });
+
+  it("releases stock and the booking hold only after definitive terminal evidence and the quiet window", async () => {
+    const variantId = await physicalVariant();
+    const input = await checkoutInput(variantId);
+    const externalId = `cs_${randomUUID()}`;
+    stubCreateSession(() => {
+      throw new TypeError("Synthetic lost response");
+    });
+    await expect(createCheckoutSession(input)).rejects.toMatchObject({ code: "payment_pending" });
+    vi.unstubAllGlobals();
+    const order = (await orderService.getLatestOrderByIdempotencyPrefix(
+      (await import("@/modules/payments/checkout")).stableCheckoutIdempotencyKey(
+        input.cartId,
+        (await cartService.getCart(input.cartId))!.items,
+      ),
+    ))!;
+    orderIds.push(order.id);
+
+    // Attach a pending booking hold to the same order, as booking checkout does.
+    const [collaborator] = await db
+      .insert((await import("@/infrastructure/db/schema")).users)
+      .values({ email: `recovery-collab-${randomUUID()}@example.com`, role: "collaborator" })
+      .returning();
+    const [booking] = await db
+      .insert(bookings)
+      .values({
+        bookingNumber: `BK-REC-${randomUUID()}`,
+        orderId: order.id,
+        collaboratorId: collaborator!.id,
+        status: "pending",
+        scheduledStartAt: new Date(Date.now() + 86_400_000),
+        scheduledEndAt: new Date(Date.now() + 86_400_000 + 1_800_000),
+        createdAt: new Date(Date.now() - 60_000),
+      })
+      .returning();
+
+    await markSessionCreatedOnly(order.id, externalId);
+
+    stubLookup({
+      status: "found",
+      provider: "stripe",
+      externalId,
+      paymentState: "terminal_unpaid",
+      providerStatus: "expired",
+      amountInCents: order.totalInCents,
+      currency: "USD",
+      redirectUrl: null,
+      raw: {},
+    });
+
+    // First pass: record the observation only. An asynchronous payment method
+    // can still settle, so nothing is released yet.
+    const first = await reconcilePendingPaymentAttempts(recoveryOptions(later(6), [order.id]));
+    expect(first.released).toBe(0);
+    expect(first.awaitingQuietWindow).toBeGreaterThanOrEqual(1);
+    expect((await orderRow(order.id)).status).toBe("pending_payment");
+    expect((await stockFor(variantId)).reserved).toBe(1);
+
+    // Second pass inside the quiet window: still nothing released.
+    const second = await reconcilePendingPaymentAttempts(
+      recoveryOptions(later(10), [order.id], { leaseMs: 0 }),
+    );
+    expect(second.released).toBe(0);
+    expect((await orderRow(order.id)).status).toBe("pending_payment");
+
+    // After the quiet window the same definitive state releases exactly once.
+    const third = await reconcilePendingPaymentAttempts(
+      recoveryOptions(later(120), [order.id], { leaseMs: 0 }),
+    );
+    expect(third.released).toBeGreaterThanOrEqual(1);
+
+    const finalRow = await orderRow(order.id);
+    expect(finalRow.status).toBe("cancelled");
+    expect(readPaymentAttempt(finalRow.metadata)).toMatchObject({ status: "no_payment" });
+    const stock = await stockFor(variantId);
+    expect(stock.reserved).toBe(0);
+    expect(stock.available).toBe(25);
+    const [releasedBooking] = await db.select().from(bookings).where(eq(bookings.id, booking!.id));
+    expect(releasedBooking).toMatchObject({
+      status: "cancelled",
+      cancelledBy: "system",
+      cancelReason: "payment_not_completed",
+    });
+
+    // Duplicate passes are inert.
+    const fourth = await reconcilePendingPaymentAttempts(
+      recoveryOptions(later(180), [order.id], { leaseMs: 0 }),
+    );
+    expect(fourth.released).toBe(0);
+    expect((await stockFor(variantId)).reserved).toBe(0);
+  });
+
+  it("treats a definitive rejection of the replayed request as no payment", async () => {
+    const variantId = await physicalVariant();
+    const { order } = await pendingOrderWithLostReply(variantId);
+
+    stubCreateSession(() => new Response(JSON.stringify({ error: "invalid" }), { status: 400 }));
+
+    const summary = await reconcilePendingPaymentAttempts(recoveryOptions(later(6), [order.id]));
+    expect(summary.released).toBe(1);
+    const row = await orderRow(order.id);
+    expect(row.status).toBe("cancelled");
+    expect(readPaymentAttempt(row.metadata)).toMatchObject({
+      status: "no_payment",
+      lastErrorCode: "http_400",
+    });
+    expect((await stockFor(variantId)).reserved).toBe(0);
+  });
+
+  it("releases a marker-less order only when it was created after the marker shipped", async () => {
+    const variantId = await physicalVariant();
+    const createBoundOrder = async () => {
+      const input = await checkoutInput(variantId);
+      const order = await orderService.checkout(
+        {
+          cartId: input.cartId,
+          guestEmail: input.guestEmail,
+          idempotencyKey: `idem_${randomUUID()}`,
+          paymentProvider: "stripe",
+          shippingAddress: address,
+          billingAddress: address,
+          taxRateBps: 1600,
+          clearCart: false,
+        },
+        undefined,
+      );
+      orderIds.push(order.id);
+      await orderService.bindPaymentProvider(order.id, "stripe");
+      return order;
+    };
+
+    // Pre-marker: no evidence either way, so an operator decides.
+    const preMarkerOrder = await createBoundOrder();
+    const preMarker = await reconcilePendingPaymentAttempts(
+      recoveryOptions(later(60), [preMarkerOrder.id], { markerEpoch: later(30) }),
+    );
+    expect(preMarker.released).toBe(0);
+    expect(preMarker.requiresOperator).toBeGreaterThanOrEqual(1);
+    expect((await orderRow(preMarkerOrder.id)).status).toBe("pending_payment");
+
+    // Post-marker: the absence of the marker proves no request was sent.
+    const postMarkerOrder = await createBoundOrder();
+    expect((await stockFor(variantId)).reserved).toBe(2);
+    const postMarker = await reconcilePendingPaymentAttempts(
+      recoveryOptions(later(60), [postMarkerOrder.id]),
+    );
+    expect(postMarker.released).toBe(1);
+    const row = await orderRow(postMarkerOrder.id);
+    expect(row.status).toBe("cancelled");
+    // Only the post-marker order released its reservation.
+    expect((await stockFor(variantId)).reserved).toBe(1);
+    expect((await orderRow(preMarkerOrder.id)).status).toBe("pending_payment");
+  });
+
+  it("does not overwrite a settled order or double-release on duplicate runs and webhooks", async () => {
+    const variantId = await physicalVariant();
+    const input = await checkoutInput(variantId);
+    const externalId = `cs_${randomUUID()}`;
+    stubCreateSession(() => {
+      throw new TypeError("Synthetic lost response");
+    });
+    await expect(createCheckoutSession(input)).rejects.toMatchObject({ code: "payment_pending" });
+    vi.unstubAllGlobals();
+    const order = (await orderService.getLatestOrderByIdempotencyPrefix(
+      (await import("@/modules/payments/checkout")).stableCheckoutIdempotencyKey(
+        input.cartId,
+        (await cartService.getCart(input.cartId))!.items,
+      ),
+    ))!;
+    orderIds.push(order.id);
+
+    stubLookup({
+      status: "found",
+      provider: "stripe",
+      externalId,
+      paymentState: "terminal_unpaid",
+      providerStatus: "expired",
+      amountInCents: order.totalInCents,
+      currency: "USD",
+      redirectUrl: null,
+      raw: {},
+    });
+    await reconcilePendingPaymentAttempts(recoveryOptions(later(6), [order.id]));
+
+    // The signed webhook wins the race and settles the order.
+    const { StripeAdapter } = await import("@/modules/payments/stripe");
+    const rawBody = JSON.stringify({
+      id: `evt_recovery_${randomUUID()}`,
+      type: "payment_intent.succeeded",
+      data: {
+        object: {
+          id: `pi_recovery_${randomUUID()}`,
+          amount_received: order.totalInCents,
+          currency: "usd",
+          metadata: { orderId: order.id },
+        },
+      },
+    });
+    const result = await paymentService.processWebhook({
+      provider: "stripe",
+      rawBody,
+      signatureHeader: StripeAdapter.generateSignatureHeader(rawBody, "whsec_recovery_fixture"),
+      secret: "whsec_recovery_fixture",
+    });
+    expect(result.status).toBe("processed");
+    expect((await orderRow(order.id)).status).toBe("paid");
+
+    // A later recovery pass and a duplicate event must not undo settlement.
+    const afterSettlement = await reconcilePendingPaymentAttempts(
+      recoveryOptions(later(240), [order.id], { leaseMs: 0 }),
+    );
+    expect(afterSettlement.released).toBe(0);
+    expect((await orderRow(order.id)).status).toBe("paid");
+    expect((await stockFor(variantId)).reserved).toBe(0);
+    expect((await stockFor(variantId)).available).toBe(24);
+
+    const replay = await paymentService.processWebhook({
+      provider: "stripe",
+      rawBody,
+      signatureHeader: StripeAdapter.generateSignatureHeader(rawBody, "whsec_recovery_fixture"),
+      secret: "whsec_recovery_fixture",
+    });
+    expect(replay.status).toBe("already_processed");
+    expect((await orderRow(order.id)).status).toBe("paid");
+  });
+
+  it("surfaces a paid provider session instead of settling or releasing the order", async () => {
+    const variantId = await physicalVariant();
+    const { order } = await pendingOrderWithLostReply(variantId);
+    const externalId = `cs_${randomUUID()}`;
+    await markSessionCreatedOnly(order.id, externalId);
+
+    stubLookup({
+      status: "found",
+      provider: "stripe",
+      externalId,
+      paymentState: "paid",
+      providerStatus: "complete",
+      amountInCents: order.totalInCents,
+      currency: "USD",
+      redirectUrl: null,
+      raw: {},
+    });
+
+    const summary = await reconcilePendingPaymentAttempts(recoveryOptions(later(6), [order.id]));
+    expect(summary.paidRequiresSettlement).toBeGreaterThanOrEqual(1);
+    expect(summary.released).toBe(0);
+
+    const row = await orderRow(order.id);
+    // Settlement stays on the signed-webhook path; the order is neither paid nor
+    // cancelled from a provider read.
+    expect(row.status).toBe("pending_payment");
+    expect(readPaymentRecovery(row.metadata)).toMatchObject({
+      outcome: "paid_requires_settlement",
+      requiresOperator: true,
+    });
+    expect((await stockFor(variantId)).reserved).toBe(1);
+  });
+
+  it("leaves a fresh in-flight attempt alone until it is old enough", async () => {
+    const variantId = await physicalVariant();
+    const { order } = await pendingOrderWithLostReply(variantId);
+    const totalInCents = (await orderRow(order.id)).totalInCents;
+    const requests = stubCreateSession(() => Response.json(stripeSessionReply(totalInCents)));
+    // `minAgeMs` gate: the live checkout may still be working on this order.
+    const summary = await reconcilePendingPaymentAttempts(recoveryOptions(new Date(), [order.id]));
+    expect(summary.scanned).toBe(0);
+    expect(requests).toHaveLength(0);
+    expect((await orderRow(order.id)).status).toBe("pending_payment");
+  });
+
+  it("keeps the attempt marker out of unrelated order metadata", async () => {
+    const variantId = await physicalVariant();
+    const { order } = await pendingOrderWithLostReply(variantId);
+    const row = await orderRow(order.id);
+    const metadata = (row.metadata ?? {}) as Record<string, unknown>;
+    expect(Object.keys(metadata)).toContain("paymentAttempt");
+    // The marker never carries provider payloads or buyer PII.
+    expect(JSON.stringify(metadata)).not.toContain("clientSecret");
+  });
+});

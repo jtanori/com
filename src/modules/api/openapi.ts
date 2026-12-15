@@ -793,7 +793,13 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
           responses: {
             200: jsonResponse("BookingEnvelope"),
             ...authResponses,
-            ...errorResponses(["404", "Booking not found"]),
+            ...errorResponses(
+              ["404", "Booking not found"],
+              [
+                "409",
+                "Booking cannot be cancelled: the linked order is still awaiting payment (booking_payment_pending)",
+              ],
+            ),
           },
         },
       },

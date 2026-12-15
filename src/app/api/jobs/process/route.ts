@@ -5,6 +5,7 @@ import {
   processExpiredPendingBookings,
   processUpcomingBookingReminders,
 } from "@/modules/booking/jobs";
+import { reconcilePendingPaymentAttempts } from "@/modules/payments/recovery";
 import { executeDueAccountDeletions } from "@/modules/privacy/deletion";
 import { enqueueDailyRetentionJob } from "@/modules/privacy/retention";
 
@@ -35,8 +36,10 @@ async function handleWorkerRequest(request: NextRequest): Promise<NextResponse> 
       );
     }
 
-    // Maintenance sweep: release pending booking slots older than 15 minutes and
-    // dispatch upcoming-session reminders before draining worker queues.
+    // Maintenance sweep: reconcile unknown payment outcomes, release pending
+    // booking slots older than 15 minutes and dispatch upcoming-session
+    // reminders before draining worker queues.
+    const paymentRecoveries = await reconcilePendingPaymentAttempts();
     const expiredBookings = await processExpiredPendingBookings();
     const reminders = await processUpcomingBookingReminders();
     // Safety net for the delayed deletion job: execute any request whose grace
@@ -55,7 +58,13 @@ async function handleWorkerRequest(request: NextRequest): Promise<NextResponse> 
       return noStore(
         NextResponse.json({
           status: "ok",
-          maintenance: { expiredBookings, reminders, accountDeletions, retentionEnqueued },
+          maintenance: {
+            paymentRecoveries,
+            expiredBookings,
+            reminders,
+            accountDeletions,
+            retentionEnqueued,
+          },
           results: [result],
         }),
       );
@@ -65,7 +74,13 @@ async function handleWorkerRequest(request: NextRequest): Promise<NextResponse> 
     return noStore(
       NextResponse.json({
         status: "ok",
-        maintenance: { expiredBookings, reminders, accountDeletions, retentionEnqueued },
+        maintenance: {
+          paymentRecoveries,
+          expiredBookings,
+          reminders,
+          accountDeletions,
+          retentionEnqueued,
+        },
         results,
       }),
     );

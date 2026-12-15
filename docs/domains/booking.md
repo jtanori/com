@@ -58,6 +58,50 @@ so an inactive-only schedule contributes no slots and cannot create a hold (ISS-
   Confirming persists the Jitsi `voiceOnlyUrl` so later notifications carry the same links.
   Reminders are still dispatched by `jobs.ts` (cron).
 
+## Cancellation coordinate with cart and payment (#292)
+
+`cancelBooking` is the single writer for every cancellation path (customer, staff,
+system). It locks in the fixed order **order → cart → booking**, so it can never
+deadlock against checkout (`cart → booking`) or against the payment recovery sweep
+(`order → …`), and it decides in this sequence:
+
+1. **Ownership and terminal check.** Another customer's booking number is reported
+   as `not_found` (no existence leak). Already `cancelled` / `completed` is an
+   idempotent no-op: the state machine allows it, nothing is re-written, no cart
+   revision is bumped.
+2. **Payable-order guard (AC-02).** A booking linked to an order in
+   `pending_payment` is refused with `409 booking_payment_pending` and an
+   actionable message. The public message tells the customer to complete or
+   abandon that payment; nothing is changed (hold stays `pending`, the cart line
+   stays, the reservation stays). This is fail-closed: we never free a slot whose
+   payment may still settle. Once the order is paid, cancelled, or released, the
+   guard no longer applies.
+3. **Cart-line removal (AC-01).** An unordered hold that owns a cart line
+   (`bookings.cart_item_id`) has exactly that line deleted inside the same
+   transaction, which nulls the FK and bumps the cart revision. Only one line, only
+   when it is still the booking's own line; unrelated lines and the cart's currency
+   are untouched. A cart that would become empty stays as an empty cart — it is not
+   silently deleted.
+4. **Audit record (AC-03).** The `bookings` row is retained with `status`,
+   `cancelledBy`, `cancelReason` and timestamps; it is never deleted. That row is
+   the only evidence that the session existed, so downstream readers must handle a
+   cancelled row whose `cartItemId` is now null.
+
+Holds cancelled by the system carry a stable `cancelReason`:
+`payment_not_completed` (a definitive no-payment outcome for the linked order),
+`cart_add_failed` (provisional hold compensated after a cart write failed),
+`checkout_expired` (the 15-minute sweep). Terminal payment states and the sweep share
+the same guard: a hold linked to a `pending_payment` order is never released.
+
+**Late payment evidence (AC-04).** If a signed provider event proves funds were
+collected _after_ the hold was released, the order keeps its `cancelled` status, the
+payment row keeps its money evidence, and the conflict is recorded once as
+`orders.metadata.settlementConflict = { reason: "paid_after_cancellation", … }` with an
+error log. The booking is **not** re-confirmed, the slot is **not** re-reserved, and no
+inventory is resurrected. A paid order whose hold can no longer be confirmed is
+recorded the same way with `paid_without_confirmable_booking`. Operators reconcile it
+by hand; the system never guesses.
+
 ## Per-user booking preference (ISS-216)
 
 The existing `collaborator_profiles.is_accepting_bookings` column is the per-user
@@ -96,6 +140,11 @@ See `docs/guides/BACKGROUND-JOBS.md`.
 
 `tests/unit/booking-slots.test.ts` (2), `tests/unit/booking-state-machine.test.ts` (3),
 `tests/unit/jitsi.test.ts` (3), `tests/integration/booking-engine.test.ts` (1),
+`tests/integration/booking-cancellation.test.ts` (7 — AC-01…AC-04 with real
+PostgreSQL: single-line removal, payable-order refusal, terminal cancellation,
+settlement confirmation, late success, definitive failure, ownership isolation),
+`tests/integration/booking-cart-cutover.test.ts` (3 — the pre-0028 unlinked line,
+the linked line, and reserve-then-add),
 `tests/integration/booking-expiry.test.ts` (1), `tests/integration/booking-reminders.test.ts` (1),
 `tests/integration/booking-email.test.ts` (2 — Mailpit delivery for confirm/reschedule/cancel +
 recipient precedence, ISS-103).

@@ -1262,6 +1262,7 @@
     "booking_not_found": "That booking could not be found.",
     "booking_update_failed": "The booking could not be updated. Nothing was changed.",
     "booking_conflict": "That session was just taken, or the booking can no longer be changed. Pick another time.",
+    "booking_payment_pending": "This session belongs to an order that is still awaiting payment. Complete or abandon that payment first; if it does not complete, the session is released automatically.",
     "booking_cart_add_failed": "The reserved session could not be added to the cart. The hold was released.",
     "invalid_date_range": "The end time must be after the start time.",
     "session_not_found": "That session could not be found.",
