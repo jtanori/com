@@ -5,14 +5,49 @@ import {
   processExpiredPendingBookings,
   processUpcomingBookingReminders,
 } from "@/modules/booking/jobs";
+import { reconcilePendingPaymentAttempts } from "@/modules/payments/recovery";
+import { createLogger } from "@/infrastructure/logging/logger";
 import { executeDueAccountDeletions } from "@/modules/privacy/deletion";
 import { enqueueDailyRetentionJob } from "@/modules/privacy/retention";
 
 export const dynamic = "force-dynamic";
 
+const logger = createLogger("jobs");
+
 function noStore(response: NextResponse): NextResponse {
   response.headers.set("Cache-Control", "no-store");
   return response;
+}
+
+/**
+ * Maintenance steps are independent duties of one cron slot. A rejection raised
+ * by one of them (a provider lookup that fails, a cross-order identifier guard)
+ * must not abort the others: booking expiry, account deletion, retention and the
+ * queue drain still have to run. Failures are reported instead of thrown.
+ */
+/**
+ * The documented failure body: no exception text (it can carry SQL or PII), and
+ * returned only after every other maintenance step and the drain have run.
+ */
+function workerFailure(): NextResponse {
+  return noStore(NextResponse.json({ status: "error", error: "Worker failed" }, { status: 500 }));
+}
+
+async function runStep<T>(
+  step: string,
+  failures: string[],
+  run: () => Promise<T>,
+): Promise<T | null> {
+  try {
+    return await run();
+  } catch (error) {
+    failures.push(step);
+    logger.error("Worker maintenance step failed", {
+      step,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
 }
 
 async function handleWorkerRequest(request: NextRequest): Promise<NextResponse> {
@@ -35,15 +70,28 @@ async function handleWorkerRequest(request: NextRequest): Promise<NextResponse> 
       );
     }
 
-    // Maintenance sweep: release pending booking slots older than 15 minutes and
-    // dispatch upcoming-session reminders before draining worker queues.
-    const expiredBookings = await processExpiredPendingBookings();
-    const reminders = await processUpcomingBookingReminders();
+    // Maintenance sweep: reconcile unknown payment outcomes, release pending
+    // booking slots older than 15 minutes and dispatch upcoming-session
+    // reminders before draining worker queues.
+    const failures: string[] = [];
+    const paymentRecoveries = await runStep("paymentRecovery", failures, () =>
+      reconcilePendingPaymentAttempts(),
+    );
+    const expiredBookings = await runStep("bookingExpiry", failures, () =>
+      processExpiredPendingBookings(),
+    );
+    const reminders = await runStep("bookingReminders", failures, () =>
+      processUpcomingBookingReminders(),
+    );
     // Safety net for the delayed deletion job: execute any request whose grace
     // period elapsed. The executor is idempotent.
-    const accountDeletions = await executeDueAccountDeletions();
+    const accountDeletions = await runStep("accountDeletion", failures, () =>
+      executeDueAccountDeletions(),
+    );
     // One maintenance job per UTC day (dry-run unless RETENTION_MODE=enforce).
-    const retentionEnqueued = await enqueueDailyRetentionJob();
+    const retentionEnqueued = await runStep("retention", failures, () =>
+      enqueueDailyRetentionJob(),
+    );
 
     const url = new URL(request.url);
     const queueParam = url.searchParams.get("queue");
@@ -52,20 +100,34 @@ async function handleWorkerRequest(request: NextRequest): Promise<NextResponse> 
 
     if (queueParam) {
       const result = await defaultWorker.drainQueue(queueParam, maxJobs);
+      if (failures.length > 0) return workerFailure();
       return noStore(
         NextResponse.json({
           status: "ok",
-          maintenance: { expiredBookings, reminders, accountDeletions, retentionEnqueued },
+          maintenance: {
+            paymentRecoveries,
+            expiredBookings,
+            reminders,
+            accountDeletions,
+            retentionEnqueued,
+          },
           results: [result],
         }),
       );
     }
 
     const results = await defaultWorker.drainAllQueues(maxJobs);
+    if (failures.length > 0) return workerFailure();
     return noStore(
       NextResponse.json({
         status: "ok",
-        maintenance: { expiredBookings, reminders, accountDeletions, retentionEnqueued },
+        maintenance: {
+          paymentRecoveries,
+          expiredBookings,
+          reminders,
+          accountDeletions,
+          retentionEnqueued,
+        },
         results,
       }),
     );

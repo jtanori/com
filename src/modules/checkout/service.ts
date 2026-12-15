@@ -4,11 +4,17 @@ import { cartService } from "@/modules/cart/service";
 import { orderService } from "@/modules/orders/service";
 import { paymentService } from "@/modules/payments/service";
 import {
+  beginPaymentDispatch,
+  markPaymentAttemptFailure,
+  markPaymentSessionCreated,
+} from "@/modules/payments/attempts";
+import {
   CheckoutPaymentError,
   checkoutErrorForPaymentFailure,
   nextOrderAttemptKey,
   paymentFailureDisposition,
   planCheckoutReplay,
+  paymentRequestFingerprint,
   providerIdempotencyKey,
   selectConfiguredProvider,
   stableCheckoutIdempotencyKey,
@@ -273,15 +279,53 @@ export async function createCheckoutSession(
     cancelUrl: `${input.baseUrl}/${input.locale}/checkout`,
   };
 
+  // #296 AC-01/AC-02 — commit "a request may leave this process" *before* the
+  // network call. Without this marker a crash between here and the payment row
+  // is indistinguishable from "nothing was ever sent", and a recovery sweep
+  // could release stock for an order the buyer can still pay.
+  const attemptKey = providerIdempotencyKey(order.id);
+  const dispatchRecorded = await beginPaymentDispatch({
+    orderId: order.id,
+    provider,
+    idempotencyKey: attemptKey,
+    ...(paymentOrder.successUrl ? { successUrl: paymentOrder.successUrl } : {}),
+    ...(paymentOrder.cancelUrl ? { cancelUrl: paymentOrder.cancelUrl } : {}),
+    requestFingerprint: paymentRequestFingerprint(paymentOrder),
+  });
+  if (!dispatchRecorded) {
+    // A signed event settled the order (or another worker cancelled it) while
+    // this request was preparing. Never open a provider session for it.
+    const current = await orderService.getOrderById(order.id);
+    if (current && planCheckoutReplay(current.status) === "settled") {
+      return {
+        orderNumber: current.orderNumber,
+        orderId: current.id,
+        redirectUrl: null,
+        paymentStatus: "already_settled",
+        provider,
+      };
+    }
+    throw new CheckoutPaymentError("payment_pending", provider);
+  }
+
   let paymentSession: PaymentSessionResult;
   try {
-    paymentSession = await paymentService.createPaymentSession(
-      provider,
-      paymentOrder,
-      providerIdempotencyKey(order.id),
-    );
+    paymentSession = await paymentService.createPaymentSession(provider, paymentOrder, attemptKey);
   } catch (error) {
     if (error instanceof PaymentProviderError) {
+      // Record which evidence this failure carries: a proven pre-send failure,
+      // or an unknown outcome that must never be released on assumption.
+      try {
+        await markPaymentAttemptFailure({
+          orderId: order.id,
+          provider,
+          idempotencyKey: attemptKey,
+          dispatched: error.dispatched,
+          code: error.code,
+        });
+      } catch {
+        // Bookkeeping must not mask the payment error the buyer sees.
+      }
       // PAY-TERM-AC-01 (#293): a full refund or settlement can close the order
       // while the provider request is in flight. Whether the provider then
       // failed definitively, timed out, or returned an ambiguous error, the
@@ -335,12 +379,25 @@ export async function createCheckoutSession(
     throw new CheckoutPaymentError("payment_not_configured", provider);
   }
 
+  // The provider answered. Persist that fact before the local write can fail.
+  try {
+    await markPaymentSessionCreated({
+      orderId: order.id,
+      provider,
+      externalId: paymentSession.externalId,
+      idempotencyKey: attemptKey,
+    });
+  } catch {
+    // Recovery reads the provider, not this marker, when it is missing.
+  }
+
   let persistedOrderStatus: string;
   try {
     ({ orderStatus: persistedOrderStatus } = await paymentService.persistPaymentSession({
       orderId: order.id,
       provider,
       session: paymentSession,
+      idempotencyKey: attemptKey,
     }));
   } catch (error) {
     // The provider may have created the session even though the local bind or

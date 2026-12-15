@@ -20,6 +20,7 @@ import {
 } from "@/modules/store-currency/service";
 import type { CurrencyCode } from "../pricing/types";
 import { BOOKING_PROVISIONAL_HOLD_TTL_MS } from "@/modules/booking/constants";
+import { cancelPendingBookingHoldsForOrder } from "@/modules/booking/service";
 import { providerSupportsCurrency, type PaymentProviderName } from "@/modules/payments/types";
 import { CheckoutInput, CheckoutInputSchema, OrderStatus } from "./types";
 
@@ -452,13 +453,23 @@ export class OrderService {
   }
 
   /**
-   * Cancels only a `pending_payment` order and releases its reserved stock in a
-   * single transaction. A webhook may have settled the order between the
-   * provider failure and this call; in that case nothing is cancelled or
-   * released.
+   * Cancels only a `pending_payment` order and releases everything it holds in
+   * a single transaction: reserved stock **and** the pending booking holds
+   * linked to it (#296 AC-03).
+   *
+   * A webhook may have settled the order between the provider failure and this
+   * call; the conditional status update then matches nothing, so nothing is
+   * cancelled, released or un-booked. Lock order is `order → cart → booking`,
+   * matching the payment recovery sweep; the expiry sweep and checkout take
+   * `cart → booking`, and no path in this repository takes an order lock while
+   * holding a cart or booking lock (checkout inserts a new order instead), so
+   * the two sequences cannot deadlock.
    */
-  async cancelPendingOrderAndReleaseStock(orderId: string): Promise<boolean> {
-    return db.transaction(async (tx) => {
+  async cancelPendingOrderAndReleaseStock(
+    orderId: string,
+    existingTx?: DrizzleTx,
+  ): Promise<boolean> {
+    const cancelPendingOrder = async (tx: DrizzleTx): Promise<boolean> => {
       const [cancelled] = await tx
         .update(orders)
         .set({ status: "cancelled", updatedAt: new Date() })
@@ -479,8 +490,14 @@ export class OrderService {
         tx,
       );
 
+      await cancelPendingBookingHoldsForOrder(orderId, tx);
+
       return true;
-    });
+    };
+
+    // The recovery sweep and checkout compensation already hold the order row
+    // lock; reusing their transaction keeps the decision and its release atomic.
+    return existingTx ? cancelPendingOrder(existingTx) : db.transaction(cancelPendingOrder);
   }
 
   async getOrderByNumber(orderNumber: string) {

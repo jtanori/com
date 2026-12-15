@@ -6,6 +6,8 @@ import {
   PaymentProviderAdapter,
   PaymentProviderError,
   WebhookValidationError,
+  PaymentSessionLookup,
+  PaymentSessionPaymentState,
   PaymentSessionResult,
   requireIdempotencyKey,
   requireWebhookAmount,
@@ -17,6 +19,7 @@ import {
 import { resolveWebhookVerificationSecret } from "./webhook-verification";
 
 const STRIPE_CHECKOUT_SESSIONS_URL = "https://api.stripe.com/v1/checkout/sessions";
+const STRIPE_CHECKOUT_SESSION_URL = "https://api.stripe.com/v1/checkout/sessions/";
 const PROVIDER_TIMEOUT_MS = 30_000;
 
 function isSecureProviderUrl(value: string): boolean {
@@ -271,6 +274,30 @@ function classifyStripeEvent(
   }
 }
 
+/**
+ * Normalized reconciliation state for one Stripe Checkout Session.
+ *
+ * `complete` + `unpaid` is *not* terminal: Stripe uses it while an asynchronous
+ * payment method settles. Only explicit `expired` without collected funds is
+ * terminal no-payment evidence.
+ */
+function classifyStripeSessionLookup(
+  providerStatus: string,
+  paymentStatus: string,
+): PaymentSessionPaymentState {
+  const collected = paymentStatus === "paid" || paymentStatus === "no_payment_required";
+  switch (providerStatus) {
+    case "open":
+      return "open";
+    case "complete":
+      return collected ? "paid" : "open";
+    case "expired":
+      return collected ? "paid" : "terminal_unpaid";
+    default:
+      return "unknown";
+  }
+}
+
 export class StripeAdapter implements PaymentProviderAdapter {
   readonly name = "stripe" as const;
 
@@ -436,6 +463,94 @@ export class StripeAdapter implements PaymentProviderAdapter {
   }
 
   /**
+   * #296 AC-02 — read one Checkout Session's current state.
+   *
+   * Only explicit Stripe fields are classified; nothing is inferred from the
+   * local order. `expired` with an unpaid session is terminal *evidence*, but
+   * an asynchronous payment method can still complete afterwards, so callers
+   * must still honour their quiet window before releasing reservations.
+   */
+  async retrievePaymentSession(externalId: string): Promise<PaymentSessionLookup> {
+    const id = externalId.trim();
+    if (!id) {
+      throw new PaymentProviderError({
+        provider: "stripe",
+        code: "invalid_request",
+        message: "Stripe session lookup requires a non-empty session id",
+        dispatched: false,
+      });
+    }
+    if (!this.isConfigured()) return { status: "unavailable", provider: "stripe" };
+
+    let response: Response;
+    try {
+      response = await fetch(`${STRIPE_CHECKOUT_SESSION_URL}${encodeURIComponent(id)}`, {
+        method: "GET",
+        headers: { Authorization: `Bearer ${process.env.STRIPE_SECRET_KEY?.trim()}` },
+        signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
+      });
+    } catch (error) {
+      throw toNetworkPaymentError("stripe", error);
+    }
+
+    if (response.status === 404) {
+      return { status: "not_found", provider: "stripe", externalId: id };
+    }
+    if (!response.ok) {
+      throw await toHttpPaymentError("stripe", response);
+    }
+
+    let payload: StripeCheckoutSessionResponse;
+    try {
+      payload = (await response.json()) as StripeCheckoutSessionResponse;
+    } catch (error) {
+      throw new PaymentProviderError({
+        provider: "stripe",
+        code: "invalid_response",
+        message: "Stripe returned a session lookup that was not valid JSON",
+        retryable: true,
+        cause: error,
+      });
+    }
+    if (
+      !payload ||
+      typeof payload !== "object" ||
+      Array.isArray(payload) ||
+      typeof payload.id !== "string" ||
+      !payload.id.trim()
+    ) {
+      throw new PaymentProviderError({
+        provider: "stripe",
+        code: "invalid_response",
+        message: "Stripe session lookup did not include a usable session id",
+        retryable: true,
+      });
+    }
+
+    const providerStatus = typeof payload.status === "string" ? payload.status.trim() : "";
+    const paymentStatus =
+      typeof payload.payment_status === "string" ? payload.payment_status.trim() : "";
+
+    return {
+      status: "found",
+      provider: "stripe",
+      externalId: payload.id.trim(),
+      paymentState: classifyStripeSessionLookup(providerStatus, paymentStatus),
+      providerStatus: providerStatus || "unknown",
+      amountInCents: Number.isSafeInteger(payload.amount_total)
+        ? (payload.amount_total as number)
+        : null,
+      currency:
+        typeof payload.currency === "string" && payload.currency.trim()
+          ? payload.currency.trim().toUpperCase()
+          : null,
+      redirectUrl:
+        typeof payload.url === "string" && isSecureProviderUrl(payload.url) ? payload.url : null,
+      raw: payload as unknown as Record<string, unknown>,
+    };
+  }
+
+  /**
    * Creates a Stripe Checkout Session through the REST API using native fetch.
    * Missing credentials report `not_configured`; configured providers fail
    * closed with a structured PaymentProviderError on transport/HTTP errors.
@@ -456,6 +571,8 @@ export class StripeAdapter implements PaymentProviderAdapter {
         provider: "stripe",
         code: "invalid_request",
         message: "Stripe Checkout Sessions require successUrl and cancelUrl",
+        // Rejected before the request is built, so nothing reached the provider.
+        dispatched: false,
       });
     }
 

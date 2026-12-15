@@ -286,7 +286,25 @@ export const iss156QueryInventory = [
     file: "src/modules/booking/service.ts",
     entrypoint: "cancelBooking",
     access: ["U", "C", "S"],
-    tables: ["bookings", "bookings"],
+    tables: ["bookings"],
+  },
+  {
+    file: "src/modules/booking/service.ts",
+    entrypoint: "cancelled",
+    access: ["U", "C", "S"],
+    tables: ["bookings", "bookings", "cart_items", "cart_items", "carts", "carts", "orders"],
+  },
+  {
+    file: "src/modules/booking/service.ts",
+    entrypoint: "cancelPendingBookingHoldsForOrder",
+    access: ["S"],
+    tables: ["bookings", "bookings", "bookings", "cart_items", "cart_items", "carts", "carts"],
+  },
+  {
+    file: "src/modules/booking/service.ts",
+    entrypoint: "hasUnfulfilledLinkedBooking",
+    access: ["S"],
+    tables: ["bookings"],
   },
   {
     file: "src/modules/cart/service.ts",
@@ -513,7 +531,7 @@ export const iss156QueryInventory = [
   },
   {
     file: "src/modules/orders/service.ts",
-    entrypoint: "OrderService.cancelPendingOrderAndReleaseStock",
+    entrypoint: "cancelPendingOrder",
     access: ["S"],
     tables: ["orders", "order_items"],
   },
@@ -536,8 +554,101 @@ export const iss156QueryInventory = [
     tables: ["orders"],
   },
   {
+    file: "src/modules/payments/attempts.ts",
+    entrypoint: "beginPaymentDispatch",
+    access: ["S"],
+    tables: ["orders"],
+  },
+  {
+    file: "src/modules/payments/attempts.ts",
+    entrypoint: "closeAttempt",
+    access: ["S"],
+    tables: ["orders"],
+  },
+  {
+    file: "src/modules/payments/attempts.ts",
+    entrypoint: "markPaymentAttemptFailure",
+    access: ["S"],
+    tables: ["orders"],
+  },
+  {
+    file: "src/modules/payments/attempts.ts",
+    entrypoint: "markPaymentAttemptPersisted",
+    access: ["S"],
+    tables: ["orders"],
+  },
+  {
+    file: "src/modules/payments/attempts.ts",
+    entrypoint: "markPaymentSessionCreated",
+    access: ["S"],
+    tables: ["orders", "orders"],
+  },
+  {
+    file: "src/modules/payments/attempts.ts",
+    entrypoint: "recordSettlementConflict",
+    access: ["S"],
+    tables: ["orders", "orders"],
+  },
+  {
+    file: "src/modules/payments/attempts.ts",
+    entrypoint: "writeAttempt",
+    access: ["S"],
+    tables: ["orders", "orders"],
+  },
+  {
+    file: "src/modules/payments/attempts.ts",
+    entrypoint: "writeRecovery",
+    access: ["S"],
+    tables: ["orders", "orders"],
+  },
+  {
+    file: "src/modules/payments/recovery.ts",
+    entrypoint: "buildPaymentOrder",
+    access: ["S"],
+    tables: ["order_items", "orders"],
+  },
+  {
+    file: "src/modules/payments/recovery.ts",
+    entrypoint: "claimAttempt",
+    access: ["S"],
+    tables: ["orders"],
+  },
+  {
+    file: "src/modules/payments/recovery.ts",
+    entrypoint: "decided",
+    access: ["S"],
+    tables: ["orders"],
+  },
+  {
+    file: "src/modules/payments/recovery.ts",
+    entrypoint: "finish",
+    access: ["S"],
+    tables: ["orders"],
+  },
+  {
+    file: "src/modules/payments/recovery.ts",
+    entrypoint: "releaseThroughQuietWindow",
+    access: ["S"],
+    tables: ["orders", "orders"],
+  },
+  {
+    // Release revalidation: the marker is re-read under the same lock that
+    // authorizes the release, because a checkout retry may have dispatched since
+    // the claim (CODE-REVIEW #353).
+    file: "src/modules/payments/recovery.ts",
+    entrypoint: "released",
+    access: ["S"],
+    tables: ["orders"],
+  },
+  {
+    file: "src/modules/payments/recovery.ts",
+    entrypoint: "selectCandidates",
+    access: ["S"],
+    tables: ["orders", "orders"],
+  },
+  {
     file: "src/modules/payments/service.ts",
-    entrypoint: "PaymentService.persistPaymentSession",
+    entrypoint: "storeSession",
     access: ["S"],
     tables: ["orders"],
   },

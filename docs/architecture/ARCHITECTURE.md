@@ -66,10 +66,13 @@ Details per domain: `docs/domains/*.md`; map in `DOMAIN-MAP.md`.
   auth; `X-Cart-Id` for carts). Middleware applies the CORS allowlist and the optional
   `HEADLESS_STOREFRONT_ONLY` 404 guard. `/spec` and `/spec/agent` are generated from
   `src/modules/api/*` without a database call.
-- Async: enqueue row in `jobs` -> `POST /api/jobs/process` (CRON_SECRET) drains queues and runs booking
+- Async: enqueue row in `jobs` -> `POST /api/jobs/process` (CRON_SECRET) runs the payment
+  recovery sweep first (ADR-047), then drains queues and runs booking
   maintenance (expiry sweep + 24h/1h reminders) plus the due account-deletion sweep and the daily retention job.
 - AI deliverables: job -> provider adapter or deterministic fallback -> PDF -> MinIO -> presigned URL.
 - Payments: order created `pending_payment` -> provider webhook (HMAC + replay ledger) -> paid/cancelled + stock.
+  An attempt marker committed before the provider call lets the sweep replay with the same
+  idempotency key or look the session up; a paid session is never released (ADR-047).
 
 ### Storefront browsing data access (ISS-190 / #176)
 
@@ -88,7 +91,7 @@ Home, catalog and PDP browse reads follow one boundary:
   at 33 products, and the catalog stays at 4 at 333 products where the old loop grew per row.
   `tests/integration/catalog-storefront.test.ts` pins the counts with a `debug` client.
 - **Display variant.** Cards price and stock from the first variant ordered `is_active DESC,
-  created_at, id` (active preferred, all-inactive fallback); PDP keeps every variant. A correlated
+created_at, id` (active preferred, all-inactive fallback); PDP keeps every variant. A correlated
   `left join lateral ... limit 1` is the probe.
 - **Two-stage page shape.** `loadCatalogPage` selects the page's row ids first and projects the
   display variant for those rows in the same statement. Correlating the lateral across the whole

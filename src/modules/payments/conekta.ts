@@ -5,6 +5,8 @@ import {
   PaymentProviderAdapter,
   PaymentProviderError,
   WebhookValidationError,
+  PaymentSessionLookup,
+  PaymentSessionPaymentState,
   PaymentSessionResult,
   requireIdempotencyKey,
   requireWebhookAmount,
@@ -16,6 +18,7 @@ import {
 import { resolveWebhookVerificationSecret } from "./webhook-verification";
 
 const CONEKTA_ORDERS_URL = "https://api.conekta.io/orders";
+const CONEKTA_ACCEPT_HEADER = "application/vnd.conekta-v2.1.0+json";
 const PROVIDER_TIMEOUT_MS = 30_000;
 
 function isSecureProviderUrl(value: string): boolean {
@@ -113,6 +116,28 @@ function classifyConektaEvent(
 function resolveWebhookSecret(explicitSecret?: string): string | null {
   const resolution = resolveWebhookVerificationSecret("conekta", process.env, explicitSecret);
   return resolution.status === "resolved" ? resolution.secret : null;
+}
+
+/** Normalized reconciliation state for one Conekta order (#296 AC-02). */
+function classifyConektaSessionLookup(paymentStatus: string): PaymentSessionPaymentState {
+  switch (paymentStatus) {
+    case "paid":
+      return "paid";
+    case "expired":
+    case "canceled":
+      return "terminal_unpaid";
+    // A declined *charge attempt* is not proof that the hosted order can no
+    // longer be paid: the buyer can retry another card on the same checkout page.
+    // Until the provider confirms the order state, a decline is `unknown`, which
+    // can never justify releasing a hold (CODE-REVIEW #353).
+    case "declined":
+      return "unknown";
+    case "pending_payment":
+    case "pre_authorized":
+      return "open";
+    default:
+      return "unknown";
+  }
 }
 
 export class ConektaAdapter implements PaymentProviderAdapter {
@@ -238,6 +263,93 @@ export class ConektaAdapter implements PaymentProviderAdapter {
       status: classification.status,
       retryableFailure: classification.retryableFailure,
       rawPayload: event as unknown as Record<string, unknown>,
+    };
+  }
+
+  /**
+   * #296 AC-02 — read one Conekta order's current state.
+   *
+   * Only explicit Conekta fields are classified. Conekta exposes a single
+   * `payment_status` per order, so `expired` / `canceled` are terminal
+   * no-payment evidence for that order. `declined` is deliberately **not**:
+   * a declined charge attempt leaves the hosted order payable with another
+   * card, so it stays `unknown`. Anything unrecognized stays `unknown` too and
+   * can never justify releasing a reservation.
+   */
+  async retrievePaymentSession(externalId: string): Promise<PaymentSessionLookup> {
+    const id = externalId.trim();
+    if (!id) {
+      throw new PaymentProviderError({
+        provider: "conekta",
+        code: "invalid_request",
+        message: "Conekta order lookup requires a non-empty order id",
+        dispatched: false,
+      });
+    }
+    const apiKey = process.env.CONEKTA_PRIVATE_KEY?.trim();
+    if (!apiKey) return { status: "unavailable", provider: "conekta" };
+
+    let response: Response;
+    try {
+      response = await fetch(`${CONEKTA_ORDERS_URL}/${encodeURIComponent(id)}`, {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          Accept: CONEKTA_ACCEPT_HEADER,
+          "Accept-Language": "en",
+        },
+        signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
+      });
+    } catch (error) {
+      throw toNetworkPaymentError("conekta", error);
+    }
+
+    if (response.status === 404) {
+      return { status: "not_found", provider: "conekta", externalId: id };
+    }
+    if (!response.ok) {
+      throw await toHttpPaymentError("conekta", response);
+    }
+
+    let body: ConektaOrderResponse;
+    try {
+      body = (await response.json()) as ConektaOrderResponse;
+    } catch (error) {
+      throw new PaymentProviderError({
+        provider: "conekta",
+        code: "invalid_response",
+        message: "Conekta returned an order lookup that was not valid JSON",
+        retryable: true,
+        cause: error,
+      });
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body) || typeof body.id !== "string") {
+      throw new PaymentProviderError({
+        provider: "conekta",
+        code: "invalid_response",
+        message: "Conekta order lookup did not include a usable order id",
+        retryable: true,
+      });
+    }
+
+    const paymentStatus = typeof body.payment_status === "string" ? body.payment_status.trim() : "";
+
+    return {
+      status: "found",
+      provider: "conekta",
+      externalId: body.id.trim(),
+      paymentState: classifyConektaSessionLookup(paymentStatus),
+      providerStatus: paymentStatus || "unknown",
+      amountInCents: Number.isSafeInteger(body.amount) ? (body.amount as number) : null,
+      currency:
+        typeof body.currency === "string" && body.currency.trim()
+          ? body.currency.trim().toUpperCase()
+          : null,
+      redirectUrl:
+        typeof body.checkout?.url === "string" && isSecureProviderUrl(body.checkout.url)
+          ? body.checkout.url
+          : null,
+      raw: body as unknown as Record<string, unknown>,
     };
   }
 

@@ -97,6 +97,38 @@ keeps an anonymized row from retaining enrollment material written after the
 rollback target was built. The fingerprint (`mfa_pending_base_hash`) is a SHA-256
 digest, not a copy of the active seed.
 
+### Booking cart-link cutover (0028)
+
+`0028_booking_cart_item_link` is an **expand** change: it adds the nullable
+`bookings.cart_item_id` link (and its index/FK) that ties a provisional booking hold
+to the cart line which represents it. There is **no backfill and no inference**. A
+pre-0028 booking line is still a valid `cart_items` row, but nothing records which
+hold it belonged to — and nothing can recover that: several holds for one variant can
+exist at any time, so matching on `variantId`, timestamps, or quantities would invent
+associations.
+
+Current checkout treats a booking-variant line without a live link as unavailable
+(`409 booking_conflict`) and changes nothing: no order, no payment attempt, no
+inventory movement, and the line stays in the cart so the customer can see it. The
+documented recovery is customer-side and immediate: remove the line, reserve a new
+slot, and check out again. No operator cleanup is required, and no data must be
+patched before the release — the old rows simply stop being payable.
+
+For the release order:
+
+1. Apply `0028` before deploying the build that enforces the link. The migration is
+   additive, so the previous release keeps working against the new schema.
+2. Expect in-flight pre-deploy carts with booking lines to fail checkout once with
+   `409 booking_conflict`. That is the intended, safe outcome; support the customer by
+   pointing at the re-reserve flow rather than editing rows.
+3. On rollback, the additive columns/constraints are simply ignored by the older
+   build. Do not drop them while any link is in use, and do not attempt to map
+   legacy lines onto holds.
+
+Issue #291 refers to this migration as `0026_booking_cart_item_link`. The journal
+number is `0028`; `0026` is the unrelated nullable legacy cart currency from the
+store-currency rollout above. Use `0028` in every reference.
+
 ### Store-currency rollout (0025–0027)
 
 Migrations `0025_store_currency_profile`, `0026_nullable_legacy_cart_currency`, and
