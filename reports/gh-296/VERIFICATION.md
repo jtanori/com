@@ -102,8 +102,8 @@ These were real defects, not test problems; each is covered by the passing tests
 | Design system              | `npm run audit:design-system -- --error` | PASS (`newErrors=0`)                                                   |
 | Theme CSS                  | `npm run theme:check`                    | PASS (74,539 bytes, current)                                           |
 | Formatting (touched files) | `npx prettier --check <touched files>`   | PASS                                                                   |
-| Unit                       | `npx vitest run tests/unit`              | PASS — **172 files / 2,115 tests**                                     |
-| Integration                | `npx vitest run tests/integration`       | **85 files / 716 tests: 697 passed, 19 failed in 6 files** (see below) |
+| Unit                       | `npx vitest run tests/unit`              | PASS — **175 files / 2,135 tests**                                     |
+| Integration                | `npx vitest run tests/integration`       | **85 files / 745 tests: 726 passed, 19 failed in 6 files** (see below) |
 
 ## Integration failures (not caused by this change)
 
@@ -178,6 +178,26 @@ every later suite's storage call died with `Unexpected outbound request:
 http://localhost:9002/commerce-deliverables` (run `49471274509`, 2m03s). The guard now
 stays armed _during_ cleanup and the `finally` tears down both stubs instead of
 re-installing it. Run `49471779851` is green (`Full System Verification` 5m07s).
+
+## Merged with `main` (`471f73a`)
+
+`main` advanced 18 commits (#297 alias ownership, #293 refund terminality, agent-workflow
+docs) and touched two files this change rewrites. The merge (`471f73a`, not a rebase) keeps
+both behaviours:
+
+- `persistPaymentSession` returns `{ orderStatus }` (main) **and** accepts
+  `idempotencyKey`/`tx` while writing the `paymentAttempt` marker (this change).
+- The webhook chain keeps main's `refunded`-of-`pending_payment` terminal transition and
+  this change's `paid_after_cancellation` conflict.
+- Checkout writes the `session_created` marker and then reads the persisted order status,
+  so a refund committing mid-flight still wins over handing off a live session.
+- `booking/service.ts` exports both hold-release helpers: main's
+  `releasePendingBookingHoldsForOrder` (refund path) and this change's
+  `cancelPendingBookingHoldsForOrder` (cart-line removing, no-payment path).
+
+Post-merge local gates: `tsc --noEmit` 0 errors, `npm run lint` clean, unit 175/2,135,
+integration 726 passed / 19 known failures, CI run `49538527411` green
+(`Full System Verification` 5m54s).
 
 ## Known limits
 
