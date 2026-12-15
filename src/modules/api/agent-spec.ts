@@ -174,14 +174,15 @@ Step 3 is mandatory and exact: a booking line is accepted **only** together with
 \`bookingNumber\` returned by step 2, owned by the bearer of the token. There is no
 "variant-only" booking line — the server never pairs a line with "some" hold for the same
 variant, because several holds for one variant can exist at the same time. Failures are
-fixed codes you can branch on, and the recovery is the same for all of them: reserve a new
-slot, then add that new \`bookingNumber\`.
+fixed codes you can branch on. For \`booking_cart_add_failed\`, reserve a new slot
+only when \`error.details.holdReleased\` is true; otherwise inspect the cart and exact
+booking as the same customer before choosing another slot.
 
 | Code (step 3) | HTTP | Meaning and next action |
 |---|---|---|
 | \`booking_conflict\` | 409 | The line has no usable hold: no \`bookingNumber\`, the hold expired, or it was already consumed. Reserve a new slot. |
 | \`not_found\` | 404 | The \`bookingNumber\` is unknown or belongs to another customer. Never retry it; reserve your own slot. |
-| \`booking_cart_add_failed\` | 409 | The hold was valid but the line could not be written. The hold was already released, so a plain retry fails — reserve a new slot first. |
+| \`booking_cart_add_failed\` | 409 | The line could not be written. Reserve again only when \`error.details.holdReleased\` is true; otherwise reconcile the cart and exact booking. |
 | \`authentication_required\` | 401 | A \`bookingNumber\` was sent without a bearer token. |
 
 After the cutover migration \`0028_booking_cart_item_link\`, a cart line written by the older

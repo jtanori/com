@@ -88,7 +88,7 @@ where applicable. A new slot has no cart or preexisting booking to lock.
 Keep checkout's in-transaction reservation checks. Payment retry, server-side
 order cleanup, API bootstrap/clear semantics and the theme slot contract are
 unchanged. `?placed=1` now requests the receipt instead of erasing it locally.
-See [the ownership boundary](../adr/ADR-008-cart-guest-checkout.md#session-receipts-and-concurrent-writes-285),
+See [the ownership boundary](../adr/ADR-008-cart-guest-checkout.md),
 [the locking protocol](../domains/catalog-inventory.md#cart-writes-before-reservation)
 and [booking rollback](../domains/booking.md#reservation-and-lifecycle).
 

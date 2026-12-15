@@ -80,7 +80,7 @@ Details per domain: `docs/domains/*.md`; map in `DOMAIN-MAP.md`.
   independent of page caching. Only eligible jobs reach generation, PDF rendering,
   storage and presigned delivery.
 - Checkout: lock the store profile and cart, verify the attempt snapshot and any booking
-  holds, then price, reserve and claim the original lines for that order (0033).
+  holds, then price, reserve and claim the original lines for that order (0034).
   Persist the bound provider's session or confirm settlement before consuming
   purchased units by cart, line and order ID. Give any increment a
   fresh line ID so replay cannot consume it. Webhook settlement commits inventory

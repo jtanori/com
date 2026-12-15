@@ -166,7 +166,9 @@ retry only refresh after a confirmed commit. In the `ImageDropzone` gallery,
 announce queued cleanup without inviting another removal. These are admin
 behaviors, not theme overrides.
 
-Reuse `CartFeedback` and `CartCheckoutButton` in the drawer and full cart.
+Reuse `CartFeedback` in the drawer and full cart. Use `CartPageCheckoutButton`
+for the full cart and preserve the checkout control in `CartDrawer`; do not
+assume a shared `CartCheckoutButton` export exists.
 Compose `CartReceipt` with `CartLineControls` on the page; checkout uses it
 read-only. Never derive a cart line ID or unit price from a display label.
 Keep the drawer dismissible independently of the opener's disabled state.

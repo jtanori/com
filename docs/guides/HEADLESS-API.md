@@ -247,14 +247,15 @@ curl -s http://localhost:3000/api/v1/cart \
 
 There is deliberately no variant-only booking line: more than one hold for one
 variant can exist, so the server never picks one for you. Every failure here has a
-fixed code and the same recovery — reserve a new slot, then add the new
-`bookingNumber`:
+fixed code with the recovery rules below. For `booking_cart_add_failed`, reserve
+a new slot only when `error.details.holdReleased` is `true`. Otherwise, inspect
+the cart and exact booking as the same customer before choosing another slot:
 
 | Code                      | HTTP | Meaning                                                                                                         |
 | ------------------------- | ---- | --------------------------------------------------------------------------------------------------------------- |
 | `booking_conflict`        | 409  | No usable hold: missing `bookingNumber`, expired, or already consumed                                           |
 | `not_found`               | 404  | Unknown `bookingNumber`, or one owned by another customer                                                       |
-| `booking_cart_add_failed` | 409  | The hold was valid but the line could not be written; the hold has already been released, so a bare retry fails |
+| `booking_cart_add_failed` | 409  | The line could not be written. Reserve again only if `error.details.holdReleased` is `true`; otherwise reconcile the cart and exact booking |
 | `authentication_required` | 401  | A `bookingNumber` was sent without a bearer token                                                               |
 
 A booking line written before migration `0028_booking_cart_item_link` has no link

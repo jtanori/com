@@ -122,6 +122,13 @@ by promotion, not accepted as blank application settings. See the
 `scripts/doctor.sh` validates local configuration; `npm run test:e2e:locales`
 runs the five-profile browser matrix, not production release approval.
 
+### Checkout claim migration
+
+Migration `0034_checkout_line_claim` adds order ownership to cart lines;
+`0033_cart_revision` tracks cart revisions, not checkout claims. Follow the
+[0034 rollout and rollback prerequisites](docs/guides/DATABASE-MIGRATIONS.md#checkout-line-claims-0034)
+before deploying claim-aware writers or reverting to older checkout code.
+
 ### Store currency and legacy upgrades
 
 Migration `0025_store_currency_profile` creates the singleton store-currency profile. A genuinely

@@ -1,6 +1,8 @@
+import { getCategoryPromotions } from "./category-promotions";
+import { shoppingInfo } from "./shopping-info";
 import { cookies, headers } from "next/headers";
 import { ThemeProvider } from "@/themes/theme-provider";
-import { activateThemePacks, getActiveThemePreset } from "@/themes/activate";
+import { activateThemePacks, getDeploymentTheme } from "@/themes/activate";
 import { resolveThemeSettings, THEME_COOKIE_NAMES } from "@/lib/theme-cookie";
 import { StoreSlot } from "@/themes/slot-registry";
 import { getLegalBundle, getLegalIdentity } from "@/config/legal";
@@ -61,7 +63,7 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
   }
 
   activateThemePacks();
-  const activeTheme = getActiveThemePreset();
+  const deploymentTheme = getDeploymentTheme();
   const cookieStore = await cookies();
   const themeSettings = resolveThemeSettings(
     {
@@ -69,7 +71,8 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
       mode: cookieStore.get(THEME_COOKIE_NAMES.mode)?.value,
       density: cookieStore.get(THEME_COOKIE_NAMES.density)?.value,
     },
-    activeTheme?.id ?? "minimal-mono",
+    deploymentTheme.preset.id,
+    { locked: deploymentTheme.locked },
   );
   const invalidThemeSettings = Object.entries(themeSettings.invalid)
     .filter(([, invalid]) => invalid)
@@ -96,6 +99,8 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
   let user: Awaited<ReturnType<typeof getCurrentUser>> = null;
   let storeCurrency: StoreCurrency | null = null;
   let shippingPolicy: ShippingPolicy | null = null;
+  let footerCategories: NonNullable<FooterSlotProps["categories"]> = [];
+  let footerProvider: FooterSlotProps["checkoutProvider"] = null;
   let legalIdentity: ReturnType<typeof resolveLegalIdentity>;
   let statutory: ReturnType<typeof statutoryIdentityState>;
   if (statusRoute) {
@@ -106,7 +111,7 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
     legalIdentity = resolveLegalIdentity(null, {}, "live");
     statutory = { visible: true, unavailable: true, identity: legalIdentity };
   } else {
-    const [currentUser, identity, legalBundle, currencyProfile] = await Promise.all([
+    const [currentUser, identity, legalBundle, currencyProfile, categories] = await Promise.all([
       getCurrentUser(),
       getLegalIdentity(locale),
       getLegalBundle(locale),
@@ -116,6 +121,7 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
         });
         return null;
       }),
+      getCategoryPromotions(locale),
     ]);
     user = currentUser;
     legalIdentity = identity;
@@ -125,6 +131,11 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
       storeCurrency = parsedCurrency.data;
       shippingPolicy = configuredShippingPolicy(currencyProfile, parsedCurrency.data);
     }
+    footerCategories = categories;
+    footerProvider = shoppingInfo(
+      legalBundle,
+      shippingPolicy ? storeCurrency : null,
+    ).checkoutProvider;
   }
   let initialCart: CartResponseSnapshot | null = null;
   let initialCartErrorCode: string | null = null;
@@ -151,7 +162,13 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
   const tLegal = await getTranslations({ locale, namespace: "Legal" });
 
   const HeaderFallback = (_props: NavbarSlotProps) => <Header user={user} />;
-  const FooterFallback = (_props: FooterSlotProps) => <Footer legalIdentity={legalIdentity} />;
+  const FooterFallback = (props: FooterSlotProps) => (
+    <Footer
+      legalIdentity={legalIdentity}
+      categories={props.categories}
+      checkoutProvider={props.checkoutProvider}
+    />
+  );
 
   return (
     <html
@@ -165,6 +182,7 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
         <NextIntlClientProvider messages={messages}>
           <ThemeProvider
             defaultThemeId={themeSettings.themeId}
+            themeLocked={deploymentTheme.locked}
             defaultMode={themeSettings.mode}
             defaultDensity={themeSettings.density}
           >
@@ -203,6 +221,8 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
                     currentYear: new Date().getFullYear(),
                     policyLinks: navigationConfig.footerLegalLinks,
                     legalIdentity,
+                    categories: footerCategories,
+                    checkoutProvider: footerProvider,
                   }}
                 />
                 {statutory.visible && (

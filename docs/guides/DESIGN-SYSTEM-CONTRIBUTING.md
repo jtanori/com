@@ -112,7 +112,9 @@ selection. Use `aspect-product` rather than `aspect-4/3` for default product med
 check badge bounds at narrow and wide widths. Run `npm run test:e2e:theme:screens`
 to check locked and switchable deployments, not just the preset token tests.
 
-For the drawer and full cart, share `CartFeedback` and `CartCheckoutButton`.
+For the drawer and full cart, share `CartFeedback`. The full cart uses
+`CartPageCheckoutButton`; the drawer owns its checkout control in `CartDrawer`.
+There is no exported `CartCheckoutButton` component.
 `CartReceipt` renders the full-page and checkout lines. Pass only the projection:
 no session or internal booking IDs. Keep the localized `Alert` and effective
 line totals, including signed option deltas. In `storefront.spec.ts`, check

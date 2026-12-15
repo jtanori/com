@@ -127,3 +127,36 @@ authorization. This does not fix the separate automated checkout-rollback
 finding. Reviewed wording against `docs/guides/BACKGROUND-JOBS.md`; local links
 and `git diff --check` pass. Owner accepted steps 1–5 and authorized their
 commit/push together. CI must finish before starting steps 6–9.
+
+## Accepted steps 1–5: CI result
+
+Committed as `d3a3217`. Run `49660011312` passed TypeScript, lint, settings,
+component/design-system audits, unit/i18n, live integration (including the added
+regressions), production build, migration phase/rehearsal, schema drift and
+production dependency policy. Full verification failed in Playwright Gate 6;
+evidence hygiene and themed E2E were skipped. The check annotation exposes only
+exit 1, so no claim is made that these changes resolved the browser failures.
+CodeRabbit remains CHANGES_REQUESTED. No merge/release approval.
+
+## Steps 6–9 — owner accepted; CI pending
+
+6. Correct nonexistent checkout-component guidance, the ownership-boundary link,
+   and checkout-claim migration numbering. Point README to the 0034 rollout.
+7. Make headless and agent booking recovery recipes conditional on confirmed
+   `holdReleased`, removing unconditional reserve-again instructions.
+8. Align pending-payment copy with order-first recovery guidance in both catalogs;
+   describe contact notification as unconfirmed, and use “pedido anterior” for
+   Spanish reconciliation. No outcome or delivery behavior changes.
+9. Wire existing deployment-theme lock to layout resolution and ThemeProvider.
+   Reuse existing category promotions and reviewed shopping-info projection for
+   Footer slot props, forwarding both through its fallback. Keep all these
+   database reads skipped on the status route; hide provider claims without a
+   configured shipping policy. No new theme/provider policy or data helper.
+
+Five layout-wiring unit cases cover locked/unlocked cookie precedence, configured
+and missing shipping policy forwarding, fallback prop forwarding, and database-free
+status rendering. They mock the existing data helpers and are not integration or
+browser acceptance. Test mocks are explicitly removed for the non-isolated suite.
+Full unit suite passes: 180 files, 2,333 tests. TypeScript/lint and diff checks
+pass. Browser verification remains outstanding. Owner accepted these diffs and
+authorized commit/push, followed by waiting for CI. Steps 10–18 remain untouched.
