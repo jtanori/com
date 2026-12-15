@@ -70,7 +70,7 @@ catch the mistake. This keeps feedback fast without weakening evidence.
   is not a waiver; it is a way to catch mistakes before the full suite.
 - **CI is not the first reviewer.** Self-review the full diff and verify claims
   against code before pushing. If CI finds an issue, fix the whole batch locally
-  and push once more (one follow-up batch). After pushing, check CI/review status
+  and push once per reviewed batch under [workflow §7 rule 6](WORKFLOW.md#7-batching-and-pre-push-review). After pushing, check CI/review status
   once when it completes; do not watch/poll in a push-fix-push loop per finding.
   See `WORKFLOW.md` §7 (Batching and Pre-Push Review) for the full
   batching/one-push/one-final-check discipline.

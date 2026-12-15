@@ -8,14 +8,18 @@ Before opening a PR or pushing an update, switch from author to reviewer. Run
 `npm run review:diff`. Inspect the actual patches and new files, not just stats.
 For committed changes also run `git diff <base>...HEAD` and
 `npm run review:diff -- <base>` with the declared base ref or SHA. The latter
-scans the final working tree relative to the merge base, including staged and
-non-ignored untracked source files. The default compares against HEAD.
+compares the index to the merge base (default without a ref: HEAD). The scanner
+also checks unstaged additions against the index and non-ignored untracked files.
+Inspect the committed diff separately if pending edits reverse a committed change.
 
-Answer each question in the review notes (evidence, finding, or N/A with reason).
+Answer applicable questions with evidence or findings. For light changes group
+unaffected areas under one reasoned N/A rather than answering each separately.
 Try to disprove each acceptance criterion with a negative or concurrent case.
 Fix defects and repeat affected checks before the applicable [completion checks](VERIFICATION-STANDARD.md).
-The line scanner blocks added console calls in non-test source and Playwright
-sleeps in E2E code, and warns on direct client environment access. It can match
+In non-test source the scanner blocks added `console.log` and `debugger` and
+warns on `console.warn`, `console.error` and direct client environment access.
+Keep necessary sanitized diagnostics; warnings never permit sensitive output.
+The scanner also blocks Playwright sleeps in E2E code. It can match
 comments and miss aliases, multiline calls or transitive imports. It is not proof
 of safety. Inspect every hit. For a proven false positive (e.g. a quoted example),
 record the file, line and explanation instead of changing correct code to satisfy

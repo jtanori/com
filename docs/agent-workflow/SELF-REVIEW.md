@@ -21,7 +21,9 @@ this page covers process and evidence. No hook or new tooling is required.
 ## Rules
 
 1. **SR-1 — Whole-file read.** Read every edited file end-to-end after its last
-   edit. For generated, binary and lockfiles inspect the generator or provenance
+   edit. Read large files in ordered chunks. Within a cycle reuse already-read
+   sections only after verifying they are unchanged; disclose any unread scope.
+   For generated, binary and lockfiles inspect the generator or provenance
    and resulting diff instead. Mark exceptions in the packet; regenerate, never
    hand-edit generated artifacts.
 2. **SR-2 — Intent.** Restate each acceptance criterion by ID and map it to
@@ -52,6 +54,9 @@ Seek a fresh session or second agent, then a human, then an author reread after
 a break. If unavailable before push, record `fresh-context pass: not run` and
 the substitute. Human PR review suffices for light work. For full work obtain
 independent PR review before merge even when the author reread the patch.
+Link the human or bot review submission or documented assessment covering
+the relevant revision. A summary, stale approval or green check alone is not
+enough. Follow branch protection; pending review need not block opening a PR.
 Reviewer availability affects the review record, not the status of test gates.
 
 Fix blockers or keep the PR draft/`Blocked`; never defer them to merge. Fix
@@ -62,7 +67,8 @@ when empty. Use [PR triage](PR-TRIAGE.md) for subsequent feedback.
 
 ## Review packet
 
-Provide issue/title and AC map, base and head SHAs, `git diff --stat`, complete
+Reference accessible immutable artifacts instead of copying them. No separate
+packet file is required. Provide issue/title and AC map, base and head SHAs, `git diff --stat`, complete
 patch including pending edits, changed paths and exceptions, tier and rationale,
 reviewer or substitution, sanitized gate evidence and gaps, baseline failures,
 non-goals, AGENTS.md, workflow §7, verification/evidence standards and relevant

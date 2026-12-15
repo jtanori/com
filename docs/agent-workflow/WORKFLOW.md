@@ -175,12 +175,14 @@ one review-clean change. This section names the required **batching**,
 
 5. **Self-review the commit.** The [three-invocation cap](SELF-REVIEW.md) applies only before push, not to the separate follow-up batch in rule 6. Review `git diff main...HEAD` (or
    `<base>...HEAD`) as the reviewer: stale claims, missing edge cases, secrets,
-   generated files, doc drift, and acceptance-criteria gaps. Fix everything in
-   the same review-clean batch before pushing (prefer a single commit; do not
+   generated files, doc drift, and acceptance-criteria gaps. Apply the [finding disposition rules](SELF-REVIEW.md#disposition-and-fallback)
+   before pushing (prefer a single commit; do not
    push per fix).
-6. **Push once when review-clean.** If CI or review finds something, fix the
-   whole batch locally and push once more (one follow-up batch), not one push
-   per finding.
+6. **Push once per reviewed batch.** Default to one initial push and one
+   consolidated follow-up, not one push per finding. New actionable findings,
+   CI failures or explicit scope changes justify another batch: record why,
+   consolidate corrections and repeat review and applicable verification.
+   Never leave a blocker unresolved to meet a push count.
 7. **Check once at the end.** After the push, check CI/review status once when
    it completes; do not watch/poll in a push-fix-push loop per finding.
 

@@ -4,7 +4,7 @@ Operating rules for AI coding agents working in this repository.
 The core principle of this project: **evidence over assertions**.
 
 Follow the [four phases](docs/agent-workflow/WORKFLOW.md#1-the-sequence). Before
-pushing, run `npm run review:diff` and complete the [adversarial review](docs/agent-workflow/ADVERSARIAL-REVIEW.md).
+pushing, run `npm run review:diff` and apply the relevant [adversarial review](docs/agent-workflow/ADVERSARIAL-REVIEW.md).
 When updating an existing PR, run `npm run review:pr` and follow [PR triage](docs/agent-workflow/PR-TRIAGE.md).
 Neither helper replaces verification.
 
@@ -67,7 +67,7 @@ Documentation can lag the code. Inspect the actual implementation, dependencies,
   `plan` for an analysis you want broken into issues). The issue body **is** the record — a file
   under `docs/planning/issues/` is optional scratch, not a second copy to keep in sync
   (ADR-037).
-- **Batch locally; push once.** Rebase onto current `main` (or the declared base) before editing. Finish the change, tests, docs, and self-review as one review-clean batch. For docs/comments, verify every behavioral claim against the code path (defaults, precedence, fallbacks, auth paths, failure modes; blank/invalid/overridden/unauthenticated cases). During iteration run the cheapest sufficient gate (canonical table: `docs/agent-workflow/WORKFLOW.md` §7 rule 4). In resource-capable environments, install missing deps/tools and run required gates; reserve hosted-CI fallback for local/resource-depleted environments and state it explicitly. Do not push or force-push after each small fix. After pushing, check CI/review status once at the end.
+- **Batch locally; push once per reviewed batch (WORKFLOW §7 rule 6).** Rebase onto current `main` (or the declared base) before editing. Finish the change, tests, docs, and self-review as one review-clean batch. For docs/comments, verify every behavioral claim against the code path (defaults, precedence, fallbacks, auth paths, failure modes; blank/invalid/overridden/unauthenticated cases). During iteration run the cheapest sufficient gate (canonical table: `docs/agent-workflow/WORKFLOW.md` §7 rule 4). In resource-capable environments, install missing deps/tools and run required gates; reserve hosted-CI fallback for local/resource-depleted environments and state it explicitly. Do not push or force-push after each small fix. After pushing, check CI/review status once at the end.
 - **Never mark an issue Done without evidence.** See `docs/agent-workflow/VERIFICATION-STANDARD.md` and `docs/agent-workflow/EVIDENCE-STANDARD.md`.
 
 ## Non-negotiable rules
