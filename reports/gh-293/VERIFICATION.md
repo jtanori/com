@@ -1,7 +1,9 @@
 # #293 — reconcile refund and historical payment terminal states (PAY-TERM)
 
 Date: 2026-12-15. Branch: `arena/3c0a215d-com`.
-Tested revision: `9549b716db4ba80727ad94134ab286b58a20d17b`
+Tested revision: `244de00c1e6de3ccb89bca79b6ae7bbaae5a127c`
+(`docs(payments,reports): limit in-flight no-handoff claim to refunded orders` — comment and
+report wording only, no behaviour or test change), on top of `9549b716db4ba80727ad94134ab286b58a20d17b`
 (`fix(checkout,docs): address PR #354 follow-up — re-read order after failed cancel, staff-confirmed hold wording`),
 on top of `1d96f43b479ba24dfea599bbc5b542f061ddfa5a`
 (`fix(checkout,docs): address PR #354 round-4 review — refunded outcome on retryable errors, rollback webhook gate, staff-confirmed hold docs`),
