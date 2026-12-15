@@ -191,7 +191,9 @@ it("refuses manual and auto rollback until the compatible worker has drained the
         reason: expect.stringContaining(queue),
       });
     }
-    await fixture.client`update jobs set status='pending', scheduled_at=now() where id=${task!.id}`;
+    // PostgreSQL preserves sub-millisecond precision but the worker's JS clock
+    // does not. Make the task definitely due rather than racing that precision.
+    await fixture.client`update jobs set status='pending', scheduled_at='1970-01-01T00:00:00Z' where id=${task!.id}`;
     expect(await defaultWorker.drainQueue(queue)).toMatchObject({ completedIds: [task!.id] });
     expect(await storage.getObjectInfo(key)).toBeNull();
     const after = rollback("--auto");
