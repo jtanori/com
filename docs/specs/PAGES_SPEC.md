@@ -16,17 +16,17 @@ This specification defines the **route structure, required data contracts, layou
 
 Every public and customer-facing route is wrapped in the localized root shell:
 
-| Slot / Provider                       | Component                                             | Responsibility                                                                                                                                                                                                 |
-| :------------------------------------ | :---------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NextIntlClientProvider`              | `next-intl`                                           | Supplies bilingual translations (`en`, `es-MX`)                                                                                                                                                                |
-| Generated theme CSS + `ThemeProvider` | `src/app/layout.tsx`, `src/themes/theme-provider.tsx` | Root layout loads the checked-in preset CSS; the locale layout server-renders allowlisted `data-theme`, `data-mode`, and `data-density`. The client provider is switcher context only and does not inject CSS. |
-| `CookieConsentProvider`               | `src/components/consent/*`                            | Manages GDPR/Privacy consent state (`commerce_cookie_consent`)                                                                                                                                                 |
+| Slot / Provider                       | Component                                             | Responsibility                                                                                                                                                                                                             |
+| :------------------------------------ | :---------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NextIntlClientProvider`              | `next-intl`                                           | Supplies bilingual translations (`en`, `es-MX`)                                                                                                                                                                            |
+| Generated theme CSS + `ThemeProvider` | `src/app/layout.tsx`, `src/themes/theme-provider.tsx` | Root layout loads the checked-in preset CSS; the locale layout server-renders allowlisted `data-theme`, `data-mode`, and `data-density`. The client provider is switcher context only and does not inject CSS.             |
+| `CookieConsentProvider`               | `src/components/consent/*`                            | Manages GDPR/Privacy consent state (`commerce_cookie_consent`)                                                                                                                                                             |
 | `CartProvider`                        | `src/providers/cart-provider.tsx`                     | Renders server-owned cart snapshots; serializes mutations, rejects stale revisions, blocks checkout while unsynchronized, and broadcasts same-session refresh signals across tabs. Legacy unconfirmed storage is discarded |
-| `PromoBar` (Slot)                     | `Header` top bar                                      | Receives nullable store currency and its shipping policy; hides the threshold when either is unavailable                                                                                                       |
-| `Header` (Slot)                       | `src/components/layout/header.tsx`                    | `[BrandLogo] <-> [Nav Menu] <-> [Search, Locale, Cart, AccountPopover]`                                                                                                                                        |
-| `CartDrawer`                          | `src/components/cart/CartDrawer.tsx`                  | Slide-over cart with free-shipping progress bar & checkout trigger                                                                                                                                             |
-| `Footer` (Slot)                       | `src/components/layout/footer.tsx`                    | 4-column institutional links, newsletter, and copyright; copy and link labels resolve through the `Navigation` catalog (`footerTagline`, `footerCopyright`, `footerLinks.*`)                                   |
-| `CookieBanner`                        | `src/components/consent/cookie-banner.tsx`            | Non-intrusive bottom consent banner + granular modal                                                                                                                                                           |
+| `PromoBar` (Slot)                     | `Header` top bar                                      | Receives nullable store currency and its shipping policy; hides the threshold when either is unavailable                                                                                                                   |
+| `Header` (Slot)                       | `src/components/layout/header.tsx`                    | `[BrandLogo] <-> [Nav Menu] <-> [Search, Locale, Cart, AccountPopover]`                                                                                                                                                    |
+| `CartDrawer`                          | `src/components/cart/CartDrawer.tsx`                  | Slide-over cart with free-shipping progress bar & checkout trigger                                                                                                                                                         |
+| `Footer` (Slot)                       | `src/components/layout/footer.tsx`                    | 4-column institutional links, newsletter, and copyright; copy and link labels resolve through the `Navigation` catalog (`footerTagline`, `footerCopyright`, `footerLinks.*`)                                               |
+| `CookieBanner`                        | `src/components/consent/cookie-banner.tsx`            | Non-intrusive bottom consent banner + granular modal                                                                                                                                                                       |
 
 ---
 
@@ -192,7 +192,7 @@ Every public and customer-facing route is wrapped in the localized root shell:
     (option name, purchased label/text, frozen price delta) during the checkout transaction;
     order totals include the server-computed deltas via the effective unit price. The order
     confirmation page and the confirmation email render the snapshot lines per item.
-  - If cart contains a `booking` item (`bookingSlotStart`, `bookingSlotEnd`), `reserveSlotForCheckout` acquires a `SELECT ... FOR UPDATE` row lock on the specialist profile, verifies zero overlap, creates the `confirmed` booking with Jitsi video/voice URLs, and sends a confirmation email via Mailpit SMTP.
+  - If cart contains a `booking` item (`bookingSlotStart`, `bookingSlotEnd`), `reserveSlotForCheckout` acquires a `SELECT ... FOR UPDATE` row lock on the specialist profile, verifies zero overlap, and creates a `pending` hold (no meeting links yet) that the checkout transaction links to the order. The hold is confirmed with Jitsi video/voice URLs and the booking-confirmation email only when the verified payment settles the order, and settlement only confirms holds still in `pending` — a hold staff confirmed early through the sessions API (no meeting links, no confirmation email) is skipped. A verified full refund of the `pending_payment` order cancels the pending hold in the payment transaction (`cancelledBy: "system"`, `cancelReason: "payment_refunded"`) and frees the slot. A definitive payment failure cancels the order and releases its stock but leaves the pending hold for the expiry sweep (which selects pending holds with no order or a `cancelled` order; the sweep sets only `status`/`updatedAt`, so a sweep-cancelled hold can have null `cancelledBy`/`cancelReason`).
 - **Payment Navigation Contract (ISS-105):** `checkoutAction` results and thrown
   `CheckoutPaymentError`s resolve through `planCheckoutNavigation`
   (`src/modules/payments/checkout.ts`). A created provider session redirects the buyer to the
@@ -203,7 +203,12 @@ Every public and customer-facing route is wrapped in the localized root shell:
   `/orders/<n>?placed=1&payment=payment_not_configured`, where the order page renders the
   `Checkout.paymentNotConfigured` notice. A `session_created` result without a `redirectUrl`
   routes to the order page _without_ `placed=1` — an order that could not be sent for payment is
-  never presented as placed.
+  never presented as placed. A `refunded` result (a terminal full refund of the order) routes to
+  the order page _without_ `placed=1`; the page keys the `Checkout.paymentRefunded` notice and an
+  `orders.refunded` heading (instead of `orders.confirmed`) on the loaded order status being
+  `refunded`, so the refund state also shows on a direct visit and a query value alone can never
+  present another status as refunded. A refunded order is never reopened or presented as a
+  placed/paid confirmation.
 
 ### 3.5 Institutional & Legal Pages
 

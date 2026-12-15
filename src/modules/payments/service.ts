@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { DomainError } from "@/infrastructure/errors/domain-error";
 import { db, type Database, type DrizzleTx } from "../../infrastructure/db/client";
 import {
@@ -25,6 +25,7 @@ import {
 } from "./types";
 import { createLogger } from "@/infrastructure/logging/logger";
 import {
+  releasePendingBookingHoldsForOrder,
   confirmPendingBookingsForOrder,
   dispatchConfirmedBookingNotifications,
 } from "@/modules/booking/service";
@@ -67,6 +68,22 @@ export function nextPaymentStatus(existingStatus: string | null, incomingStatus:
   return incomingStatus;
 }
 
+/**
+ * PAY-TERM-AC-03 (#293): rows linked by explicit provider aliases describe one
+ * payment, so they must not disagree about its terminal status. `nextPaymentStatus`
+ * orders statuses as `pending < failed < succeeded < refunded`; folding it across
+ * the evidence statuses yields the status all linked rows should hold.
+ *
+ * Callers exclude a linked row's `failed` status from the evidence — an attempt
+ * outcome is not proof about the payment — but always include the incoming
+ * event's own status, so a non-retryable `failed` event still fails a linked
+ * pending row exactly as before. Returns null when there is no evidence.
+ */
+export function reconcileLinkedPaymentStatus(statuses: ReadonlyArray<string>): string | null {
+  if (statuses.length === 0) return null;
+  return statuses.reduce((reconciled, status) => nextPaymentStatus(reconciled, status));
+}
+
 function isSecureProviderUrl(value: unknown): value is string {
   if (typeof value !== "string") return false;
   try {
@@ -78,6 +95,42 @@ function isSecureProviderUrl(value: unknown): value is string {
 
 function addIdentifier(ids: Set<string>, value: unknown): void {
   if (typeof value === "string" && value.trim()) ids.add(value.trim());
+}
+
+const PROVIDER_OBJECT_IDENTIFIER_FIELDS = ["id", "payment_intent", "latest_charge"] as const;
+
+/**
+ * Payload locations that may hold a provider session or signed-event object.
+ * Shared by the in-memory matcher and the SQL ownership claim lookup so a
+ * stored alias can never be seen by one and missed by the other (PAY-ALIAS-AC-01).
+ */
+const PAYLOAD_PROVIDER_OBJECT_PATHS: readonly (readonly string[])[] = [
+  ["session"],
+  ["data", "object"],
+  ["latestWebhookEvent", "data", "object"],
+];
+
+/** Scalar payload keys that hold an identifier directly. */
+const PAYLOAD_SCALAR_IDENTIFIER_PATHS: readonly (readonly string[])[] = [
+  ["externalId"],
+  ["providerSessionExternalId"],
+];
+
+/** Every payload path the ownership lookup must inspect, in a stable order. */
+const PAYLOAD_IDENTIFIER_PATHS: readonly (readonly string[])[] = [
+  ...PAYLOAD_SCALAR_IDENTIFIER_PATHS,
+  ...PAYLOAD_PROVIDER_OBJECT_PATHS.flatMap((objectPath) =>
+    PROVIDER_OBJECT_IDENTIFIER_FIELDS.map((field) => [...objectPath, field]),
+  ),
+];
+
+function readPayloadPath(payload: unknown, path: readonly string[]): unknown {
+  let current: unknown = payload;
+  for (const key of path) {
+    if (!current || typeof current !== "object" || Array.isArray(current)) return undefined;
+    current = (current as Record<string, unknown>)[key];
+  }
+  return current;
 }
 
 /** Identifiers explicitly connected by one provider session or signed event. */
@@ -96,15 +149,8 @@ function payloadPaymentIdentifiers(payload: Record<string, unknown>): Set<string
   const aliases = payload.externalPaymentAliases;
   if (Array.isArray(aliases)) aliases.forEach((value) => addIdentifier(ids, value));
 
-  addProviderObjectIdentifiers(ids, payload.session);
-  for (const key of ["data", "latestWebhookEvent"]) {
-    const event = payload[key];
-    if (event && typeof event === "object" && !Array.isArray(event)) {
-      const object = (event as Record<string, unknown>).data;
-      if (object && typeof object === "object" && !Array.isArray(object)) {
-        addProviderObjectIdentifiers(ids, (object as Record<string, unknown>).object);
-      }
-    }
+  for (const path of PAYLOAD_PROVIDER_OBJECT_PATHS) {
+    addProviderObjectIdentifiers(ids, readPayloadPath(payload, path));
   }
   return ids;
 }
@@ -122,6 +168,78 @@ function eventPaymentIdentifiers(event: ParsedWebhookEvent): Set<string> {
   return ids;
 }
 
+/**
+ * PAY-ALIAS-AC-01 (#297): every supported provider identifier — the primary
+ * `external_id` and each alias recorded in `payments.payload` by
+ * `payloadPaymentIdentifiers` — is an ownership claim. A lookup that only
+ * checks `external_id` misses an identifier stored as a session/event alias.
+ */
+function jsonbPathLiteral(path: readonly string[]): SQL {
+  return sql.raw(`'{${path.join(",")}}'`);
+}
+
+/**
+ * Rows claiming any identifier, whether in `external_id` or as a payload alias.
+ *
+ * Primary `external_id` ownership is global (it backs the UNIQUE constraint).
+ * Alias ownership is scoped to the claiming provider: a Stripe session and a
+ * Conekta session can share alias text without being the same payment, so
+ * aliases only conflict within the same provider namespace (#297).
+ */
+function providerIdentifierClaimCondition(
+  provider: PaymentProviderName,
+  identifiers: readonly string[],
+): SQL | undefined {
+  if (identifiers.length === 0) return undefined;
+  const idList = sql.join(
+    identifiers.map((identifier) => sql`${identifier}`),
+    sql`, `,
+  );
+  const aliasConditions: SQL[] = [];
+  for (const path of PAYLOAD_IDENTIFIER_PATHS) {
+    const pathLiteral = jsonbPathLiteral(path);
+    aliasConditions.push(
+      sql`(jsonb_typeof(${payments.payload} #> ${pathLiteral}) = 'string' and btrim(${payments.payload} #>> ${pathLiteral}) in (${idList}))`,
+    );
+  }
+  const aliasesLiteral = jsonbPathLiteral(["externalPaymentAliases"]);
+  aliasConditions.push(
+    sql`(jsonb_typeof(${payments.payload} #> ${aliasesLiteral}) = 'array' and exists (select 1 from jsonb_array_elements(${payments.payload} #> ${aliasesLiteral}) as alias(value) where jsonb_typeof(alias.value) = 'string' and btrim(alias.value #>> '{}') in (${idList})))`,
+  );
+  return or(
+    inArray(payments.externalId, [...identifiers]),
+    and(eq(payments.provider, provider), or(...aliasConditions)),
+  );
+}
+
+/**
+ * Serialize claims on the same provider identifiers, then return every row
+ * claiming any of them (primary ID globally, payload alias within the same
+ * provider) locked FOR UPDATE.
+ *
+ * The order row lock is already held by both callers. Two orders can each
+ * claim the same unknown alias concurrently without either seeing an existing
+ * owner row; the transaction-scoped advisory locks, taken in sorted (provider,
+ * identifier) order, make the claim atomic under the same provider namespace
+ * instead of relying on a unique constraint that only covers `external_id`
+ * (PAY-ALIAS-AC-02).
+ */
+async function lockProviderIdentifierOwners(
+  tx: DrizzleTx,
+  provider: PaymentProviderName,
+  identifiers: ReadonlySet<string>,
+): Promise<PaymentRow[]> {
+  const sorted = [...identifiers].sort();
+  for (const identifier of sorted) {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`payments.provider_identifier:${provider}:${identifier}`}, 0))`,
+    );
+  }
+  const condition = providerIdentifierClaimCondition(provider, sorted);
+  if (!condition) return [];
+  return tx.select().from(payments).where(condition).orderBy(payments.id).for("update");
+}
+
 function paymentRowsMatchingIdentifiers(
   identifiers: Set<string>,
   rows: PaymentRow[],
@@ -132,11 +250,47 @@ function paymentRowsMatchingIdentifiers(
   });
 }
 
+/**
+ * PAY-TERM-AC-03 (#293): linked rows are matched transitively. A signed event
+ * may carry only one identifier (for example a charge-only refund), while the
+ * row holding that identifier is linked through an explicit alias to another
+ * row of the same payment. Starting from the direct matches, keep adding rows
+ * that share any explicit provider identifier with a matched row, so the full
+ * linked set is reconciled together instead of leaving one row with a stale
+ * status. Only explicit shared identifiers expand the set — unrelated attempts
+ * on the same order stay out of it.
+ */
+function expandLinkedPaymentRows(
+  identifiers: ReadonlySet<string>,
+  rows: PaymentRow[],
+): PaymentRow[] {
+  const matched = new Set(paymentRowsMatchingIdentifiers(new Set(identifiers), rows));
+  const linkedIdentifiers = new Set<string>(identifiers);
+  for (const payment of matched) {
+    for (const id of paymentRowIdentifiers(payment)) linkedIdentifiers.add(id);
+  }
+  let expanded = true;
+  while (expanded) {
+    expanded = false;
+    for (const payment of rows) {
+      if (matched.has(payment)) continue;
+      const rowIds = paymentRowIdentifiers(payment);
+      if ([...rowIds].some((id) => linkedIdentifiers.has(id))) {
+        matched.add(payment);
+        for (const id of rowIds) linkedIdentifiers.add(id);
+        expanded = true;
+      }
+    }
+  }
+  return rows.filter((payment) => matched.has(payment));
+}
+
 function mergeProviderIdentifiers(payment: PaymentRow, identifiers: Set<string>): string[] {
   const known = paymentRowIdentifiers(payment);
   for (const id of identifiers) addIdentifier(known, id);
   known.delete(payment.externalId);
-  return [...known];
+  // Sorted so a replayed link/event writes a byte-identical alias list.
+  return [...known].sort();
 }
 
 function mergeSessionPayload(
@@ -306,7 +460,7 @@ export class PaymentService {
     orderId: string;
     provider: PaymentProviderName;
     session: PaymentSessionCreated;
-  }): Promise<void> {
+  }): Promise<{ orderStatus: string }> {
     const { orderId, provider, session } = params;
     if (
       typeof session.externalId !== "string" ||
@@ -335,12 +489,13 @@ export class PaymentService {
     });
     addIdentifier(sessionIdentifiers, externalId);
 
-    await db.transaction(async (tx) => {
+    return db.transaction(async (tx) => {
       // Webhooks and outbound persistence take the same order lock. The provider
       // binding is committed before the network request, so a conflicting retry
       // is rejected without creating a second remote session.
       const [order] = await tx
         .select({
+          status: orders.status,
           totalInCents: orders.totalInCents,
           currency: orders.currency,
           paymentProvider: orders.paymentProvider,
@@ -374,12 +529,10 @@ export class PaymentService {
       }
 
       // Check every explicit provider ID globally before linking any rows. A
-      // session ID or alias already assigned to another order is a hard conflict.
-      const externalRows = await tx
-        .select()
-        .from(payments)
-        .where(inArray(payments.externalId, [...sessionIdentifiers]))
-        .for("update");
+      // session ID or alias already assigned to another order — as a primary
+      // external_id or recorded in that order's payment payload — is a hard
+      // conflict. The claim is serialized per identifier (PAY-ALIAS-AC-01/02).
+      const externalRows = await lockProviderIdentifierOwners(tx, provider, sessionIdentifiers);
       if (
         externalRows.some((payment) => payment.orderId !== orderId || payment.provider !== provider)
       ) {
@@ -395,6 +548,7 @@ export class PaymentService {
         .select()
         .from(payments)
         .where(eq(payments.orderId, orderId))
+        .orderBy(payments.id)
         .for("update");
       if (
         orderPayments.some(
@@ -412,41 +566,58 @@ export class PaymentService {
         });
       }
 
-      const matchingPayments = paymentRowsMatchingIdentifiers(sessionIdentifiers, orderPayments);
+      const matchingPayments = expandLinkedPaymentRows(sessionIdentifiers, orderPayments);
       if (matchingPayments.length === 0) {
-        await tx.insert(payments).values({
-          orderId,
-          provider,
-          externalId,
-          status: "pending",
-          amountInCents: session.amountInCents,
-          currency: sessionCurrency,
-          payload: {
+        // A session persisted after the order closed (refunded, settled or
+        // cancelled while the provider request was in flight) must not create a
+        // stale pending payment row. The caller uses the returned order status
+        // to avoid handing off a live session for a refunded order.
+        if (order.status === "pending_payment") {
+          await tx.insert(payments).values({
+            orderId,
             provider,
             externalId,
-            providerSessionExternalId: externalId,
-            providerStatus: session.providerStatus,
-            clientSecret: session.clientSecret,
-            redirectUrl: session.redirectUrl,
-            session: session.raw,
-            externalPaymentAliases: [...sessionIdentifiers].filter((id) => id !== externalId),
-          },
-        });
-        return;
+            status: "pending",
+            amountInCents: session.amountInCents,
+            currency: sessionCurrency,
+            payload: {
+              provider,
+              externalId,
+              providerSessionExternalId: externalId,
+              providerStatus: session.providerStatus,
+              clientSecret: session.clientSecret,
+              redirectUrl: session.redirectUrl,
+              session: session.raw,
+              externalPaymentAliases: [...sessionIdentifiers].filter((id) => id !== externalId),
+            },
+          });
+        }
+        return { orderStatus: order.status };
       }
 
       // Older releases could store a Checkout Session and PaymentIntent as
       // separate rows. Explicit Stripe IDs in the session/event payload prove
       // their relationship; enrich every linked row without deleting history
       // or rewriting its external ID, amount, or currency snapshot.
+      //
+      // PAY-TERM-AC-03 (#293): because the session proves these rows are one
+      // payment, they must not disagree about its terminal status. An earlier
+      // webhook may have settled or refunded the intent row while the historical
+      // session row stayed `pending`; reconcile the linked rows under the same
+      // order lock. A linked row's `failed` status is an attempt outcome, not
+      // payment truth, so it is never folded into the reconciled status.
+      const reconciledStatus = reconcileLinkedPaymentStatus(
+        matchingPayments.map((payment) => payment.status).filter((status) => status !== "failed"),
+      );
       for (const payment of matchingPayments) {
-        await tx
-          .update(payments)
-          .set({
-            payload: mergeSessionPayload(payment, session, externalId, sessionIdentifiers),
-          })
-          .where(eq(payments.id, payment.id));
+        const payload = mergeSessionPayload(payment, session, externalId, sessionIdentifiers);
+        const status =
+          reconciledStatus === null
+            ? payment.status
+            : nextPaymentStatus(payment.status, reconciledStatus);
+        await tx.update(payments).set({ payload, status }).where(eq(payments.id, payment.id));
       }
+      return { orderStatus: order.status };
     });
   }
 
@@ -479,7 +650,7 @@ export class PaymentService {
         ),
       )
       .limit(1);
-    if (existingEvent) {
+    if (existingEvent && event.status !== "refunded") {
       return {
         status: "already_processed",
         eventId: event.eventId,
@@ -519,14 +690,47 @@ export class PaymentService {
         )
         .limit(1);
       if (replayedEvent) {
-        alreadyProcessed = true;
-        return;
+        // PAY-TERM-AC-01 recovery (PR #354 review): a pre-#293 handler recorded
+        // a verified full-refund event in the ledger and marked payment rows
+        // `refunded`, but never closed the pending order or released its
+        // reserved stock and pending booking holds. A ledgered refund event
+        // whose order is still `pending_payment` is such a legacy
+        // acknowledgment: let it fall through the normal refund transition
+        // below (skipping the duplicate ledger insert) so capacity is
+        // reconciled exactly once. A completed transition has already moved the
+        // order out of `pending_payment`, so every other replay stays
+        // `already_processed`.
+        if (event.status !== "refunded" || order.status !== "pending_payment") {
+          alreadyProcessed = true;
+          return;
+        }
+      }
+
+      // Lock order (#354 review): both entry points take the provider-identifier
+      // advisory locks before any payment row lock. Taking the order's payment
+      // rows first would let a conflicting session claim (advisory lock held,
+      // waiting on a row) deadlock with this valid webhook (row held, waiting
+      // on the advisory lock) instead of that claim returning
+      // `external_id_conflict`.
+      const eventIdentifiers = eventPaymentIdentifiers(event);
+      const externalRows = await lockProviderIdentifierOwners(tx, event.provider, eventIdentifiers);
+      if (
+        externalRows.some(
+          (payment) =>
+            payment.orderId !== order.id ||
+            payment.provider !== event.provider ||
+            payment.amountInCents !== order.totalInCents ||
+            payment.currency.trim().toUpperCase() !== order.currency.trim().toUpperCase(),
+        )
+      ) {
+        throw new WebhookValidationError();
       }
 
       const orderPayments = await tx
         .select()
         .from(payments)
         .where(eq(payments.orderId, order.id))
+        .orderBy(payments.id)
         .for("update");
       if (
         (order.paymentProvider && order.paymentProvider !== event.provider) ||
@@ -549,42 +753,41 @@ export class PaymentService {
           .where(and(eq(orders.id, order.id), isNull(orders.paymentProvider)));
       }
 
-      const eventIdentifiers = eventPaymentIdentifiers(event);
-      const externalRows = await tx
-        .select()
-        .from(payments)
-        .where(inArray(payments.externalId, [...eventIdentifiers]))
-        .for("update");
-      if (
-        externalRows.some(
-          (payment) =>
-            payment.orderId !== order.id ||
-            payment.provider !== event.provider ||
-            payment.amountInCents !== order.totalInCents ||
-            payment.currency.trim().toUpperCase() !== order.currency.trim().toUpperCase(),
-        )
-      ) {
-        throw new WebhookValidationError();
-      }
-
-      const matchingPayments = paymentRowsMatchingIdentifiers(eventIdentifiers, orderPayments);
+      const matchingPayments = expandLinkedPaymentRows(eventIdentifiers, orderPayments);
 
       // Only fully validated events enter the replay ledger. A mismatched signed
       // event can be corrected and resent without being hidden by an idempotency
-      // record, and payment/order writes commit atomically with this insert.
-      await tx.insert(processedWebhookEvents).values({
-        provider: event.provider,
-        eventId: event.eventId,
-        eventType: event.eventType,
-        payload: event.rawPayload,
-      });
+      // record, and payment/order writes commit atomically with this insert. The
+      // legacy-refund recovery path above operates on an entry that already
+      // exists, so it never inserts a second copy.
+      if (!replayedEvent) {
+        await tx.insert(processedWebhookEvents).values({
+          provider: event.provider,
+          eventId: event.eventId,
+          eventType: event.eventType,
+          payload: event.rawPayload,
+        });
+      }
 
       if (matchingPayments.length > 0) {
+        // PAY-TERM-AC-03: linked rows describe one payment, so a signed event
+        // reconciles all of them to the same terminal status instead of leaving
+        // a linked session row pending beside a refunded/settled intent row.
+        // The incoming event status is always part of the evidence.
+        const reconciledStatus = reconcileLinkedPaymentStatus([
+          ...matchingPayments
+            .map((payment) => payment.status)
+            .filter((status) => status !== "failed"),
+          event.status,
+        ]);
         for (const payment of matchingPayments) {
           await tx
             .update(payments)
             .set({
-              status: nextPaymentStatus(payment.status, event.status),
+              status:
+                reconciledStatus === null
+                  ? nextPaymentStatus(payment.status, event.status)
+                  : nextPaymentStatus(payment.status, reconciledStatus),
               payload: mergeEventPayload(payment, event),
             })
             .where(eq(payments.id, payment.id));
@@ -627,6 +830,20 @@ export class PaymentService {
         await inventoryService.commitStock(stockItems, tx);
         confirmedBookings = await confirmPendingBookingsForOrder(order.id, tx);
         transitionedToPaid = true;
+      } else if (event.status === "refunded" && order.status === "pending_payment") {
+        // PAY-TERM-AC-01 (#293): a verified full refund of a pending order is a
+        // terminal transition. Release the reservation and resolve linked
+        // booking holds in this same transaction; the order is never fulfilled
+        // or marked paid, and the payment rows above stay `refunded`.
+        const [refundedOrder] = await tx
+          .update(orders)
+          .set({ status: "refunded", updatedAt: new Date() })
+          .where(and(eq(orders.id, order.id), eq(orders.status, "pending_payment")))
+          .returning({ id: orders.id });
+        if (refundedOrder) {
+          await inventoryService.releaseReservation(stockItems, tx);
+          await releasePendingBookingHoldsForOrder(order.id, tx, "payment_refunded");
+        }
       } else if (
         event.status === "failed" &&
         !event.retryableFailure &&

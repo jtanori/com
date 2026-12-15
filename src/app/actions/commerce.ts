@@ -237,7 +237,7 @@ function resolveCheckoutProvider(formData: FormData): PaymentProviderName {
   return "stripe";
 }
 
-export type CheckoutPaymentStatus = "session_created" | "already_settled";
+export type CheckoutPaymentStatus = "session_created" | "already_settled" | "refunded";
 
 export interface CheckoutActionResult {
   orderNumber: string;

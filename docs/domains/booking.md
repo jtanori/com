@@ -33,7 +33,24 @@ so an inactive-only schedule contributes no slots and cannot create a hold (ISS-
   a bounded batch of pending rows with no order or a `cancelled` order, takes the cart → booking lock
   order, and rechecks status, order link and age inside the transaction. A confirmation that lands
   between selection and write therefore survives; a hold linked to a `pending_payment` order is not
-  released (ISS-301).
+  released (ISS-301). The sweep updates only `status` and `updatedAt`: a sweep-cancelled hold may
+  have null `cancelledBy` / `cancelReason`, so consumers must not use those columns to identify it
+  (refund cancellations set `cancelledBy: "system"` and `cancelReason: "payment_refunded"`).
+- A verified full refund of a `pending_payment` order cancels its pending linked holds in the same
+  payment transaction (`releasePendingBookingHoldsForOrder`, `cancelledBy: "system"`,
+  `cancelReason: "payment_refunded"`), so the slot is freed immediately. The expiry sweep selects
+  pending holds past the hold TTL that have no order or a `cancelled` order; it does **not** select
+  holds on `refunded` orders, so waiting for the sweep would never release them. Confirmed or
+  completed bookings are never touched by that refund path (#293).
+- **Rollback gate (refund-aware readers):** a build that predates #293's `planCheckoutReplay`
+  classifies a `refunded` order as settled and would return `already_settled` for its checkout
+  replay. Once this release has written `refunded` for a `pending_payment` order, the pre-#293
+  build is **not an eligible rollback target**; roll forward or keep the refund-aware reader
+  deployed. This gate does not make rollback safe before the first refund is written: a pre-#293
+  webhook acknowledges a refund event but leaves its order, stock reservation and booking hold
+  pending, and restoring the new build repairs that state only if the refund event is redelivered.
+  Keeping the refund-aware webhook active during rollback (or pausing and later replaying refund
+  events) is therefore required; restoring the new build alone is not a repair path.
 - **Rollback gate:** the pre-ISS-280 expiry worker updated by id alone and could release an aged hold
   linked to a payable order, including a hold created after any one-time drain. No fence that the
   legacy build respects exists (the per-collaborator preference is user-editable), so that build is

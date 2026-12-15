@@ -87,15 +87,18 @@ export function nextOrderAttemptKey(baseKey: string, cancelledOrderId: string): 
   return `${baseKey}_r_${cancelledOrderId}`;
 }
 
-export type CheckoutReplayAction = "settled" | "create_session" | "retry_new_order";
+export type CheckoutReplayAction = "settled" | "refunded" | "create_session" | "retry_new_order";
 
 /**
  * A cancelled order is a failed checkout attempt, not a settled one. It must not
  * be replayed forever: clearing the cart and retrying should create a new order.
+ * A `refunded` order is terminal and never reopened, but it is also never
+ * presented as paid: callers get a distinct `refunded` outcome.
  */
 export function planCheckoutReplay(status: string): CheckoutReplayAction {
   if (status === "cancelled") return "retry_new_order";
   if (status === "pending_payment") return "create_session";
+  if (status === "refunded") return "refunded";
   return "settled";
 }
 
@@ -130,11 +133,18 @@ export const CHECKOUT_FAILURE_TRANSLATION_KEYS: Record<CheckoutPaymentErrorCode,
   payment_pending: "paymentPending",
 };
 
+/**
+ * A terminal order outcome that routes to the order page without a placed
+ * confirmation: an order that was fully refunded before it settled is never
+ * presented as paid.
+ */
+export type CheckoutOrderNotice = CheckoutPaymentErrorCode | "payment_refunded";
+
 /** Structural subset of `CheckoutActionResult` the navigation planner consumes. */
 export interface CheckoutNavigationResult {
   orderNumber: string;
   redirectUrl: string | null;
-  paymentStatus: "session_created" | "already_settled";
+  paymentStatus: "session_created" | "already_settled" | "refunded";
 }
 
 export type CheckoutNavigationPlan =
@@ -143,7 +153,7 @@ export type CheckoutNavigationPlan =
       kind: "order_confirmation";
       orderNumber: string;
       placed: boolean;
-      notice: CheckoutPaymentErrorCode | null;
+      notice: CheckoutOrderNotice | null;
     }
   | { kind: "payment_error"; code: CheckoutPaymentErrorCode }
   | { kind: "rethrow"; error: unknown };
@@ -162,6 +172,9 @@ export type CheckoutNavigationPlan =
  *   to order confirmation *without* `placed=1` — never a claimed payment
  *   hand-off.
  * - `already_settled` → plain placed confirmation.
+ * - `refunded` → the order page *without* `placed=1` and with the
+ *   `Checkout.paymentRefunded` notice: a fully refunded order is terminal and is
+ *   never presented as a placed/paid checkout.
  * - `payment_not_configured` is a thrown CheckoutPaymentError and therefore
  *   returns the buyer to checkout without creating an order or clearing the cart.
  * - Non-payment errors are rethrown unchanged for the framework error boundary.
@@ -179,6 +192,14 @@ export function planCheckoutNavigation(
   const { result } = outcome;
   if (result.redirectUrl) {
     return { kind: "provider_redirect", url: result.redirectUrl };
+  }
+  if (result.paymentStatus === "refunded") {
+    return {
+      kind: "order_confirmation",
+      orderNumber: result.orderNumber,
+      placed: false,
+      notice: "payment_refunded",
+    };
   }
   if (result.paymentStatus === "session_created") {
     return {
