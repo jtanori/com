@@ -33,6 +33,7 @@ import { POST as newsletterPOST } from "@/app/api/v1/newsletter/route";
 import { GET as accountOrdersGET } from "@/app/api/v1/account/orders/route";
 import { GET as accountOrderGET } from "@/app/api/v1/account/orders/[orderNumber]/route";
 import { GET as accountBookingsGET } from "@/app/api/v1/account/bookings/route";
+import { POST as cancelPOST } from "@/app/api/v1/account/bookings/[bookingNumber]/cancel/route";
 import { GET as adminOrdersGET } from "@/app/api/v1/admin/orders/route";
 import { GET as adminOrderGET } from "@/app/api/v1/admin/orders/[orderNumber]/route";
 import { GET as adminProductsGET } from "@/app/api/v1/admin/products/route";
@@ -641,7 +642,12 @@ describe("Integration: Headless API journey (zero-cookie client)", () => {
       emptyContext,
     );
     expect(slotsResponse.status, await slotsResponse.clone().text()).toBe(200);
-    const slot = ((await slotsResponse.json()) as Envelope<Slot[]>).data[0]!;
+    const availableSlots = ((await slotsResponse.json()) as Envelope<Slot[]>).data;
+    // Deliberately NOT the first slot: the journey above already holds that one for
+    // the fixture collaborator, and a second hold at the same time would make this
+    // session impossible to reassign back to its owner later in this file.
+    expect(availableSlots.length).toBeGreaterThan(1);
+    const slot = availableSlots[availableSlots.length - 1]!;
     const reserved = await reservePOST(
       request("/api/v1/booking/reserve", {
         method: "POST",
@@ -690,6 +696,27 @@ describe("Integration: Headless API journey (zero-cookie client)", () => {
     );
     const rereadLines = ((await reread.json()) as Envelope<CartData>).data.items;
     expect(rereadLines.filter((line) => line.bookingNumber === bookingNumber)).toHaveLength(1);
+
+    // Release the hold (and with it, its cart line) so this fixture leaves no
+    // reservation behind for the other cases in this file.
+    const cancelled = await cancelPOST(
+      request(`/api/v1/account/bookings/${bookingNumber}/cancel`, {
+        method: "POST",
+        token: customerToken,
+        body: {},
+      }),
+      { params: Promise.resolve({ bookingNumber }) },
+    );
+    expect(cancelled.status, await cancelled.clone().text()).toBe(200);
+    const afterCancel = await cartGET(
+      request("/api/v1/cart", { token: customerToken, cartId: ownedCartId }),
+      emptyContext,
+    );
+    expect(
+      ((await afterCancel.json()) as Envelope<CartData>).data.items.some(
+        (line) => line.bookingNumber === bookingNumber,
+      ),
+    ).toBe(false);
   });
 
   it("validates the checkout locale against the routing config (F3)", () => {

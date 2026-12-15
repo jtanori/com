@@ -5,6 +5,7 @@ Tested revision: working-tree changes on `b383f9b4ebfb4767b5958f7dbe94e7ce5b3772
 Node 22.22.3, npm 10.9.8. No commit/push and no real provider charge was made.
 
 **Implementation: Implemented. AC-01…AC-05 regression evidence: Verified (local, real PostgreSQL).**
+**Code review (#353) follow-up: 2 major + 3 minor findings fixed, 2 documented as follow-ups.**
 **Full-suite verification: Failed only in the S3/storage suites documented below — unrelated paths.**
 **Authorized provider-sandbox acceptance: Blocked / unverified (provider hosts are outside this sandbox's allowlist).**
 
@@ -29,7 +30,7 @@ written by the new `src/modules/payments/attempts.ts` and read by the new
 
 ## AC evidence
 
-`tests/integration/payment-recovery.test.ts` — 11 tests, real PostgreSQL, real
+`tests/integration/payment-recovery.test.ts` — 17 tests, real PostgreSQL, real
 `checkout`/`payments` services, native `fetch` stubbed only at the provider boundary:
 
 | AC  | Test                                                                                             | Result |
@@ -46,7 +47,9 @@ written by the new `src/modules/payments/attempts.ts` and read by the new
 | 05  | leaves a fresh in-flight attempt alone until it is old enough                                    | pass   |
 | 05  | keeps the attempt marker out of unrelated order metadata                                         | pass   |
 
-`npx vitest run tests/integration/payment-recovery.test.ts` → **11 passed (11)**, exit 0.
+`npx vitest run tests/integration/payment-recovery.test.ts` → **17 passed (17)**, exit 0.
+Every test installs a fail-loud `fetch` guard, so no fixture can reach a real provider
+even on a runner that holds live credentials.
 Combined with the #292/#291 files and the headless journey:
 `npx vitest run tests/integration/{payment-recovery,booking-cancellation,booking-cart-cutover,headless-api}.test.ts`
 → **35 passed (35) / 4 files**, exit 0.
@@ -109,10 +112,31 @@ hold for the same collaborator at the same slot made headless-api's reassign hit
 cart items, 56 orders created during this session), two consecutive full runs produced the
 identical 682/701 result above. The clean-up touched no seeded demo data.
 
+## Code review follow-up (#353)
+
+Both blocking findings were real, and one of them was also the cause of the first CI
+failure on this PR: the settlement fixture left the sweep's replay to the live network, and
+a real provider rejection of that replay released the order.
+
+| Finding                                                                     | Disposition                                                                                                                                                                                                                                        |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Major — release can race a checkout retry that commits a dispatch marker    | **Fixed.** The release re-reads `orders.metadata` under the same lock that authorizes it and aborts as `superseded` if any marker now exists (marker-less path) or its `updatedAt` changed (all paths).                                            |
+| Major — any non-retryable rejection of a replay treated as proof of absence | **Fixed.** `requestFingerprint` is written at dispatch and compared before a rejection counts; 401/403 reject the worker's current credentials, so they are `lookup_unavailable`; a marker without a fingerprint is never released on a rejection. |
+| Minor — recovered redirect is not resumable from checkout                   | **Documented as a follow-up** in `docs/domains/payments.md`. Checkout stays key-idempotent by design; handing a buyer a possibly half-used session is a product decision.                                                                          |
+| Minor — a create replay identifies a session without verifying its state    | **Fixed.** The replay is followed by a state lookup; `paid` becomes `paid_requires_settlement` + operator.                                                                                                                                         |
+| Minor — a worker resuming after lease expiry can apply stale evidence       | **Fixed.** Claims carry a `claimId`; every write, including the release, is fenced on it.                                                                                                                                                          |
+| Minor — the sixth claim consumes the final run with no durable flag         | **Fixed.** A spent run budget writes `requiresOperator`, and flagged records leave the batch. A 60-second wall-clock budget also bounds the pass.                                                                                                  |
+| Question — Conekta `declined` mapped to `terminal_unpaid`                   | **Changed to `unknown`.** A declined charge attempt leaves the hosted order payable with another card, so it must never justify a release. Only `expired`/`canceled` are terminal.                                                                 |
+| Question — pre-marker build rollback guard                                  | **Documented.** A pre-marker build is not an eligible rollback target while booking settlement is possible (already stated for the hold sweep in `docs/domains/booking.md`); the epoch check keeps such orders operator-only.                      |
+| Question — cron route duration budget                                       | **Mitigated.** `PAYMENT_RECOVERY_BUDGET_MS` (60 s) stops the pass; the remaining candidates stay eligible for the next tick.                                                                                                                       |
+
 ## Known limits
 
 - The quiet window, lease and run budget are exercised with injected clock values, not by
-  waiting in real time.
+  waiting in real time. The wall-clock budget is exercised with `budgetMs: 0`.
+- The release race is proven by re-reading under the lock plus the fenced `claimId`
+  assertions; a genuinely concurrent checkout retry inside the same millisecond is not
+  reproduced deterministically.
 - Recovery dispatch is tested against stubbed `fetch`; provider idempotency-key behaviour is
   documented by the adapter contract, not proven by a live provider.
 - `orders.metadata` is not indexed. Candidate selection is bounded by status + age + a batch

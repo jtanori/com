@@ -14,6 +14,7 @@ import {
   nextOrderAttemptKey,
   paymentFailureDisposition,
   planCheckoutReplay,
+  paymentRequestFingerprint,
   providerIdempotencyKey,
   selectConfiguredProvider,
   stableCheckoutIdempotencyKey,
@@ -276,6 +277,7 @@ export async function createCheckoutSession(
     idempotencyKey: attemptKey,
     ...(paymentOrder.successUrl ? { successUrl: paymentOrder.successUrl } : {}),
     ...(paymentOrder.cancelUrl ? { cancelUrl: paymentOrder.cancelUrl } : {}),
+    requestFingerprint: paymentRequestFingerprint(paymentOrder),
   });
   if (!dispatchRecorded) {
     // A signed event settled the order (or another worker cancelled it) while

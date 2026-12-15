@@ -76,6 +76,16 @@ Commands:
 4. On rollback, the additive column/constraint is ignored by the older build; do not drop it
    while any link is in use.
 
+## CI regression found and fixed (#353)
+
+The first CI run on this PR failed this file's sibling case: the new reserve-then-add
+check picked the **first** available slot, which the journey test above it had already
+held for the fixture collaborator. The extra hold then made the later reassignment of that
+session back to its owner fail with `409 booking_conflict`, and the state-machine case
+behind it cascaded to `403`. The test now reserves a different slot and releases it at the
+end; `headless-api.test.ts` is 14/14 and the full integration suite is green apart from
+the documented storage/stub failures.
+
 ## Known limits
 
 - The cutover tests use the services and route handlers, not a live deployment of two

@@ -123,10 +123,15 @@ function classifyConektaSessionLookup(paymentStatus: string): PaymentSessionPaym
   switch (paymentStatus) {
     case "paid":
       return "paid";
-    case "declined":
     case "expired":
     case "canceled":
       return "terminal_unpaid";
+    // A declined *charge attempt* is not proof that the hosted order can no
+    // longer be paid: the buyer can retry another card on the same checkout page.
+    // Until the provider confirms the order state, a decline is `unknown`, which
+    // can never justify releasing a hold (CODE-REVIEW #353).
+    case "declined":
+      return "unknown";
     case "pending_payment":
     case "pre_authorized":
       return "open";
@@ -265,9 +270,11 @@ export class ConektaAdapter implements PaymentProviderAdapter {
    * #296 AC-02 — read one Conekta order's current state.
    *
    * Only explicit Conekta fields are classified. Conekta exposes a single
-   * `payment_status` per order, so `declined` / `expired` / `canceled` are
-   * terminal no-payment evidence for that order; anything unrecognized stays
-   * `unknown` and can never justify releasing a reservation.
+   * `payment_status` per order, so `expired` / `canceled` are terminal
+   * no-payment evidence for that order. `declined` is deliberately **not**:
+   * a declined charge attempt leaves the hosted order payable with another
+   * card, so it stays `unknown`. Anything unrecognized stays `unknown` too and
+   * can never justify releasing a reservation.
    */
   async retrievePaymentSession(externalId: string): Promise<PaymentSessionLookup> {
     const id = externalId.trim();

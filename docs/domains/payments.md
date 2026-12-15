@@ -135,16 +135,60 @@ work the same order — 30-minute quiet window, 6 runs, batch 10. Outcomes:
 
 | Marker on entry   | Evidence gathered                                                                             | Outcome                                                                   |
 | ----------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `dispatching`     | Replayed with the **same** idempotency key and the marker's original `successUrl`/`cancelUrl` | session healed, or `replay_rejected`                                      |
+| `dispatching`     | Replayed with the **same** idempotency key, `successUrl`/`cancelUrl` and `requestFingerprint` | session stored, then verified (below), or `replay_rejected`               |
 | `session_created` | `retrievePaymentSession(externalId)`                                                          | see the next rows                                                         |
 | any               | provider says `paid`                                                                          | `paid_requires_settlement` + operator flag; **never** released            |
 | any               | lookup `not_found` / `terminal_unpaid`                                                        | `awaiting_quiet_window` → released after 30 quiet minutes                 |
 | any               | provider not configured, transport error                                                      | `lookup_unavailable`; operator flag after the run budget, never a release |
-| any               | definitive replay rejection                                                                   | released immediately                                                      |
-| any               | order or marker changed mid-flight                                                            | `superseded`, nothing written                                             |
+| any               | definitive rejection of an **identical** replay                                               | released immediately                                                      |
+| any               | replay would not be identical (`requestFingerprint` mismatch, or a marker that predates it)   | `unknown_outcome` + operator flag, never a release                        |
+| any               | rejection of the worker's _credentials_ (401/403)                                             | `lookup_unavailable`, never a release                                     |
+| any               | order, marker, or lease changed mid-flight                                                    | `superseded`, nothing written                                             |
+
+**A rejection only speaks for the request that was rejected.** Three things make a
+replay rejection useless as evidence, and each of them stops a release:
+
+1. `requestFingerprint` (SHA-256 of the exact projection: order id, totals, currency,
+   customer email/name, line items, hosted URLs) is written with the `dispatching`
+   marker. If a replay would send anything different — an authorized rectification
+   changed the shipping name, for example — a rejection of that replay says nothing
+   about the first dispatch, so the order goes to an operator instead.
+2. A 401/403 rejects the credentials the worker uses _now_; the original request may
+   have been accepted with credentials that were valid then.
+3. A marker written before the fingerprint existed cannot prove equivalence, so it is
+   never released on a replay rejection.
+
+**Identification is not verification.** A successful create replay proves a session
+exists, not that it is still payable. The sweep therefore looks the recovered session
+up before ending recovery: `paid` becomes `paid_requires_settlement` (operator, never
+released), anything else becomes `session_recovered` with the session stored.
+
+**Every write is fenced by the claim.** Claims carry a `claimId`; a worker that resumes
+after its lease expired finds a different (or cleared) id and discards its result
+instead of applying stale provider evidence or clearing a successor's lease. The
+release itself re-reads the marker under the same lock that authorizes it, because a
+checkout retry can commit a new dispatch between the claim and the transaction — the
+absence of a marker is re-proven, never assumed.
+
+**Bounded, twice.** A pass claims at most 10 orders and stops after a 60-second
+wall-clock budget (`PAYMENT_RECOVERY_BUDGET_MS`), because `/api/jobs/process` still has
+to run booking maintenance, deletion and retention. Unclaimed orders stay eligible for
+the next pass. When the run budget is spent without a terminal outcome, the record gets
+a durable `requiresOperator` flag and leaves the batch entirely — a final interrupted
+run cannot loop forever or silently drop out of the sweep.
+
+Conekta's `declined` order state is deliberately **not** terminal: a declined charge
+attempt leaves the hosted order payable with another card, so it maps to `unknown` and
+can never justify a release. Only `expired` and `canceled` are terminal there.
+
+Known follow-up (not in this change): a session the sweep recovered is stored, but
+checkout still resumes a `pending_payment` order through the same provider key rather
+than handing the buyer the stored redirect directly. That keeps checkout key-idempotent
+and is a product decision about resuming a possibly half-used session, not a correctness
+gap in recovery.
 
 Recovery bookkeeping lives in `orders.metadata.paymentRecovery`
-(`runs`, `claimedAt`, `firstTerminalObservedAt`, `lastRunAt`, `outcome`,
+(`runs`, `claimedAt`, `claimId`, `firstTerminalObservedAt`, `lastRunAt`, `outcome`,
 `requiresOperator`). A release always cancels the pending order, releases stock,
 cancels the linked booking hold through the same guarded path as the expiry sweep, and
 writes the marker `no_payment` — all in one transaction under the order → cart →

@@ -1,5 +1,10 @@
 import { createHash } from "node:crypto";
-import { PaymentProviderError, providerSupportsCurrency, type PaymentProviderName } from "./types";
+import {
+  PaymentProviderError,
+  providerSupportsCurrency,
+  type PaymentOrderInput,
+  type PaymentProviderName,
+} from "./types";
 
 export type CheckoutPaymentErrorCode =
   "payment_not_configured" | "payment_failed" | "payment_pending";
@@ -76,6 +81,36 @@ export function stableCheckoutIdempotencyKey(
  */
 export function providerIdempotencyKey(orderId: string): string {
   return `checkout_${orderId}`;
+}
+
+/**
+ * #296 — stable fingerprint of the exact projection sent to the provider.
+ *
+ * Recovery replays a `dispatching` attempt with its original idempotency key.
+ * A provider rejection only says something about the *original* dispatch when
+ * the replay is byte-identical, so the sweep compares this fingerprint with the
+ * one recorded before the first request and refuses to treat a rejection of a
+ * diverged replay as evidence. Fields excluded here (`raw`, provider extras) are
+ * never part of the outbound request body.
+ */
+export function paymentRequestFingerprint(order: PaymentOrderInput): string {
+  const canonical = JSON.stringify({
+    id: order.id,
+    orderNumber: order.orderNumber,
+    totalInCents: order.totalInCents,
+    currency: order.currency,
+    customerEmail: order.customerEmail ?? null,
+    customerName: order.customerName ?? null,
+    successUrl: order.successUrl ?? null,
+    cancelUrl: order.cancelUrl ?? null,
+    items: (order.items ?? []).map((item) => ({
+      title: item.title,
+      unitPriceInCents: item.unitPriceInCents,
+      quantity: item.quantity,
+      kind: item.kind ?? "product",
+    })),
+  });
+  return createHash("sha256").update(canonical).digest("hex");
 }
 
 /**

@@ -70,9 +70,24 @@ pending; only a provably-never-sent request skips provider reconciliation.
   a definitive replay rejection releases immediately.
 - Unreachable provider or unconfigured provider is `lookup_unavailable`: operator flag
   after the run budget, never a release.
-- Claims are buyer-isolated (`FOR UPDATE` + a 2-minute lease) and bounded (5-minute
-  minimum age, 6 runs, batch 10), so two processes cannot double-release and a sweep
-  cannot become a hot loop.
+- A rejection only speaks for the request that was rejected. `requestFingerprint`
+  (SHA-256 of the exact projection) is written with `dispatching`; a replay that would
+  differ (an authorized rectification changed the customer name, say) is never released
+  on a rejection. A 401/403 rejects the worker's _current_ credentials, not the earlier
+  request, so it is `lookup_unavailable`. A marker from before the fingerprint existed
+  proves nothing and is never released this way.
+- Identification is not verification: a successful create replay is followed by a
+  state lookup, so a session that is already paid becomes `paid_requires_settlement`
+  instead of quietly ending recovery.
+- Claims carry a `claimId`, and every write — including the release — is fenced on it.
+  The release also re-reads the marker under the same lock that authorizes it, because a
+  checkout retry can commit a new dispatch between the claim and the transaction: the
+  absence of a marker is re-proven, never assumed.
+- Claims are buyer-isolated (`FOR UPDATE` + a 2-minute lease) and bounded twice
+  (5-minute minimum age, 6 runs, batch 10, and a 60-second wall-clock budget so the
+  sweep cannot consume the cron route's remaining maintenance steps). A spent run
+  budget becomes a durable `requiresOperator` flag that removes the record from the
+  batch, so an interrupted final run cannot loop or silently drop out.
 - Orders with **no** marker created before
   `PAYMENT_ATTEMPT_MARKER_EPOCH = 2026-12-15T00:00:00Z` are surfaced to an operator and
   never auto-released: before that epoch the absence of a marker proves nothing.

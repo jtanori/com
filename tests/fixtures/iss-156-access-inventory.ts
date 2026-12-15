@@ -623,6 +623,15 @@ export const iss156QueryInventory = [
     file: "src/modules/payments/recovery.ts",
     entrypoint: "releaseThroughQuietWindow",
     access: ["S"],
+    tables: ["orders", "orders"],
+  },
+  {
+    // Release revalidation: the marker is re-read under the same lock that
+    // authorizes the release, because a checkout retry may have dispatched since
+    // the claim (CODE-REVIEW #353).
+    file: "src/modules/payments/recovery.ts",
+    entrypoint: "released",
+    access: ["S"],
     tables: ["orders"],
   },
   {

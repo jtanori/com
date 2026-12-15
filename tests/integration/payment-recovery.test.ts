@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { eq } from "drizzle-orm";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/infrastructure/db/client";
 import {
   bookings,
@@ -8,6 +8,7 @@ import {
   carts,
   inventoryLevels,
   legalSettings,
+  orderAddresses,
   orderItems,
   orders,
   payments,
@@ -96,9 +97,30 @@ beforeAll(async () => {
     .where(eq(legalSettings.id, 1));
 });
 
+let fetchCalls: string[] = [];
+
+/**
+ * Fail loudly instead of reaching a real provider. Every outbound call in this
+ * file must be a deliberate stub: a CI runner may hold real provider credentials,
+ * and an accidental live call would make these fixtures non-deterministic (and
+ * could touch a real account).
+ */
+function installFetchGuard() {
+  vi.stubGlobal("fetch", async (url: unknown) => {
+    fetchCalls.push(String(url));
+    throw new TypeError(`Unexpected outbound request: ${String(url)}`);
+  });
+}
+
+beforeEach(() => {
+  fetchCalls = [];
+  installFetchGuard();
+});
+
 afterEach(async () => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  installFetchGuard();
   vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_recovery_fixture");
   vi.stubEnv("STRIPE_WEBHOOK_SECRET", "whsec_recovery_fixture");
   await cleanupFixtures();
@@ -224,6 +246,7 @@ async function pendingOrderWithLostReply(variantId: string, quantity = 1) {
   await expect(createCheckoutSession(input)).rejects.toMatchObject({ code: "payment_pending" });
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  installFetchGuard();
 
   const order = await orderService.getLatestOrderByIdempotencyPrefix(
     (await import("@/modules/payments/checkout")).stableCheckoutIdempotencyKey(
@@ -301,13 +324,28 @@ describe("Integration: payment attempt reconciliation (#296)", () => {
     const requests = stubCreateSession(() =>
       Response.json(stripeSessionReply(before.totalInCents, externalId)),
     );
+    // A create replay identifies the session; the sweep then verifies its current
+    // state before ending recovery.
+    const verifications = stubLookup({
+      status: "found",
+      provider: "stripe",
+      externalId,
+      paymentState: "open",
+      providerStatus: "open",
+      amountInCents: before.totalInCents,
+      currency: "USD",
+      redirectUrl: `https://checkout.stripe.test/${externalId}`,
+      raw: {},
+    });
 
     const summary = await reconcilePendingPaymentAttempts(recoveryOptions(later(6), [order.id]));
     expect(summary.sessionRecovered).toBeGreaterThanOrEqual(1);
 
-    // One provider request, carrying the *original* key: a retry, not a second attempt.
+    // One create request, carrying the *original* key: a retry, not a second attempt.
     expect(requests).toHaveLength(1);
     expect(requests[0]!.key).toBe(`checkout_${order.id}`);
+    // Identification is not verification: the recovered session was looked up too.
+    expect(verifications).toHaveBeenCalledTimes(1);
 
     const [payment] = await db.select().from(payments).where(eq(payments.orderId, order.id));
     expect(payment).toMatchObject({ externalId, status: "pending", provider: "stripe" });
@@ -330,6 +368,7 @@ describe("Integration: payment attempt reconciliation (#296)", () => {
     });
     await expect(createCheckoutSession(input)).rejects.toMatchObject({ code: "payment_pending" });
     vi.unstubAllGlobals();
+    installFetchGuard();
 
     const order = (await orderService.getLatestOrderByIdempotencyPrefix(
       (await import("@/modules/payments/checkout")).stableCheckoutIdempotencyKey(
@@ -410,6 +449,7 @@ describe("Integration: payment attempt reconciliation (#296)", () => {
     });
     await expect(createCheckoutSession(input)).rejects.toMatchObject({ code: "payment_pending" });
     vi.unstubAllGlobals();
+    installFetchGuard();
     const order = (await orderService.getLatestOrderByIdempotencyPrefix(
       (await import("@/modules/payments/checkout")).stableCheckoutIdempotencyKey(
         input.cartId,
@@ -556,20 +596,11 @@ describe("Integration: payment attempt reconciliation (#296)", () => {
 
   it("does not overwrite a settled order or double-release on duplicate runs and webhooks", async () => {
     const variantId = await physicalVariant();
-    const input = await checkoutInput(variantId);
+    const { order } = await pendingOrderWithLostReply(variantId);
     const externalId = `cs_${randomUUID()}`;
-    stubCreateSession(() => {
-      throw new TypeError("Synthetic lost response");
-    });
-    await expect(createCheckoutSession(input)).rejects.toMatchObject({ code: "payment_pending" });
-    vi.unstubAllGlobals();
-    const order = (await orderService.getLatestOrderByIdempotencyPrefix(
-      (await import("@/modules/payments/checkout")).stableCheckoutIdempotencyKey(
-        input.cartId,
-        (await cartService.getCart(input.cartId))!.items,
-      ),
-    ))!;
-    orderIds.push(order.id);
+    // `session_created`: the sweep's network step is the state lookup below, never a
+    // real create call, so the race with the webhook is fully deterministic.
+    await markSessionCreatedOnly(order.id, externalId);
 
     stubLookup({
       status: "found",
@@ -669,6 +700,177 @@ describe("Integration: payment attempt reconciliation (#296)", () => {
     expect(summary.scanned).toBe(0);
     expect(requests).toHaveLength(0);
     expect((await orderRow(order.id)).status).toBe("pending_payment");
+  });
+
+  it("does not treat a rejection of a diverged replay as proof of no payment", async () => {
+    const variantId = await physicalVariant();
+    const { order } = await pendingOrderWithLostReply(variantId);
+
+    // Authorized rectification changes what a replay would send (the provider
+    // projection carries the shipping name). The saved key and URLs are the same,
+    // but the request is not: a rejection of *this* request says nothing about the
+    // request the buyer actually dispatched.
+    await db
+      .update(orderAddresses)
+      .set({ fullName: "Rectified Name" })
+      .where(and(eq(orderAddresses.orderId, order.id), eq(orderAddresses.type, "shipping")));
+
+    stubCreateSession(() => new Response(JSON.stringify({ error: "invalid" }), { status: 400 }));
+
+    const summary = await reconcilePendingPaymentAttempts(recoveryOptions(later(6), [order.id]));
+    expect(summary.released).toBe(0);
+    const row = await orderRow(order.id);
+    expect(row.status).toBe("pending_payment");
+    expect(readPaymentRecovery(row.metadata)).toMatchObject({
+      outcome: "unknown_outcome",
+      requiresOperator: true,
+    });
+    expect((await stockFor(variantId)).reserved).toBe(1);
+  });
+
+  it("never treats a credential rejection as evidence that the first dispatch failed", async () => {
+    const variantId = await physicalVariant();
+    const { order } = await pendingOrderWithLostReply(variantId);
+
+    // A 401 rejects the credentials the worker uses *now*; the original request may
+    // have been accepted with the credentials that were valid then.
+    stubCreateSession(
+      () => new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 }),
+    );
+
+    const summary = await reconcilePendingPaymentAttempts(recoveryOptions(later(6), [order.id]));
+    expect(summary.released).toBe(0);
+    expect(summary.unknown).toBeGreaterThanOrEqual(1);
+    const row = await orderRow(order.id);
+    expect(row.status).toBe("pending_payment");
+    expect(readPaymentRecovery(row.metadata)?.outcome).toBe("lookup_unavailable");
+    expect((await stockFor(variantId)).reserved).toBe(1);
+  });
+
+  it("flags a recovered session that is already paid instead of ending recovery quietly", async () => {
+    const variantId = await physicalVariant();
+    const { order } = await pendingOrderWithLostReply(variantId);
+    const externalId = `cs_${randomUUID()}`;
+    const totalInCents = (await orderRow(order.id)).totalInCents;
+
+    stubCreateSession(() => Response.json(stripeSessionReply(totalInCents, externalId)));
+    stubLookup({
+      status: "found",
+      provider: "stripe",
+      externalId,
+      paymentState: "paid",
+      providerStatus: "complete",
+      amountInCents: totalInCents,
+      currency: "USD",
+      redirectUrl: `https://checkout.stripe.test/${externalId}`,
+      raw: {},
+    });
+
+    const summary = await reconcilePendingPaymentAttempts(recoveryOptions(later(6), [order.id]));
+    expect(summary.paidRequiresSettlement).toBeGreaterThanOrEqual(1);
+    expect(summary.sessionRecovered).toBe(0);
+    const row = await orderRow(order.id);
+    // Funds are confirmed but settlement belongs to the signed-webhook path.
+    expect(row.status).toBe("pending_payment");
+    expect(readPaymentRecovery(row.metadata)).toMatchObject({
+      outcome: "paid_requires_settlement",
+      requiresOperator: true,
+    });
+    expect((await stockFor(variantId)).reserved).toBe(1);
+  });
+
+  it("fences a worker whose lease was taken over while it was on the network", async () => {
+    const variantId = await physicalVariant();
+    const { order } = await pendingOrderWithLostReply(variantId);
+    const externalId = `cs_${randomUUID()}`;
+    // A `session_created` attempt, so the sweep's network step is the state lookup
+    // (a lost-reply attempt would replay the create instead).
+    await markSessionCreatedOnly(order.id, externalId);
+    const totalInCents = (await orderRow(order.id)).totalInCents;
+
+    // The provider answers "terminal unpaid", but before that reply lands a second
+    // worker claims the same attempt (lease expired). The first worker's evidence is
+    // now stale and must not release or clear the successor's lease.
+    const successorNow = later(64);
+    let stole = false;
+    stubLookup(async () => {
+      if (!stole) {
+        stole = true;
+        await reconcilePendingPaymentAttempts(
+          recoveryOptions(successorNow, [order.id], { leaseMs: 0, minAgeMs: 0 }),
+        );
+      }
+      return {
+        status: "found",
+        provider: "stripe",
+        externalId,
+        paymentState: "terminal_unpaid",
+        providerStatus: "expired",
+        amountInCents: totalInCents,
+        currency: "USD",
+        redirectUrl: null,
+        raw: {},
+      };
+    });
+
+    const summary = await reconcilePendingPaymentAttempts(recoveryOptions(later(61), [order.id]));
+    expect(summary.released).toBe(0);
+    expect(summary.superseded).toBeGreaterThanOrEqual(1);
+
+    const row = await orderRow(order.id);
+    expect(row.status).toBe("pending_payment");
+    expect((await stockFor(variantId)).reserved).toBe(1);
+    // The bookkeeping is the successor's: its first observation, not the stale
+    // worker's, and no terminal release outcome written by either.
+    const recovery = readPaymentRecovery(row.metadata);
+    expect(recovery?.firstTerminalObservedAt).toBe(successorNow.toISOString());
+    expect(recovery?.outcome).toBe("awaiting_quiet_window");
+    expect(recovery?.requiresOperator).toBe(false);
+  });
+
+  it("turns an exhausted run budget into a durable operator flag that stops the batch", async () => {
+    const variantId = await physicalVariant();
+    const { order } = await pendingOrderWithLostReply(variantId);
+    stubCreateSession(() => {
+      throw new TypeError("Synthetic provider outage");
+    });
+
+    // Two runs, then the budget is spent with no terminal outcome.
+    for (let run = 0; run < 2; run += 1) {
+      await reconcilePendingPaymentAttempts(
+        recoveryOptions(later(6 + run * 5), [order.id], { leaseMs: 0, maxRuns: 2 }),
+      );
+    }
+    let row = await orderRow(order.id);
+    expect(readPaymentRecovery(row.metadata)).toMatchObject({ requiresOperator: true });
+
+    // The flag is durable: the record leaves the bounded batch and nothing releases.
+    const afterwards = await reconcilePendingPaymentAttempts(
+      recoveryOptions(later(120), [order.id], { leaseMs: 0, maxRuns: 2 }),
+    );
+    expect(afterwards.released).toBe(0);
+    row = await orderRow(order.id);
+    expect(row.status).toBe("pending_payment");
+    expect(readPaymentRecovery(row.metadata)?.requiresOperator).toBe(true);
+    expect((await stockFor(variantId)).reserved).toBe(1);
+  });
+
+  it("stops claiming orders when the sweep exceeds its time budget", async () => {
+    const variantId = await physicalVariant();
+    const { order } = await pendingOrderWithLostReply(variantId);
+
+    // The cron route has to run booking maintenance, deletion and retention after
+    // this sweep, so a spent budget must end the pass without acting on the order.
+    const summary = await reconcilePendingPaymentAttempts(
+      recoveryOptions(later(6), [order.id], { budgetMs: 0 }),
+    );
+    expect(summary.scanned).toBe(1);
+    expect(summary.processed).toBe(0);
+    expect(summary.released).toBe(0);
+    const row = await orderRow(order.id);
+    expect(row.status).toBe("pending_payment");
+    expect(readPaymentRecovery(row.metadata)?.claimedAt ?? null).toBeNull();
+    expect((await stockFor(variantId)).reserved).toBe(1);
   });
 
   it("keeps the attempt marker out of unrelated order metadata", async () => {

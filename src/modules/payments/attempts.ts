@@ -57,6 +57,17 @@ export interface PaymentAttemptRecord {
    */
   successUrl?: string;
   cancelUrl?: string;
+  /**
+   * SHA-256 of the provider request projection this attempt dispatched with
+   * (`id, total, currency, email, name, line items, hosted URLs`).
+   *
+   * Recovery replays that request. A provider rejection only proves anything
+   * about the *original* dispatch when the replay is byte-identical, so the
+   * sweep compares this fingerprint before treating a rejection as evidence.
+   * Absent on markers written by a build that predates the fingerprint; such an
+   * attempt is never released on a replay rejection.
+   */
+  requestFingerprint?: string;
 }
 
 export interface PaymentRecoveryRecord {
@@ -74,6 +85,12 @@ export interface PaymentRecoveryRecord {
   outcome: string | null;
   /** Set when automation must stop and an operator has to decide. */
   requiresOperator: boolean;
+  /**
+   * Identity of the worker that currently holds the lease. A worker that resumes
+   * after its lease expired finds a different claim id (or none) and must not
+   * apply its stale provider evidence or clear the successor's lease.
+   */
+  claimId: string | null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -104,6 +121,9 @@ export function readPaymentAttempt(metadata: unknown): PaymentAttemptRecord | nu
     ...(typeof value.lastErrorCode === "string" ? { lastErrorCode: value.lastErrorCode } : {}),
     ...(typeof value.successUrl === "string" ? { successUrl: value.successUrl } : {}),
     ...(typeof value.cancelUrl === "string" ? { cancelUrl: value.cancelUrl } : {}),
+    ...(typeof value.requestFingerprint === "string"
+      ? { requestFingerprint: value.requestFingerprint }
+      : {}),
   };
 }
 
@@ -118,6 +138,7 @@ export function readPaymentRecovery(metadata: unknown): PaymentRecoveryRecord | 
     lastRunAt: typeof value.lastRunAt === "string" ? value.lastRunAt : null,
     outcome: typeof value.outcome === "string" ? value.outcome : null,
     requiresOperator: value.requiresOperator === true,
+    claimId: typeof value.claimId === "string" ? value.claimId : null,
   };
 }
 
@@ -177,6 +198,8 @@ export async function beginPaymentDispatch(params: {
   idempotencyKey: string;
   successUrl?: string;
   cancelUrl?: string;
+  /** Fingerprint of the exact request about to be sent (see `PaymentAttemptRecord`). */
+  requestFingerprint?: string;
   now?: Date;
 }): Promise<boolean> {
   const now = (params.now ?? new Date()).toISOString();
@@ -201,6 +224,7 @@ export async function beginPaymentDispatch(params: {
       updatedAt: now,
       ...(params.successUrl ? { successUrl: params.successUrl } : {}),
       ...(params.cancelUrl ? { cancelUrl: params.cancelUrl } : {}),
+      ...(params.requestFingerprint ? { requestFingerprint: params.requestFingerprint } : {}),
     });
     return true;
   });
@@ -239,6 +263,7 @@ export async function markPaymentSessionCreated(params: {
       updatedAt: now,
       ...(existing?.successUrl ? { successUrl: existing.successUrl } : {}),
       ...(existing?.cancelUrl ? { cancelUrl: existing.cancelUrl } : {}),
+      ...(existing?.requestFingerprint ? { requestFingerprint: existing.requestFingerprint } : {}),
     });
   });
 }
@@ -312,6 +337,7 @@ export async function markPaymentAttemptFailure(params: {
       ...(params.externalId ? { externalId: params.externalId } : {}),
       ...(existing?.successUrl ? { successUrl: existing.successUrl } : {}),
       ...(existing?.cancelUrl ? { cancelUrl: existing.cancelUrl } : {}),
+      ...(existing?.requestFingerprint ? { requestFingerprint: existing.requestFingerprint } : {}),
       lastErrorCode: params.code,
     });
   });

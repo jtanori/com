@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, type DrizzleTx } from "@/infrastructure/db/client";
 import { orderItems, orders, orderAddresses, payments } from "@/infrastructure/db/schema";
@@ -12,6 +13,7 @@ import {
   type PaymentAttemptRecord,
   type PaymentRecoveryRecord,
 } from "./attempts";
+import { paymentRequestFingerprint } from "./checkout";
 import { paymentService } from "./service";
 import {
   PaymentProviderError,
@@ -50,6 +52,13 @@ export const PAYMENT_RECOVERY_QUIET_MS = 30 * 60_000;
 export const PAYMENT_RECOVERY_MAX_RUNS = 6;
 export const PAYMENT_RECOVERY_BATCH = 10;
 /**
+ * Wall-clock budget for one sweep pass. Provider calls are individually bounded
+ * (30 s), but the cron route also has to run booking maintenance, deletion and
+ * retention, so the sweep stops claiming new orders once this much time has been
+ * spent. Unclaimed orders stay eligible for the next pass; nothing is skipped.
+ */
+export const PAYMENT_RECOVERY_BUDGET_MS = 60_000;
+/**
  * Orders created before the attempt marker shipped cannot be distinguished from
  * a lost in-flight attempt, so they are never released automatically. Update
  * this constant (not the code) if the marker is ever backfilled.
@@ -68,6 +77,8 @@ export type PaymentRecoveryOutcome =
 
 export interface PaymentRecoverySummary {
   scanned: number;
+  /** Candidates this pass actually claimed and acted on. */
+  processed: number;
   sessionRecovered: number;
   released: number;
   awaitingQuietWindow: number;
@@ -80,6 +91,8 @@ export interface PaymentRecoverySummary {
 export interface PaymentRecoveryOptions {
   now?: Date;
   limit?: number;
+  /** Stop claiming new orders after this much measured time (see the constant). */
+  budgetMs?: number;
   markerEpoch?: Date;
   minAgeMs?: number;
   leaseMs?: number;
@@ -103,6 +116,8 @@ interface Claim {
   provider: PaymentProviderName;
   attempt: PaymentAttemptRecord | null;
   recovery: PaymentRecoveryRecord;
+  /** This worker's lease identity; a successor's claim invalidates it. */
+  claimId: string;
   /** Attempt snapshot taken under the lock; a later change means "superseded". */
   attemptUpdatedAt: string | null;
   createdAt: Date;
@@ -110,15 +125,36 @@ interface Claim {
 
 type NetworkResult =
   | { kind: "lookup"; lookup: PaymentSessionLookup; idempotencyKey: string }
-  | { kind: "replayed_session"; session: PaymentSessionCreated; idempotencyKey: string }
+  | {
+      kind: "replayed_session";
+      session: PaymentSessionCreated;
+      /** The replay identified a session; this is what the provider says it is *now*. */
+      verification: PaymentSessionLookup | null;
+      idempotencyKey: string;
+    }
+  /** The replay would not have been byte-identical, so it proves nothing. */
+  | { kind: "replay_diverged"; reason: string }
   | { kind: "not_configured" }
   | { kind: "replay_not_sent"; error: PaymentProviderError }
   | { kind: "replay_rejected"; error: PaymentProviderError }
   | { kind: "lookup_error"; error: PaymentProviderError };
 
+function emptyRecovery(): PaymentRecoveryRecord {
+  return {
+    runs: 0,
+    claimedAt: null,
+    firstTerminalObservedAt: null,
+    lastRunAt: null,
+    outcome: null,
+    requiresOperator: false,
+    claimId: null,
+  };
+}
+
 function emptySummary(): PaymentRecoverySummary {
   return {
     scanned: 0,
+    processed: 0,
     sessionRecovered: 0,
     released: 0,
     awaitingQuietWindow: 0,
@@ -176,16 +212,23 @@ async function selectCandidates(params: {
   return [...new Set([...rows, ...unmarked].map((row) => row.id))].slice(0, params.limit);
 }
 
+type ClaimResult =
+  | { kind: "claimed"; claim: Claim }
+  /** The run budget is now durably exhausted; an operator owns the order. */
+  | { kind: "exhausted" }
+  | { kind: "skipped" };
+
 /**
  * Claims one attempt under the order row lock. The lease stops two workers (or a
- * worker and a buyer retry) from acting on the same unknown outcome twice.
+ * worker and a buyer retry) from acting on the same unknown outcome twice, and
+ * the claim id fences a worker that resumes after its lease expired.
  */
 async function claimAttempt(params: {
   orderId: string;
   now: Date;
   leaseMs: number;
   maxRuns: number;
-}): Promise<Claim | null> {
+}): Promise<ClaimResult> {
   return db.transaction(async (tx) => {
     const [order] = await tx
       .select({
@@ -199,7 +242,7 @@ async function claimAttempt(params: {
       .where(eq(orders.id, params.orderId))
       .for("update")
       .limit(1);
-    if (!order || order.status !== "pending_payment") return null;
+    if (!order || order.status !== "pending_payment") return { kind: "skipped" };
 
     const settled = await tx
       .select({ id: payments.id })
@@ -208,43 +251,54 @@ async function claimAttempt(params: {
         and(eq(payments.orderId, order.id), inArray(payments.status, ["succeeded", "refunded"])),
       )
       .limit(1);
-    if (settled.length > 0) return null;
+    if (settled.length > 0) return { kind: "skipped" };
 
     const attempt = readPaymentAttempt(order.metadata);
-    const recovery = readPaymentRecovery(order.metadata) ?? {
-      runs: 0,
-      claimedAt: null,
-      firstTerminalObservedAt: null,
-      lastRunAt: null,
-      outcome: null,
-      requiresOperator: false,
-    };
-    if (recovery.requiresOperator) return null;
-    if (recovery.runs >= params.maxRuns) return null;
+    const recovery = readPaymentRecovery(order.metadata) ?? emptyRecovery();
+    if (recovery.requiresOperator) return { kind: "skipped" };
+    if (recovery.runs >= params.maxRuns) {
+      // The budget is spent with no terminal outcome. Do not let the record keep
+      // re-entering the bounded, oldest-first batch: persist the operator flag now,
+      // in the transaction that would otherwise have claimed it.
+      await writePaymentRecovery(tx, order.id, {
+        ...recovery,
+        claimedAt: null,
+        claimId: null,
+        requiresOperator: true,
+        outcome: recovery.outcome ?? "unknown_outcome",
+      });
+      return { kind: "exhausted" };
+    }
     if (recovery.claimedAt) {
       const claimedAt = new Date(recovery.claimedAt).getTime();
       if (Number.isFinite(claimedAt) && params.now.getTime() - claimedAt < params.leaseMs) {
-        return null;
+        return { kind: "skipped" };
       }
     }
     const provider = attempt?.provider ?? (order.paymentProvider as PaymentProviderName | null);
-    if (!provider) return null;
+    if (!provider) return { kind: "skipped" };
 
+    const claimId = randomUUID();
     const next: PaymentRecoveryRecord = {
       ...recovery,
       runs: recovery.runs + 1,
       claimedAt: params.now.toISOString(),
       lastRunAt: params.now.toISOString(),
+      claimId,
     };
     await writePaymentRecovery(tx, order.id, next);
 
     return {
-      orderId: order.id,
-      provider,
-      attempt,
-      recovery: next,
-      attemptUpdatedAt: attempt?.updatedAt ?? null,
-      createdAt: order.createdAt,
+      kind: "claimed",
+      claim: {
+        orderId: order.id,
+        provider,
+        attempt,
+        recovery: next,
+        claimId,
+        attemptUpdatedAt: attempt?.updatedAt ?? null,
+        createdAt: order.createdAt,
+      },
     };
   });
 }
@@ -319,6 +373,17 @@ async function runNetworkStep(claim: Claim): Promise<NetworkResult> {
   // No provider id yet: replay the original request with the original key.
   const paymentOrder = await buildPaymentOrder(claim, attempt);
   if (!paymentOrder) return { kind: "not_configured" };
+  const replayFingerprint = paymentRequestFingerprint(paymentOrder);
+  if (!attempt.requestFingerprint) {
+    // A marker written before the fingerprint existed: this replay cannot be
+    // proven byte-identical, so it can never be read as evidence about the first
+    // dispatch. Replay anyway (it heals a lost reply) but decide nothing on it.
+    logger.warn("Payment attempt has no request fingerprint; replay is not evidence", {
+      orderId: claim.orderId,
+    });
+  } else if (attempt.requestFingerprint !== replayFingerprint) {
+    return { kind: "replay_diverged", reason: "request_fingerprint_mismatch" };
+  }
   try {
     const result = await paymentService.createPaymentSession(
       claim.provider,
@@ -326,21 +391,41 @@ async function runNetworkStep(claim: Claim): Promise<NetworkResult> {
       attempt.idempotencyKey,
     );
     if (result.status === "not_configured") return { kind: "not_configured" };
+    // Identification is not verification: a create replay tells us the session
+    // exists, not whether it is payable or already paid.
+    let verification: PaymentSessionLookup | null = null;
+    try {
+      verification = await paymentService
+        .getAdapter(claim.provider)
+        .retrievePaymentSession(result.externalId);
+    } catch (error) {
+      if (!(error instanceof PaymentProviderError)) throw error;
+      verification = null;
+    }
     return {
       kind: "replayed_session",
       session: result,
+      verification,
       idempotencyKey: attempt.idempotencyKey,
     };
   } catch (error) {
     if (!(error instanceof PaymentProviderError)) throw error;
     if (!error.dispatched) return { kind: "replay_not_sent", error };
-    // A non-retryable provider answer to an idempotent replay is stored
-    // evidence about the *original* request (Stripe keeps the reply for the
-    // key's lifetime). Retryable answers leave the outcome unknown.
-    if (!error.retryable && error.statusCode !== undefined) {
-      return { kind: "replay_rejected", error };
+    // A rejection of the *same* request can be evidence about the original
+    // dispatch. Two things break that inference, so neither is treated as
+    // definitive: credentials that reject the current worker (401/403 say
+    // nothing about the earlier request), and a marker from before the
+    // fingerprint existed (`replayFingerprint` comparison above).
+    const rejectedCurrentCredentials = error.statusCode === 401 || error.statusCode === 403;
+    if (
+      !attempt.requestFingerprint ||
+      rejectedCurrentCredentials ||
+      error.retryable ||
+      error.statusCode === undefined
+    ) {
+      return { kind: "lookup_error", error };
     }
-    return { kind: "lookup_error", error };
+    return { kind: "replay_rejected", error };
   }
 }
 
@@ -351,6 +436,8 @@ async function finish(
     firstTerminalObservedAt?: string | null;
     failed?: boolean;
     requiresOperator?: boolean;
+    /** Run budget, so exhaustion always ends in a durable operator flag. */
+    maxRuns: number;
   },
 ): Promise<void> {
   await db.transaction(async (tx) => {
@@ -362,16 +449,28 @@ async function finish(
       .limit(1);
     if (!order) return;
     const current = readPaymentRecovery(order.metadata) ?? claim.recovery;
+    // Lease fencing: a worker that resumes after its lease expired must not clear
+    // a successor's claim or overwrite its newer evidence.
+    if (current.claimId !== claim.claimId) {
+      logger.warn("Payment recovery finished without holding the lease; result discarded", {
+        orderId: claim.orderId,
+        claimId: claim.claimId,
+      });
+      return;
+    }
     const recovery: PaymentRecoveryRecord = {
       ...current,
       claimedAt: null,
+      claimId: null,
       runs: params.failed ? Math.max(0, current.runs - 1) : current.runs,
       outcome: params.outcome,
       firstTerminalObservedAt:
         params.firstTerminalObservedAt !== undefined
           ? params.firstTerminalObservedAt
           : current.firstTerminalObservedAt,
-      requiresOperator: params.requiresOperator === true,
+      // The run budget is spent: hand the record to an operator instead of
+      // letting it drop out of the sweep silently.
+      requiresOperator: params.requiresOperator === true || current.runs >= params.maxRuns,
     };
     await writePaymentRecovery(tx, claim.orderId, recovery);
   });
@@ -388,8 +487,25 @@ async function applyNetworkResult(
     await finish(claim, {
       outcome: "lookup_unavailable",
       requiresOperator: claim.recovery.runs >= options.maxRuns,
+      maxRuns: options.maxRuns,
     });
     return "lookup_unavailable";
+  }
+
+  if (result.kind === "replay_diverged") {
+    // The replay could not reproduce the original request (or the marker predates
+    // the fingerprint), so a success or a rejection says nothing provable about
+    // the first dispatch. Never release on it; surface it instead.
+    await finish(claim, {
+      outcome: "unknown_outcome",
+      requiresOperator: true,
+      maxRuns: options.maxRuns,
+    });
+    logger.warn("Payment recovery replay diverged from the original request", {
+      orderId: claim.orderId,
+      reason: result.reason,
+    });
+    return "unknown_outcome";
   }
 
   if (result.kind === "replay_not_sent" || result.kind === "lookup_error") {
@@ -398,6 +514,7 @@ async function applyNetworkResult(
     await finish(claim, {
       outcome: "lookup_unavailable",
       requiresOperator: claim.recovery.runs >= options.maxRuns,
+      maxRuns: options.maxRuns,
     });
     return "lookup_unavailable";
   }
@@ -416,13 +533,20 @@ async function applyNetworkResult(
       .for("update")
       .limit(1);
     if (!order || order.status !== "pending_payment") {
-      await writePaymentRecovery(tx, claim.orderId, {
-        ...claim.recovery,
-        claimedAt: null,
-        outcome: "superseded",
-      });
+      const current = readPaymentRecovery(order?.metadata ?? null) ?? claim.recovery;
+      if (current.claimId === claim.claimId) {
+        await writePaymentRecovery(tx, claim.orderId, {
+          ...claim.recovery,
+          claimedAt: null,
+          claimId: null,
+          outcome: "superseded",
+        });
+      }
       return "superseded";
     }
+    // Lease fencing: never apply provider evidence gathered under an expired lease.
+    const locked = readPaymentRecovery(order.metadata);
+    if (locked && locked.claimId !== claim.claimId) return "superseded";
     // A retry renewed the attempt while this worker was on the network.
     const currentAttempt = readPaymentAttempt(order.metadata);
     if ((currentAttempt?.updatedAt ?? null) !== claim.attemptUpdatedAt) {
@@ -439,9 +563,11 @@ async function applyNetworkResult(
       extra: { firstTerminalObservedAt?: string | null; requiresOperator?: boolean } = {},
     ) => {
       const current = readPaymentRecovery(order.metadata) ?? claim.recovery;
+      if (current.claimId !== claim.claimId) return "superseded" as const;
       await writePaymentRecovery(tx, claim.orderId, {
         ...current,
         claimedAt: null,
+        claimId: null,
         runs: current.runs,
         outcome,
         firstTerminalObservedAt:
@@ -522,7 +648,8 @@ async function applyNetworkResult(
       return "unknown_outcome";
     }
 
-    // A replayed create returned a session: store it and let the buyer retry.
+    // A replayed create identified a session. Store it, then decide from the
+    // *verified* state: identification is not evidence that the session is open.
     if (result.kind === "replayed_session") {
       await paymentService.persistPaymentSession({
         orderId: order.id,
@@ -530,6 +657,19 @@ async function applyNetworkResult(
         session: result.session,
         tx,
       });
+      const verification = result.verification;
+      if (verification?.status === "found" && verification.paymentState === "paid") {
+        await settle("paid_requires_settlement", {
+          firstTerminalObservedAt: null,
+          requiresOperator: true,
+        });
+        logger.error("Recovered payment session is already paid; settlement required", {
+          orderId: order.id,
+          provider: claim.provider,
+          externalId: result.session.externalId,
+        });
+        return "paid_requires_settlement";
+      }
       await settle("session_recovered", { firstTerminalObservedAt: null });
       return "session_recovered";
     }
@@ -579,6 +719,20 @@ async function releaseThroughQuietWindow(
     return "awaiting_quiet_window";
   }
 
+  // Revalidate under the lock that authorizes the release: a checkout retry may
+  // have committed a new dispatch since this worker took its snapshot. Releasing
+  // then would free stock and the hold for an order whose request can still
+  // succeed (and a later signed success does not restore either reservation).
+  const [guard] = await tx
+    .select({ metadata: orders.metadata })
+    .from(orders)
+    .where(eq(orders.id, orderId))
+    .for("update")
+    .limit(1);
+  if ((readPaymentAttempt(guard?.metadata ?? null)?.updatedAt ?? null) !== claim.attemptUpdatedAt) {
+    return settle("superseded");
+  }
+
   const released = await orderService.cancelPendingOrderAndReleaseStock(orderId, tx);
   if (!released) return settle("superseded");
   await markPaymentAttemptTerminal({ orderId, status: "no_payment", tx });
@@ -616,6 +770,8 @@ export async function reconcilePendingPaymentAttempts(
   const leaseMs = options.leaseMs ?? PAYMENT_RECOVERY_LEASE_MS;
   const quietMs = options.quietMs ?? PAYMENT_RECOVERY_QUIET_MS;
   const maxRuns = options.maxRuns ?? PAYMENT_RECOVERY_MAX_RUNS;
+  const budgetMs = options.budgetMs ?? PAYMENT_RECOVERY_BUDGET_MS;
+  const startedAt = Date.now();
   const summary = emptySummary();
 
   const candidates = await selectCandidates({
@@ -627,14 +783,34 @@ export async function reconcilePendingPaymentAttempts(
   summary.scanned = candidates.length;
 
   for (const orderId of candidates) {
+    // Leave room for the rest of the cron route; the remaining candidates are
+    // picked up by the next pass.
+    if (Date.now() - startedAt >= budgetMs) {
+      logger.warn("Payment recovery sweep reached its time budget", {
+        scanned: summary.scanned,
+        remaining: candidates.length - summary.processed,
+      });
+      break;
+    }
     await options.afterSelect?.(orderId);
-    const claim = await claimAttempt({ orderId, now, leaseMs, maxRuns });
-    if (!claim) continue;
+    const claimed = await claimAttempt({ orderId, now, leaseMs, maxRuns });
+    if (claimed.kind === "exhausted") {
+      summary.requiresOperator += 1;
+      logger.warn("Payment recovery run budget exhausted; operator review required", { orderId });
+      continue;
+    }
+    if (claimed.kind === "skipped") continue;
+    const claim = claimed.claim;
+    summary.processed += 1;
 
     // Orders created before the marker existed cannot be proven request-free.
     if (!claim.attempt) {
       if (claim.createdAt.getTime() < markerEpoch.getTime()) {
-        await finish(claim, { outcome: "unknown_outcome", requiresOperator: true });
+        await finish(claim, {
+          outcome: "unknown_outcome",
+          requiresOperator: true,
+          maxRuns,
+        });
         summary.requiresOperator += 1;
         logger.warn("Pending order predates the payment attempt marker; operator review required", {
           orderId,
@@ -642,12 +818,25 @@ export async function reconcilePendingPaymentAttempts(
         continue;
       }
       const released = await db.transaction(async (tx) => {
+        // The absence of a marker is the whole proof here, so it must be re-read
+        // under the lock that authorizes the release: a concurrent checkout retry
+        // can commit `dispatching` between the claim and this transaction.
+        const [guard] = await tx
+          .select({ metadata: orders.metadata })
+          .from(orders)
+          .where(eq(orders.id, orderId))
+          .for("update")
+          .limit(1);
+        if (!guard || readPaymentAttempt(guard.metadata) !== null) return false;
+        const locked = readPaymentRecovery(guard.metadata);
+        if (locked && locked.claimId !== claim.claimId) return false;
         const cancelled = await orderService.cancelPendingOrderAndReleaseStock(orderId, tx);
         if (cancelled) await markPaymentAttemptTerminal({ orderId, status: "no_payment", tx });
         return cancelled;
       });
       await finish(claim, {
         outcome: released ? "released_no_request_sent" : "superseded",
+        maxRuns,
       });
       if (released) summary.released += 1;
       else summary.superseded += 1;
@@ -663,6 +852,7 @@ export async function reconcilePendingPaymentAttempts(
         outcome: "lookup_unavailable",
         failed: true,
         requiresOperator: claim.recovery.runs >= maxRuns,
+        maxRuns,
       });
       if (claim.recovery.runs >= maxRuns) summary.requiresOperator += 1;
       continue;
