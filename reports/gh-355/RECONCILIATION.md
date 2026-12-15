@@ -28,3 +28,13 @@ main `a84e013` (includes #353, #348, #349).
 
 Not release approval. Do not close the underlying acceptance issues based only on
 this reconciliation. #355 remains open until the successor is verified.
+
+## First CI pass
+
+Run `49624142678`: migration phase/rehearsal, schema drift, production dependency
+policy, security scans and Vercel passed. Gate 4 found four integration failures:
+one stale-dispatch decline outcome regression, two outdated cancellation-call
+assertions, and one metadata assertion that omitted the landed recovery marker.
+Restored the pending outcome when a successor still owns a payable order; updated
+the assertions to check dispatch identity and persisted recovery metadata without
+weakening the reservation/payment checks. Reverification pending.

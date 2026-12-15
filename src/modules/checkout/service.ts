@@ -450,6 +450,11 @@ async function dispatchPayment(
               provider,
             };
           }
+          // A successor owns this still-payable order. A stale decline is not
+          // authority to report failure or release its reservation.
+          if (current?.status !== "cancelled") {
+            throw new CheckoutPaymentError("payment_pending", provider, error);
+          }
         }
       } else {
         const current = await orderService.getOrderById(order.id);

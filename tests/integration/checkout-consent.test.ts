@@ -794,7 +794,7 @@ describe("ISS-126 web/API consent persistence on real PostgreSQL", () => {
         const result = await web(form(true));
         if (!orderIdInFlight) throw new Error("provider session stub did not run");
         orderIds.push(orderIdInFlight);
-        expect(cancelSpy).toHaveBeenCalledWith(orderIdInFlight);
+        expect(cancelSpy).toHaveBeenCalledWith(orderIdInFlight, undefined, expect.any(String));
         expect(result).toMatchObject({
           paymentStatus: expected,
           redirectUrl: null,

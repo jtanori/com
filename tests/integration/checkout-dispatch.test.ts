@@ -73,7 +73,15 @@ it.each(["success", "decline"])(
     expect(await shop.stock()).toMatchObject({ reservedStock: 2, availableStock: 2 });
     const saved = await shop.saved();
     expect(saved).toMatchObject([{ order: { id: order.id }, payment: { status: "pending" } }]);
-    expect(saved[0]!.order.metadata).toEqual({ unrelated: true });
+    expect(saved[0]!.order.metadata).toMatchObject({
+      unrelated: true,
+      paymentAttempt: {
+        provider: "stripe",
+        status: "persisted",
+        idempotencyKey: providerIdempotencyKey(order.id),
+      },
+    });
+    expect(saved[0]!.order.metadata).not.toHaveProperty("checkoutDispatch");
   },
 );
 
