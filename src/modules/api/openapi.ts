@@ -224,7 +224,7 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
           tags: ["Checkout"],
           summary: "Create an order and a provider session",
           description:
-            "If no provider is configured, checkout returns 402 payment_not_configured before creating an order or reserving inventory; the cart is retained. If configured providers cannot process the store currency, it returns 422 provider_currency_unsupported. Successful responses use paymentStatus=session_created or already_settled. Ambiguous provider replies, including malformed JSON, JSON null, invalid shapes, missing fields or amount/currency mismatches in a 2xx response, return 409 payment_pending: retain the cart, order, reservation and original provider key for retry. No unverified payment or redirect is returned. Definitive rejection returns 402 payment_failed and releases the pending reservation.",
+            "If no provider is configured, checkout returns 402 payment_not_configured before creating an order or reserving inventory; the cart is retained. If configured providers cannot process the store currency, it returns 422 provider_currency_unsupported. Successful responses use paymentStatus=session_created, already_settled, or refunded (a terminal full refund of the order; never reopened). Ambiguous provider replies, including malformed JSON, JSON null, invalid shapes, missing fields or amount/currency mismatches in a 2xx response, return 409 payment_pending: retain the cart, order, reservation and original provider key for retry. No unverified payment or redirect is returned. Definitive rejection returns 402 payment_failed and releases the pending reservation.",
           security: cookieOrBearerSecurity,
           parameters: [cartHeader],
           requestBody: { required: true, content: jsonSchema("CheckoutRequest") },
@@ -1727,7 +1727,9 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
                 },
                 paymentStatus: {
                   type: "string",
-                  enum: ["session_created", "already_settled"],
+                  enum: ["session_created", "already_settled", "refunded"],
+                  description:
+                    "session_created starts a provider session; already_settled replays a paid order; refunded replays a terminally refunded order without reopening it or presenting it as paid.",
                 },
                 provider: { type: "string", enum: ["stripe", "conekta"] },
                 order: { $ref: "#/components/schemas/OrderSummary" },

@@ -4,6 +4,7 @@ import { ConektaAdapter } from "../../src/modules/payments/conekta";
 import {
   paymentService,
   nextPaymentStatus,
+  reconcileLinkedPaymentStatus,
   upsertPaymentRecord,
   validateWebhookOrderSnapshot,
   type PaymentStore,
@@ -548,6 +549,20 @@ describe("Webhook payment status reconciliation", () => {
     expect(nextPaymentStatus(existing, incoming)).toBe(expected);
   });
 
+  it.each([
+    { statuses: ["pending"], expected: "pending" },
+    { statuses: ["pending", "succeeded"], expected: "succeeded" },
+    { statuses: ["failed", "succeeded"], expected: "succeeded" },
+    { statuses: ["pending", "refunded"], expected: "refunded" },
+    { statuses: ["failed", "refunded"], expected: "refunded" },
+    { statuses: ["pending", "failed"], expected: "failed" },
+    { statuses: ["succeeded", "failed"], expected: "succeeded" },
+    { statuses: ["failed"], expected: "failed" },
+    { statuses: [], expected: null },
+  ])("reconciles linked rows $statuses to $expected", ({ statuses, expected }) => {
+    expect(reconcileLinkedPaymentStatus(statuses)).toBe(expected);
+  });
+
   it("uses Stripe's attempted amount and marks a declined PaymentIntent retryable", () => {
     const secret = "stripe_decline_fixture_secret";
     const rawBody = JSON.stringify({
@@ -589,7 +604,7 @@ describe("Checkout payment guards", () => {
     expect(planCheckoutReplay("cancelled")).toBe("retry_new_order");
     expect(planCheckoutReplay("pending_payment")).toBe("create_session");
     expect(planCheckoutReplay("paid")).toBe("settled");
-    expect(planCheckoutReplay("refunded")).toBe("settled");
+    expect(planCheckoutReplay("refunded")).toBe("refunded");
   });
 
   it("derives a fresh, bounded order key for a cancelled attempt", () => {

@@ -167,6 +167,7 @@ Checkout semantics (ISS-105 contract):
 |---|---|---|
 | \`session_created\` | Provider session exists | Redirect to \`redirectUrl\` |
 | \`already_settled\` | Order already paid/settled | Show the order confirmation |
+| \`refunded\` | Order was fully refunded before settlement; terminal and never reopened | Show the order page without a placed/paid confirmation |
 
 When no provider is configured, checkout returns \`402 payment_not_configured\` before creating an order or reserving stock; the cart remains unchanged. If configured providers cannot process the store currency, the response is \`422 provider_currency_unsupported\`. A definitive provider failure also returns \`402 payment_failed\` and releases the order reservation. A cart change between the initial read and locked order snapshot returns HTTP 409 cart_changed before order or reservation creation; refresh and retry. An ambiguous failure (including malformed JSON, JSON null, invalid shapes, missing fields or amount/currency mismatch in a provider 2xx reply) returns no unverified payment or redirect. Retry the unchanged cart with the original bound order/provider key, not a new order. It keeps the order \`pending_payment\` and returns \`409 payment_pending\`. After a provider session is persisted, checkout removes only unchanged lines captured by its snapshot; later additions or edits remain in the cart. Provider payloads (including client secrets) are never returned by this API.
 
@@ -180,7 +181,7 @@ account pages. Staff use the built-in admin at \`${baseUrl}/en/admin\`.
 1. \`GET /api/v1/catalog/products\` and \`GET /api/v1/catalog/products/{slug}\`.
 2. \`GET|POST|PATCH|DELETE /api/v1/cart\` with \`X-Cart-Id\`.
 3. \`GET /api/v1/booking/slots\`, then \`POST /api/v1/booking/reserve\` when authenticated.
-4. \`POST /api/v1/checkout\` and handle the two successful \`paymentStatus\` states plus structured errors.
+4. \`POST /api/v1/checkout\` and handle the three \`paymentStatus\` states plus structured errors.
 5. \`POST /api/v1/auth/login\` for the customer portal.
 6. \`POST /api/v1/newsletter\` and \`POST /api/v1/contact\` for lead capture.
 
@@ -286,7 +287,7 @@ export interface Cart {
 export interface CheckoutResult {
   orderNumber: string;
   redirectUrl: string | null;
-  paymentStatus: "session_created" | "already_settled";
+  paymentStatus: "session_created" | "already_settled" | "refunded";
   provider: "stripe" | "conekta";
   order: OrderSummary | null;
 }

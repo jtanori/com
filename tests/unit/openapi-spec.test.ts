@@ -142,6 +142,7 @@ describe("Unit: OpenAPI 3.1 contract coverage", () => {
     expect(checkoutResult.properties.data.properties.paymentStatus.enum).toEqual([
       "session_created",
       "already_settled",
+      "refunded",
     ]);
 
     const checkoutOperation = document.paths["/api/v1/checkout"]!.post as {
@@ -158,6 +159,7 @@ describe("Unit: OpenAPI 3.1 contract coverage", () => {
     expect(agentSpec).toContain("before creating an order or reserving stock");
     expect(agentSpec).toContain("409 cart_changed");
     expect(agentSpec).toContain("only unchanged lines captured by its snapshot");
+    expect(agentSpec).toContain("refunded");
   });
 
   it("requires explicit consent and documents 422/503 without client version inputs (ISS-126)", () => {

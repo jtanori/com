@@ -73,7 +73,7 @@ export interface CheckoutSessionInput extends ApiCheckoutRequest {
   baseUrl: string;
 }
 
-export type CheckoutSessionStatus = "session_created" | "already_settled";
+export type CheckoutSessionStatus = "session_created" | "already_settled" | "refunded";
 
 export interface CheckoutSessionResult {
   orderNumber: string;
@@ -215,6 +215,19 @@ export async function createCheckoutSession(
     };
   }
 
+  if (replayAction === "refunded") {
+    // PAY-TERM-AC-01 (#293): a fully refunded order is terminal and must not
+    // reopen or create a new attempt, but replaying checkout must not tell the
+    // buyer/API client that it was settled. Return the distinct refunded state.
+    return {
+      orderNumber: order.orderNumber,
+      orderId: order.id,
+      redirectUrl: null,
+      paymentStatus: "refunded",
+      provider: order.paymentProvider ?? provider,
+    };
+  }
+
   const fullOrder = await orderService.getOrderById(order.id);
   if (!fullOrder) {
     throw new Error("Failed to load the created order for payment.");
@@ -313,6 +326,13 @@ export async function createCheckoutSession(
       } catch {
         // Bookkeeping must not mask the payment error the buyer sees.
       }
+      // PAY-TERM-AC-01 (#293): a full refund or settlement can close the order
+      // while the provider request is in flight. Whether the provider then
+      // failed definitively, timed out, or returned an ambiguous error, the
+      // buyer must receive the terminal refunded/settled outcome rather than
+      // `payment_failed` or `payment_pending`. The status is read *after* any
+      // cancellation attempt: a refund or settlement that commits between the
+      // initial read and the failed cancel must still win.
       if (paymentFailureDisposition(error) === "cancel_and_release") {
         const cancelled = await orderService.cancelPendingOrderAndReleaseStock(order.id);
         if (!cancelled) {
@@ -326,6 +346,26 @@ export async function createCheckoutSession(
               provider,
             };
           }
+          if (current && planCheckoutReplay(current.status) === "refunded") {
+            return {
+              orderNumber: current.orderNumber,
+              orderId: current.id,
+              redirectUrl: null,
+              paymentStatus: "refunded",
+              provider,
+            };
+          }
+        }
+      } else {
+        const current = await orderService.getOrderById(order.id);
+        if (current && planCheckoutReplay(current.status) === "refunded") {
+          return {
+            orderNumber: current.orderNumber,
+            orderId: current.id,
+            redirectUrl: null,
+            paymentStatus: "refunded",
+            provider,
+          };
         }
       }
       throw checkoutErrorForPaymentFailure(error);
@@ -351,18 +391,33 @@ export async function createCheckoutSession(
     // Recovery reads the provider, not this marker, when it is missing.
   }
 
+  let persistedOrderStatus: string;
   try {
-    await paymentService.persistPaymentSession({
+    ({ orderStatus: persistedOrderStatus } = await paymentService.persistPaymentSession({
       orderId: order.id,
       provider,
       session: paymentSession,
       idempotencyKey: attemptKey,
-    });
+    }));
   } catch (error) {
     // The provider may have created the session even though the local bind or
     // payment-row write did not commit. Keep the same order/reservation and
     // retry with its provider idempotency key; never cancel based on ambiguity.
     throw new CheckoutPaymentError("payment_pending", provider, error);
+  }
+
+  // A refund or settlement that commits while the provider request is in flight
+  // closes the order before the session can be persisted. Never hand the buyer a
+  // live provider redirect or clear the captured cart for a closed order: report
+  // its terminal state instead.
+  if (planCheckoutReplay(persistedOrderStatus) === "refunded") {
+    return {
+      orderNumber: order.orderNumber,
+      orderId: order.id,
+      redirectUrl: null,
+      paymentStatus: "refunded",
+      provider,
+    };
   }
 
   await cartService.clearCheckoutSnapshot(

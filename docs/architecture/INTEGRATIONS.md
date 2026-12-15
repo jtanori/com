@@ -82,9 +82,27 @@ Checkout and webhooks lock the order and validate provider plus amount/currency 
 snapshot. `payments.external_id` is unique globally; historical orders may retain separate rows for
 related provider identifiers. The service links only explicit identifiers/aliases from the signed
 Stripe session/event (session, PaymentIntent, or charge) and never chooses an unrelated row by
-order/provider alone. It preserves external IDs and money snapshots, rejects conflicting rows, and
-does not require a one-row-per-order migration in this rollout. The created session and verified
+order/provider alone. Every primary identifier and every payload alias is an ownership claim: primary
+`external_id` ownership is global, payload-alias ownership is scoped to the claiming provider; claiming
+another order's identifier raises `external_id_conflict` (session persistence) or a 400
+`WebhookValidationError` (signed event) before any state change, serialized per (provider, identifier)
+under the order lock with the advisory lock taken before any payment row lock in both entry points
+(#297). It preserves external IDs and money snapshots, rejects conflicting rows,
+and does not require a one-row-per-order migration in this rollout. The created session and verified
 aliases live in `payments.payload`; that is also the only home for `clientSecret` / `redirectUrl`.
+A verified full refund of a `pending_payment` order is terminal: the order becomes `refunded`, its
+reservation is released, and its pending booking holds are cancelled in the same transaction; linked
+historical session/intent rows are reconciled transitively to one terminal status when aliases prove
+they are the same payment (#293). Checkout replay of a `refunded` order keeps it closed and returns
+the distinct `paymentStatus=refunded` outcome instead of `already_settled`; a refund that commits
+while a checkout's provider request is in flight yields the same outcome without binding the session
+or clearing the cart — whether the provider call then fails definitively, times out, or returns
+another error — and redelivery of a refund event acknowledged by a pre-#293 handler completes the
+terminal transition once. Readers that predate the `refunded` replay outcome are not eligible
+rollback targets once an order is closed this way; if a rollback happens before the first refund, the
+refund-aware webhook must stay active (or refund events must be paused and replayed) because the old
+handler acknowledges a refund without closing the order and redeploying this build only repairs that
+state if the event is redelivered.
 
 Inbound webhooks verify the raw body with HMAC-SHA256 before parsing. The verification secret is
 resolved per request by `src/modules/payments/webhook-verification.ts` — one fail-closed policy

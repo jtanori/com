@@ -236,8 +236,8 @@ booleans only after the customer accepts. Missing/false/nonboolean acceptance
 returns `422 consent_required`. The shared server checkout resolves the current
 policy versions/time only for a new order; never supply or hardcode them in the
 client. Accepted product/booking orders store the snapshot. Settled replay still
-returns `already_settled` even if legal later becomes unready; pending replay keeps
-its original consent/session. Both literal acceptances and order-input validation
+returns `already_settled` (a refunded replay returns `refunded`) even if legal later
+becomes unready; pending replay keeps its original consent/session. Both literal acceptances and order-input validation
 remain mandatory. Cancelled retries/changed carts creating new orders are gated.
 Keep policy links outside checkbox labels so reading does not imply acceptance.
 
@@ -247,10 +247,11 @@ is blocked for a new order. It creates no order or inventory reservation. For lo
 but versions are marked `demo:` and are not reviewed live consent. See
 [Legal compliance](LEGAL-COMPLIANCE.md) for owner review and production readiness.
 
-| `paymentStatus`   | Meaning                                             |
-| ----------------- | --------------------------------------------------- |
-| `session_created` | Provider session exists; redirect to `redirectUrl`. |
-| `already_settled` | Order was already paid/settled.                     |
+| `paymentStatus`   | Meaning                                                                        |
+| ----------------- | ------------------------------------------------------------------------------ |
+| `session_created` | Provider session exists; redirect to `redirectUrl`.                            |
+| `already_settled` | Order was already paid/settled.                                                |
+| `refunded`        | Order was terminally refunded; do not present it as paid and do not reopen it. |
 
 A new attempt with no configured provider returns `402 payment_not_configured` before creating an
 order or reserving stock; an existing pending order remains bound to its original provider and
