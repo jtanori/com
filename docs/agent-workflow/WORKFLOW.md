@@ -22,7 +22,7 @@ review notes in the existing issue or handoff, not a parallel tracking system.
    [evidence](EVIDENCE-STANDARD.md) without overstating provider coverage.
 3. **Adversarial review (step 8).** Run `npm run review:diff`, inspect the entire
    batch and answer the [checklist](ADVERSARIAL-REVIEW.md). Return defects to
-   execution; run full verification once the batch is review-clean.
+   execution; apply the completion gates in `VERIFICATION-STANDARD.md` §4 once review-clean.
 4. **PR and CI triage (step 9 and §7).** When updating a PR, run `npm run review:pr`.
    [Classify findings](PR-TRIAGE.md) and report CI, review and merge status separately.
 
@@ -41,7 +41,7 @@ review notes in the existing issue or handoff, not a parallel tracking system.
    the milestone/epic/issue plan before implementation. Record the selected
    service setup, verification commands, and fidelity limits in the issue or
    handoff before implementing.
-4. Baseline - Run setup, verify, and doctor. Record existing failures in
+4. Baseline - For docs/comments only use §7 rule 4 targeted checks. Otherwise run setup, verify, and doctor. Record existing failures in
    docs/planning/BASELINE.md so new failures are attributable. Setup and doctor
    assess Docker; a failure there is not proof that sandbox alternatives cannot
    run. Follow `docs/guides/SANDBOX-TOOLCHAINS.md` (service map + fallback
@@ -49,12 +49,12 @@ review notes in the existing issue or handoff, not a parallel tracking system.
 5. Implement - Work through approved issues in dependency order. Keep
    changes scoped. Preserve architectural boundaries.
 6. Verify - Run required tests and real integration checks for the batch
-   (cheapest sufficient gate during iteration; full suite once after step 8 -
+   (cheapest sufficient gate during iteration; completion gates once after step 8 -
    see §7 and `VERIFICATION-STANDARD.md` §4). Capture evidence for each
    acceptance criterion.
 7. Document - Apply the ADR-030 Doc-Touch Matrix: update every mandatory
    document for the subsystems touched, in the same commit.
-8. Review - Self-review the full diff before pushing (see §7). Inspect
+8. Review - Use [capped self-review](SELF-REVIEW.md) on the full diff before pushing. Inspect
    security impact, migrations, error handling, docs, and regression risk.
 9. Report - Update issue status. Report completed, failed, blocked, and
    unverified work separately and honestly.
@@ -85,6 +85,7 @@ Backlog or not-started is reported separately. There is no fifth state.
 
 ## 4. Reference Docs
 
+- [Capped self-review](SELF-REVIEW.md) — risk tier, review packet and evidence reconciliation.
 - PLANNING.md - milestone/epic/issue hierarchy and planning rules
 - ISSUE-STANDARD.md - issue fields and lifecycle
 - VERIFICATION-STANDARD.md - verification levels and real-integration rule
@@ -100,6 +101,7 @@ Backlog or not-started is reported separately. There is no fifth state.
 Documentation is part of the Definition of Done. Before marking an issue Verified, confirm the Doc-Touch
 Matrix rows for every subsystem touched are updated in the same commit:
 
+- Agent workflow -> SELF-REVIEW.md, WORKFLOW.md, VERIFICATION-STANDARD.md and AGENTS.md links
 - Database/migrations -> README.md, docs/architecture/DOMAIN-MAP.md, schema comments
 - Auth/RBAC -> docs/domains/identity-auth.md, docs/security/SECURITY.md, README.md
 - Booking/collaborators -> docs/domains/booking.md, docs/domains/collaborators.md, docs/specs/PAGES_SPEC.md
@@ -171,7 +173,7 @@ one review-clean change. This section names the required **batching**,
    local/resource-depleted fallback only when the environment is actually
    constrained and the documented fallback cannot provide the required service.
 
-5. **Self-review the commit.** Review `git diff main...HEAD` (or
+5. **Self-review the commit.** The [three-invocation cap](SELF-REVIEW.md) applies only before push, not to the separate follow-up batch in rule 6. Review `git diff main...HEAD` (or
    `<base>...HEAD`) as the reviewer: stale claims, missing edge cases, secrets,
    generated files, doc drift, and acceptance-criteria gaps. Fix everything in
    the same review-clean batch before pushing (prefer a single commit; do not
@@ -183,6 +185,6 @@ one review-clean change. This section names the required **batching**,
    it completes; do not watch/poll in a push-fix-push loop per finding.
 
 Never weaken or skip a gate to shorten the loop. Local iteration chooses the
-_cheapest sufficient_ gate; completion still requires the full verification
+_cheapest sufficient_ gate; except for docs/comments-only batches (rule 4), completion requires the full verification
 suite once per review-clean batch (see `VERIFICATION-STANDARD.md`, §4 “Local
 Iteration vs Completion”).

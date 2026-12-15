@@ -26,18 +26,20 @@ after pushing); restart the assessment if it changed.
 Record the classification and disposition with a thread link. Verify against the
 actual change, acceptance criteria, tests and ADRs rather than reviewer confidence.
 
-| Classification | Criteria | Action |
-| --- | --- | --- |
-| `IN-SCOPE DEFECT` | Demonstrable security, data, type, validation, performance or i18n regression, e.g. exposed financials or a required index omitted. | Fix immediately, add a regression test and rerun affected gates. |
-| `IN-SCOPE POLISH` | Behavior-preserving simplification on lines already changed. | Apply only if under five minutes and behavior is unchanged. Otherwise defer. |
-| `OUT-OF-SCOPE EXPANSION` | Untouched-module refactor, speculative option or additional feature. | Do not implement. Reply: “Out of scope for this issue to avoid churn. Can be addressed in a follow-up if desired.” |
-| `INCORRECT / FALSE POSITIVE` | Claim contradicted by implementation, framework behavior, environment or ADR. | Do not implement. Reply with concise technical evidence such as a test, path or decision. |
+| Classification               | Criteria                                                                                                                            | Action                                                                                                             |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `IN-SCOPE DEFECT`            | Demonstrable security, data, type, validation, performance or i18n regression, e.g. exposed financials or a required index omitted. | Fix immediately, add a regression test and rerun affected gates.                                                   |
+| `IN-SCOPE POLISH`            | Behavior-preserving simplification on lines already changed.                                                                        | Apply only if under five minutes and behavior is unchanged. Otherwise defer.                                       |
+| `OUT-OF-SCOPE EXPANSION`     | Untouched-module refactor, speculative option or additional feature.                                                                | Do not implement. Reply: “Out of scope for this issue to avoid churn. Can be addressed in a follow-up if desired.” |
+| `INCORRECT / FALSE POSITIVE` | Claim contradicted by implementation, framework behavior, environment or ADR.                                                       | Do not implement. Reply with concise technical evidence such as a test, path or decision.                          |
 
 Investigate uncertain findings before classifying. Escalate serious pre-existing
 risks separately. Do not dismiss a regression introduced by this change as scope
 creep. Batch fixes locally, repeat Phase 3 and verification, then push once.
 
 ## Report independent outcomes
+
+Apply the [review disposition rules](SELF-REVIEW.md#disposition-and-fallback). Full-tier changes require independent human or bot PR review before merge.
 
 - CI: inspect failures and logs. Distinguish regressions, baseline failures,
   infrastructure and flaky tests with evidence. A rerun alone is not a fix.

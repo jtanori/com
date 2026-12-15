@@ -1,4 +1,7 @@
-# Phase 3: Independent adversarial review
+# Phase 3: Adversarial review checklist
+
+Use the [self-review tiers and cap](SELF-REVIEW.md). Author inspection applies to
+both tiers; an author reread is not an independent review.
 
 Before opening a PR or pushing an update, switch from author to reviewer. Run
 `git diff --stat`, `git diff --cached --stat`, `git status --short` and
@@ -10,7 +13,7 @@ non-ignored untracked source files. The default compares against HEAD.
 
 Answer each question in the review notes (evidence, finding, or N/A with reason).
 Try to disprove each acceptance criterion with a negative or concurrent case.
-Fix defects and repeat affected checks before the full [verification pass](VERIFICATION-STANDARD.md).
+Fix defects and repeat affected checks before the applicable [completion checks](VERIFICATION-STANDARD.md).
 The line scanner blocks added console calls in non-test source and Playwright
 sleeps in E2E code, and warns on direct client environment access. It can match
 comments and miss aliases, multiline calls or transitive imports. It is not proof
@@ -21,7 +24,7 @@ into review notes.
 
 ## A. Scope & Hygiene (General)
 
-- [ ] Does `git diff` contain *only* files required by the issue? (No drive-by refactors).
+- [ ] Does `git diff` contain _only_ files required by the issue? (No drive-by refactors).
 - [ ] Are there any `console.log`, `TODO`, or commented-out code blocks left behind?
 - [ ] Did the agent accidentally modify `package-lock.json` or `schema.ts` when it shouldn't have?
 
@@ -37,7 +40,7 @@ cannot serialize Date, Map, Set or Server Function references.
 ## C. Auth, Authorization & DTOs (Custom Sessions)
 
 - [ ] **Independent Auth Checks:** Does every newly added Server Action and Route Handler call `requireApiUser()` or check `can(...)` independently? (Do not rely on the page layout to protect a mutation).
-- [ ] **Collaborator Financial Restrictions:** If a collaborator accesses an order, is the SQL query *scoped* to omit `totalInCents` / `subtotalInCents`? Or is it omitted from the DTO/JSON response? (Hiding it in the UI is a critical failure).
+- [ ] **Collaborator Financial Restrictions:** If a collaborator accesses an order, is the SQL query _scoped_ to omit `totalInCents` / `subtotalInCents`? Or is it omitted from the DTO/JSON response? (Hiding it in the UI is a critical failure).
 
 For protected operations verify both identity and permission, including assignment
 scope in the query and financial redaction across all response paths. For public,

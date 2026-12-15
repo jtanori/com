@@ -55,7 +55,7 @@ catch the mistake. This keeps feedback fast without weakening evidence.
   integration behavior adds `npm run test:integration` and affected E2E; audited
   env/config/design-system surfaces add their required checks. When in doubt,
   default to the stricter/larger gate; for mixed changes, use the union.
-- **Completion (before reporting complete).** Run the full verification suite
+- **Completion (before reporting complete).** Docs/comments-only batches run the relevant checks in `WORKFLOW.md` §7 rule 4 and name the service gates skipped because no runtime behavior changed. Reconcile evidence per [SR-5](SELF-REVIEW.md#rules). For all other batches run the full verification suite
   once per review-clean batch (`npm run verify` or `bash scripts/verify.sh`, all
   gates). In a **resource-capable environment** (cloud/agent runner, CI,
   devcontainer, or a machine with sufficient CPU/RAM/disk/network), run it
