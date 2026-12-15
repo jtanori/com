@@ -1108,12 +1108,19 @@ describe("Integration: payment attempt reconciliation (#296)", () => {
 
   it("keeps reconciling the batch when one order's processing throws", async () => {
     const variantId = await physicalVariant();
-    // First candidate: a stored session whose lookup says "gone" (no throw).
-    const first = await pendingOrderWithLostReply(variantId);
     const sharedExternalId = `cs_${randomUUID()}`;
-    await markSessionCreatedOnly(first.order.id, sharedExternalId);
+    // The throwing order is created (and therefore selected) *first*, so the failure
+    // really happens before the healthy candidate is examined.
+    const throwing = await pendingOrderWithLostReply(variantId);
+    const total = (await orderRow(throwing.order.id)).totalInCents;
+    // Created second, so it sorts after the throwing candidate in the batch.
+    const healthy = await pendingOrderWithLostReply(variantId);
+
+    // A provider id already owned by an unrelated order makes the cross-order
+    // identifier guard reject the persist step with a hard conflict.
+    const unrelated = await pendingOrderWithLostReply(variantId);
     await db.insert(payments).values({
-      orderId: (await pendingOrderWithLostReply(variantId)).order.id,
+      orderId: unrelated.order.id,
       provider: "stripe",
       status: "pending",
       amountInCents: 1,
@@ -1121,26 +1128,86 @@ describe("Integration: payment attempt reconciliation (#296)", () => {
       externalId: sharedExternalId,
     });
 
-    // Second candidate: a lost reply whose replay now returns a session id that is
-    // already bound to a different order — the cross-order identifier guard throws.
-    const second = await pendingOrderWithLostReply(variantId);
-    const total = (await orderRow(second.order.id)).totalInCents;
+    // The healthy candidate: a stored session the provider reports as gone, which
+    // takes it through the quiet window and writes bookkeeping. Both stubs are
+    // installed last: building the fixtures above re-arms the fail-loud guard.
+    await markSessionCreatedOnly(healthy.order.id, `cs_${randomUUID()}`);
     stubCreateSession(() => Response.json(stripeSessionReply(total, sharedExternalId)));
     stubLookup({
       status: "not_found",
       provider: "stripe",
-      externalId: sharedExternalId,
+      externalId: `cs_${randomUUID()}`,
     });
 
     const summary = await reconcilePendingPaymentAttempts(
-      recoveryOptions(later(6), [first.order.id, second.order.id], { leaseMs: 0 }),
+      recoveryOptions(later(6), [throwing.order.id, healthy.order.id], { leaseMs: 0 }),
     );
-    // The sweep finished, the failure was counted instead of thrown, and the other
-    // reservation was still examined.
     expect(summary.failed).toBeGreaterThanOrEqual(1);
     expect(summary.scanned).toBe(2);
-    expect((await orderRow(second.order.id)).status).toBe("pending_payment");
-    expect((await stockFor(variantId)).reserved).toBeGreaterThanOrEqual(2);
+    // The healthy candidate was still processed after the failure: it observed
+    // terminal evidence and armed its quiet window.
+    expect(summary.awaitingQuietWindow).toBeGreaterThanOrEqual(1);
+    expect(
+      readPaymentRecovery((await orderRow(healthy.order.id)).metadata)?.firstTerminalObservedAt,
+    ).not.toBeNull();
+    expect((await orderRow(throwing.order.id)).status).toBe("pending_payment");
+  });
+
+  it("refuses to replay an attempt older than the provider's idempotency retention", async () => {
+    const variantId = await physicalVariant();
+    const { order } = await pendingOrderWithLostReply(variantId);
+    const requests = stubCreateSession(() => Response.json(stripeSessionReply(100)));
+
+    // 48 hours later: a replay could create a *successor* session, and verifying
+    // that successor says nothing about the original request.
+    const summary = await reconcilePendingPaymentAttempts(
+      recoveryOptions(new Date(Date.now() + 48 * 60 * 60_000), [order.id]),
+    );
+    expect(requests).toHaveLength(0);
+    expect(summary.released).toBe(0);
+    expect(summary.sessionRecovered).toBe(0);
+    const row = await orderRow(order.id);
+    expect(row.status).toBe("pending_payment");
+    expect(readPaymentRecovery(row.metadata)).toMatchObject({
+      outcome: "unknown_outcome",
+      requiresOperator: true,
+    });
+    expect((await stockFor(variantId)).reserved).toBe(1);
+  });
+
+  it("hands a marker-less order with no provider binding to an operator instead of rescanning it", async () => {
+    const variantId = await physicalVariant();
+    const input = await checkoutInput(variantId);
+    // No `paymentProvider`: the order is bound to nothing and never dispatched.
+    const order = await orderService.checkout(
+      {
+        cartId: input.cartId,
+        guestEmail: input.guestEmail,
+        idempotencyKey: `idem_${randomUUID()}`,
+        shippingAddress: address,
+        billingAddress: address,
+        taxRateBps: 1600,
+        clearCart: false,
+      },
+      undefined,
+    );
+    orderIds.push(order.id);
+
+    const summary = await reconcilePendingPaymentAttempts({
+      now: later(60),
+      onlyOrderIds: [order.id],
+    });
+    expect(summary.requiresOperator).toBeGreaterThanOrEqual(1);
+    const row = await orderRow(order.id);
+    expect(row.status).toBe("pending_payment");
+    expect(readPaymentRecovery(row.metadata)?.requiresOperator).toBe(true);
+
+    // Flagged records leave the candidate set, so the batch is not starved.
+    const again = await reconcilePendingPaymentAttempts({
+      now: later(120),
+      onlyOrderIds: [order.id],
+    });
+    expect(again.scanned).toBe(0);
   });
 
   it("keeps the attempt marker out of unrelated order metadata", async () => {

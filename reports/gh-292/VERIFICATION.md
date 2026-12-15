@@ -92,7 +92,14 @@ The cancellation docs were corrected to match the code: only an already-`cancell
 booking is an idempotent no-op (`completed` is refused for customers and allowed for
 `admin`/`owner`), and an administrator cancelling an unordered linked hold **does**
 remove the customer's matching cart line because `mayEditCart` admits owner and
-`admin`/`owner` (an assigned collaborator leaves the cart untouched).
+`admin`/`owner`.
+
+A fourth review asked for one more nuance: an **assigned collaborator** passes the
+ownership check but is then refused by the transition validator for a `pending` hold
+("collaborators can only update confirmed bookings"), so the booking stays `pending` and
+the cart is not edited. A repeat cancellation is an idempotent no-op _including its
+notification_ — `booking_cancelled` is dispatched only by the call that actually
+transitions the row (the integration test spies on `sendBookingEmail`).
 
 ## Known limits
 

@@ -759,6 +759,9 @@ export async function cancelBooking(params: {
 
   if (!hint) throw new DomainError("not_found", "Booking not found");
 
+  // A repeat cancellation is an idempotent no-op, including its notification: the
+  // customer must not receive a second `booking_cancelled` email.
+  let alreadyCancelled = false;
   const cancelled = await db.transaction(async (tx) => {
     // 1. Order first when the hold is already owned by an order.
     let lockedOrderId: string | null = null;
@@ -817,7 +820,10 @@ export async function cancelBooking(params: {
     // makes a repeated cancellation idempotent, and it is also why a non-owner
     // caller can never mutate a cart line by replaying an already-cancelled
     // booking number.
-    if (booking.status === "cancelled") return booking;
+    if (booking.status === "cancelled") {
+      alreadyCancelled = true;
+      return booking;
+    }
 
     const transition = validateBookingStatusTransition(booking.status as any, "cancelled", {
       role: params.role,
@@ -874,7 +880,7 @@ export async function cancelBooking(params: {
     return updated ?? null;
   });
 
-  if (cancelled) {
+  if (cancelled && !alreadyCancelled) {
     await dispatchBookingLifecycleEmail("booking_cancelled", cancelled);
   }
 

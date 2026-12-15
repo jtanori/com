@@ -557,7 +557,10 @@ describe("Integration: booking cancellation coordination (#292)", () => {
     ).toHaveLength(0);
 
     // An already-cancelled booking is an idempotent repeat: nothing is re-written
-    // (in particular the cart is not touched again).
+    // (in particular the cart is not touched again) and the customer is not
+    // notified a second time.
+    const emailSpy = vi.spyOn(await import("@/modules/booking/email"), "sendBookingEmail");
+    emailSpy.mockResolvedValue(undefined);
     const repeat = await cancelBooking({
       bookingNumber: second.booking.bookingNumber,
       userId: admin!.id,
@@ -565,6 +568,8 @@ describe("Integration: booking cancellation coordination (#292)", () => {
     });
     expect(repeat?.status).toBe("cancelled");
     expect(repeat?.cancelledBy).toBe("staff");
+    expect(emailSpy).not.toHaveBeenCalled();
+    emailSpy.mockRestore();
 
     await db.delete(users).where(inArray(users.id, [otherCollaborator!.id, admin!.id]));
   });

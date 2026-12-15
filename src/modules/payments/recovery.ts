@@ -59,6 +59,18 @@ export const PAYMENT_RECOVERY_BATCH = 10;
  */
 export const PAYMENT_RECOVERY_BUDGET_MS = 60_000;
 /**
+ * How old a `dispatching` marker may be before its replay stops being evidence.
+ *
+ * A create replay only speaks for the *original* request while the provider still
+ * remembers its idempotency key. Stripe documents pruning of idempotency keys
+ * after at least 24 hours; once pruned, the same key and body create a **new**
+ * session, and verifying that session cannot say whether the original was paid.
+ * So the sweep refuses to replay an attempt older than this window and surfaces it
+ * to an operator instead of inventing a successor session. (Conekta's retention
+ * window has not been established; the same bound is applied conservatively.)
+ */
+export const PAYMENT_RECOVERY_MAX_REPLAY_AGE_MS = 24 * 60 * 60_000;
+/**
  * From when is the *absence* of a marker proof that no request was sent?
  *
  * Only from the moment every writer that can create a `pending_payment` order
@@ -114,6 +126,8 @@ export interface PaymentRecoveryOptions {
   budgetMs?: number;
   /** Defaults to `resolvePaymentAttemptMarkerEpoch()`; `null` disables release. */
   markerEpoch?: Date | null;
+  /** Defaults to `PAYMENT_RECOVERY_MAX_REPLAY_AGE_MS`. */
+  maxReplayAgeMs?: number;
   minAgeMs?: number;
   leaseMs?: number;
   quietMs?: number;
@@ -154,6 +168,11 @@ type NetworkResult =
     }
   /** The replay would not have been byte-identical, so it proves nothing. */
   | { kind: "replay_diverged"; reason: string }
+  /**
+   * The attempt is older than the provider's idempotency retention, so a replay
+   * could create a *successor* session instead of identifying the original.
+   */
+  | { kind: "replay_expired"; reason: string }
   | { kind: "not_configured" }
   | { kind: "replay_not_sent"; error: PaymentProviderError }
   | { kind: "replay_rejected"; error: PaymentProviderError }
@@ -306,7 +325,22 @@ async function claimAttempt(params: {
       return { kind: "exhausted" };
     }
     const provider = attempt?.provider ?? (order.paymentProvider as PaymentProviderName | null);
-    if (!provider) return { kind: "skipped" };
+    if (!provider) {
+      // No marker and no provider binding: nothing can be checked out or verified,
+      // and every pass would select it again (oldest first) without ever deciding
+      // it. Surface it to an operator so it leaves the batch.
+      if (!attempt) {
+        await writePaymentRecovery(tx, order.id, {
+          ...recovery,
+          claimedAt: null,
+          claimId: null,
+          requiresOperator: true,
+          outcome: recovery.outcome ?? "unknown_outcome",
+        });
+        return { kind: "exhausted" };
+      }
+      return { kind: "skipped" };
+    }
 
     const claimId = randomUUID();
     const next: PaymentRecoveryRecord = {
@@ -382,7 +416,10 @@ async function buildPaymentOrder(claim: Claim, attempt: PaymentAttemptRecord) {
   return paymentOrder;
 }
 
-async function runNetworkStep(claim: Claim): Promise<NetworkResult> {
+async function runNetworkStep(
+  claim: Claim,
+  options: { now: Date; maxReplayAgeMs: number },
+): Promise<NetworkResult> {
   const attempt = claim.attempt;
   if (!attempt) return { kind: "not_configured" };
 
@@ -400,7 +437,16 @@ async function runNetworkStep(claim: Claim): Promise<NetworkResult> {
     }
   }
 
-  // No provider id yet: replay the original request with the original key.
+  // No provider id yet: replay the original request with the original key — but
+  // only while that key can still identify the original attempt.
+  const startedAtMs = new Date(attempt.startedAt).getTime();
+  if (
+    Number.isFinite(startedAtMs) &&
+    options.now.getTime() - startedAtMs > options.maxReplayAgeMs
+  ) {
+    return { kind: "replay_expired", reason: "attempt_older_than_idempotency_retention" };
+  }
+
   const paymentOrder = await buildPaymentOrder(claim, attempt);
   if (!paymentOrder) return { kind: "not_configured" };
   const replayFingerprint = paymentRequestFingerprint(paymentOrder);
@@ -535,6 +581,23 @@ async function applyNetworkResult(
       maxRuns: options.maxRuns,
     });
     logger.warn("Payment recovery replay diverged from the original request", {
+      orderId: claim.orderId,
+      reason: result.reason,
+    });
+    return "unknown_outcome";
+  }
+
+  if (result.kind === "replay_expired") {
+    // Replaying now would open a second session for an attempt whose original
+    // request can no longer be identified. An operator decides; nothing is
+    // created, released or verified on a successor's behalf.
+    await finish(claim, {
+      outcome: "unknown_outcome",
+      firstTerminalObservedAt: null,
+      requiresOperator: true,
+      maxRuns: options.maxRuns,
+    });
+    logger.error("Payment attempt is too old to replay; operator review required", {
       orderId: claim.orderId,
       reason: result.reason,
     });
@@ -842,6 +905,7 @@ export async function reconcilePendingPaymentAttempts(
   const quietMs = options.quietMs ?? PAYMENT_RECOVERY_QUIET_MS;
   const maxRuns = options.maxRuns ?? PAYMENT_RECOVERY_MAX_RUNS;
   const budgetMs = options.budgetMs ?? PAYMENT_RECOVERY_BUDGET_MS;
+  const maxReplayAgeMs = options.maxReplayAgeMs ?? PAYMENT_RECOVERY_MAX_REPLAY_AGE_MS;
   const startedAt = Date.now();
   const summary = emptySummary();
 
@@ -925,11 +989,15 @@ export async function reconcilePendingPaymentAttempts(
 
       let result: NetworkResult;
       try {
-        result = await runNetworkStep(claim);
+        result = await runNetworkStep(claim, { now, maxReplayAgeMs });
       } catch (error) {
         logger.warn("Payment recovery step failed", { orderId, error });
         await finish(claim, {
           outcome: "lookup_unavailable",
+          // An exception is a non-terminal observation: it breaks the quiet
+          // window just like an unavailable answer, so a stale terminal reading
+          // can never mature into a release through the error path.
+          firstTerminalObservedAt: null,
           // A recurring internal error must not refund its run: that would let it
           // repeat below the limit forever without an operator handoff.
           requiresOperator: claim.recovery.runs >= maxRuns,

@@ -158,6 +158,15 @@ replay rejection useless as evidence, and each of them stops a release:
 3. A marker written before the fingerprint existed cannot prove equivalence, so it is
    never released on a replay rejection.
 
+**A replay has an age limit.** Identifying the original request depends on the provider
+still remembering the idempotency key. Stripe documents pruning those keys after at least
+24 hours, after which the same key and body create a _new_ session — and verifying that
+successor says nothing about whether the original was paid. An attempt older than
+`PAYMENT_RECOVERY_MAX_REPLAY_AGE_MS` (24 h; Conekta's retention window has not been
+established, so the same bound is applied conservatively) is therefore never replayed: it
+ends as `unknown_outcome` with an operator flag, and no session is created on the buyer's
+behalf.
+
 **Identification is not verification.** A successful create replay proves a session
 exists, not that it is still payable. The sweep therefore looks the recovered session
 up, and only three answers change anything:
@@ -179,8 +188,14 @@ release itself re-reads the marker under the same lock that authorizes it, becau
 checkout retry can commit a new dispatch between the claim and the transaction — the
 absence of a marker is re-proven, never assumed.
 
+**Marker-less orders never occupy the batch forever.** An order that has no marker _and_
+no provider binding can be neither verified nor released, so the claim itself hands it to
+an operator (`requiresOperator`) instead of skipping it every pass while it stays first in
+the oldest-first batch.
+
 **A quiet window must be continuous.** `firstTerminalObservedAt` is cleared by any
-non-terminal observation (unavailable, unknown, not configured), so the 30 minutes
+non-terminal observation (unavailable, unknown, not configured, or an exception raised
+while reconciling the attempt), so the 30 minutes
 always count _consecutive_ terminal evidence rather than surviving an outage that could
 be hiding a payment. An internal sweep error consumes its run instead of refunding it,
 so a recurring fault cannot stay below the run budget forever without an operator

@@ -89,7 +89,8 @@ deadlock against checkout (`cart → booking`) or against the payment recovery s
    leak), because storefront actions forward whatever role the session carries.
    An already `cancelled` booking is an idempotent no-op: cancellation returns the row
    before the transition validator runs, so nothing is re-written, no cart revision is
-   bumped and no cart line is touched. A `completed` booking is **not** a no-op: the
+   bumped, no cart line is touched and no second `booking_cancelled` notification is
+   sent. A `completed` booking is **not** a no-op: the
    state machine refuses a customer (`cancel_status` — "can only cancel pending or
    confirmed bookings") while `admin`/`owner` may move it to `cancelled`.
 2. **Payable-order guard (AC-02).** A booking linked to an order in
@@ -104,8 +105,10 @@ deadlock against checkout (`cart → booking`) or against the payment recovery s
    transaction, which nulls the FK and bumps the cart revision. The delete is gated by
    `mayEditCart`: the booking's owner **or** an `admin`/`owner`. So an administrator
    cancelling an unordered linked hold **does** remove the customer's matching cart
-   line (the booking row stays as the audit record), while an assigned collaborator
-   cancelling the same hold removes the booking only and leaves the cart untouched.
+   line (the booking row stays as the audit record). An assigned collaborator passes the
+   ownership check but is then refused by the transition validator for a `pending` hold
+   ("collaborators can only update confirmed bookings"), so the booking stays `pending`
+   and the cart is not edited.
    Only one line, only when it is still the booking's own line; unrelated lines and the
    cart's currency are untouched. A cart that would become empty stays as an empty cart
    — it is not silently deleted.

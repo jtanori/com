@@ -31,7 +31,7 @@ written by the new `src/modules/payments/attempts.ts` and read by the new
 
 ## AC evidence
 
-`tests/integration/payment-recovery.test.ts` — 24 tests, real PostgreSQL, real
+`tests/integration/payment-recovery.test.ts` — 26 tests, real PostgreSQL, real
 `checkout`/`payments` services, native `fetch` stubbed only at the provider boundary:
 
 | AC  | Test                                                                                             | Result |
@@ -55,7 +55,7 @@ written by the new `src/modules/payments/attempts.ts` and read by the new
 | 04  | honours an explicit null marker epoch even when the environment sets one                         | pass   |
 | 05  | keeps reconciling the batch when one order's processing throws                                   | pass   |
 
-`npx vitest run tests/integration/payment-recovery.test.ts` → **24 passed (24)**, exit 0.
+`npx vitest run tests/integration/payment-recovery.test.ts` → **26 passed (26)**, exit 0.
 `tests/unit/worker-route-step-isolation.test.ts` → **3 passed (3)**: one failing maintenance
 step is reported in `failures` and never aborts the others.
 `tests/integration/payments-checkout.test.ts` gained the superseded-session failure case
@@ -198,6 +198,17 @@ both behaviours:
 Post-merge local gates: `tsc --noEmit` 0 errors, `npm run lint` clean, unit 175/2,135,
 integration 726 passed / 19 known failures, CI run `49538527411` green
 (`Full System Verification` 5m54s).
+
+## Fourth review (#353) follow-up
+
+| Finding                                                                | Disposition                                                                                                                                                                                                                                                                                                                  |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A marker-less order with no provider binding was skipped forever       | **Fixed.** `claimAttempt` now writes `requiresOperator` for that shape, so it leaves the oldest-first candidate set instead of being re-scanned every pass.                                                                                                                                                                  |
+| The batch-isolation test proved the wrong order                        | **Fixed.** The throwing order is created (and therefore selected) **first**, and the test asserts the healthy candidate's own persisted effect (its quiet window) plus `failed`, so the pass is proven to continue after the failure.                                                                                        |
+| Replaying an arbitrarily old dispatch can create a _successor_ session | **Fixed.** `PAYMENT_RECOVERY_MAX_REPLAY_AGE_MS` (24 h) bounds replay: a `dispatching` attempt older than the provider's idempotency retention becomes `unknown_outcome` + operator flag, and no session is created. Stripe's pruning window is documented; Conekta's is recorded as unestablished (same conservative bound). |
+| The quiet-window clock survived an internal exception                  | **Fixed.** The error path now clears `firstTerminalObservedAt` as well as consuming the run.                                                                                                                                                                                                                                 |
+| A repeat cancellation re-sent `booking_cancelled`                      | **Fixed.** Dispatch is skipped when the booking was already `cancelled`; the test spies on `sendBookingEmail`.                                                                                                                                                                                                               |
+| Docs: assigned-collaborator cancellation                               | **Fixed.** Documented that the assigned collaborator passes ownership and is then refused by the transition validator (`pending` hold), so neither the booking nor the cart changes.                                                                                                                                         |
 
 ## Known limits
 

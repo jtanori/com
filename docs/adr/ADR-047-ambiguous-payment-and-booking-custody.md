@@ -84,6 +84,14 @@ pending; only a provably-never-sent request skips provider reconciliation.
 - A quiet window counts _continuous_ terminal evidence: any non-terminal observation
   clears `firstTerminalObservedAt`. An internal sweep error consumes its run instead of
   refunding it, so a recurring fault cannot stay below the run budget forever.
+- A replay has an age limit: the attempt's provider key only identifies the original
+  request while the provider retains it (Stripe prunes after at least 24 h; Conekta's
+  window is unestablished). Older attempts are surfaced to an operator, never replayed
+  into a successor session that cannot prove anything about the original.
+- A marker-less order with no provider binding is flagged for an operator by the claim
+  itself, so it cannot sit at the head of the oldest-first batch forever.
+- A repeat cancellation is an idempotent no-op _including its notification_: the
+  `booking_cancelled` email is sent only by the call that actually transitions the row.
 - A retry is not a new request: re-dispatching the same idempotency key keeps the first
   attempt's `startedAt`, `requestFingerprint` and hosted URLs, so the sweep never
   compares a replay against a snapshot the provider never received.
