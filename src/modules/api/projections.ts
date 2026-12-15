@@ -25,7 +25,7 @@ type ProductAudience = "public" | "admin";
 
 export function toProductSummary(
   product: ProductListRow | ProductDetailRow,
-  audience: ProductAudience,
+  audience: ProductAudience = "public",
 ) {
   return {
     id: product.id,
@@ -65,7 +65,7 @@ export function toProductSummary(
   };
 }
 
-export function toProductDetail(product: ProductDetailRow, audience: ProductAudience) {
+export function toProductDetail(product: ProductDetailRow, audience: ProductAudience = "public") {
   return {
     ...toProductSummary(product, audience),
     options: (product.options ?? []).map((option) => ({
@@ -96,6 +96,7 @@ export function toCartResponse(cart: CartSummary): CartResponseSnapshot {
       id: item.id,
       variantId: item.variantId,
       productType: item.productType,
+      isActive: item.isActive,
       ...(item.bookingNumber ? { bookingNumber: item.bookingNumber } : {}),
       quantity: item.quantity,
       productTitle: item.productTitle,
@@ -106,7 +107,6 @@ export function toCartResponse(cart: CartSummary): CartResponseSnapshot {
       totalPriceInCents: item.totalPriceInCents,
       currency: item.currency,
       availableStock: item.availableStock,
-      isActive: item.isActive,
       selectedOptions: item.selectedOptions,
       selectedOptionRefs: item.selectedOptionRefs,
     })),

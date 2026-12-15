@@ -1,6 +1,6 @@
 {
-  "id": "66f64548-8f60-41f2-aa03-5ebcf20d8f50",
-  "prevId": "e9c83359-8a30-4be3-9df9-7a733912c86f",
+  "id": "e93a6df3-99c6-4742-9e2a-ff056ffa36d7",
+  "prevId": "e4390de5-4269-4a26-b88d-93bf8a4c3906",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -976,6 +976,12 @@
           "notNull": true,
           "default": 1
         },
+        "checkout_order_id": {
+          "name": "checkout_order_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "selected_options": {
           "name": "selected_options",
           "type": "jsonb",
@@ -996,12 +1002,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "checkout_order_id": {
-          "name": "checkout_order_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {

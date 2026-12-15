@@ -51,7 +51,7 @@ export async function CartReceipt({
             ))}
             <p className="mt-1 text-sm font-bold text-fg-default">
               <span className="text-xs font-normal text-fg-muted">
-                {item.quantity} ×{" "}
+                × {item.quantity}{" "}
                 {item.quantity > 1 && (
                   <>
                     <Money
@@ -64,6 +64,7 @@ export async function CartReceipt({
                 )}
               </span>
               <Money
+                data-testid="cart-line-total"
                 amountInCents={item.totalPriceInCents}
                 currency={item.currency}
                 locale={locale}

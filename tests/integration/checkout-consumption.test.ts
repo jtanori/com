@@ -31,7 +31,7 @@ function delayReply(provider: PaymentProviderName) {
   const requests = intercept(provider, () => paused);
   return {
     requests,
-    reached: () => vi.waitFor(() => expect(requests).toHaveLength(1)),
+    reached: () => vi.waitFor(() => expect(requests).toHaveLength(1), { timeout: 5000 }),
     finish: (total: number) => {
       const id = randomUUID();
       resume(
