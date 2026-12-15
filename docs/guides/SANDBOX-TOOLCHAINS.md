@@ -53,8 +53,9 @@ selecting a gate. The full verification and evidence requirements remain in
 
 ## 0. What the sandbox actually allows
 
-Outbound access is limited to `github.com`, `codeload.github.com`,
-`api.github.com`, `registry.npmjs.org`, `pypi.org`, `files.pythonhosted.org`.
+Run `bash scripts/sandbox/probe-environment.sh` for local inventory. See
+[Sandbox Environment](SANDBOX-ENVIRONMENT.md) for allowed hosts, npm and PyPI
+provisioning, shared libraries, memory budgeting and verified standalone tools.
 
 | Need                                    | Blocked?                             | Working route                           |
 | --------------------------------------- | ------------------------------------ | --------------------------------------- |
@@ -65,8 +66,8 @@ Outbound access is limited to `github.com`, `codeload.github.com`,
 
 Two consequences worth internalising:
 
-1. **`npm` works.** `registry.npmjs.org` is reachable, so anything published as
-   a package with prebuilt binaries is installable. Prefer npm over CDNs.
+1. **Prefer bundled binaries.** Registry access does not guarantee a compatible
+   executable or access to secondary downloads. Smoke-test the required behavior.
 2. **`/tmp` does not survive a sandbox reset.** Install into `/tmp` for speed,
    but never store anything there that you would need to re-derive. This guide
    lives in the repo for exactly that reason.
@@ -87,7 +88,7 @@ to **Chromium 158.0.8127.0** (Playwright `^1.65.1` drives it fine — the versio
 does not need to match exactly, only be recent enough).
 
 ```bash
-mkdir -p /tmp/chrom && cd /tmp/chrom && npm init -y && npm i @sparticuz/chromium
+mkdir -p /tmp/chrom && cd /tmp/chrom && npm init -y && npm i @sparticuz/chromium@158.0.0
 ```
 
 ### Extract the binary
@@ -597,14 +598,14 @@ attributing them to a code change.
 
 ```bash
 # Chromium
-mkdir -p /tmp/chrom && cd /tmp/chrom && npm init -y && npm i @sparticuz/chromium
+mkdir -p /tmp/chrom && cd /tmp/chrom && npm init -y && npm i @sparticuz/chromium@158.0.0
 node -e 'const m=require("@sparticuz/chromium"),C=m.default??m;C.executablePath().then(console.log)'
 node -e 'const f=require("fs"),z=require("zlib");f.writeFileSync("/tmp/al2023.tar",z.brotliDecompressSync(f.readFileSync("node_modules/@sparticuz/chromium/bin/al2023.tar.br")))'
 mkdir -p /tmp/libs && tar -xf /tmp/al2023.tar -C /tmp/libs
 LD_LIBRARY_PATH=/tmp/libs/lib /tmp/chromium --version      # Chromium 158.0.8127.0
 
 # Postgres
-mkdir -p /tmp/pgtest && cd /tmp/pgtest && npm init -y && npm i @embedded-postgres/linux-x64
+mkdir -p /tmp/pgtest && cd /tmp/pgtest && npm init -y && npm i @embedded-postgres/linux-x64@16.16.0-beta.19
 B=/tmp/pgtest/node_modules/@embedded-postgres/linux-x64/native/bin
 $B/initdb -D /tmp/pgdata -U commerce --auth=trust
 $B/pg_ctl -D /tmp/pgdata -o "-p 5433 -k /tmp" -l /tmp/pg.log start

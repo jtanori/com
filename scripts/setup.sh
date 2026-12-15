@@ -9,6 +9,7 @@ info() { printf '\033[1;34m[setup]\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[setup]\033[0m %s\n' "$*"; }
 err()  { printf '\033[1;31m[setup]\033[0m %s\n' "$*" >&2; }
 
+info "Sandbox? Run npm run sandbox:probe (or bash scripts/sandbox/probe-environment.sh). See docs/guides/SANDBOX-ENVIRONMENT.md."
 # 1. Tool checks
 command -v node >/dev/null || { err "node not found (need >= 20.9.0)"; exit 1; }
 node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 9) ? 0 : 1)' \
