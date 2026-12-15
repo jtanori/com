@@ -192,7 +192,7 @@ Every public and customer-facing route is wrapped in the localized root shell:
     (option name, purchased label/text, frozen price delta) during the checkout transaction;
     order totals include the server-computed deltas via the effective unit price. The order
     confirmation page and the confirmation email render the snapshot lines per item.
-  - If cart contains a `booking` item (`bookingSlotStart`, `bookingSlotEnd`), `reserveSlotForCheckout` acquires a `SELECT ... FOR UPDATE` row lock on the specialist profile, verifies zero overlap, and creates a `pending` hold (no meeting links yet) that the checkout transaction links to the order. The hold is confirmed with Jitsi video/voice URLs and the booking-confirmation email only when the verified payment settles the order; a verified full refund of the `pending_payment` order cancels the pending hold in the payment transaction (`cancelledBy: "system"`, `cancelReason: "payment_refunded"`) and frees the slot. A definitive payment failure cancels the order and releases its stock but leaves the pending hold for the expiry sweep (which selects pending holds with no order or a `cancelled` order).
+  - If cart contains a `booking` item (`bookingSlotStart`, `bookingSlotEnd`), `reserveSlotForCheckout` acquires a `SELECT ... FOR UPDATE` row lock on the specialist profile, verifies zero overlap, and creates a `pending` hold (no meeting links yet) that the checkout transaction links to the order. The hold is confirmed with Jitsi video/voice URLs and the booking-confirmation email only when the verified payment settles the order; a verified full refund of the `pending_payment` order cancels the pending hold in the payment transaction (`cancelledBy: "system"`, `cancelReason: "payment_refunded"`) and frees the slot. A definitive payment failure cancels the order and releases its stock but leaves the pending hold for the expiry sweep (which selects pending holds with no order or a `cancelled` order; the sweep sets only `status`/`updatedAt`, so a sweep-cancelled hold can have null `cancelledBy`/`cancelReason`).
 - **Payment Navigation Contract (ISS-105):** `checkoutAction` results and thrown
   `CheckoutPaymentError`s resolve through `planCheckoutNavigation`
   (`src/modules/payments/checkout.ts`). A created provider session redirects the buyer to the
@@ -204,8 +204,11 @@ Every public and customer-facing route is wrapped in the localized root shell:
   `Checkout.paymentNotConfigured` notice. A `session_created` result without a `redirectUrl`
   routes to the order page _without_ `placed=1` — an order that could not be sent for payment is
   never presented as placed. A `refunded` result (a terminal full refund of the order) routes to
-  the order page _without_ `placed=1` and with the `Checkout.paymentRefunded` notice; a refunded
-  order is never reopened or presented as a placed/paid confirmation.
+  the order page _without_ `placed=1`; the page keys the `Checkout.paymentRefunded` notice and an
+  `orders.refunded` heading (instead of `orders.confirmed`) on the loaded order status being
+  `refunded`, so the refund state also shows on a direct visit and a query value alone can never
+  present another status as refunded. A refunded order is never reopened or presented as a
+  placed/paid confirmation.
 
 ### 3.5 Institutional & Legal Pages
 

@@ -460,7 +460,7 @@ export class PaymentService {
     orderId: string;
     provider: PaymentProviderName;
     session: PaymentSessionCreated;
-  }): Promise<void> {
+  }): Promise<{ orderStatus: string }> {
     const { orderId, provider, session } = params;
     if (
       typeof session.externalId !== "string" ||
@@ -489,12 +489,13 @@ export class PaymentService {
     });
     addIdentifier(sessionIdentifiers, externalId);
 
-    await db.transaction(async (tx) => {
+    return db.transaction(async (tx) => {
       // Webhooks and outbound persistence take the same order lock. The provider
       // binding is committed before the network request, so a conflicting retry
       // is rejected without creating a second remote session.
       const [order] = await tx
         .select({
+          status: orders.status,
           totalInCents: orders.totalInCents,
           currency: orders.currency,
           paymentProvider: orders.paymentProvider,
@@ -567,25 +568,31 @@ export class PaymentService {
 
       const matchingPayments = expandLinkedPaymentRows(sessionIdentifiers, orderPayments);
       if (matchingPayments.length === 0) {
-        await tx.insert(payments).values({
-          orderId,
-          provider,
-          externalId,
-          status: "pending",
-          amountInCents: session.amountInCents,
-          currency: sessionCurrency,
-          payload: {
+        // A session persisted after the order closed (refunded, settled or
+        // cancelled while the provider request was in flight) must not create a
+        // stale pending payment row. The caller uses the returned order status
+        // to avoid handing off a live session for a closed order.
+        if (order.status === "pending_payment") {
+          await tx.insert(payments).values({
+            orderId,
             provider,
             externalId,
-            providerSessionExternalId: externalId,
-            providerStatus: session.providerStatus,
-            clientSecret: session.clientSecret,
-            redirectUrl: session.redirectUrl,
-            session: session.raw,
-            externalPaymentAliases: [...sessionIdentifiers].filter((id) => id !== externalId),
-          },
-        });
-        return;
+            status: "pending",
+            amountInCents: session.amountInCents,
+            currency: sessionCurrency,
+            payload: {
+              provider,
+              externalId,
+              providerSessionExternalId: externalId,
+              providerStatus: session.providerStatus,
+              clientSecret: session.clientSecret,
+              redirectUrl: session.redirectUrl,
+              session: session.raw,
+              externalPaymentAliases: [...sessionIdentifiers].filter((id) => id !== externalId),
+            },
+          });
+        }
+        return { orderStatus: order.status };
       }
 
       // Older releases could store a Checkout Session and PaymentIntent as
@@ -610,6 +617,7 @@ export class PaymentService {
             : nextPaymentStatus(payment.status, reconciledStatus);
         await tx.update(payments).set({ payload, status }).where(eq(payments.id, payment.id));
       }
+      return { orderStatus: order.status };
     });
   }
 
@@ -642,7 +650,7 @@ export class PaymentService {
         ),
       )
       .limit(1);
-    if (existingEvent) {
+    if (existingEvent && event.status !== "refunded") {
       return {
         status: "already_processed",
         eventId: event.eventId,
@@ -682,8 +690,20 @@ export class PaymentService {
         )
         .limit(1);
       if (replayedEvent) {
-        alreadyProcessed = true;
-        return;
+        // PAY-TERM-AC-01 recovery (PR #354 review): a pre-#293 handler recorded
+        // a verified full-refund event in the ledger and marked payment rows
+        // `refunded`, but never closed the pending order or released its
+        // reserved stock and pending booking holds. A ledgered refund event
+        // whose order is still `pending_payment` is such a legacy
+        // acknowledgment: let it fall through the normal refund transition
+        // below (skipping the duplicate ledger insert) so capacity is
+        // reconciled exactly once. A completed transition has already moved the
+        // order out of `pending_payment`, so every other replay stays
+        // `already_processed`.
+        if (event.status !== "refunded" || order.status !== "pending_payment") {
+          alreadyProcessed = true;
+          return;
+        }
       }
 
       // Lock order (#354 review): both entry points take the provider-identifier
@@ -737,13 +757,17 @@ export class PaymentService {
 
       // Only fully validated events enter the replay ledger. A mismatched signed
       // event can be corrected and resent without being hidden by an idempotency
-      // record, and payment/order writes commit atomically with this insert.
-      await tx.insert(processedWebhookEvents).values({
-        provider: event.provider,
-        eventId: event.eventId,
-        eventType: event.eventType,
-        payload: event.rawPayload,
-      });
+      // record, and payment/order writes commit atomically with this insert. The
+      // legacy-refund recovery path above operates on an entry that already
+      // exists, so it never inserts a second copy.
+      if (!replayedEvent) {
+        await tx.insert(processedWebhookEvents).values({
+          provider: event.provider,
+          eventId: event.eventId,
+          eventType: event.eventType,
+          payload: event.rawPayload,
+        });
+      }
 
       if (matchingPayments.length > 0) {
         // PAY-TERM-AC-03: linked rows describe one payment, so a signed event

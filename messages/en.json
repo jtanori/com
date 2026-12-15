@@ -187,7 +187,7 @@
     "paymentUnavailable": "No payment provider is configured for this store. Your cart is safe; ask the store owner to configure Stripe or Conekta for this currency.",
     "paymentFailed": "We couldn't start the payment. Your order was cancelled and no charge was made.",
     "paymentPending": "We couldn't confirm the payment yet. Your order is pending; please try again or wait for confirmation.",
-    "paymentRefunded": "This order was fully refunded before payment completed. It is closed and cannot be paid again; contact the store if you have questions.",
+    "paymentRefunded": "This order was fully refunded. It is closed and cannot be paid again; contact the store if you have questions.",
     "acceptTerms": "I accept the Terms and Conditions",
     "acceptPrivacy": "I accept the Privacy Notice",
     "consentRequired": "Accept both the terms and privacy notice before checkout.",
@@ -962,6 +962,7 @@
   },
   "orders": {
     "confirmed": "Order Confirmed",
+    "refunded": "Order Refunded",
     "orderNumber": "Order Number",
     "status": "Status",
     "items": "Order Items",
@@ -1208,7 +1209,6 @@
     "reference": "Reference",
     "statusLink": "Check service status"
   },
-
   "ApiErrors": {
     "internal_error": "The request could not be completed. Please try again.",
     "unauthorized": "Authentication is required for this request.",
@@ -1313,7 +1313,6 @@
     "not_due": "The deletion request is not due yet.",
     "not_found": "That resource could not be found."
   },
-
   "ApiImport": {
     "unknown": "The file could not be processed.",
     "file_empty": "The file is empty.",

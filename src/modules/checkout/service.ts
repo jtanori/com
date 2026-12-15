@@ -295,6 +295,18 @@ export async function createCheckoutSession(
               provider,
             };
           }
+          // PAY-TERM-AC-01 (#293): a full refund that closed the order while
+          // the provider request was in flight must also return the distinct
+          // refunded outcome instead of falling through to `payment_failed`.
+          if (current && planCheckoutReplay(current.status) === "refunded") {
+            return {
+              orderNumber: current.orderNumber,
+              orderId: current.id,
+              redirectUrl: null,
+              paymentStatus: "refunded",
+              provider,
+            };
+          }
         }
       }
       throw checkoutErrorForPaymentFailure(error);
@@ -308,17 +320,32 @@ export async function createCheckoutSession(
     throw new CheckoutPaymentError("payment_not_configured", provider);
   }
 
+  let persistedOrderStatus: string;
   try {
-    await paymentService.persistPaymentSession({
+    ({ orderStatus: persistedOrderStatus } = await paymentService.persistPaymentSession({
       orderId: order.id,
       provider,
       session: paymentSession,
-    });
+    }));
   } catch (error) {
     // The provider may have created the session even though the local bind or
     // payment-row write did not commit. Keep the same order/reservation and
     // retry with its provider idempotency key; never cancel based on ambiguity.
     throw new CheckoutPaymentError("payment_pending", provider, error);
+  }
+
+  // A refund or settlement that commits while the provider request is in flight
+  // closes the order before the session can be persisted. Never hand the buyer a
+  // live provider redirect or clear the captured cart for a closed order: report
+  // its terminal state instead.
+  if (planCheckoutReplay(persistedOrderStatus) === "refunded") {
+    return {
+      orderNumber: order.orderNumber,
+      orderId: order.id,
+      redirectUrl: null,
+      paymentStatus: "refunded",
+      provider,
+    };
   }
 
   await cartService.clearCheckoutSnapshot(

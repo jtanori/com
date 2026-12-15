@@ -89,7 +89,11 @@ A verified full refund of a `pending_payment` order is terminal: the order becom
 reservation is released, and its pending booking holds are cancelled in the same transaction; linked
 historical session/intent rows are reconciled transitively to one terminal status when aliases prove
 they are the same payment (#293). Checkout replay of a `refunded` order keeps it closed and returns
-the distinct `paymentStatus=refunded` outcome instead of `already_settled`.
+the distinct `paymentStatus=refunded` outcome instead of `already_settled`; a refund that commits
+while a checkout's provider request is in flight yields the same outcome without binding the session
+or clearing the cart, and redelivery of a refund event acknowledged by a pre-#293 handler completes
+the terminal transition once. Readers that predate the `refunded` replay outcome are not eligible
+rollback targets once an order is closed this way.
 
 Inbound webhooks verify the raw body with HMAC-SHA256 before parsing. The verification secret is
 resolved per request by `src/modules/payments/webhook-verification.ts` — one fail-closed policy

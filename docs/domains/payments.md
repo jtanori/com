@@ -282,14 +282,31 @@ another session. `pending_payment` replays reuse the per-order provider key, so 
 the original session instead of duplicating it. A `refunded` order (PAY-TERM-AC-01): replay keeps the
 order closed — no new attempt, no reopened provider session — and returns the distinct
 `paymentStatus=refunded` outcome, never `already_settled`, so no storefront or API client presents a
-refunded order as a paid confirmation.
+refunded order as a paid confirmation. The same outcome is returned when a full refund commits while
+the checkout's provider request is in flight (including when a definitive provider failure races that
+refund): session persistence reports the order's locked status, the session is not bound as a new
+pending payment for the closed order, the buyer gets `refunded` with no `redirectUrl`, and the cart
+is not cleared.
+
+Redelivering a signed full-refund event that a pre-#293 handler recorded in
+`processed_webhook_events` (and whose payment rows are already `refunded`) completes the terminal
+transition exactly once when the order is still `pending_payment`: order → `refunded`, reservation
+released, pending booking holds cancelled. A redelivery after that transition stays
+`already_processed`.
 
 Checkout errors use stable message keys for the UI:
 
 - `Checkout.paymentNotConfigured`
 - `Checkout.paymentFailed`
 - `Checkout.paymentPending`
-- `Checkout.paymentRefunded` (order-page notice for a `refunded` replay)
+- `Checkout.paymentRefunded` (order-page notice shown for a persisted `refunded` order; the page
+  keys the notice and the `orders.refunded` heading on the order's stored status, never on a query
+  value)
+
+**Rollback gate:** a build whose `planCheckoutReplay` predates #293 reads a `refunded` order as
+settled and would answer its checkout replay with `already_settled`. Once any order has been closed
+as `refunded` by this release, rolling checkout back to such a build is not allowed; roll forward
+or keep the refund-aware reader deployed.
 
 ## Failure codes
 
@@ -317,7 +334,7 @@ ISS-105 orchestration as the storefront action (order attempt/retry keys, provid
 preflight, definitive-failure compensation, ambiguous-pending retention, cart cleared only after a
 provider session is persisted). If no eligible provider is configured, it returns `402
 payment_not_configured` without creating an order or reserving inventory. Successful API responses
-use `paymentStatus=session_created`, `already_settled`, or `refunded` (a terminal refunded order replay), and include only `orderNumber`,
+use `paymentStatus=session_created`, `already_settled`, or `refunded` (a terminal refunded order replay or an in-flight refund), and include only `orderNumber`,
 `redirectUrl`, `paymentStatus`, `provider`, and a money-safe order summary; `payments.payload`
 (client secrets/redirect internals) is never serialized. The storefront `checkoutAction` delegates
 to the same service, so the orchestration exists in one place (ADR-031).
@@ -328,9 +345,10 @@ Server half (PR #23): order → provider session → `payments.payload` → redi
 Client half: a created provider session redirects the buyer to the provider `redirectUrl`;
 `payment_not_configured`, `payment_failed`, and `payment_pending` re-render `/checkout` with the
 translated `Checkout.payment*` banner and leave the cart available. An already-settled order routes
-to its confirmation. A `refunded` replay routes to the order page without `placed=1` and shows the
-`Checkout.paymentRefunded` notice. A `session_created` result without a `redirectUrl` is never
-presented as a placed order.
+to its confirmation. A `refunded` replay routes to the order page without `placed=1`; the page shows
+the `Checkout.paymentRefunded` notice and the `orders.refunded` heading whenever the loaded order
+status is `refunded` (including a direct visit), and never for any other status. A
+`session_created` result without a `redirectUrl` is never presented as a placed order.
 
 ## Tests
 

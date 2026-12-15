@@ -9,6 +9,7 @@ import {
   inventoryLevels,
   legalSettings,
   orders,
+  payments,
   products,
   productVariants,
   sessions,
@@ -27,6 +28,7 @@ let api: typeof import("@/app/api/v1/checkout/route").POST;
 let actions: typeof import("@/app/actions/legal");
 let cartService: typeof import("@/modules/cart/service").cartService;
 let orderService: typeof import("@/modules/orders/service").orderService;
+let paymentService: typeof import("@/modules/payments/service").paymentService;
 let readLegalBundle: typeof import("@/modules/compliance/repository").readLegalBundle;
 let privacyVersion: string;
 let termsVersion: string;
@@ -78,7 +80,7 @@ beforeAll(async () => {
   }));
   vi.stubEnv("STRIPE_SECRET_KEY", "");
   vi.stubEnv("CONEKTA_PRIVATE_KEY", "");
-  const { paymentService } = await import("@/modules/payments/service");
+  paymentService = (await import("@/modules/payments/service")).paymentService;
   vi.spyOn(paymentService, "isConfigured").mockImplementation(
     (provider) => provider === "stripe" && stripeConfigured,
   );
@@ -405,6 +407,135 @@ describe("ISS-126 web/API consent persistence on real PostgreSQL", () => {
     } finally {
       stripeConfigured = true;
       await db.update(legalSettings).set({ complianceMode: "demo" });
+    }
+  });
+
+  it("reports a refund that lands while the provider session request is in flight without clearing the cart", async () => {
+    const cartId = await cart();
+    const suffix = randomUUID();
+    const webhookSecret = `integration_consent_secret_${suffix}`;
+    let inFlightOrderId = "";
+    const sessionImpl = (
+      paymentService.createPaymentSession as unknown as {
+        getMockImplementation: () => (
+          provider: "stripe",
+          order: { id: string; totalInCents: number; currency: string },
+        ) => Promise<PaymentSessionCreated>;
+      }
+    ).getMockImplementation()!;
+    (
+      paymentService.createPaymentSession as unknown as {
+        mockImplementationOnce: (fn: typeof sessionImpl) => void;
+      }
+    ).mockImplementationOnce(async (provider, order) => {
+      inFlightOrderId = order.id;
+      // The full-refund webhook commits while the provider request is in
+      // flight: it closes the pending order and releases capacity before the
+      // session can be persisted.
+      const externalId = `cs_consent_refund_${suffix}`;
+      const chargeId = `ch_consent_refund_${suffix}`;
+      const rawBody = JSON.stringify({
+        id: `evt_consent_refund_${suffix}`,
+        type: "charge.refunded",
+        data: {
+          object: {
+            id: chargeId,
+            amount: order.totalInCents,
+            amount_refunded: order.totalInCents,
+            refunded: true,
+            currency: order.currency.toLowerCase(),
+            metadata: { orderId: order.id },
+          },
+        },
+      });
+      const { StripeAdapter } = await import("@/modules/payments/stripe");
+      await paymentService.processWebhook({
+        provider: "stripe",
+        rawBody,
+        signatureHeader: StripeAdapter.generateSignatureHeader(rawBody, webhookSecret),
+        secret: webhookSecret,
+      });
+      return {
+        status: "created",
+        provider,
+        externalId,
+        clientSecret: null,
+        redirectUrl: `https://checkout.stripe.test/${externalId}`,
+        amountInCents: order.totalInCents,
+        currency: order.currency,
+        providerStatus: "open",
+        raw: { id: externalId, status: "open" },
+      };
+    });
+    try {
+      const result = await web(form(true));
+      if (!inFlightOrderId) throw new Error("provider session stub did not run");
+      orderIds.push(inFlightOrderId);
+      expect(result).toMatchObject({
+        paymentStatus: "refunded",
+        redirectUrl: null,
+      });
+      expect((await cartService.getCart(cartId))!.items).toHaveLength(1);
+      const rows = await db.select().from(payments).where(eq(payments.orderId, inFlightOrderId));
+      expect(rows.map((row) => row.status)).toEqual(["refunded"]);
+      expect(await orderService.getOrderById(inFlightOrderId)).toMatchObject({
+        status: "refunded",
+      });
+    } finally {
+      (
+        paymentService.createPaymentSession as unknown as {
+          mockImplementation: (fn: typeof sessionImpl) => void;
+        }
+      ).mockImplementation(sessionImpl);
+    }
+  });
+
+  it("returns the refunded outcome when a definitive failure races a refund that closed the order", async () => {
+    const cartId = await cart();
+    const suffix = randomUUID();
+    let orderIdInFlight = "";
+    const sessionImpl = (
+      paymentService.createPaymentSession as unknown as {
+        getMockImplementation: () => (
+          provider: "stripe",
+          order: { id: string; totalInCents: number; currency: string },
+        ) => Promise<PaymentSessionCreated>;
+      }
+    ).getMockImplementation()!;
+    (
+      paymentService.createPaymentSession as unknown as {
+        mockImplementationOnce: (fn: typeof sessionImpl) => void;
+      }
+    ).mockImplementationOnce(async (_provider, order) => {
+      orderIdInFlight = order.id;
+      // The refund closes the order before the provider rejects the attempt
+      // definitively, so cancelPendingOrderAndReleaseStock cannot cancel it.
+      await orderService.updateOrderStatus(order.id, "refunded");
+      const { PaymentProviderError } = await import("@/modules/payments/types");
+      throw new PaymentProviderError({
+        provider: "stripe",
+        code: "invalid_request",
+        message: `definitive failure ${suffix}`,
+        retryable: false,
+      });
+    });
+    try {
+      const result = await web(form(true));
+      if (!orderIdInFlight) throw new Error("provider session stub did not run");
+      orderIds.push(orderIdInFlight);
+      expect(result).toMatchObject({
+        paymentStatus: "refunded",
+        redirectUrl: null,
+      });
+      expect(await orderService.getOrderById(orderIdInFlight)).toMatchObject({
+        status: "refunded",
+      });
+    } finally {
+      (
+        paymentService.createPaymentSession as unknown as {
+          mockImplementation: (fn: typeof sessionImpl) => void;
+        }
+      ).mockImplementation(sessionImpl);
     }
   });
 

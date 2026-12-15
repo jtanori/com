@@ -84,7 +84,7 @@ export default async function OrderPage({ params, searchParams }: OrderPageProps
           {tCheckout("paymentNotConfigured")}
         </div>
       )}
-      {payment === "payment_refunded" && (
+      {order.status === "refunded" && (
         <Alert tone="warning" live="polite" data-testid="payment-refunded-notice" className="mb-6">
           {tCheckout("paymentRefunded")}
         </Alert>
@@ -92,7 +92,9 @@ export default async function OrderPage({ params, searchParams }: OrderPageProps
       <div className="rounded-lg border border-zinc-200 bg-white p-8 shadow-sm">
         <div className="flex items-center justify-between border-b border-zinc-100 pb-6">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-zinc-900">{t("confirmed")}</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-zinc-900">
+              {order.status === "refunded" ? t("refunded") : t("confirmed")}
+            </h1>
             <p className="mt-1 text-sm text-zinc-500">
               {t("orderNumber")}:{" "}
               <span className="font-mono font-medium text-zinc-900">{order.orderNumber}</span>

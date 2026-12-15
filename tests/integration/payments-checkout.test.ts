@@ -2521,6 +2521,103 @@ describe("Integration: checkout session persistence then webhook update", () => 
     return { booking, collaborator };
   }
 
+  it("completes a refund order closed by a legacy acknowledgment exactly once on redelivery", async () => {
+    const order = await createStripePendingOrder("legacy-refund-ack");
+    const token = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const paymentIntentId = `pi_legacy_ack_${token}`;
+    const chargeId = `ch_legacy_ack_${token}`;
+    const eventId = `evt_legacy_ack_${token}`;
+    const { booking, collaborator } = await createPendingBookingForOrder(order);
+
+    try {
+      const [stockBefore] = await db
+        .select()
+        .from(inventoryLevels)
+        .where(eq(inventoryLevels.variantId, testVariantId));
+      const event = {
+        id: eventId,
+        type: "charge.refunded",
+        data: {
+          object: {
+            id: chargeId,
+            payment_intent: paymentIntentId,
+            amount: order.totalInCents,
+            amount_refunded: order.totalInCents,
+            refunded: true,
+            currency: order.currency.toLowerCase(),
+            metadata: { orderId: order.id },
+          },
+        },
+      };
+      // A pre-#293 handler acknowledged this verified full refund in the replay
+      // ledger and marked the payment row refunded, but left the order pending
+      // with its stock reservation and booking hold intact.
+      await db.insert(processedWebhookEvents).values({
+        provider: "stripe",
+        eventId,
+        eventType: "charge.refunded",
+        payload: event,
+      });
+      await db.insert(payments).values({
+        orderId: order.id,
+        provider: "stripe",
+        externalId: chargeId,
+        status: "refunded",
+        amountInCents: order.totalInCents,
+        currency: order.currency,
+        payload: { externalPaymentAliases: [paymentIntentId] },
+      });
+
+      // Redelivery of the ledgered event completes the terminal transition.
+      const recovered = await paymentService.processWebhook({
+        provider: "stripe",
+        ...signedStripeEvent(event),
+        secret: webhookSecret,
+      });
+      expect(recovered.status).toBe("processed");
+      expect(recovered.paymentStatus).toBe("refunded");
+
+      const [orderAfter] = await db.select().from(orders).where(eq(orders.id, order.id));
+      expect(orderAfter?.status).toBe("refunded");
+      const [stockAfter] = await db
+        .select()
+        .from(inventoryLevels)
+        .where(eq(inventoryLevels.variantId, testVariantId));
+      expect(stockAfter).toMatchObject({
+        totalStock: stockBefore!.totalStock,
+        reservedStock: stockBefore!.reservedStock - 1,
+        availableStock: stockBefore!.availableStock + 1,
+      });
+      const [bookingAfter] = await db.select().from(bookings).where(eq(bookings.id, booking.id));
+      expect(bookingAfter).toMatchObject({
+        status: "cancelled",
+        cancelledBy: "system",
+        cancelReason: "payment_refunded",
+      });
+      const ledgerAfter = await db
+        .select()
+        .from(processedWebhookEvents)
+        .where(eq(processedWebhookEvents.eventId, eventId));
+      expect(ledgerAfter).toHaveLength(1);
+
+      // A second redelivery cannot release capacity again.
+      const replay = await paymentService.processWebhook({
+        provider: "stripe",
+        ...signedStripeEvent(event),
+        secret: webhookSecret,
+      });
+      expect(replay.status).toBe("already_processed");
+      const [stockReplay] = await db
+        .select()
+        .from(inventoryLevels)
+        .where(eq(inventoryLevels.variantId, testVariantId));
+      expect(stockReplay).toEqual(stockAfter);
+    } finally {
+      await db.delete(bookings).where(eq(bookings.id, booking.id));
+      await db.delete(users).where(eq(users.id, collaborator.id));
+    }
+  });
+
   it("settles exactly once under duplicate, reordered and concurrent signed events (FE-SETTLE AC-04)", async () => {
     const order = await createStripePendingOrder("ac04-settle");
     const sessionId = `cs_ac04_${Date.now()}`;
