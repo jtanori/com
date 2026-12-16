@@ -1,48 +1,74 @@
-import { defineRouting } from "next-intl/routing";
-import { MESSAGE_LOCALES, configuredPageLocales, defaultMessageLocale } from "./locales";
+/** Locale identifiers supported by the message catalogs and headless contracts.
+ * Public page availability is a separate, narrower deployment decision. */
+export const SUPPORTED_LOCALES = ["en", "es-MX"] as const;
+export type Locale = (typeof SUPPORTED_LOCALES)[number];
 
-/**
- * Page profile versus message catalog (ISS-309 / ADR-046 §1).
- *
- * A deployment serves one or two **page** locales — its URL prefixes, its switcher
- * and its metadata alternates. The **message** catalogs always ship in both
- * languages, because an API caller's `locale` is a presentation choice for one
- * response, not a routing decision. The two were conflated in the audit's
- * `src/i18n/profile.ts`; here they are one routing profile plus a statement that
- * API messages are not narrowed by it.
- */
-
-/**
- * Single source of truth for the page profile. The bilingual default matches the
- * shipped storefront; an API-only deployment can set one language later without
- * touching the message-locale negotiation.
- */
-export interface PageProfile {
-  locales: readonly string[];
-  defaultLocale: string;
-  localePrefix: "always" | "as-needed" | "never";
+export interface LocaleProfile {
+  locales: readonly Locale[];
+  defaultLocale: Locale;
+  localePrefix: "always" | "never";
 }
 
-export function readPageProfile(): PageProfile {
+/** Shared by the build, runtime and deployment checks. Only absence selects a
+ * default: a blank, duplicate, misspelt or unsupported value is a build error. */
+export function readLocaleProfile(
+  languages = SUPPORTED_LOCALES.join(","),
+  prefix = "always",
+  preferredDefault?: string,
+): LocaleProfile {
+  const requested = languages.split(",").map((entry) => entry.trim());
+  const single = SUPPORTED_LOCALES.find(
+    (value) => requested.length === 1 && requested[0] === value,
+  );
+  if (!single && requested.join(",") !== SUPPORTED_LOCALES.join(",")) {
+    throw new Error("NEXT_PUBLIC_STOREFRONT_LOCALES must be en, es-MX or en,es-MX");
+  }
+  const localePrefix = prefix.trim();
+  if (localePrefix !== "always" && localePrefix !== "never") {
+    throw new Error("NEXT_PUBLIC_LOCALE_PREFIX must be always or never");
+  }
+  if (localePrefix === "never" && !single) {
+    throw new Error("NEXT_PUBLIC_LOCALE_PREFIX=never requires exactly one storefront locale");
+  }
   return {
-    locales: configuredPageLocales(),
-    defaultLocale: defaultMessageLocale(),
-    localePrefix: "always",
+    locales: single ? [single] : SUPPORTED_LOCALES,
+    defaultLocale: single ?? (preferredDefault?.trim() === "es-MX" ? "es-MX" : "en"),
+    localePrefix,
   };
 }
 
-export const pageProfile = readPageProfile();
+/** Resolve the page profile once per build. Keep #309's legacy list filtering
+ * only for deployments without an explicit #275 list. In particular, never
+ * silently turn a blank or invalid public setting into a bilingual storefront.
+ * Use static property reads so Next can inline the normalized settings. */
+export function readPageProfile(
+  env: Readonly<Record<string, string | undefined>> = {
+    NEXT_PUBLIC_STOREFRONT_LOCALES: process.env.NEXT_PUBLIC_STOREFRONT_LOCALES,
+    NEXT_PUBLIC_LOCALE_PREFIX: process.env.NEXT_PUBLIC_LOCALE_PREFIX,
+    LOCALES: process.env.LOCALES,
+    DEFAULT_LOCALE: process.env.DEFAULT_LOCALE,
+  },
+): LocaleProfile {
+  const legacy = env.LOCALES?.split(",").map((entry) => entry.trim());
+  const supported = SUPPORTED_LOCALES.filter((locale) => legacy?.includes(locale));
+  return readLocaleProfile(
+    env.NEXT_PUBLIC_STOREFRONT_LOCALES ?? (supported.join(",") || undefined),
+    env.NEXT_PUBLIC_LOCALE_PREFIX,
+    env.DEFAULT_LOCALE,
+  );
+}
 
-/** Page profile for `next-intl`'s client/routing helpers. */
-export const routing = defineRouting(pageProfile);
+export const STOREFRONT_PROFILE_HEADER = "x-commerce-storefront";
 
-export type PageLocale = (typeof MESSAGE_LOCALES)[number];
+/** Public build identity, also used for the expected deployment metadata. */
+export function profileKey(profile: LocaleProfile): string {
+  // Keep the five standard markers stable; a non-first bilingual default
+  // must not verify against a build with different redirect destinations.
+  const override = profile.defaultLocale === profile.locales[0] ? "" : `:${profile.defaultLocale}`;
+  return `${profile.locales.join(",")}:${profile.localePrefix}${override}`;
+}
 
-/**
- * Locales an API response may be rendered in. Deliberately not filtered by the
- * page profile: a single-language storefront must still answer `?locale=es-MX`
- * for a Spanish-speaking API client, and vice versa.
- */
-export function apiMessageLocales(): readonly string[] {
-  return MESSAGE_LOCALES;
+/** The empty root is intentional: append /catalog, or use / for home. */
+export function pagePrefix(profile: LocaleProfile, locale: Locale = profile.defaultLocale): string {
+  return profile.localePrefix === "never" ? "" : `/${locale}`;
 }
