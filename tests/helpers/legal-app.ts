@@ -1,4 +1,4 @@
-import { test as base } from "@playwright/test";
+import { expect, test as base, type Locator, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
@@ -7,14 +7,20 @@ import net from "node:net";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import postgres from "postgres";
+import { readPageProfile } from "../../src/i18n/profile";
 import { migrationDatabaseUrl } from "../../src/infrastructure/db/urls";
 import { seedLegalDefaults } from "../../src/modules/compliance/seed";
 import { createDisposableDatabase } from "./disposable-database";
 
+// Reserved, unreachable public origin for the loopback release-smoke bridge.
+export const SMOKE_ORIGIN = "https://shop.example.test";
+
 type DatabaseFixture = Awaited<ReturnType<typeof createDisposableDatabase>>;
-interface LegalApp {
+export interface LegalApp {
   url: string;
   database: DatabaseFixture["connection"];
+  /** Inspect the bounded log tail without exposing it in test reports. */
+  serverLogged: (fragment: string) => boolean;
 }
 
 async function freePort() {
@@ -44,14 +50,44 @@ async function stop(server: ChildProcess) {
  * guarded test-owned database; immutable-history triggers are never disabled. */
 export const test = base.extend<
   Record<never, never>,
-  { legalApp: LegalApp; legalSettingsUnavailable: boolean }
+  {
+    legalApp: LegalApp;
+    legalSettingsUnavailable: boolean;
+    appScenario:
+      | "shared"
+      | "settings-fault"
+      | "gallery"
+      | "catalog"
+      | "cart-usd"
+      | "cart-mxn"
+      | "facts"
+      | "configured-facts"
+      | "draft-facts"
+      | "mxn-facts"
+      | "unsupported-facts"
+      | "checkout"
+      | "checkout-retry"
+      | "media"
+      | "consent"
+      | "locales"
+      | "profile-drift"
+      | "release-smoke"
+      | "contract-smoke";
+  }
 >({
+  // Playwright groups files with identical worker options. A suite that
+  // needs a pristine database must not inherit other files' seeded rows.
+  appScenario: ["shared", { scope: "worker", option: true }],
   legalSettingsUnavailable: [false, { scope: "worker", option: true }],
   legalApp: [
-    async ({ browserName, legalSettingsUnavailable }, use) => {
+    async ({ browserName, legalSettingsUnavailable, appScenario }, use) => {
       const root = process.cwd();
       const fixture = await createDisposableDatabase();
-      const directory = path.join(root, ".cache", `legal-app-${browserName}-${randomUUID()}`);
+      const directory = path.join(
+        root,
+        ".cache",
+        `legal-app-${appScenario}-${browserName}-${randomUUID()}`,
+      );
       const shared = postgres(migrationDatabaseUrl(), { max: 1, onnotice: () => {} });
       let server: ChildProcess | undefined;
       const sharedState = async () =>
@@ -66,7 +102,28 @@ export const test = base.extend<
       try {
         before = await sharedState();
         await fixture.migrateThrough();
+        const captureCheckout = [
+          "checkout",
+          "checkout-retry",
+          "locales",
+          "cart-usd",
+          "cart-mxn",
+        ].includes(appScenario);
+        const conektaOnly = appScenario === "mxn-facts" || appScenario === "unsupported-facts";
+        const reviewedStore =
+          (appScenario === "configured-facts" || conektaOnly) && !legalSettingsUnavailable;
+        if (captureCheckout || reviewedStore || appScenario === "draft-facts") {
+          const currency =
+            appScenario === "cart-mxn" || appScenario === "mxn-facts" ? "MXN" : "USD";
+          await fixture.configureCheckout(
+            currency,
+            appScenario === "mxn-facts"
+              ? { standardInCents: 875, freeThresholdInCents: 13457 }
+              : undefined,
+          );
+        }
         await seedLegalDefaults(fixture.connection);
+        if (reviewedStore) await fixture.publishReviewedStorefront();
         if (legalSettingsUnavailable) {
           // Cold-start failure after MX was configured, only inside this test DB.
           await fixture.client`update legal_settings set jurisdiction_packs = '["mx"]'::jsonb`;
@@ -94,9 +151,18 @@ export const test = base.extend<
         }
         const port = await freePort();
         const url = `http://localhost:${port}`;
+        const smoke = appScenario === "release-smoke" || appScenario === "contract-smoke";
+        const buildProfile = readPageProfile();
+        const bilingualBuild = buildProfile.locales.length > 1;
         server = spawn(
           process.execPath,
           [
+            ...(captureCheckout
+              ? ["--require", path.join(root, "tests/helpers/capture-checkout.cjs")]
+              : []),
+            ...(appScenario === "settings-fault"
+              ? ["--require", path.join(root, "tests/helpers/reject-settings-invalidation.cjs")]
+              : []),
             path.join(root, "node_modules/next/dist/bin/next"),
             "start",
             directory,
@@ -109,10 +175,49 @@ export const test = base.extend<
             cwd: directory,
             env: {
               ...process.env,
+              // Local checkout journeys must never inherit an external payment account.
+              TEST_PENDING_ONCE: appScenario === "checkout-retry" ? "true" : "false",
+              STRIPE_SECRET_KEY: captureCheckout
+                ? "local-session-only"
+                : appScenario === "configured-facts" || appScenario === "draft-facts"
+                  ? "render-fixture-only"
+                  : "",
+              CONEKTA_PRIVATE_KEY: conektaOnly ? "render-fixture-only" : "",
+              // A consent journey may send notifications, but never to a live provider.
+              ...(appScenario === "consent" || appScenario === "locales"
+                ? {
+                    RESEND_API_KEY: "",
+                    EMAIL_PROVIDER: "mailpit",
+                    MAILPIT_URL: "http://127.0.0.1:8026",
+                    CONTACT_EMAIL: "support@commerce.test",
+                    // Capture signed welcome links on this disposable server only.
+                    EMAIL_ALLOW_MAILPIT_IN_PRODUCTION: "true",
+                    UNSUBSCRIBE_SECRET: randomUUID(),
+                  }
+                : {}),
+              ...(appScenario === "locales" ? { SESSION_TOKEN_LEGACY_ACCEPT: "false" } : {}),
               DATABASE_URL: fixture.url,
               DATABASE_URL_UNPOOLED: fixture.url,
-              APP_URL: url,
-              NEXT_PUBLIC_APP_URL: url,
+              APP_URL: smoke ? SMOKE_ORIGIN : url,
+              NEXT_PUBLIC_APP_URL: smoke ? SMOKE_ORIGIN : url,
+              // A rollback can start a single-language build under the new bilingual
+              // environment or vice versa. Reproduce both, not just a locale swap.
+              ...(appScenario === "profile-drift"
+                ? {
+                    NEXT_PUBLIC_STOREFRONT_LOCALES: bilingualBuild ? "es-MX" : "en,es-MX",
+                    NEXT_PUBLIC_LOCALE_PREFIX: bilingualBuild ? "never" : "always",
+                  }
+                : {}),
+              ...(smoke
+                ? {
+                    MAINTENANCE_MODE: String(appScenario === "contract-smoke"),
+                    // Deliberately disagree with the build: neither the release
+                    // header nor public route behavior can follow runtime settings.
+                    NEXT_PUBLIC_STOREFRONT_LOCALES:
+                      buildProfile.defaultLocale === "en" ? "es-MX" : "en",
+                    NEXT_PUBLIC_LOCALE_PREFIX: "always",
+                  }
+                : {}),
             },
             stdio: ["ignore", "pipe", "pipe"],
           },
@@ -139,7 +244,11 @@ export const test = base.extend<
           await delay(100);
         }
         if (!ready) throw new Error(`Isolated legal app failed to start: ${log}`);
-        await use({ url, database: fixture.connection });
+        await use({
+          url,
+          database: fixture.connection,
+          serverLogged: (text) => log.includes(text),
+        });
       } finally {
         if (server) await stop(server);
         await fixture.close();
@@ -154,4 +263,32 @@ export const test = base.extend<
   ],
   baseURL: async ({ legalApp }, provide) => provide(legalApp.url),
 });
-export { expect } from "@playwright/test";
+export { expect };
+
+/** Follow the app's actual serialized return URL in capture-checkout.cjs.
+ * This is a local navigation check, NOT evidence of a provider or settlement. */
+export async function submitAndReturn(
+  page: Page,
+  submit: Locator,
+  prefix: string,
+  beforeReturn?: () => Promise<void>,
+) {
+  const origin = new URL(page.url()).origin;
+  const hosted = "https://checkout.example.test/**";
+  await page.route(
+    hosted,
+    async (route) => {
+      const { pathname, search } = new URL(route.request().url());
+      await beforeReturn?.();
+      await route.fulfill({ status: 303, headers: { location: `${origin}${pathname}${search}` } });
+    },
+    { times: 1 },
+  );
+  const [handoff] = await Promise.all([page.waitForRequest(hosted), submit.click()]);
+  const { pathname, search } = new URL(handoff.url());
+  expect(pathname.startsWith(`${prefix}/orders/ORD-`)).toBe(true);
+  expect(search).toBe("?placed=1");
+  await page.waitForURL(`${origin}${pathname}${search}`);
+  await expect(page.locator("main")).toContainText(pathname.split("/").at(-1)!);
+  await expect(page.getByTestId("payment-notice")).toHaveCount(0);
+}
