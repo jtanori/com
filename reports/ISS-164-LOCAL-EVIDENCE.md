@@ -1,11 +1,7 @@
 # command: npx vitest run tests/unit/platform-status.test.ts tests/unit/incident-drill.test.ts && npx vitest run tests/integration/maintenance-mode.test.ts
-
 # revision: b0bca51 (+21 dirty)
-
 # runner: local
-
 # date: 2026-12-09T08:25:16.864Z
-
 # exit: 0
 
 # ISS-164 — LOCAL-EVIDENCE
@@ -360,12 +356,12 @@ Evidence hygiene: passed
 Sections are one drill run in order, each captured in the environment its phase
 requires. The phase names in the commands say which state was induced:
 
-| Phase                 | Environment                            | Assertion                                           |
-| --------------------- | -------------------------------------- | --------------------------------------------------- |
-| `--phase nominal`     | healthy DB                             | readiness 200, status page `ok`                     |
-| `--phase outage`      | **all postgres PIDs `SIGSTOP`ped**     | readiness 503, status page `outage`, page still 200 |
-| `--phase maintenance` | outage **and** `MAINTENANCE_MODE=true` | storefront 503, `/status` 200, admin 307            |
-| `--phase recovery`    | postgres `SIGCONT`, maintenance off    | storefront 200, readiness 200                       |
+| Phase | Environment | Assertion |
+| --- | --- | --- |
+| `--phase nominal` | healthy DB | readiness 200, status page `ok` |
+| `--phase outage` | **all postgres PIDs `SIGSTOP`ped** | readiness 503, status page `outage`, page still 200 |
+| `--phase maintenance` | outage **and** `MAINTENANCE_MODE=true` | storefront 503, `/status` 200, admin 307 |
+| `--phase recovery` | postgres `SIGCONT`, maintenance off | storefront 200, readiness 200 |
 
 The full four-phase invocation deliberately fails when the environment is
 healthy: it asserts an outage that has not been induced. That failure is in the

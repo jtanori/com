@@ -43,7 +43,7 @@ for p in $PIDS; do kill -CONT $p; done
 
 The first attempt froze only the postmaster and its workers. The running server
 still answered `select 1` from an already-established backend connection, so the
-status page reported `operational` while a _fresh_ client failed to connect. That
+status page reported `operational` while a *fresh* client failed to connect. That
 is worth recording: a pooled connection is more forgiving than the deployment is,
 and `nominal` passing after that freeze was a false negative, not a bug in the
 probe.
@@ -64,11 +64,11 @@ probe.
 
 Observed during this phase:
 
-| Endpoint           | Before    | During outage                |
-| ------------------ | --------- | ---------------------------- |
-| `/api/ready`       | 200       | **503** (3s connect timeout) |
-| `/en/status`       | 200, `ok` | 200, `outage`, in **2.03s**  |
-| `/en` (storefront) | 200       | **500**                      |
+| Endpoint | Before | During outage |
+| --- | --- | --- |
+| `/api/ready` | 200 | **503** (3s connect timeout) |
+| `/en/status` | 200, `ok` | 200, `outage`, in **2.03s** |
+| `/en` (storefront) | 200 | **500** |
 
 The storefront's 500 is the reason the runbook's next step is maintenance mode:
 an unhandled database error is a worse customer experience than an honest 503
@@ -96,11 +96,11 @@ Both are fixed (ADR-043): the middleware marks `/status`, and the layout skips
 its database reads on that route. Re-measured after the fix, with no cache and
 the database frozen from the start:
 
-| Case                               | Before            | After     |
-| ---------------------------------- | ----------------- | --------- |
-| anonymous `/en/status`             | 10.2s             | **2.02s** |
+| Case | Before | After |
+| --- | --- | --- |
+| anonymous `/en/status` | 10.2s | **2.02s** |
 | `/en/status` with a session cookie | never (hung >55s) | **2.02s** |
-| `/es-MX/status`                    | not measured      | **2.02s** |
+| `/es-MX/status` | not measured | **2.02s** |
 
 The lesson is the drill's own: it tested the case that was easiest to test
 (anonymous `curl`) and reported the number it got. Nothing in the procedure
@@ -113,14 +113,14 @@ visitor takes.
 [incident-drill] PASS maintenance: storefront=503 ready=503 status-page=200 admin=307
 ```
 
-| Endpoint     | Status  | Meaning                                                                                                                                                                         |
-| ------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/en`        | 503     | Maintenance page, `Retry-After: 3600`                                                                                                                                           |
-| `/en/status` | **200** | Still reachable — the whole point                                                                                                                                               |
-| `/en/admin`  | 307     | Redirects to login: the admin surface stays reachable while the storefront is down. Turning maintenance _off_ is `MAINTENANCE_MODE=false` + redeploy — there is no admin toggle |
-| `/api/ready` | 503     | Still honest about the database                                                                                                                                                 |
+| Endpoint | Status | Meaning |
+| --- | --- | --- |
+| `/en` | 503 | Maintenance page, `Retry-After: 3600` |
+| `/en/status` | **200** | Still reachable — the whole point |
+| `/en/admin` | 307 | Redirects to login: the admin surface stays reachable while the storefront is down. Turning maintenance *off* is `MAINTENANCE_MODE=false` + redeploy — there is no admin toggle |
+| `/api/ready` | 503 | Still honest about the database |
 
-**Finding fixed during this drill:** `/status` was _not_ on the maintenance
+**Finding fixed during this drill:** `/status` was *not* on the maintenance
 bypass list. The page customers are told to check was returning the maintenance
 page. `src/config/maintenance.ts` now bypasses it, and
 `tests/integration/maintenance-mode.test.ts` asserts it.

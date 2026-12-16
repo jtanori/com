@@ -17,7 +17,7 @@ flag an operator saw in the dashboard did not control anything.
 The same pattern had spread to the LLM budgets (`LLM_DAILY_TOKEN_BUDGET`,
 `LLM_MAX_TOKENS_PER_ORDER`, `LLM_MAX_COMPLETION_TOKENS`, `LLM_COST_ALERT_PCT`),
 the model and provider settings, and `EMAIL_FROM`. Every one of these is a
-_business or operational policy decision_, not a credential, yet all of them
+*business or operational policy decision*, not a credential, yet all of them
 were only changeable by redeploying.
 
 A full audit of the environment surface (see
@@ -45,15 +45,15 @@ compromise is catastrophic, and rotating it is a security action.
 
 **Rule:** if a value authenticates, signs or decrypts, it is a secret. Secrets
 are excluded from the admin UI entirely except for a configured/not-configured
-indicator. If a future setting must be both secret _and_ admin-editable, it is
+indicator. If a future setting must be both secret *and* admin-editable, it is
 stored encrypted under a master key that is itself a secret — a design this
 repository does not currently need and therefore does not implement.
 
 ### 2. Config var — environment only, not secret, cannot be a DB read
 
 Infrastructure identity and decisions the database cannot answer. Changing one
-is a deployment change, and that is tolerable because the value describes _what
-the deployment is_, not _how the business should behave_.
+is a deployment change, and that is tolerable because the value describes *what
+the deployment is*, not *how the business should behave*.
 
 `APP_URL`, `NEXT_PUBLIC_APP_URL`, `MAINTENANCE_MODE`,
 `HEADLESS_STOREFRONT_ONLY`, `CORS_ALLOWED_ORIGINS`, `SPEC_PUBLIC_ENABLED`,
@@ -67,8 +67,8 @@ registry as a `reason` per entry:
 - **`MAINTENANCE_MODE`, `HEADLESS_STOREFRONT_ONLY`, `CORS_ALLOWED_ORIGINS` and
   `SPEC_PUBLIC_ENABLED` are read in `src/middleware.ts`.** The Edge runtime has
   no database client, so these cannot be DB reads without an extra network hop
-  on every request. Maintenance mode additionally must keep working _when the
-  database is down_ — a DB-backed maintenance flag fails exactly when it is
+  on every request. Maintenance mode additionally must keep working *when the
+  database is down* — a DB-backed maintenance flag fails exactly when it is
   needed. These stay config vars, and redeploying to change them is accepted.
 - **`NEXT_PUBLIC_*` values are inlined at build time.** They cannot be read from
   a database at runtime by definition.
@@ -77,7 +77,7 @@ registry as a `reason` per entry:
 
 Business policy. Stored in `app_settings` under the `configuration` key and
 edited at `/[locale]/admin/settings/configuration`. The environment supplies a
-_default_; the database wins once set.
+*default*; the database wins once set.
 
 `module.generatedDeliverables`, `llm.dailyTokenBudget`,
 `llm.maxTokensPerOrder`, `llm.maxCompletionTokens`, `llm.costAlertPct`,
@@ -99,7 +99,7 @@ Admin settings are split into three tiers for the UI:
 stored admin value  >  environment variable  >  registry fallback
 ```
 
-The environment is a _default_, never an override. This is the opposite of the
+The environment is a *default*, never an override. This is the opposite of the
 usual twelve-factor instinct and it is the correct direction here: an operator
 who switches the module on in the admin UI must not be silently switched back
 off by a `MODULE_GENERATED_DELIVERABLES=false` left over in Vercel. A stored
@@ -148,10 +148,11 @@ literal lookup.
 
 Two constraints shaped that design and are worth not re-litigating:
 
-- **No dynamic keys.** `t(\`${prefix}.${key}\`)`is reported as an unresolved key
-by`tests/helpers/i18n-scanner.ts`, whose allowlist is deliberately empty
-("prefer exhaustive literal mappings"). `footerLinkLabels`in`src/components/layout/footer.tsx`is the existing precedent for the literal
-map, which is why`copy.ts` exists rather than a one-line helper.
+- **No dynamic keys.** `t(\`${prefix}.${key}\`)` is reported as an unresolved key
+  by `tests/helpers/i18n-scanner.ts`, whose allowlist is deliberately empty
+  ("prefer exhaustive literal mappings"). `footerLinkLabels` in
+  `src/components/layout/footer.tsx` is the existing precedent for the literal
+  map, which is why `copy.ts` exists rather than a one-line helper.
 - **No dots in catalog keys.** next-intl splits keys on `.`, so
   `settings.llm.model.label` is unaddressable — it resolves `llm` as a namespace
   object and gives up. Keys are flattened to `llmModelLabel`.
@@ -173,7 +174,7 @@ carrying renderable copy; or setting copy missing from a locale.
 This matters more than the document it enforces. The ISS-182 defect was drift,
 not a bug: every affected variable was correctly gitignored, correctly
 documented, and correctly promoted — a hygiene audit passed throughout. Only a
-check that compares the _env surface_ against the _runtime readers_ catches it,
+check that compares the *env surface* against the *runtime readers* catches it,
 which is why the gate lives in CI and the matrix is its prose.
 
 ### Setup wizard
@@ -218,7 +219,7 @@ is never written by a migration, a seed, or the wizard.
   shows provenance on every row exactly so this is visible rather than
   mysterious.
 
-## Findings that are _not_ part of this decision
+## Findings that are *not* part of this decision
 
 Recorded here so they are not lost; each is tracked in the matrix with a
 recommendation.

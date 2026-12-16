@@ -8,9 +8,9 @@ rule and are never retro-edited to look provenance-complete.
 `scripts/check-evidence-hygiene.ts` reads this file as the exemption list. Only
 two kinds of entry belong here:
 
-| Kind                             | Example                                                              | Why exempt                                                                               |
-| -------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| A capture with no header         | `reports/verify-20261201-102655.md` (written by `verify.sh`)         | Predates the standard; the command and timestamp are in the filename and body.           |
+| Kind | Example | Why exempt |
+|---|---|---|
+| A capture with no header | `reports/verify-20261201-102655.md` (written by `verify.sh`) | Predates the standard; the command and timestamp are in the filename and body. |
 | Reviewer analysis, not a capture | `reports/REALITY-AUDIT.md`, `reports/E2E-STREAMING-INVESTIGATION.md` | A written analysis has no single command to record; its claims cite the commands inline. |
 
 Everything else must carry the header, produced by

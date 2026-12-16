@@ -20,7 +20,7 @@ function resolveKey(namespace: string | null, key: string): string {
 export function scanSourceForUnresolvedKeys(
   source: string,
   flatKeys: Set<string>,
-  allowDynamic: RegExp[] = DYNAMIC_KEY_ALLOWLIST,
+  allowDynamic: RegExp[] = DYNAMIC_KEY_ALLOWLIST
 ): ScanResult {
   const bindings = new Map<string, string | null>();
   const bindingRe =

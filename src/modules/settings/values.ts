@@ -51,10 +51,7 @@ export function coerceSetting(definition: AdminSettingDefinition, raw: unknown):
 }
 
 /** The environment-seeded default for one setting, or the registry fallback. */
-export function envDefaultFor(
-  definition: AdminSettingDefinition,
-  env: EnvMap = process.env,
-): unknown {
+export function envDefaultFor(definition: AdminSettingDefinition, env: EnvMap = process.env): unknown {
   if (definition.envVar) {
     const coerced = coerceSetting(definition, env[definition.envVar]);
     if (coerced !== undefined) return coerced;

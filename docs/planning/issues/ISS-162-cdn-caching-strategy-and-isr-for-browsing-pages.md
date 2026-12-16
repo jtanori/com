@@ -14,7 +14,7 @@
 
 GLOBAL-AUDIT **G-P01, G-P02** (canonical: STOREFRONT-AUDIT **F-C01**, **F-P02**, **F-P03**): browsing pages are statically rendered at build time with no `revalidate`, so a product added after deploy never appears until the next build; the catalog loads every row and filters in memory; and there is no CDN policy for static assets (`vercel.json` does not exist).
 
-These are recorded canonically in the storefront audit — this issue owns the _infrastructure_ half (caching, CDN, images config) and must be sequenced with the F-C01/F-P02 fixes rather than duplicating them.
+These are recorded canonically in the storefront audit — this issue owns the *infrastructure* half (caching, CDN, images config) and must be sequenced with the F-C01/F-P02 fixes rather than duplicating them.
 
 ## Scope
 

@@ -29,9 +29,7 @@ export function FeaturedCategories() {
       <div className="mx-auto max-w-page px-4 sm:px-6 lg:px-8">
         <div className="flex flex-col justify-between sm:flex-row sm:items-end">
           <div>
-            <h2 className="text-2xl font-bold tracking-tight text-fg-default">
-              {t("categoriesTitle")}
-            </h2>
+            <h2 className="text-2xl font-bold tracking-tight text-fg-default">{t("categoriesTitle")}</h2>
             <p className="mt-1 text-sm text-fg-muted">{t("categoriesSubtitle")}</p>
           </div>
         </div>

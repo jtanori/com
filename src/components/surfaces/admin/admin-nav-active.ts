@@ -35,7 +35,11 @@ export function selectCurrentNavHref(
   pathname: string,
   hrefs: readonly string[],
 ): string | undefined {
-  const matches = Array.from(new Set(hrefs)).filter((href) => isNavItemActive(pathname, href));
+  const matches = Array.from(new Set(hrefs)).filter((href) =>
+    isNavItemActive(pathname, href),
+  );
   if (matches.length === 0) return undefined;
-  return matches.sort((a, b) => normalizeNavPath(b).length - normalizeNavPath(a).length)[0];
+  return matches.sort(
+    (a, b) => normalizeNavPath(b).length - normalizeNavPath(a).length,
+  )[0];
 }

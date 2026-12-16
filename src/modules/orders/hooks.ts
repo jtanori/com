@@ -19,19 +19,26 @@ export interface OnOrderPaidResult {
  */
 export async function onOrderPaid(
   orderId: string,
-  config: OnOrderPaidConfig = {},
+  config: OnOrderPaidConfig = {}
 ): Promise<OnOrderPaidResult> {
   const dbInstance = config.db || db;
   const jobs = config.jobService || jobService;
 
   // 1. Load order with items and customer
-  const [order] = await dbInstance.select().from(orders).where(eq(orders.id, orderId)).limit(1);
+  const [order] = await dbInstance
+    .select()
+    .from(orders)
+    .where(eq(orders.id, orderId))
+    .limit(1);
 
   if (!order) {
     throw new Error(`Order ${orderId} not found for post-payment processing`);
   }
 
-  const items = await dbInstance.select().from(orderItems).where(eq(orderItems.orderId, orderId));
+  const items = await dbInstance
+    .select()
+    .from(orderItems)
+    .where(eq(orderItems.orderId, orderId));
 
   // 2. Enqueue order confirmation email notification
   const notificationJob = await jobs.enqueue("notifications", "order_confirmation_email", {

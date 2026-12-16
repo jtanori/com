@@ -16,17 +16,17 @@ import { generateTOTPCode, secretHex } from "@/modules/identity/totp";
  * TOTP, the actions and PostgreSQL are real. `redirect()` is the framework's
  * own, so the asserted target is the one production emits.
  */
-const actor = vi.hoisted(() => ({
-  current: null as null | { id: string; email: string; role: string },
-  token: "",
-}));
+const actor = vi.hoisted(
+  () => ({ current: null as null | { id: string; email: string; role: string }, token: "" }),
+);
 
 vi.mock("@/modules/auth/service", async () => {
   const { sessionLookupKey } = await import("@/modules/identity/service");
   return {
     getCurrentUser: async () => actor.current,
     getCurrentSessionToken: async () => actor.token,
-    getCurrentSessionLookupKey: async () => (actor.token ? sessionLookupKey(actor.token) : null),
+    getCurrentSessionLookupKey: async () =>
+      actor.token ? sessionLookupKey(actor.token) : null,
   };
 });
 vi.mock("next-intl/server", () => ({
@@ -124,7 +124,10 @@ describe("ISS-314 account MFA and re-authentication", () => {
   it("never renders the active factor secret", async () => {
     const { id } = await newAccount();
     const sentinel = "ESTABLISHED-FACTOR-SENTINEL-4f1d";
-    await db.update(users).set({ mfaEnabled: true, mfaSecret: sentinel }).where(eq(users.id, id));
+    await db
+      .update(users)
+      .set({ mfaEnabled: true, mfaSecret: sentinel })
+      .where(eq(users.id, id));
 
     const html = renderToStaticMarkup(
       (await AccountPage({

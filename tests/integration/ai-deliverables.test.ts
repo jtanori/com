@@ -98,10 +98,10 @@ describe("AI Deliverables Integration & Async Workflow", () => {
     expect(acquiredJob?.queue).toBe("deliverables");
 
     // C. Process job via AI deliverables service
-    const { deliverableId, storagePath, skipped } =
-      await aiDeliverablesService.processGenerationJob(acquiredJob!.payload, {
-        jobId: acquiredJob!.id,
-      });
+    const { deliverableId, storagePath, skipped } = await aiDeliverablesService.processGenerationJob(
+      acquiredJob!.payload,
+      { jobId: acquiredJob!.id }
+    );
     expect(skipped).toBe(false);
     expect(deliverableId).toBeTruthy();
     expect(storagePath).toContain(testOrderNumber);
@@ -136,4 +136,5 @@ describe("AI Deliverables Integration & Async Workflow", () => {
     await resetSettings();
     vi.unstubAllEnvs();
   });
+
 });

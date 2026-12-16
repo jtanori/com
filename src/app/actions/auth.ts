@@ -5,10 +5,7 @@ import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db } from "@/infrastructure/db/client";
 import { users } from "@/infrastructure/db/schema";
-import {
-  authenticateUserCredentials,
-  registerCustomerAccount,
-} from "@/modules/identity/auth-session";
+import { authenticateUserCredentials, registerCustomerAccount } from "@/modules/identity/auth-session";
 import { verifyTOTPCode } from "@/modules/identity/totp";
 import { SESSION_COOKIE_NAME } from "@/modules/auth/service";
 import { isStaff } from "@/modules/auth/permissions";

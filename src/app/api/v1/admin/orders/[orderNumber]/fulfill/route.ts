@@ -17,7 +17,5 @@ export const POST = handleApi<{ orderNumber: string }>(async (request, context) 
 
   const updated = await collaboratorService.updateAssignedOrderStatus(user, order.id, "fulfilled");
 
-  return json({
-    data: toOrderSummary(updated, { includeMoney: can(user.role, "orders:view_all") }),
-  });
+  return json({ data: toOrderSummary(updated, { includeMoney: can(user.role, "orders:view_all") }) });
 });

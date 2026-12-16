@@ -33,7 +33,7 @@ Registration, credential login, session cookie issuance/validation, MFA settings
   inactive account never gets a row. Credential verification also rejects inactive accounts,
   after the password check so the work is indistinguishable from a bad password; both login
   surfaces answer with the generic `invalid_credentials` result. A deactivation committed
-  _after_ issuance leaves a row that validation rejects immediately.
+  *after* issuance leaves a row that validation rejects immediately.
 - Administrators with `users:manage` can revoke a user's sessions or all sessions
   on the users page. Global revocation includes the acting administrator. Each
   deletion and `sessions` audit event (actor and deleted count) commit together.
@@ -121,7 +121,7 @@ Registration, credential login, session cookie issuance/validation, MFA settings
   link shown during setup.
 - Verification accepts the current counter +/-1 step (ISS-109), constant-time compare.
 - **Two-step enrolment (ISS-314).** `beginMfaSetupAction` requires the current
-  password (and the current factor when one is active) before writing a _pending_
+  password (and the current factor when one is active) before writing a *pending*
   secret with a 10-minute expiry, bound to the session that supplied the proof
   and to the active factor it started from (a SHA-256 fingerprint, never a copy
   of the active seed). A code-only rollback clears the pending columns before
@@ -135,7 +135,7 @@ Registration, credential login, session cookie issuance/validation, MFA settings
   Replacing a factor leaves the old one active until confirmed, and enrollment
   writes require an active account so an in-flight setup cannot repopulate a row
   after account deletion has anonymized it.
-- The account route projects only verification state and the _pending_ secret. The
+- The account route projects only verification state and the *pending* secret. The
   active `mfa_secret` is never selected into props or rendered.
 - **Fresh proof for sensitive changes.** Password changes, disabling and replacing
   a factor require the current password plus a current code when a factor is

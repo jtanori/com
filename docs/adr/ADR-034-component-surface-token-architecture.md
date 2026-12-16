@@ -2,7 +2,7 @@
 
 - **Status:** Proposed — implemented by ISS-200…ISS-205 / ISS-210 (all closed as of 2026-12-09); formal acceptance remains the design-system owner's decision (spec §8.4 item 1). The migration is not claimed complete: remaining gaps are recorded in the design-system audit/spec.
 - **Date:** 2026-12-06
-- **Amends:** [ADR-016](./ADR-016-design-tokens-theme.md) (design tokens and theme architecture). ADR-016's _intent_ stands; its vocabulary and its "edit CSS variables in `globals.css`" consequence are superseded here.
+- **Amends:** [ADR-016](./ADR-016-design-tokens-theme.md) (design tokens and theme architecture). ADR-016's *intent* stands; its vocabulary and its "edit CSS variables in `globals.css`" consequence are superseded here.
 - **Related:** `docs/specs/DESIGN-SYSTEM_SPEC.md` (the normative standard this ADR accepts), `docs/planning/DESIGN-SYSTEM-AUDIT.md` (evidence `DS-H01`…`DS-L03`), `docs/specs/THEMING_SPEC.md`, `docs/specs/PAGES_SPEC.md`, `docs/specs/ADMIN_SPEC.md`, ADR-030 (documentation sync), ISS-160 (Next 16 / Tailwind 4), ISS-161 (CSP), ISS-162 (ISR/CDN).
 
 ---
@@ -28,11 +28,11 @@ Adopt **one token contract, one component taxonomy, and one surface/region contr
 
 ### 1. Tokens: three tiers, one vocabulary
 
-| Tier      | Prefix            | Consumer                | Example                                           |
-| --------- | ----------------- | ----------------------- | ------------------------------------------------- |
-| Primitive | `--ref-*`         | presets only            | `--ref-neutral-900`                               |
-| Semantic  | `--{family}-*`    | components via Tailwind | `--surface-card`, `--fg-muted`, `--border-subtle` |
-| Component | `--{component}-*` | one component           | `--button-primary-bg`                             |
+| Tier | Prefix | Consumer | Example |
+|---|---|---|---|
+| Primitive | `--ref-*` | presets only | `--ref-neutral-900` |
+| Semantic | `--{family}-*` | components via Tailwind | `--surface-card`, `--fg-muted`, `--border-subtle` |
+| Component | `--{component}-*` | one component | `--button-primary-bg` |
 
 - Aliases flow component → semantic → primitive. Components never consume primitives or hex values.
 - Every color emits a raw variable **and** an `-rgb` companion; Tailwind maps `rgb(var(--x-rgb) / <alpha-value>)` so `bg-surface-card/80` works. This is Tailwind v3-compatible today and survives the Tailwind 4 `@theme` migration later.
@@ -71,16 +71,16 @@ Adopt **one token contract, one component taxonomy, and one surface/region contr
 
 ## Alternatives considered
 
-| Alternative                                  | Why rejected                                                                                                                                                                                 |
-| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Keep the four vocabularies and alias ad hoc  | The aliases are exactly what already failed; two names for one role guarantee drift.                                                                                                         |
-| Adopt shadcn/ui wholesale (CSS + components) | Brings a visual layer and its own token names; conflicts with the pack contract and legal/checkout invariants. We borrow the background/foreground + radius _naming_ convention only.        |
-| Adopt Radix Themes / Material / Carbon       | Ships opinionated visuals and, for Carbon/Material, a large token surface we do not need. Use headless primitives (Radix) only where behavior is hard (dialog, popover, select, menu, tabs). |
-| Tailwind 4 `@theme` immediately              | Blocked by the Next 16 upgrade (ISS-160); the token contract is designed to migrate without renaming.                                                                                        |
-| Inline `<style>` from the provider           | CSP-hostile (ISS-161), uncacheable (ISS-162), and causes FOUC. Build-time CSS + server attributes is strictly better.                                                                        |
-| Runtime CSS-in-JS                            | Same CSP/caching problems, larger client bundle, no benefit for a fixed preset set.                                                                                                          |
-| Per-store multi-tenant branding now          | Needs a data model and a CSS delivery design; out of scope (recorded in the spec's open decisions).                                                                                          |
-| Build a full Storybook/Figma pipeline now    | Premature; a gated `/dev/design` route and optional visual regression after the contract stabilizes are cheaper.                                                                             |
+| Alternative | Why rejected |
+|---|---|
+| Keep the four vocabularies and alias ad hoc | The aliases are exactly what already failed; two names for one role guarantee drift. |
+| Adopt shadcn/ui wholesale (CSS + components) | Brings a visual layer and its own token names; conflicts with the pack contract and legal/checkout invariants. We borrow the background/foreground + radius *naming* convention only. |
+| Adopt Radix Themes / Material / Carbon | Ships opinionated visuals and, for Carbon/Material, a large token surface we do not need. Use headless primitives (Radix) only where behavior is hard (dialog, popover, select, menu, tabs). |
+| Tailwind 4 `@theme` immediately | Blocked by the Next 16 upgrade (ISS-160); the token contract is designed to migrate without renaming. |
+| Inline `<style>` from the provider | CSP-hostile (ISS-161), uncacheable (ISS-162), and causes FOUC. Build-time CSS + server attributes is strictly better. |
+| Runtime CSS-in-JS | Same CSP/caching problems, larger client bundle, no benefit for a fixed preset set. |
+| Per-store multi-tenant branding now | Needs a data model and a CSS delivery design; out of scope (recorded in the spec's open decisions). |
+| Build a full Storybook/Figma pipeline now | Premature; a gated `/dev/design` route and optional visual regression after the contract stabilizes are cheaper. |
 
 ---
 
@@ -123,7 +123,7 @@ Each step is a separate commit/PR; old classes and aliases remain until the step
 
 ## Compliance
 
-- **ADR-016** is amended, not deleted: its token _principle_ remains; its vocabulary and editing model are replaced.
+- **ADR-016** is amended, not deleted: its token *principle* remains; its vocabulary and editing model are replaced.
 - **ADR-030 Doc-Touch Matrix** gains `docs/specs/DESIGN-SYSTEM_SPEC.md` and `docs/planning/DESIGN-SYSTEM-AUDIT.md` to the Theming/Slots/Screens row.
 - **ADR-019 / ADR-028** apply unchanged: no finding is Verified without captured evidence.
 - **ADR-032 legal governance** and the checkout/consent invariants are explicitly preserved by the pack/surface contract.

@@ -25,20 +25,20 @@ completed **successfully** for implementation commit
 `ba29eda925c44923ad6e3136128d4afbf54c08e4`. The jobs/steps API confirms every gate,
 not just an overall workflow badge:
 
-| Check                                              | Observed result          |
-| -------------------------------------------------- | ------------------------ |
-| Gate 1 — TypeScript strict                         | SUCCESS                  |
-| Gate 2 — ESLint                                    | SUCCESS                  |
-| Gate 3 — unit tests / i18n                         | SUCCESS                  |
-| Gate 4 — real PostgreSQL/MinIO/Mailpit integration | SUCCESS                  |
-| Gate 5 — production build                          | SUCCESS                  |
-| Gate 6 — canonical Playwright suite                | SUCCESS                  |
-| Gate 6b — themed browser                           | SUCCESS                  |
-| Schema drift                                       | SUCCESS                  |
-| Migration phase                                    | SUCCESS                  |
-| Fresh-database migration rehearsal                 | SUCCESS                  |
-| GitGuardian Security Checks                        | SUCCESS                  |
-| Preview deployment and preview-comment check       | SUCCESS (not production) |
+| Check | Observed result |
+|---|---|
+| Gate 1 — TypeScript strict | SUCCESS |
+| Gate 2 — ESLint | SUCCESS |
+| Gate 3 — unit tests / i18n | SUCCESS |
+| Gate 4 — real PostgreSQL/MinIO/Mailpit integration | SUCCESS |
+| Gate 5 — production build | SUCCESS |
+| Gate 6 — canonical Playwright suite | SUCCESS |
+| Gate 6b — themed browser | SUCCESS |
+| Schema drift | SUCCESS |
+| Migration phase | SUCCESS |
+| Fresh-database migration rehearsal | SUCCESS |
+| GitGuardian Security Checks | SUCCESS |
+| Preview deployment and preview-comment check | SUCCESS (not production) |
 
 The Full System Verification job
 [145539790195](https://github.com/jtanori/com/actions/runs/47477328649/job/145539790195)
@@ -55,7 +55,8 @@ production migration, release, provider transaction or merchant legal review.
 
 ## 1. Environment, commands and observed results
 
-Sandbox: Node **22.22.3**, npm **10.9.8**, real local PostgreSQL **16.11** on port 5433. No Docker, Mailpit or MinIO. Only development/synthetic data was used.
+Sandbox: Node **22.22.3**, npm **10.9.8**, real local PostgreSQL **16.11** on port
+5433. No Docker, Mailpit or MinIO. Only development/synthetic data was used.
 No dependency/lockfile or `.env.local` change. Temporary PostgreSQL/Chromium
 packages, libraries and test configuration stay in ignored `.cache/iss-126/`.
 
@@ -64,21 +65,21 @@ verification/build/focused/browser output, migration checks, negative controls,
 read-only DB projections and the deliberately failing fixture audit. Logs carry
 the sandbox clock's timestamps; they are not production release timestamps.
 
-| Command / level                                                            | Observed result                                                                                                                                         |
-| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bash scripts/setup.sh` / operational baseline                             | **Blocked**, exit 1: Docker unavailable.                                                                                                                |
-| `npm run doctor` / operational baseline                                    | **Blocked**, exit 1: seven existing infrastructure/config checks.                                                                                       |
-| Baseline `npm run verify`                                                  | Typecheck/lint pass; **340 unit** pass; **121 integration pass / 8 fail**.                                                                              |
-| `npm run db:migrate`                                                       | **Verified**: expand migration 0008 applied to local PostgreSQL; nine migrations in total.                                                              |
-| `npm run db:seed:legal`                                                    | **Verified**: initially inserted one settings row and 14 base drafts, no publication.                                                                   |
-| Final `npm run verify`                                                     | Exit **1**. Typecheck/lint pass; **371 unit / 50 files pass**; **150 integration pass / 8 fail / 39 files**. Build/browser not reached by this command. |
-| Focused command below                                                      | **Verified**, exit 0: **59 tests / 4 files** (30 unit, 29 real-DB integration).                                                                         |
-| `npm run build` (separate final run)                                       | **Verified**, exit 0.                                                                                                                                   |
-| Full local Playwright command below                                        | **Verified**, exit 0: **33 passed / 1 skipped**. Skip is only the theme override without `THEME_PACKS`.                                                 |
-| Separate themed Playwright command                                         | **Verified**, exit 0: **1 passed**, exercising the previously skipped test.                                                                             |
-| `npx tsx scripts/check-migration-safety.ts` with explicit local direct URL | **Verified**: journal/phase/destructive-op/direct URL/**9 applied** all pass.                                                                           |
-| `npm run db:generate -- --name ci-drift-check`                             | **Verified**: no schema changes/nothing to migrate; before/after hashes of all Drizzle files identical.                                                 |
-| `git diff --check`                                                         | **Verified**: no whitespace errors.                                                                                                                     |
+| Command / level | Observed result |
+|---|---|
+| `bash scripts/setup.sh` / operational baseline | **Blocked**, exit 1: Docker unavailable. |
+| `npm run doctor` / operational baseline | **Blocked**, exit 1: seven existing infrastructure/config checks. |
+| Baseline `npm run verify` | Typecheck/lint pass; **340 unit** pass; **121 integration pass / 8 fail**. |
+| `npm run db:migrate` | **Verified**: expand migration 0008 applied to local PostgreSQL; nine migrations in total. |
+| `npm run db:seed:legal` | **Verified**: initially inserted one settings row and 14 base drafts, no publication. |
+| Final `npm run verify` | Exit **1**. Typecheck/lint pass; **371 unit / 50 files pass**; **150 integration pass / 8 fail / 39 files**. Build/browser not reached by this command. |
+| Focused command below | **Verified**, exit 0: **59 tests / 4 files** (30 unit, 29 real-DB integration). |
+| `npm run build` (separate final run) | **Verified**, exit 0. |
+| Full local Playwright command below | **Verified**, exit 0: **33 passed / 1 skipped**. Skip is only the theme override without `THEME_PACKS`. |
+| Separate themed Playwright command | **Verified**, exit 0: **1 passed**, exercising the previously skipped test. |
+| `npx tsx scripts/check-migration-safety.ts` with explicit local direct URL | **Verified**: journal/phase/destructive-op/direct URL/**9 applied** all pass. |
+| `npm run db:generate -- --name ci-drift-check` | **Verified**: no schema changes/nothing to migrate; before/after hashes of all Drizzle files identical. |
+| `git diff --check` | **Verified**: no whitespace errors. |
 
 Focused execution:
 
@@ -91,15 +92,15 @@ npx vitest run tests/unit/legal-compliance.test.tsx \
 
 The eight unchanged local integration failures are:
 
-| Suite                       | Failures | Missing dependency                  |
-| --------------------------- | -------: | ----------------------------------- |
-| `ai-deliverables.test.ts`   |        1 | MinIO                               |
-| `deliverables.test.ts`      |        1 | MinIO                               |
-| `storage.test.ts`           |        1 | MinIO                               |
-| `worker-route.test.ts`      |        1 | MinIO-backed deliverable processing |
-| `booking-email.test.ts`     |        2 | Mailpit                             |
-| `booking-reminders.test.ts` |        1 | Mailpit                             |
-| `email.test.ts`             |        1 | Mailpit                             |
+| Suite | Failures | Missing dependency |
+|---|---:|---|
+| `ai-deliverables.test.ts` | 1 | MinIO |
+| `deliverables.test.ts` | 1 | MinIO |
+| `storage.test.ts` | 1 | MinIO |
+| `worker-route.test.ts` | 1 | MinIO-backed deliverable processing |
+| `booking-email.test.ts` | 2 | Mailpit |
+| `booking-reminders.test.ts` | 1 | Mailpit |
+| `email.test.ts` | 1 | Mailpit |
 
 They were not replaced with mocks, disabled or counted as passes. Existing npm
 vulnerabilities (17 at installation) were not changed by this issue.
@@ -147,32 +148,32 @@ in the evidence appendix. No tracked Playwright configuration was weakened.
 Every row below is **Verified locally** at the listed levels; merchant legal
 review and production operations are not inferred from synthetic tests.
 
-| Criterion                                     | Level and concrete evidence                                                                                                                                                                                                                                                                                      |
-| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ADM-LEG-AC-01 — owner-only routes/actions/nav | Real session/DB tests in `legal-admin` and `checkout-consent`; browser owner and admin/customer/collaborator matrix. Page guards and every action reject unauthorized actors before legal data/input parsing. Forged actor/role fields do not authorize.                                                         |
-| AC-02 — identity validation/audit             | Real transaction asserts active-pack requirements, incremented revision, true session actor, before/after audit, and no partial audit on rejected writes. Owner browser save is read back from DB.                                                                                                               |
-| AC-03 — draft/preview/publication/history     | Real transaction and browser prove draft save, preview without publication, explicit review, immutable snapshot, read-only history, archive retaining history, and subsequent live draft retaining the last public publication.                                                                                  |
-| AC-04 — optimistic concurrency                | Two simultaneous identity writes and two simultaneous draft writes on a local disposable schema: exactly one winner for each pair, losers return `conflict`, exactly two corresponding audit entries. Stale publish/save also reject.                                                                            |
-| AC-05 — Mexico enable/disable                 | Ten bilingual override drafts; Spanish-primary editor selection, required MX fields, disable restores base, re-enable retains edit. Browser shows RFC/PROFECO statutory block outside the footer slot.                                                                                                           |
-| AC-06 — both checkout entry points            | Real web action and API tests reject missing/partial/false/nonboolean acceptance (API 422), store server-resolved locale versions/time, ignore forged versions/time, include physical/booking variants, and preserve replay/legacy semantics. Browser removes native validation and still gets server rejection. |
-| AC-07 — CLI mode enforcement                  | Child-process checker tests: known demo draft exit 0; same DB switched to live exit 1; missing MX/placeholder/unreviewed snapshot block; complete reviewed live fixture exit 0. Unreachable DB/absent settings fail closed. Unit tests also reject unknown/null runtime modes.                                   |
-| AC-08 — release audit propagation             | Child-process `release-audit.sh` fixture: demo **0/PASSED**, change **only DB mode**, live **1/FAILED** with legal BLOCK. Other ISS-118 checks still execute. Migration-only skip does not skip legal.                                                                                                           |
-| AC-09 — dashboard/CLI parity                  | Unit test compares every projected check against `evaluateCompliance()` for both locales; real DB test compares checker output exactly to `readComplianceReport()`, used by both owner pages.                                                                                                                    |
-| AC-10 — exclusions                            | Diff review: no CFDI/SAT implementation, provider/dependency addition, RLS, multi-tenancy or communications changes. Draft/guide explicitly disclaim counsel/certification.                                                                                                                                      |
-| AC-11 — no silent publication                 | Base/MX seeds remain marked drafts. Missing review, remaining starter/TODO copy, unresolved tokens and invalid identity reject publication. Live consent requires matching immutable reviewed history, not just a published-row flag.                                                                            |
-| AC-12 — documentation                         | Domain/guide, README, PAGES/ADMIN/THEMING, security/operations, API guide/spec, integrations, architecture/domain map, theme source contracts, prompt, ADR-032 implementation reference, baseline/issue/epic synchronized.                                                                                       |
+| Criterion | Level and concrete evidence |
+|---|---|
+| ADM-LEG-AC-01 — owner-only routes/actions/nav | Real session/DB tests in `legal-admin` and `checkout-consent`; browser owner and admin/customer/collaborator matrix. Page guards and every action reject unauthorized actors before legal data/input parsing. Forged actor/role fields do not authorize. |
+| AC-02 — identity validation/audit | Real transaction asserts active-pack requirements, incremented revision, true session actor, before/after audit, and no partial audit on rejected writes. Owner browser save is read back from DB. |
+| AC-03 — draft/preview/publication/history | Real transaction and browser prove draft save, preview without publication, explicit review, immutable snapshot, read-only history, archive retaining history, and subsequent live draft retaining the last public publication. |
+| AC-04 — optimistic concurrency | Two simultaneous identity writes and two simultaneous draft writes on a local disposable schema: exactly one winner for each pair, losers return `conflict`, exactly two corresponding audit entries. Stale publish/save also reject. |
+| AC-05 — Mexico enable/disable | Ten bilingual override drafts; Spanish-primary editor selection, required MX fields, disable restores base, re-enable retains edit. Browser shows RFC/PROFECO statutory block outside the footer slot. |
+| AC-06 — both checkout entry points | Real web action and API tests reject missing/partial/false/nonboolean acceptance (API 422), store server-resolved locale versions/time, ignore forged versions/time, include physical/booking variants, and preserve replay/legacy semantics. Browser removes native validation and still gets server rejection. |
+| AC-07 — CLI mode enforcement | Child-process checker tests: known demo draft exit 0; same DB switched to live exit 1; missing MX/placeholder/unreviewed snapshot block; complete reviewed live fixture exit 0. Unreachable DB/absent settings fail closed. Unit tests also reject unknown/null runtime modes. |
+| AC-08 — release audit propagation | Child-process `release-audit.sh` fixture: demo **0/PASSED**, change **only DB mode**, live **1/FAILED** with legal BLOCK. Other ISS-118 checks still execute. Migration-only skip does not skip legal. |
+| AC-09 — dashboard/CLI parity | Unit test compares every projected check against `evaluateCompliance()` for both locales; real DB test compares checker output exactly to `readComplianceReport()`, used by both owner pages. |
+| AC-10 — exclusions | Diff review: no CFDI/SAT implementation, provider/dependency addition, RLS, multi-tenancy or communications changes. Draft/guide explicitly disclaim counsel/certification. |
+| AC-11 — no silent publication | Base/MX seeds remain marked drafts. Missing review, remaining starter/TODO copy, unresolved tokens and invalid identity reject publication. Live consent requires matching immutable reviewed history, not just a published-row flag. |
+| AC-12 — documentation | Domain/guide, README, PAGES/ADMIN/THEMING, security/operations, API guide/spec, integrations, architecture/domain map, theme source contracts, prompt, ADR-032 implementation reference, baseline/issue/epic synchronized. |
 
 ### Real-session access matrix
 
-| Actor                    | Owner pages/read                         | All six legal mutations                   | Browser navigation                         |
-| ------------------------ | ---------------------------------------- | ----------------------------------------- | ------------------------------------------ |
-| Active owner             | Allowed                                  | Allowed with valid schema/revision/review | Legal/compliance links visible             |
-| Admin                    | Denied                                   | Denied, including forged `role=owner`     | Links hidden; pages 404/redirect           |
-| Customer                 | Denied                                   | Denied                                    | Links hidden; pages 404/redirect           |
-| Collaborator             | Denied                                   | Denied                                    | Links hidden; pages 404/redirect           |
-| Anonymous/forged session | Denied                                   | Denied                                    | Direct page boundary tested in integration |
-| Demoted owner            | Rejected on next real session resolution | Capability denied                         | Not separately browser-tested              |
-| Inactive/expired owner   | Session resolves to null                 | No authorized actor                       | Not separately browser-tested              |
+| Actor | Owner pages/read | All six legal mutations | Browser navigation |
+|---|---|---|---|
+| Active owner | Allowed | Allowed with valid schema/revision/review | Legal/compliance links visible |
+| Admin | Denied | Denied, including forged `role=owner` | Links hidden; pages 404/redirect |
+| Customer | Denied | Denied | Links hidden; pages 404/redirect |
+| Collaborator | Denied | Denied | Links hidden; pages 404/redirect |
+| Anonymous/forged session | Denied | Denied | Direct page boundary tested in integration |
+| Demoted owner | Rejected on next real session resolution | Capability denied | Not separately browser-tested |
+| Inactive/expired owner | Session resolves to null | No authorized actor | Not separately browser-tested |
 
 Only Next request/cache/i18n plumbing is stubbed for directly invoking server
 actions. Session lookup, users/roles, legal persistence, inventory, cart, orders,
@@ -243,7 +244,7 @@ above is.
 `legal-release.test.ts` executes the real direct-URL read-only checker as a child
 process against a uniquely named, guarded local schema. It verifies its report
 file, exit codes and exact dashboard parity. The synthetic audit uses a valid
-environment _contract_, not real provider credentials or production hosts;
+environment *contract*, not real provider credentials or production hosts;
 `RELEASE_AUDIT_SKIP_VERIFY=1` and `RELEASE_AUDIT_SKIP_DB_CHECK=1` isolate the audit
 checks. Neither flag bypasses legal data. These skipped stages are not passes.
 

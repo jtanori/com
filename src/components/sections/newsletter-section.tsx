@@ -31,10 +31,15 @@ export function NewsletterSection() {
   const isDuplicate = result?.status === "duplicate";
   const consentRequired = result?.status === "consent_required";
   const isError =
-    result?.status === "invalid" || result?.status === "error" || result?.status === "rate_limited";
+    result?.status === "invalid" ||
+    result?.status === "error" ||
+    result?.status === "rate_limited";
 
   return (
-    <section data-testid="newsletter-section" className="border-t border-zinc-200 bg-zinc-50 py-16">
+    <section
+      data-testid="newsletter-section"
+      className="border-t border-zinc-200 bg-zinc-50 py-16"
+    >
       <div className="mx-auto max-w-4xl px-4 text-center sm:px-6 lg:px-8">
         <h2 className="text-2xl font-bold text-zinc-900">{t("newsletterTitle")}</h2>
         <p className="mt-2 text-sm text-zinc-600">{t("newsletterSubtitle")}</p>

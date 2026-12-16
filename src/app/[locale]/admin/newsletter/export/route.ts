@@ -1,6 +1,9 @@
 import { getCurrentUser } from "@/modules/auth/service";
 import { can } from "@/modules/auth/permissions";
-import { isNewsletterStatus, type NewsletterStatus } from "@/modules/marketing/newsletter";
+import {
+  isNewsletterStatus,
+  type NewsletterStatus,
+} from "@/modules/marketing/newsletter";
 import { listNewsletterExportRows } from "@/modules/marketing/newsletter-service";
 import { serializeSubscribersCsv } from "@/modules/marketing/newsletter-csv";
 

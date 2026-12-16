@@ -1,11 +1,7 @@
 # command: npm run typecheck && npm run lint && npx vitest run tests/unit/session-token.test.ts tests/unit/sync-issue-state.test.ts && npx vitest run tests/unit
-
 # revision: b6cd9cb (+30 dirty)
-
 # runner: sandbox
-
 # date: 2026-12-06T11:48:54.246Z
-
 # exit: 0
 
 # ISS-212 — LOCAL-EVIDENCE

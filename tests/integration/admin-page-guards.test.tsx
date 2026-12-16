@@ -17,9 +17,9 @@ import {
  * Only the request-context adapters are doubled. Page guards, services and the
  * database run for real, so a missing guard fails here rather than in a mock.
  */
-const actor = vi.hoisted(() => ({
-  current: null as null | { id: string; email: string; role: string },
-}));
+const actor = vi.hoisted(
+  () => ({ current: null as null | { id: string; email: string; role: string } }),
+);
 
 vi.mock("@/modules/auth/service", () => ({ getCurrentUser: async () => actor.current }));
 vi.mock("next-intl/server", () => ({
@@ -140,7 +140,9 @@ describe("ISS-315 page guards run before protected work", () => {
   it("redirects every personal page to login without a live session", async () => {
     actor.current = null;
     for (const [name, page] of pages) {
-      await expect(page(props()), `${name} must redirect`).rejects.toThrow("REDIRECT:/en/login");
+      await expect(page(props()), `${name} must redirect`).rejects.toThrow(
+        "REDIRECT:/en/login",
+      );
     }
     expect(await rowCounts(customerId)).toEqual({ profiles: 0, windows: 0 });
   });

@@ -6,8 +6,8 @@
 human or agent — should be able to re-run a category, get comparable findings,
 and know when to stop.
 
-**Scope rule of thumb:** an audit verifies _claims the system makes about
-itself_. Specs, invariants, README promises, UI copy, and the product
+**Scope rule of thumb:** an audit verifies *claims the system makes about
+itself*. Specs, invariants, README promises, UI copy, and the product
 contract are the truth source; the audit measures the distance between
 that and the code. Anything not claimed is out of scope (see §6).
 
@@ -20,7 +20,7 @@ that and the code. Anything not claimed is out of scope (see §6).
 2. **Read the contract layer first** (one pass, no code reading yet):
    `docs/product/PRODUCT-CONTRACT.md`, `AGENTS.md`, the relevant
    `docs/specs/*.md`, `docs/planning/ISSUES.md`, `docs/adr/*` for the area.
-   Note every _invariant_ (e.g. "webhook-only `paid`", "server-authoritative
+   Note every *invariant* (e.g. "webhook-only `paid`", "server-authoritative
    pricing", "integer minor units"). Those become audit assertions.
 3. **Load the prior audits.** If a finding already exists, it is canonical:
    reference it by ID, do not re-file it. Only re-file with new evidence, and
@@ -53,13 +53,13 @@ did not audit — say so explicitly in "Coverage gaps".
 Read **page → action → service → schema → test** for each route, in that
 order. The order matters because each layer's bugs look different:
 
-| Layer      | What you are looking for                                                                                                   |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Page (RSC) | Auth check present? Error/empty/loading states? N+1 in the query block? Hardcoded strings? `select *`?                     |
-| Action     | Capability check (`can(role, …)`)? Input validated with a Zod schema? Confirmation for destructive ops? Audit row written? |
-| Service    | Invariants (snapshot immutability, stock reservation, state machine)? Transaction boundaries? Silent `catch`?              |
-| Schema     | Nullability vs. code assumptions, FKs/`onDelete`, indexes for the query you just read, check constraints                   |
-| Test       | Does a test prove the invariant, or just the happy path?                                                                   |
+| Layer | What you are looking for |
+|---|---|
+| Page (RSC) | Auth check present? Error/empty/loading states? N+1 in the query block? Hardcoded strings? `select *`? |
+| Action | Capability check (`can(role, …)`)? Input validated with a Zod schema? Confirmation for destructive ops? Audit row written? |
+| Service | Invariants (snapshot immutability, stock reservation, state machine)? Transaction boundaries? Silent `catch`? |
+| Schema | Nullability vs. code assumptions, FKs/`onDelete`, indexes for the query you just read, check constraints |
+| Test | Does a test prove the invariant, or just the happy path? |
 
 ### 1.3 Per-page checklist (paste into notes, one block per page)
 
@@ -90,12 +90,12 @@ grep -rn "TODO\|FIXME\|HACK" src                  # known debt
 
 ### 1.5 Severity rubric (keep it identical across audits)
 
-| Sev              | Test                                                                           | Examples                                                                            |
-| ---------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
-| **C** (critical) | Data loss, wrong money, wrong access, or a core flow that cannot complete      | inventory adjust throws; orders never linked to the buyer; guest can read any order |
-| **H** (high)     | Security/trust hole with a narrower blast radius, or a headline promise broken | MFA secret rendered in plaintext; free-shipping promise never honoured              |
-| **M** (medium)   | Correctness or operability gap that a user will hit                            | no pagination on a growing list; errors never rendered                              |
-| **L** (low)      | Polish, inconsistency, missing nicety                                          | hardcoded string; missing empty state                                               |
+| Sev | Test | Examples |
+|---|---|---|
+| **C** (critical) | Data loss, wrong money, wrong access, or a core flow that cannot complete | inventory adjust throws; orders never linked to the buyer; guest can read any order |
+| **H** (high) | Security/trust hole with a narrower blast radius, or a headline promise broken | MFA secret rendered in plaintext; free-shipping promise never honoured |
+| **M** (medium) | Correctness or operability gap that a user will hit | no pagination on a growing list; errors never rendered |
+| **L** (low) | Polish, inconsistency, missing nicety | hardcoded string; missing empty state |
 
 Rule: **if you cannot name the user-visible consequence, it is not C or H.**
 
@@ -108,7 +108,7 @@ the effort. Deeper investigation belongs in the fix's spec, not the audit.
 Explicitly **do not**:
 
 - Re-audit generated code, vendored dependencies, or `src/themes` runtime
-  (audit the _theme contract_ instead).
+  (audit the *theme contract* instead).
 - File style nits that lint/Prettier already enforce.
 - File "missing feature" as a defect when the spec calls it out of scope —
   record it under "Planned/out of scope" instead.
@@ -136,15 +136,15 @@ wc -l "src/app/[locale]/admin/layout.tsx"
 
 **Measure — each row is mechanical; paste command + summary + file:line**
 
-| #   | Check                    | Evidence                                                                                                                     | Pass looks like                                                         |
-| --- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| 1   | Token vocabularies agree | variables in `tailwind.config.ts`, `src/app/globals.css`, `src/themes/presets.ts`, and `var(--…)` in TSX                     | one vocabulary; no component uses an undefined token                    |
-| 2   | Token adoption           | palette-class count/files; `grep -rn "var(--" src --include='*.tsx'`; hardcoded `<html>` classes                             | zero palette classes in components; tokens drive the shell              |
-| 3   | Modes are real           | `data-theme`/`data-mode`/`data-density` applied; `dark:` count; inline `<style>`; `setThemeId` consumers                     | server attributes; no inline style; switcher has consumers              |
-| 4   | Component layer          | raw `button`/`input`/`select`/`textarea`/`table`/`dialog`; duplicated class strings; page-local components; files >250 lines | shared atoms; no duplicated control markup                              |
-| 5   | Surfaces and slots       | declared screen contracts vs implementations vs page-local fallbacks; declared slot names vs `<StoreSlot>` usages            | every contract has a real default; every slot has a usage or `reserved` |
-| 6   | Token families           | shadows, radii, type sizes, arbitrary values, inline styles, containers; dead config                                         | semantic tokens for every repeated value; no dead config                |
-| 7   | Governance               | token/contrast/palette tests; `scripts/audit/design-system.ts` (Gate 2c); manifest; `verify` wiring                          | gates exist and fail on drift                                           |
+| # | Check | Evidence | Pass looks like |
+|---|---|---|---|
+| 1 | Token vocabularies agree | variables in `tailwind.config.ts`, `src/app/globals.css`, `src/themes/presets.ts`, and `var(--…)` in TSX | one vocabulary; no component uses an undefined token |
+| 2 | Token adoption | palette-class count/files; `grep -rn "var(--" src --include='*.tsx'`; hardcoded `<html>` classes | zero palette classes in components; tokens drive the shell |
+| 3 | Modes are real | `data-theme`/`data-mode`/`data-density` applied; `dark:` count; inline `<style>`; `setThemeId` consumers | server attributes; no inline style; switcher has consumers |
+| 4 | Component layer | raw `button`/`input`/`select`/`textarea`/`table`/`dialog`; duplicated class strings; page-local components; files >250 lines | shared atoms; no duplicated control markup |
+| 5 | Surfaces and slots | declared screen contracts vs implementations vs page-local fallbacks; declared slot names vs `<StoreSlot>` usages | every contract has a real default; every slot has a usage or `reserved` |
+| 6 | Token families | shadows, radii, type sizes, arbitrary values, inline styles, containers; dead config | semantic tokens for every repeated value; no dead config |
+| 7 | Governance | token/contrast/palette tests; `scripts/audit/design-system.ts` (Gate 2c); manifest; `verify` wiring | gates exist and fail on drift |
 
 **Severity:** identical to §1.5. In this audit specifically, "H" means the headline theming promise
 is broken or shipped UI is broken/ inaccessible; "M" means a per-page correctness/operability gap;
@@ -167,29 +167,29 @@ would we know?**"
 
 ### 2.1 Category → evidence table
 
-Each row is a _mechanical_ check with a pass/fail signal. Paste the command,
+Each row is a *mechanical* check with a pass/fail signal. Paste the command,
 paste the output summary, cite the file+line.
 
-| #   | Category                  | Command / evidence                                                                                                                | Pass looks like                                                                 |
-| --- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| 1   | Auth & Authz              | `grep -rn "can(\|assertCan" src/app`; `grep -rn enableRowLevelSecurity drizzle/`                                                  | every page+action gated; RLS or a documented reason not to have it              |
-| 2   | Secrets                   | `git log -p -- .env` empty; `grep -rniE "sk_live\|AKIA\|BEGIN.*PRIVATE KEY" src scripts`; `.env*` ignored                         | zero hits; only `.env.example` tracked                                          |
-| 3   | Observability             | `grep -rn "x-request-id\|requestId" src`; logger module exists; error tracker SDK in `package.json`; something polls `/api/ready` | correlation IDs in logs; alerts configured                                      |
-| 4   | Resilience                | `grep -rn "catch {}\|catch(() => {})" src`; retry/backoff in job runner; `connect_timeout` in db client; `error.tsx` exists       | no silent catches; timeouts + retries finite                                    |
-| 5   | LLM cost                  | `grep -rn "max_tokens\|budget\|rateLimit" src/modules/ai*`; usage recorded per call                                               | per-user/per-order cap + alert + hard stop                                      |
-| 6   | Tests & CI                | `ls .github/workflows`; gates block deploy?; `npm audit` in CI?; coverage thresholds?                                             | deploy cannot proceed on red; audit gate present                                |
-| 7   | DB integrity              | `ls drizzle/*.sql`; `grep -rn "phase" drizzle/*.sql`; restore script exists? drill recorded?                                      | versioned, phased, restorable, _restored_                                       |
-| 8   | Security posture          | `npm audit --omit=dev`; CSP in `next.config.ts`; Zod at each boundary; prompt-injection delimiters                                | no high CVEs; CSP without `unsafe-*`                                            |
-| 9   | Performance               | N+1 grep; `grep -rn "LIMIT\|limit(" src/app`; `revalidate`/`dynamic`; `next/image`                                                | bounded queries; caching strategy                                               |
-| 10  | Privacy/GDPR              | export/deletion/retention grep; consent records; DPA list                                                                         | rights implemented, not just linked                                             |
-| 11  | Deploy/rollback           | workflows exist; rollback drilled; gradual rollout?                                                                               | rollback practiced, evidence attached                                           |
-| 12  | Incident readiness        | runbook? status page? on-call? post-incident template?                                                                            | all four exist and were used once                                               |
-| 13  | Settings & configuration  | `npx tsx scripts/check-settings-audit.ts`                                                                                         | every setting classified; no dead or undeclared env var; secrets never rendered |
-| 14  | i18n of operator surfaces | `npx vitest run tests/unit/i18n.test.ts -t parity`                                                                                | 100% en/es-MX parity; every operator-facing string in a catalog                 |
+| # | Category | Command / evidence | Pass looks like |
+|---|---|---|---|
+| 1 | Auth & Authz | `grep -rn "can(\|assertCan" src/app`; `grep -rn enableRowLevelSecurity drizzle/` | every page+action gated; RLS or a documented reason not to have it |
+| 2 | Secrets | `git log -p -- .env` empty; `grep -rniE "sk_live\|AKIA\|BEGIN.*PRIVATE KEY" src scripts`; `.env*` ignored | zero hits; only `.env.example` tracked |
+| 3 | Observability | `grep -rn "x-request-id\|requestId" src`; logger module exists; error tracker SDK in `package.json`; something polls `/api/ready` | correlation IDs in logs; alerts configured |
+| 4 | Resilience | `grep -rn "catch {}\|catch(() => {})" src`; retry/backoff in job runner; `connect_timeout` in db client; `error.tsx` exists | no silent catches; timeouts + retries finite |
+| 5 | LLM cost | `grep -rn "max_tokens\|budget\|rateLimit" src/modules/ai*`; usage recorded per call | per-user/per-order cap + alert + hard stop |
+| 6 | Tests & CI | `ls .github/workflows`; gates block deploy?; `npm audit` in CI?; coverage thresholds? | deploy cannot proceed on red; audit gate present |
+| 7 | DB integrity | `ls drizzle/*.sql`; `grep -rn "phase" drizzle/*.sql`; restore script exists? drill recorded? | versioned, phased, restorable, *restored* |
+| 8 | Security posture | `npm audit --omit=dev`; CSP in `next.config.ts`; Zod at each boundary; prompt-injection delimiters | no high CVEs; CSP without `unsafe-*` |
+| 9 | Performance | N+1 grep; `grep -rn "LIMIT\|limit(" src/app`; `revalidate`/`dynamic`; `next/image` | bounded queries; caching strategy |
+| 10 | Privacy/GDPR | export/deletion/retention grep; consent records; DPA list | rights implemented, not just linked |
+| 11 | Deploy/rollback | workflows exist; rollback drilled; gradual rollout? | rollback practiced, evidence attached |
+| 12 | Incident readiness | runbook? status page? on-call? post-incident template? | all four exist and were used once |
+| 13 | Settings & configuration | `npx tsx scripts/check-settings-audit.ts` | every setting classified; no dead or undeclared env var; secrets never rendered |
+| 14 | i18n of operator surfaces | `npx vitest run tests/unit/i18n.test.ts -t parity` | 100% en/es-MX parity; every operator-facing string in a catalog |
 
 ### 2.2 The "claimed vs. built" test
 
-For every ADR marked _accepted_, grep for the artifact it promised
+For every ADR marked *accepted*, grep for the artifact it promised
 (`x-request-id`, a logger module, RLS policy, a restore script). An accepted
 ADR with no implementation is a **finding**, not documentation. This is how
 G-O01 (ADR-022 unused) was found — it is the highest-yield check in the
@@ -209,7 +209,7 @@ Do not attempt to enumerate every instance of a pattern; count them
 Configuration drifted into a state where `.env.example` documented 55 variables
 and nothing read 28 of them, while `MODULE_GENERATED_DELIVERABLES` sat in both
 templates, in the release audit, and in Vercel, gated nothing, and made
-"enable this product" a redeploy. That is a _category 13_ failure: the system
+"enable this product" a redeploy. That is a *category 13* failure: the system
 made a claim about itself (an operator-visible switch) that the code did not
 honour.
 
@@ -225,16 +225,16 @@ npx tsx scripts/check-settings-audit.ts
 It is a **gate**, not a report: it exits non-zero on any of the following, so a
 regression fails CI instead of aging in a document.
 
-| Failure                                                                                 | Why it matters                                                                       |
-| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| A `process.env` read in `src/` that no registry entry claims                            | An unclassified setting. Either classify it or delete it — never leave it ambiguous. |
-| A registry env var absent from requirement and from both `.env` templates               | Documented-but-never-read (the ISS-182 defect class).                                |
-| An env var required by `check-env-contract` / `preflight` that no runtime code reads    | The deploy gate enforces a decorative value (finding G-S04).                         |
-| An admin setting whose copy keys are missing from `messages/*`                          | Operator UI would render blank.                                                      |
-| A stored admin value path bypassing `settings:manage` / the audit row                   | Unaudited policy change.                                                             |
-| `MODULE_GENERATED_DELIVERABLES` (or any admin setting) read via `process.env` in `src/` | The redeploy trap returning.                                                         |
+| Failure | Why it matters |
+|---|---|
+| A `process.env` read in `src/` that no registry entry claims | An unclassified setting. Either classify it or delete it — never leave it ambiguous. |
+| A registry env var absent from requirement and from both `.env` templates | Documented-but-never-read (the ISS-182 defect class). |
+| An env var required by `check-env-contract` / `preflight` that no runtime code reads | The deploy gate enforces a decorative value (finding G-S04). |
+| An admin setting whose copy keys are missing from `messages/*` | Operator UI would render blank. |
+| A stored admin value path bypassing `settings:manage` / the audit row | Unaudited policy change. |
+| `MODULE_GENERATED_DELIVERABLES` (or any admin setting) read via `process.env` in `src/` | The redeploy trap returning. |
 
-### 2A.2 Manual pass, when a setting's _home_ is in question
+### 2A.2 Manual pass, when a setting's *home* is in question
 
 The command checks consistency; only a human can decide whether a value is a
 credential, a deployment property, or a policy. Ask, in order:
@@ -243,13 +243,13 @@ credential, a deployment property, or a policy. Ask, in order:
 2. **Is it read where the database is unavailable** (Edge middleware, build-time
    `NEXT_PUBLIC_*`), **or must it work when the DB is down** (maintenance mode)?
    → config var. Redeploy to change is acceptable because the value describes
-   what the deployment _is_.
+   what the deployment *is*.
 3. **Is it a business or operational decision an operator might reasonably
-   change on a Tuesday?** → admin setting. Env supplies the _default_; the
+   change on a Tuesday?** → admin setting. Env supplies the *default*; the
    database wins; every change is audit-logged.
 
 If a value is both secret and operator-changeable, the answer is **not** "put
-the secret in the database" — it is "make the _selection_ an admin setting and
+the secret in the database" — it is "make the *selection* an admin setting and
 keep the credential a secret" (the email-provider pattern, matrix §4).
 
 ### 2A.3 Claimed-vs-built, applied to settings
@@ -273,9 +273,9 @@ npx vitest run tests/unit/i18n.test.ts tests/unit/settings-registry.test.ts
 
 Two traps worth knowing, both hit while implementing ISS-182:
 
-- **Dynamic keys fail the scanner.** `t(\`setting.${key}.label\`)`is reported as
-an unresolved key and the allowlist is intentionally empty. Use an exhaustive
-literal map —`footerLinkLabels`in`src/components/layout/footer.tsx` is the
+- **Dynamic keys fail the scanner.** `t(\`setting.${key}.label\`)` is reported as
+  an unresolved key and the allowlist is intentionally empty. Use an exhaustive
+  literal map — `footerLinkLabels` in `src/components/layout/footer.tsx` is the
   existing precedent.
 - **next-intl splits keys on dots.** A catalog key containing dots
   (`settings.llm.model.label`) is unaddressable: next-intl resolves `llm` as a
@@ -339,7 +339,7 @@ needs design, say so and write the plan (that is what `ISS-15x`/`16x` are).
 ## 6. What is out of scope for every audit
 
 - Production data, real customer PII, live provider dashboards.
-- Legal sufficiency of policies (the audit checks that the _mechanism_
+- Legal sufficiency of policies (the audit checks that the *mechanism*
   exists and is honest; counsel checks the words).
 - Merchant copy/creative quality.
 - Performance benchmarking against real traffic (static analysis only, unless
@@ -353,13 +353,13 @@ needs design, say so and write the plan (that is what `ISS-15x`/`16x` are).
 
 ## 7. Cadence and ownership
 
-| Audit                                  | Re-run when                                                                                                                      | Owner                                  |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| Surface (dashboard/account/storefront) | after any merge touching that surface, and before a release                                                                      | whoever changed the surface            |
-| Global (12 categories)                 | before each production release, and quarterly                                                                                    | owner                                  |
-| Design system (§1.7)                   | after any merge touching `src/components`, `src/app`, `src/themes`, `tailwind.config.ts`, or `globals.css`; and before a release | whoever changed the UI                 |
-| Post-merge delta (§3)                  | every merge to `main`                                                                                                            | PR author                              |
-| Settings (categories 13–14, §2A)       | automatically, on every push (`Gate 2b`); manual pass when a setting's _home_ is in question                                     | whoever adds or reclassifies a setting |
+| Audit | Re-run when | Owner |
+|---|---|---|
+| Surface (dashboard/account/storefront) | after any merge touching that surface, and before a release | whoever changed the surface |
+| Global (12 categories) | before each production release, and quarterly | owner |
+| Design system (§1.7) | after any merge touching `src/components`, `src/app`, `src/themes`, `tailwind.config.ts`, or `globals.css`; and before a release | whoever changed the UI |
+| Post-merge delta (§3) | every merge to `main` | PR author |
+| Settings (categories 13–14, §2A) | automatically, on every push (`Gate 2b`); manual pass when a setting's *home* is in question | whoever adds or reclassifies a setting |
 
 The design-system audit is the **fifth** document, not a fourth surface audit: it measures the
 theming/component contract, and the four behavioural audit documents above (GLOBAL, STOREFRONT,

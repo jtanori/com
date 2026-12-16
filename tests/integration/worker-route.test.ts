@@ -70,12 +70,9 @@ describe("Integration: POST /api/jobs/process Worker Cron Route", () => {
 
     expect(jobId).toBeDefined();
 
-    const req = new NextRequest(
-      "http://localhost:3000/api/jobs/process?queue=deliverables&limit=10",
-      {
-        method: "POST",
-      },
-    );
+    const req = new NextRequest("http://localhost:3000/api/jobs/process?queue=deliverables&limit=10", {
+      method: "POST",
+    });
 
     const res = await processJobsRoute(req);
     expect(res.status).toBe(200);
@@ -98,4 +95,5 @@ describe("Integration: POST /api/jobs/process Worker Cron Route", () => {
     await resetSettings();
     vi.unstubAllEnvs();
   });
+
 });

@@ -137,10 +137,7 @@ export function Footer({
             })}
           </p>
           {checkoutProvider && (
-            <span
-              className="mt-4 text-xs font-medium text-fg-muted sm:mt-0"
-              data-testid="checkout-provider"
-            >
+            <span className="mt-4 text-xs font-medium text-fg-muted sm:mt-0" data-testid="checkout-provider">
               {t("checkoutProvider", { provider: checkoutProvider })}
             </span>
           )}

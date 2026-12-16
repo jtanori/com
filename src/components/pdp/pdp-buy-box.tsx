@@ -21,10 +21,7 @@ export interface PdpBuyBoxProps {
   onQuantityChange: (quantity: number) => void;
   customOptions?: readonly PdpCustomOption[];
   selections: Record<string, { valueId?: string; text?: string }>;
-  onSelectionChange: (
-    optionId: string,
-    selection: { valueId?: string; text?: string } | null,
-  ) => void;
+  onSelectionChange: (optionId: string, selection: { valueId?: string; text?: string } | null) => void;
   isValidSelection: (option: PdpCustomOption) => boolean;
   onSubmit: FormEventHandler<HTMLFormElement>;
   isUpdating: boolean;
@@ -61,70 +58,39 @@ export function PdpBuyBox({
   const tCatalog = useTranslations("Catalog");
   const active = selectedVariant?.isActive === true;
   const requiresSlot = active && product.productType === "booking";
-  const missingRequiredOptions = (customOptions ?? []).filter(
-    (option) => option.required && !isValidSelection(option),
-  );
+  const missingRequiredOptions = (customOptions ?? []).filter((option) => option.required && !isValidSelection(option));
 
   return (
     <section className="flex flex-col justify-between lg:col-span-5" data-surface="pdp-buy-box">
       <div>
-        <nav
-          aria-label={tNavigation("breadcrumb")}
-          className="mb-3 text-xs font-medium text-fg-muted"
-        >
-          <Link href={localePath(locale)} className="hover:text-fg-default">
-            {tNavigation("home")}
-          </Link>
-          <span className="mx-2" aria-hidden="true">
-            /
-          </span>
-          <Link href={localePath(locale, "/catalog")} className="hover:text-fg-default">
-            {tNavigation("catalog")}
-          </Link>
-          <span className="mx-2" aria-hidden="true">
-            /
-          </span>
-          <span className="text-fg-default" aria-current="page">
-            {product.title}
-          </span>
+        <nav aria-label={tNavigation("breadcrumb")} className="mb-3 text-xs font-medium text-fg-muted">
+          <Link href={localePath(locale)} className="hover:text-fg-default">{tNavigation("home")}</Link>
+          <span className="mx-2" aria-hidden="true">/</span>
+          <Link href={localePath(locale, "/catalog")} className="hover:text-fg-default">{tNavigation("catalog")}</Link>
+          <span className="mx-2" aria-hidden="true">/</span>
+          <span className="text-fg-default" aria-current="page">{product.title}</span>
         </nav>
 
-        <h1 className="font-display text-3xl font-bold tracking-heading text-fg-default">
-          {product.title}
-        </h1>
+        <h1 className="font-display text-3xl font-bold tracking-heading text-fg-default">{product.title}</h1>
 
         {selectedVariant ? (
           <div className="mt-4 flex flex-wrap items-baseline gap-x-4 gap-y-1">
             <p className="text-2xl font-bold text-fg-default">
-              {formatMoney(
-                selectedVariant.priceInCents,
-                selectedVariant.currency as CurrencyCode,
-                locale,
-              )}
+              {formatMoney(selectedVariant.priceInCents, selectedVariant.currency as CurrencyCode, locale)}
             </p>
-            {active &&
-            isOnSale(selectedVariant.priceInCents, selectedVariant.compareAtPriceInCents) ? (
+            {active && isOnSale(selectedVariant.priceInCents, selectedVariant.compareAtPriceInCents) ? (
               <>
-                <span
-                  data-testid="sale-badge"
-                  className="inline-flex items-center rounded-pill bg-status-error-bg px-2 py-0.5 text-2xs font-bold uppercase tracking-wide text-status-error"
-                >
+                <span data-testid="sale-badge" className="inline-flex items-center rounded-pill bg-status-error-bg px-2 py-0.5 text-2xs font-bold uppercase tracking-wide text-status-error">
                   {t("sale")}
                 </span>
                 {selectedVariant.compareAtPriceInCents != null ? (
                   <p className="text-sm text-fg-subtle line-through" data-testid="compare-at-price">
-                    {formatMoney(
-                      selectedVariant.compareAtPriceInCents,
-                      selectedVariant.currency as CurrencyCode,
-                      locale,
-                    )}
+                    {formatMoney(selectedVariant.compareAtPriceInCents, selectedVariant.currency as CurrencyCode, locale)}
                   </p>
                 ) : null}
               </>
             ) : null}
-            <p className="font-mono text-xs text-fg-muted">
-              {t("sku")}: {selectedVariant.sku}
-            </p>
+            <p className="font-mono text-xs text-fg-muted">{t("sku")}: {selectedVariant.sku}</p>
           </div>
         ) : null}
 
@@ -136,9 +102,7 @@ export function PdpBuyBox({
 
           {variants.length > 0 ? (
             <fieldset>
-              <legend className="text-xs font-bold uppercase tracking-wider text-fg-default">
-                {t("selectVariant")}
-              </legend>
+              <legend className="text-xs font-bold uppercase tracking-wider text-fg-default">{t("selectVariant")}</legend>
               <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {variants.map((variant) => {
                   const selected = variant.isActive && variant.id === selectedVariantId;
@@ -156,11 +120,7 @@ export function PdpBuyBox({
                       <span>{variant.name}</span>
                       <span>
                         {variant.isActive
-                          ? formatMoney(
-                              variant.priceInCents,
-                              variant.currency as CurrencyCode,
-                              locale,
-                            )
+                          ? formatMoney(variant.priceInCents, variant.currency as CurrencyCode, locale)
                           : tCatalog("unavailable")}
                       </span>
                     </Button>
@@ -172,22 +132,9 @@ export function PdpBuyBox({
 
           {requiresSlot ? null : active ? (
             <div>
-              <label
-                htmlFor="pdp-quantity"
-                className="text-xs font-bold uppercase tracking-wider text-fg-default"
-              >
-                {t("quantity")}
-              </label>
+              <label htmlFor="pdp-quantity" className="text-xs font-bold uppercase tracking-wider text-fg-default">{t("quantity")}</label>
               <div className="mt-2 inline-flex items-center rounded-control border border-border-default bg-surface-card">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  aria-label={t("decreaseQuantity")}
-                  onClick={() => onQuantityChange(Math.max(1, quantity - 1))}
-                >
-                  −
-                </Button>
+                <Button type="button" variant="ghost" size="sm" aria-label={t("decreaseQuantity")} onClick={() => onQuantityChange(Math.max(1, quantity - 1))}>−</Button>
                 <Input
                   id="pdp-quantity"
                   type="number"
@@ -195,55 +142,28 @@ export function PdpBuyBox({
                   min={1}
                   max={Math.max(1, availableStock)}
                   value={quantity}
-                  onChange={(event) =>
-                    onQuantityChange(Math.max(1, Number(event.target.value) || 1))
-                  }
+                  onChange={(event) => onQuantityChange(Math.max(1, Number(event.target.value) || 1))}
                   className="w-16 text-center"
                   aria-label={t("quantity")}
                 />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  aria-label={t("increaseQuantity")}
-                  onClick={() =>
-                    onQuantityChange(Math.min(Math.max(1, availableStock), quantity + 1))
-                  }
-                >
-                  +
-                </Button>
+                <Button type="button" variant="ghost" size="sm" aria-label={t("increaseQuantity")} onClick={() => onQuantityChange(Math.min(Math.max(1, availableStock), quantity + 1))}>+</Button>
               </div>
             </div>
           ) : (
             <p role="status" className="text-sm text-fg-muted">
-              {variants.some((variant) => variant.isActive)
-                ? t("chooseAnother")
-                : t("unavailableHint")}
+              {variants.some((variant) => variant.isActive) ? t("chooseAnother") : t("unavailableHint")}
             </p>
           )}
 
           {active && customOptions && customOptions.length > 0 ? (
             <section className="space-y-3" data-testid="product-custom-options">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-fg-default">
-                {t("customOptionsTitle")}
-              </h2>
+              <h2 className="text-xs font-bold uppercase tracking-wider text-fg-default">{t("customOptionsTitle")}</h2>
               {customOptions.map((option) => {
                 const firstValue = option.values[0];
                 return (
-                  <div
-                    key={option.id}
-                    className="rounded-card border border-border-subtle bg-surface-card p-card"
-                  >
-                    <label
-                      htmlFor={`pdp-option-${option.id}`}
-                      className="block text-xs font-semibold text-fg-default"
-                    >
-                      {option.name}
-                      {option.required ? (
-                        <span className="ms-1 text-status-error" aria-hidden="true">
-                          *
-                        </span>
-                      ) : null}
+                  <div key={option.id} className="rounded-card border border-border-subtle bg-surface-card p-card">
+                    <label htmlFor={`pdp-option-${option.id}`} className="block text-xs font-semibold text-fg-default">
+                      {option.name}{option.required ? <span className="ms-1 text-status-error" aria-hidden="true">*</span> : null}
                     </label>
                     {option.type === "text" ? (
                       <Input
@@ -252,9 +172,7 @@ export function PdpBuyBox({
                         type="text"
                         maxLength={200}
                         value={selections[option.id]?.text ?? ""}
-                        onChange={(event) =>
-                          onSelectionChange(option.id, { text: event.target.value })
-                        }
+                        onChange={(event) => onSelectionChange(option.id, { text: event.target.value })}
                         placeholder={t("textPlaceholder")}
                         className="mt-2 w-full text-base sm:text-sm"
                       />
@@ -266,24 +184,14 @@ export function PdpBuyBox({
                           name={`customOptions[${option.id}]`}
                           type="checkbox"
                           checked={selections[option.id]?.valueId === firstValue.id}
-                          onChange={(event) =>
-                            onSelectionChange(
-                              option.id,
-                              event.target.checked ? { valueId: firstValue.id } : null,
-                            )
-                          }
+                          onChange={(event) => onSelectionChange(option.id, event.target.checked ? { valueId: firstValue.id } : null)}
                           className="size-4 rounded-xs border-border-default accent-brand-primary"
                         />
                         <span>
                           {firstValue.value}
                           {firstValue.priceDeltaInCents > 0 && selectedVariant ? (
                             <span className="ms-1 text-xs font-semibold text-status-success">
-                              +
-                              {formatMoney(
-                                firstValue.priceDeltaInCents,
-                                selectedVariant.currency as CurrencyCode,
-                                locale,
-                              )}
+                              +{formatMoney(firstValue.priceDeltaInCents, selectedVariant.currency as CurrencyCode, locale)}
                             </span>
                           ) : null}
                         </span>
@@ -294,21 +202,13 @@ export function PdpBuyBox({
                         id={`pdp-option-${option.id}`}
                         name={`customOptions[${option.id}]`}
                         value={selections[option.id]?.valueId ?? ""}
-                        onChange={(event) =>
-                          onSelectionChange(
-                            option.id,
-                            event.target.value ? { valueId: event.target.value } : null,
-                          )
-                        }
+                        onChange={(event) => onSelectionChange(option.id, event.target.value ? { valueId: event.target.value } : null)}
                         className="mt-2 h-control-md w-full rounded-control border border-border-default bg-surface-card px-control text-base text-fg-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:text-sm"
                       >
                         <option value="">{t("choosePlaceholder")}</option>
                         {option.values.map((value) => (
                           <option key={value.id} value={value.id}>
-                            {value.value}
-                            {value.priceDeltaInCents > 0 && selectedVariant
-                              ? ` (+${formatMoney(value.priceDeltaInCents, selectedVariant.currency as CurrencyCode, locale)})`
-                              : ""}
+                            {value.value}{value.priceDeltaInCents > 0 && selectedVariant ? ` (+${formatMoney(value.priceDeltaInCents, selectedVariant.currency as CurrencyCode, locale)})` : ""}
                           </option>
                         ))}
                       </select>
@@ -327,11 +227,7 @@ export function PdpBuyBox({
             <Button
               type="submit"
               disabled={
-                !active ||
-                availableStock <= 0 ||
-                isUpdating ||
-                needsRefresh ||
-                missingRequiredOptions.length > 0
+                !active || availableStock <= 0 || isUpdating || needsRefresh || missingRequiredOptions.length > 0
               }
               loading={isUpdating}
               data-testid="add-to-cart-button"
@@ -339,15 +235,11 @@ export function PdpBuyBox({
             >
               {!active
                 ? tCatalog("unavailable")
-                : availableStock > 0
-                  ? t("addToCart")
-                  : t("outOfStockButton")}
+                : availableStock > 0 ? t("addToCart") : t("outOfStockButton")}
             </Button>
           )}
           {active && availableStock > 0 && missingRequiredOptions.length > 0 ? (
-            <p className="text-xs text-status-error" data-testid="missing-required-options">
-              {t("missingRequiredOptions")}
-            </p>
+            <p className="text-xs text-status-error" data-testid="missing-required-options">{t("missingRequiredOptions")}</p>
           ) : null}
         </form>
         {booking}

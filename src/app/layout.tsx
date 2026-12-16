@@ -7,6 +7,10 @@ export const metadata: Metadata = {
   description: "Production-ready single store modular monolith",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default function RootLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   return children;
 }

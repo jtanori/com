@@ -6,7 +6,10 @@ import {
   normalizeNavPath,
   selectCurrentNavHref,
 } from "@/components/surfaces/admin/admin-nav-active";
-import { FlatNavigation, GroupedNavigation } from "@/components/surfaces/admin/admin-nav";
+import {
+  FlatNavigation,
+  GroupedNavigation,
+} from "@/components/surfaces/admin/admin-nav";
 import type {
   AdminNavigationGroup,
   AdminNavigationItem,
@@ -64,7 +67,9 @@ function renderGroups(currentPath: string): string {
 }
 
 function sidebarLink(html: string, testId: string): string {
-  const match = new RegExp(`<a[^>]*data-testid="${testId}"[^>]*>`).exec(html);
+  const match = new RegExp(
+    `<a[^>]*data-testid="${testId}"[^>]*>`,
+  ).exec(html);
   expect(match, `${testId} link missing`).not.toBeNull();
   return match![0];
 }
@@ -90,9 +95,9 @@ describe("admin nav active matching (ISS-215)", () => {
         "/en/admin/products/new",
       ]),
     ).toBe("/en/admin/products/new");
-    expect(selectCurrentNavHref("/en/admin/orders/ORD-1", ["/en/admin/orders", "/en/admin"])).toBe(
-      "/en/admin/orders",
-    );
+    expect(
+      selectCurrentNavHref("/en/admin/orders/ORD-1", ["/en/admin/orders", "/en/admin"]),
+    ).toBe("/en/admin/orders");
     expect(selectCurrentNavHref("/en/admin", ["/en/admin", "/en/admin/products"])).toBe(
       "/en/admin",
     );

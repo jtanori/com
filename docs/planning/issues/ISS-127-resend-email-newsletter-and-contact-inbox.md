@@ -90,7 +90,7 @@ Scope decision (2026-12-09): the owner selected the explicit scope split. The or
 4. Unsubscribe:
    - stateless token: payload is `normalized_email|consent_version|issued_at` (unix
      seconds), `token = base64url(payload) + "." + base64url(HMAC-SHA256(payload,
-UNSUBSCRIBE_SECRET))`; signature comparison uses `timingSafeEqual`,
+     UNSUBSCRIBE_SECRET))`; signature comparison uses `timingSafeEqual`,
    - `issued_at` must be within the max token age (code constant, 180 days); older
      tokens are expired and rejected,
    - `UNSUBSCRIBE_SECRET` required in production/live; missing secret fails closed,
@@ -324,6 +324,7 @@ PR #177's delivery-claim work is incomplete and must not be merged as-is.
 - [x] Synchronize this plan and the agreed scope/evidence to GitHub issue #54. Comment posted: https://github.com/jtanori/com/issues/54#issuecomment-7565025093. Keep #54 open until its criteria and evidence are satisfied.
 - [ ] **Real Resend smoke BLOCKED by production configuration:** the authorized key in `/Users/dev/Projects/com/.env.production` is valid (domain list HTTP 200; verified domains `bune.mx`, `dharmakadabra.com`, `thanatos.mx`), but `EMAIL_FROM` is on `bretu.dev`, which is not verified for this key, and the file has no `CONTACT_EMAIL` or `UNSUBSCRIBE_SECRET`. No message was sent. Fix the sender domain and the two missing contract values, then run the smoke to a controlled recipient from a machine with outbound access. Never put the key in chat, Git, logs, or issue comments.
 - [ ] Have an authorized production operator verify the actual GitHub and Vercel configuration and effective database sender; do not assume equal names imply equal secret values. Do not promote or alter production settings without authorization.
+
 
 ## Closeout evidence — 2026-12-10
 

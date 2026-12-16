@@ -18,27 +18,27 @@ IDOR, `SELECT *` on users) are cross-referenced, not repeated in full.
 ## 0. Executive summary
 
 The customer panel is **thinner and more broken than the admin dashboard**.
-The admin side at least shows data; the customer side mostly _cannot_ show
+The admin side at least shows data; the customer side mostly *cannot* show
 data, because of one architectural break that invalidates the whole panel:
 
 > **Web checkout never sets `orders.userId`.** `checkoutAction`
 > (`actions/commerce.ts:116-131`) only passes `guestEmail` from the form —
 > even for a logged-in user. The headless API does it correctly
 > (`api/v1/checkout/route.ts` passes `userId: user?.id`). So every storefront
-> order is a _guest_ order, and `/account` — which queries
+> order is a *guest* order, and `/account` — which queries
 > `orders.userId = sessionUser.id` — is **empty by construction** for web
 > users. The same break hides guest bookings and guest deliverables.
 
 Around that core break:
 
-| Verdict                                            | Count               |
-| -------------------------------------------------- | ------------------- |
-| Critical (panel empty / IDOR / enumeration)        | 5                   |
-| High security / leak / integrity                   | 8                   |
-| Medium incoherences / anti-patterns                | 12                  |
-| Pages with no error feedback at all                | 2 (login, register) |
-| Dead code: actions/components with no UI caller    | 3                   |
-| Hardcoded (untranslated) strings in panel surfaces | ~20 sites           |
+| Verdict | Count |
+|---|---|
+| Critical (panel empty / IDOR / enumeration) | 5 |
+| High security / leak / integrity | 8 |
+| Medium incoherences / anti-patterns | 12 |
+| Pages with no error feedback at all | 2 (login, register) |
+| Dead code: actions/components with no UI caller | 3 |
+| Hardcoded (untranslated) strings in panel surfaces | ~20 sites |
 
 **The five things that most block real use:**
 
@@ -65,22 +65,22 @@ Around that core break:
 
 ## 1. Inventory map — what a logged-in user actually gets
 
-| #   | Surface                                                                          | File                                                         | Auth                        |
-| --- | -------------------------------------------------------------------------------- | ------------------------------------------------------------ | --------------------------- |
-| 1   | `/login`                                                                         | `[locale]/login/page.tsx`                                    | public                      |
-| 2   | `/register`                                                                      | `[locale]/register/page.tsx`                                 | public                      |
-| 3   | `/account?tab=overview`                                                          | `[locale]/account/page.tsx`                                  | session                     |
-| 4   | `/account?tab=sessions`                                                          | same                                                         | session                     |
-| 5   | `/account?tab=orders`                                                            | same                                                         | session                     |
-| 6   | `/account?tab=deliverables`                                                      | same                                                         | session                     |
-| 7   | `/account?tab=security`                                                          | same                                                         | session                     |
-| 8   | `/orders/[orderNumber]` (confirmation + detail)                                  | `[locale]/orders/[orderNumber]/page.tsx`                     | **none**                    |
-| 9   | Header account popover (My Account / Admin / Help / Sign Out)                    | `components/account/account-popover.tsx`                     | session                     |
-| 10  | Checkout as logged-in user                                                       | `[locale]/checkout/page.tsx` + `actions/commerce.ts`         | session ignored             |
-| 11  | Cart as logged-in user                                                           | `[locale]/cart/page.tsx` + `CartDrawer`                      | guest cookie only           |
-| 12  | Booking picker (PDP) as logged-in user                                           | `components/pdp/booking-slot-picker.tsx`                     | session required to reserve |
-| 13  | `/owner-setup` (edge: signed-in non-owner)                                       | `[locale]/owner-setup/page.tsx`                              | session                     |
-| 14  | API: `/api/v1/account/orders`, `/orders/[n]`, `/bookings`, `/bookings/[n]/cancel | reschedule`, `/deliverables/[id]/download`, `/api/v1/auth/*` | `src/app/api/v1/**`         | Bearer or cookie |
+| # | Surface | File | Auth |
+|---|---|---|---|
+| 1 | `/login` | `[locale]/login/page.tsx` | public |
+| 2 | `/register` | `[locale]/register/page.tsx` | public |
+| 3 | `/account?tab=overview` | `[locale]/account/page.tsx` | session |
+| 4 | `/account?tab=sessions` | same | session |
+| 5 | `/account?tab=orders` | same | session |
+| 6 | `/account?tab=deliverables` | same | session |
+| 7 | `/account?tab=security` | same | session |
+| 8 | `/orders/[orderNumber]` (confirmation + detail) | `[locale]/orders/[orderNumber]/page.tsx` | **none** |
+| 9 | Header account popover (My Account / Admin / Help / Sign Out) | `components/account/account-popover.tsx` | session |
+| 10 | Checkout as logged-in user | `[locale]/checkout/page.tsx` + `actions/commerce.ts` | session ignored |
+| 11 | Cart as logged-in user | `[locale]/cart/page.tsx` + `CartDrawer` | guest cookie only |
+| 12 | Booking picker (PDP) as logged-in user | `components/pdp/booking-slot-picker.tsx` | session required to reserve |
+| 13 | `/owner-setup` (edge: signed-in non-owner) | `[locale]/owner-setup/page.tsx` | session |
+| 14 | API: `/api/v1/account/orders`, `/orders/[n]`, `/bookings`, `/bookings/[n]/cancel|reschedule`, `/deliverables/[id]/download`, `/api/v1/auth/*` | `src/app/api/v1/**` | Bearer or cookie |
 
 **What the schema has but the panel cannot show/edit:** `users` has only
 `email/role/isActive/mfa*` — no name, phone, locale, timezone, or marketing
@@ -104,14 +104,14 @@ with **no `userId`** (`actions/commerce.ts:116-131`). `createCheckoutSession`
 passes `userId: input.userId` through (`checkout/service.ts:111`), so web
 orders get `userId = null, guestEmail = <typed email>`. Consequences:
 (a) `/account` orders tab is empty for web users; (b) the typed email can be
-_anyone's_ email — a logged-in user can create orders under another person's
+*anyone's* email — a logged-in user can create orders under another person's
 email, invisible to that person; (c) API and web diverge (API passes
 `userId: user?.id`). **Fix (S):** resolve `getCurrentUser()` in
 `checkoutAction`, pass `userId`, and when logged in, lock the email field to
 the account email (or validate it matches).
 
 > **Addendum (2026-12-05, post-merge re-verification on `8df2149`).** PR #72
-> made `createCheckoutSession` the _only_ checkout path (`checkoutAction` no
+> made `createCheckoutSession` the *only* checkout path (`checkoutAction` no
 > longer keeps its own copy of the flow) and added the consent snapshot to
 > `orders`. `checkoutAction` still passes **no `userId`**, so this finding is
 > unchanged and now affects the single shared path rather than one of two
@@ -127,7 +127,7 @@ no ownership check, no guest proof. Order numbers are
 `ORD-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,6)}`
 (`orders/service.ts:18-22`): timestamp is predictable to the second, suffix
 is 4 chars from `Math.random()` (not crypto). Combined, enumeration is
-feasible. The API route does this correctly (404 for missing _and_ not-yours,
+feasible. The API route does this correctly (404 for missing *and* not-yours,
 `api/v1/account/orders/[orderNumber]/route.ts`) — the page doesn't.
 **Fix (M):** require session + ownership (`order.userId === user.id` or staff),
 or a guest proof (order number + email match, or a signed token from the
@@ -144,7 +144,7 @@ new orders; keep 404-not-403 to avoid probing.
 `customerCancelBookingAction` / `customerRescheduleBookingAction`
 (`actions/booking.ts:60-93`) pass `userId` to `cancelBooking` /
 `rescheduleBooking`, but those functions (`booking/service.ts:300-380`) only
-run `validateBookingStatusTransition` on the _role_ — they never compare
+run `validateBookingStatusTransition` on the *role* — they never compare
 `booking.userId` to the caller. The API routes check ownership before calling
 the same functions; the actions don't. Booking numbers are
 `BK-YYYYMMDD-<6 hex>` (date predictable, 16M space). Any customer can cancel
@@ -162,7 +162,7 @@ identical to a locked account. **Fix (S):** read `error`, render an i18n
 **U-C05 · Guest history is invisible after registration (C, data loss feel).**
 A guest checks out (`guestEmail`), then registers with the same email. Nothing
 claims the guest orders/bookings/deliverables: `/account` queries by `userId`
-only, and there is no "claim my orders" flow. The customer _did_ buy — the
+only, and there is no "claim my orders" flow. The customer *did* buy — the
 panel says they didn't. **Fix (M):** on registration (and on login when the
 account email matches guest rows), offer/perform a claim: link
 `orders.userId` / `bookings.userId` / `deliverables.userId` where
@@ -232,7 +232,7 @@ logout from `es-MX` always lands on `/en/`. **Fix (S):** add the hidden field
 (or derive locale server-side via `getLocale()`).
 
 **U-S08 · Register masks all errors as `email_taken` (M).**
-`registerAction` catches _any_ error from `registerCustomerAccount` and
+`registerAction` catches *any* error from `registerCustomerAccount` and
 redirects `?error=email_taken` — DB outages and validation failures present
 as "email taken". Also `REGISTRATION_ROLES` in `identity/service.ts` includes
 `"admin"` (a typed caller could self-register as admin via that service),
@@ -257,8 +257,8 @@ when authenticated.
 The component (`components/booking/customer-session-actions.tsx`) with
 cancel + join is imported **nowhere**; `customerRescheduleBookingAction` has
 no UI caller. The account sessions tab re-implements join links inline and
-offers **no cancel at all** — despite PAGES_SPEC §4.1 promising _"self-serve
-Cancel (enforcing the 24-hour cutoff)"_. The component itself is also broken:
+offers **no cancel at all** — despite PAGES_SPEC §4.1 promising *"self-serve
+Cancel (enforcing the 24-hour cutoff)"*. The component itself is also broken:
 hardcoded English (`confirm()`, `alert()`, "Join Meeting", "Cancelled"),
 `confirm`/`alert` dialogs, and it only shows join for `confirmed` (pending
 bookings get no join, no explanation). **Fix (M):** wire the component (or a
@@ -272,7 +272,7 @@ validation, no Jitsi regeneration. A customer (or the IDOR in U-C03) can move
 a session to 3am or onto another customer's slot. The API route validates
 `end > start` only. **Fix (M):** reuse `getAvailableSlotsForVariant` /
 slot-locking from the reserve path; regenerate meeting details; keep the
-24h cutoff (currently reschedule has _no_ cutoff check — only cancel does).
+24h cutoff (currently reschedule has *no* cutoff check — only cancel does).
 
 **U-D04 · Cancel overwrites customer notes (M).**
 `cancelBooking` sets `customerNotes = "Cancellation reason: …"`, destroying
@@ -312,17 +312,17 @@ labels, session timezone/cutoff messaging, deliverable metadata, password/MFA
 errors and enrollment steps, profile/address/preference copy, consent copy,
 empty-state CTAs, pagination. Hardcoded strings:
 
-| File                                       | Hardcoded                                                                                                                          |
-| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `orders/[orderNumber]/page.tsx:121-137`    | `Subtotal`, `Tax`, `Shipping`, `Total` (English in both locales)                                                                   |
-| `orders/[orderNumber]/download-button.tsx` | `Download File`, `Generating...`, `Failed to download`                                                                             |
-| `account/page.tsx`                         | `Secret:`, `Status:`; status values raw (`pending_payment`, `no_show`…)                                                            |
-| `account-popover.tsx:55`                   | `aria-label="Account menu"`                                                                                                        |
-| `customer-session-actions.tsx`             | `confirm()`/`alert()` text, `Join Meeting`, `Cancel`, `Cancelled`, `Cancelling...`                                                 |
-| `booking-slot-picker.tsx`                  | `Select Session Time`, `Times displayed in UTC`, `Loading available slots...`, `No available sessions…`, `Could not reserve slot.` |
-| `checkout/page.tsx`                        | `Order Subtotal:`                                                                                                                  |
-| `cart/page.tsx`                            | `Update` button                                                                                                                    |
-| `owner-setup/page.tsx`                     | Entire page copy in English (no namespace at all)                                                                                  |
+| File | Hardcoded |
+|---|---|
+| `orders/[orderNumber]/page.tsx:121-137` | `Subtotal`, `Tax`, `Shipping`, `Total` (English in both locales) |
+| `orders/[orderNumber]/download-button.tsx` | `Download File`, `Generating...`, `Failed to download` |
+| `account/page.tsx` | `Secret:`, `Status:`; status values raw (`pending_payment`, `no_show`…) |
+| `account-popover.tsx:55` | `aria-label="Account menu"` |
+| `customer-session-actions.tsx` | `confirm()`/`alert()` text, `Join Meeting`, `Cancel`, `Cancelled`, `Cancelling...` |
+| `booking-slot-picker.tsx` | `Select Session Time`, `Times displayed in UTC`, `Loading available slots...`, `No available sessions…`, `Could not reserve slot.` |
+| `checkout/page.tsx` | `Order Subtotal:` |
+| `cart/page.tsx` | `Update` button |
+| `owner-setup/page.tsx` | Entire page copy in English (no namespace at all) |
 
 Systemic: sessions use `toUTCString()` (English + UTC, ignores locale and
 customer TZ — a Mexico City customer sees 6-hours-off times); order page
@@ -354,7 +354,7 @@ status badge is always emerald regardless of status; `orders.confirmed`
 - **Orders tab:** no date, no item count, no status badge (plain text), no
   search/filter/pagination.
 - **Deliverables tab:** no date, no size, no order link, no "generating"
-  state (a paid digital order whose PDF is still generating shows _nothing_
+  state (a paid digital order whose PDF is still generating shows *nothing*
   — the customer thinks it failed).
 
 ---
@@ -373,7 +373,6 @@ links lost — `owner-setup` sends `?next=` that login ignores), no show/hide
 password, no "remember me", customers land on `/` not `/account`.
 
 **Quick wins:**
-
 - P0 [S] Error banner from `?error=` + preserve email; add "Forgot password?"
   link (even if it lands on a "coming soon" until U-S02 ships — better than
   nothing? No: ship the reset flow, see Sprint 0).
@@ -396,7 +395,6 @@ no guest-order claim (U-C05), no post-register onboarding (no "complete your
 profile", no newsletter opt-in).
 
 **Quick wins:**
-
 - P0 [S] Error banner; fix error mapping (U-S08).
 - P1 [M] Confirm-password + strength meter; name field (needs `users.name`
   column — add it now, it unblocks greeting, checkout prefill, booking
@@ -414,7 +412,6 @@ session, no recent orders, no pending-payment alert, no profile completeness
 prompt, no "verify your email" banner (no verification exists).
 
 **Quick wins:**
-
 - P0 [S] `COUNT(*)` queries; validate tab (U-D06).
 - P1 [M] Next session card (when, collaborator, join/reschedule/cancel) +
   recent orders (5) + deliverables-ready alert + pending-payment nudge.
@@ -431,7 +428,6 @@ notes, join shown for terminal statuses, no add-to-calendar, no reminder
 info, no order link (which purchase is this session for?).
 
 **Quick wins:**
-
 - P0 [M] Wire cancel (24h cutoff messaging + confirm + reason) — reuse the
   state machine messaging; hide join for cancelled/completed.
 - P1 [M] Reschedule UI (slot picker from the booking engine, with cutoff +
@@ -450,7 +446,6 @@ info, no order link (which purchase is this session for?).
 date, no search/filter/pagination, raw status text, no reorder, no invoice.
 
 **Quick wins:**
-
 - P0 [S] U-C01 + U-C05 (the tab is useless until these land).
 - P1 [S] Date + status badge + item count; search by order number; pagination.
 - P1 [M] Reorder (add all items back to cart); download invoice (PDF from
@@ -468,7 +463,6 @@ size/order, no generating/failed state, raw error display, `window.open`
 popup risk (U-S06).
 
 **Quick wins:**
-
 - P0 [S] Query by order ownership too (deliverables whose order belongs to
   the user), not just `userId`.
 - P1 [S] Metadata (date, size, order link); "generating…" state derived from
@@ -486,7 +480,6 @@ no confirm field; no session list; no login history; no MFA recovery codes;
 no "sign out everywhere".
 
 **Quick wins:**
-
 - P0 [M] Dashboard Sprint 0 items (show-once secret, verified enrollment,
   current+confirm password, revoke others).
 - P1 [M] Session list + revoke; recovery codes (hashed, single-use);
@@ -504,7 +497,6 @@ badge, always-"Confirmed" title, no address/payment/tracking/invoice, no
 timeline, no support link, no reorder, `window.open` downloads.
 
 **Quick wins:**
-
 - P0 [M] Auth/ownership or guest proof (U-C02); crypto order numbers.
 - P1 [S] i18n totals labels; status-aware badge + title; shipping address +
   payment status display; support link with order prefilled.
@@ -523,7 +515,6 @@ locale switcher loses path; popover has no "Orders" shortcut (goes to
 badges.
 
 **Quick wins:**
-
 - P0 [S] Locale hidden field on logout; `aria-expanded`, Escape close.
 - P1 [S] Direct links: Orders, Sessions, Deliverables; badges (next session,
   pending payment); real display name once `users.name` exists.
@@ -541,7 +532,6 @@ choice, booking reserve → cart → guest checkout breaks the booking↔order
 link (`confirmBookingForOrder` sets `orderId` but the order is guest).
 
 **Quick wins:**
-
 - P0 [S] U-C01 (pass `userId`, lock email when logged in).
 - P1 [M] Address book (`addresses` table: label, name, phone, address,
   default) + checkout prefill + "ship to saved address" selector.
@@ -564,7 +554,6 @@ while the web action allows anyone: opposite bugs in the two paths);
 no password-reset/MFA-enrollment API (web-only actions); no rate limiting.
 
 **Quick wins:**
-
 - P1 [S] Pagination (`limit`/`offset` + `meta.total`) on all list routes.
 - P1 [M] Profile/address endpoints alongside the web UI (one service layer,
   two callers — the pattern checkout already follows).
@@ -596,18 +585,18 @@ for an email to opt out.
 
 ### 4.3 Not spec'd anywhere (recommend adding)
 
-| Feature                                             | Why it matters for the panel                                                                                           |
-| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Feature | Why it matters for the panel |
+|---|---|
 | **Profile** (`users.name`, phone, locale, timezone) | Greeting, checkout prefill, booking `customerName`, TZ-aware times. Smallest schema change with the largest UX payoff. |
-| **Address book**                                    | Checkout re-asks everything today (U-D08). One saved address removes 6 fields.                                         |
-| **Password reset + email verification**             | U-S02 — without these the account is a trap for locked-out users.                                                      |
-| **Order tracking / timeline**                       | "Where is my order?" is the #1 support question; the panel cannot answer it.                                           |
-| **Reorder + invoice download**                      | Repeat purchase + expense/accounting needs.                                                                            |
-| **Wishlist**                                        | Standard commerce expectation; needs a table.                                                                          |
-| **Reviews/ratings**                                 | Post-delivery prompt in the account; needs a table + moderation.                                                       |
-| **Notification preferences**                        | Email on/off per type (order, booking, marketing) — ISS-127 consent model extends naturally.                           |
-| **Data export / account deletion (ARCO)**           | MX LFPDPPP alignment (ISS-126 MX pack): customers must be able to export/delete their data from the panel.             |
-| **Guest order claim**                               | U-C05 — "Find my orders" by email + order number.                                                                      |
+| **Address book** | Checkout re-asks everything today (U-D08). One saved address removes 6 fields. |
+| **Password reset + email verification** | U-S02 — without these the account is a trap for locked-out users. |
+| **Order tracking / timeline** | "Where is my order?" is the #1 support question; the panel cannot answer it. |
+| **Reorder + invoice download** | Repeat purchase + expense/accounting needs. |
+| **Wishlist** | Standard commerce expectation; needs a table. |
+| **Reviews/ratings** | Post-delivery prompt in the account; needs a table + moderation. |
+| **Notification preferences** | Email on/off per type (order, booking, marketing) — ISS-127 consent model extends naturally. |
+| **Data export / account deletion (ARCO)** | MX LFPDPPP alignment (ISS-126 MX pack): customers must be able to export/delete their data from the panel. |
+| **Guest order claim** | U-C05 — "Find my orders" by email + order number. |
 
 ---
 
@@ -615,44 +604,45 @@ for an email to opt out.
 
 ### Sprint 0 — Stop the bleeding (1–2 weeks)
 
-| #   | Item                                                                 | Findings                 | Effort |
-| --- | -------------------------------------------------------------------- | ------------------------ | ------ |
-| 0.1 | Pass `userId` in web checkout; lock email when logged in             | U-C01                    | S      |
-| 0.2 | Auth/ownership on `/orders/[orderNumber]`; crypto order numbers      | U-C02                    | M      |
-| 0.3 | Ownership check inside `cancelBooking`/`rescheduleBooking`           | U-C03                    | S      |
-| 0.4 | Render login/register errors; fix error mapping                      | U-C04, U-S08             | S      |
-| 0.5 | MFA secret show-once + verified enrollment; password current+confirm | Dashboard S-01/S-02/S-04 | M      |
-| 0.6 | Deliverable download auth (single helper for action + API)           | U-S06                    | S      |
-| 0.7 | Guest-order claim on register/login                                  | U-C05                    | M      |
-| 0.8 | Wire booking cancel into sessions tab; hide join for terminal        | U-D02                    | M      |
+| # | Item | Findings | Effort |
+|---|---|---|---|
+| 0.1 | Pass `userId` in web checkout; lock email when logged in | U-C01 | S |
+| 0.2 | Auth/ownership on `/orders/[orderNumber]`; crypto order numbers | U-C02 | M |
+| 0.3 | Ownership check inside `cancelBooking`/`rescheduleBooking` | U-C03 | S |
+| 0.4 | Render login/register errors; fix error mapping | U-C04, U-S08 | S |
+| 0.5 | MFA secret show-once + verified enrollment; password current+confirm | Dashboard S-01/S-02/S-04 | M |
+| 0.6 | Deliverable download auth (single helper for action + API) | U-S06 | S |
+| 0.7 | Guest-order claim on register/login | U-C05 | M |
+| 0.8 | Wire booking cancel into sessions tab; hide join for terminal | U-D02 | M |
 
 ### Sprint 1 — Make the panel usable (2–3 weeks)
 
-| #   | Item                                                                   | Findings    | Effort |
-| --- | ---------------------------------------------------------------------- | ----------- | ------ |
-| 1.1 | Profile (`users.name`/phone/TZ) + address book + checkout prefill      | §4.3, U-D08 | M      |
-| 1.2 | Password reset + email verification                                    | U-S02       | L      |
-| 1.3 | Rate limiting (login/register) + dummy-hash timing                     | U-S01       | M      |
-| 1.4 | Sessions tab: upcoming/past, TZ-aware, reschedule with slot validation | U-D03, §3.4 | M      |
-| 1.5 | Orders tab: date/badge/search/pagination/reorder/invoice               | §3.5        | M      |
-| 1.6 | Overview: next session, recent orders, pending-payment alert           | U-D07       | S      |
-| 1.7 | Session list + revoke; revoke-on-password-change                       | U-S03       | M      |
-| 1.8 | i18n sweep (hardcoded strings, status labels, TZ formatting)           | §2.4        | M      |
-| 1.9 | Cart merge on login                                                    | U-D01       | M      |
+| # | Item | Findings | Effort |
+|---|---|---|---|
+| 1.1 | Profile (`users.name`/phone/TZ) + address book + checkout prefill | §4.3, U-D08 | M |
+| 1.2 | Password reset + email verification | U-S02 | L |
+| 1.3 | Rate limiting (login/register) + dummy-hash timing | U-S01 | M |
+| 1.4 | Sessions tab: upcoming/past, TZ-aware, reschedule with slot validation | U-D03, §3.4 | M |
+| 1.5 | Orders tab: date/badge/search/pagination/reorder/invoice | §3.5 | M |
+| 1.6 | Overview: next session, recent orders, pending-payment alert | U-D07 | S |
+| 1.7 | Session list + revoke; revoke-on-password-change | U-S03 | M |
+| 1.8 | i18n sweep (hardcoded strings, status labels, TZ formatting) | §2.4 | M |
+| 1.9 | Cart merge on login | U-D01 | M |
 
 ### Sprint 2 — Make it a product (3–5 weeks)
 
-| #   | Item                                                      | Findings    | Effort |
-| --- | --------------------------------------------------------- | ----------- | ------ |
-| 2.1 | Order tracking timeline + invoice PDF                     | §3.8        | M      |
-| 2.2 | Consent receipt + history (ISS-126 customer side)         | §4.1        | S      |
-| 2.3 | Newsletter preferences in account (ISS-127 customer side) | §4.2        | S      |
-| 2.4 | Notification preferences; data export/deletion (ARCO)     | §4.3        | M      |
-| 2.5 | Wishlist; reviews                                         | §4.3        | M      |
-| 2.6 | API parity: pagination, profile/address endpoints         | §3.11       | M      |
-| 2.7 | Passkeys; saved payment methods                           | §3.7, §3.10 | L      |
+| # | Item | Findings | Effort |
+|---|---|---|---|
+| 2.1 | Order tracking timeline + invoice PDF | §3.8 | M |
+| 2.2 | Consent receipt + history (ISS-126 customer side) | §4.1 | S |
+| 2.3 | Newsletter preferences in account (ISS-127 customer side) | §4.2 | S |
+| 2.4 | Notification preferences; data export/deletion (ARCO) | §4.3 | M |
+| 2.5 | Wishlist; reviews | §4.3 | M |
+| 2.6 | API parity: pagination, profile/address endpoints | §3.11 | M |
+| 2.7 | Passkeys; saved payment methods | §3.7, §3.10 | L |
 
 ### Suggested issue breakdown
+
 
 > **Numbering (re-planned 2026-12-05).** The suggested block in this
 > document is **ISS-180…ISS-189** (8 issues). `ISS-131` belongs to the legal-mode
@@ -693,7 +683,7 @@ for an email to opt out.
 
 - Session cookie design (opaque DB token, `httpOnly`, `lax`, `Secure` in prod,
   expiry + `is_active` enforced in `getCurrentUser()`).
-- API account routes' ownership pattern (404 for missing _and_ not-yours) —
+- API account routes' ownership pattern (404 for missing *and* not-yours) —
   the web pages should copy it.
 - Booking state machine with 24h cutoff + 10-min grace (the UI just doesn't
   expose it yet).

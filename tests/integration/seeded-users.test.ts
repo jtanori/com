@@ -18,11 +18,7 @@ describe("Integration: Seeded Users Can Authenticate", () => {
   const seededAccounts = [
     { email: "admin@example.com", password: "AdminPassword123!", role: "admin" },
     { email: "owner@example.com", password: "OwnerPassword123!", role: "owner" },
-    {
-      email: "collaborator@example.com",
-      password: "CollaboratorPassword123!",
-      role: "collaborator",
-    },
+    { email: "collaborator@example.com", password: "CollaboratorPassword123!", role: "collaborator" },
     { email: "customer@example.com", password: "CustomerPassword123!", role: "customer" },
   ] as const;
 

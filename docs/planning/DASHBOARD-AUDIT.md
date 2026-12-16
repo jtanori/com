@@ -22,15 +22,15 @@ That foundation is real and should be kept.
 
 But a merchant cannot run a real store on it today without SQL and workarounds:
 
-| Verdict                                            | Count     |
-| -------------------------------------------------- | --------- |
-| Critical bugs (broken on the happy path)           | 4         |
-| High security / leak / integrity issues            | 9         |
-| Medium incoherences / anti-patterns                | 14        |
-| Pages with no pagination, no export, or no search  | 13 of 19  |
-| Shipped pages not linked from navigation (orphans) | 3         |
-| Tables with zero admin UI                          | 8         |
-| Hardcoded (untranslated) strings in admin/account  | ~35 sites |
+| Verdict | Count |
+|---|---|
+| Critical bugs (broken on the happy path) | 4 |
+| High security / leak / integrity issues | 9 |
+| Medium incoherences / anti-patterns | 14 |
+| Pages with no pagination, no export, or no search | 13 of 19 |
+| Shipped pages not linked from navigation (orphans) | 3 |
+| Tables with zero admin UI | 8 |
+| Hardcoded (untranslated) strings in admin/account | ~35 sites |
 
 **The five things that most block real use:**
 
@@ -38,8 +38,8 @@ But a merchant cannot run a real store on it today without SQL and workarounds:
    first screen a merchant touches throws on every submit.
 2. **Order status has three incompatible vocabularies** and no state machine. The UI
    writes `fulfilled` (not a valid `OrderStatus`), and any staff/collaborator can
-   set `paid` manually — violating the product invariant _"orders are marked paid
-   solely upon webhook confirmation"_.
+   set `paid` manually — violating the product invariant *"orders are marked paid
+   solely upon webhook confirmation"*.
 3. **Product creation bypasses the catalog service entirely** — no transaction, no
    `productType`, no category/attributes/images/options/booking-config, no slug
    handling. Booking and digital products cannot be created from the UI at all.
@@ -60,58 +60,58 @@ planned page** (§4) with a concrete quick-win list, then a prioritised roadmap 
 
 ### 1.1 Current pages (19 routes + 1 redirect)
 
-| #   | Route                                                | Role                  | Capability                                  | Lines                |
-| --- | ---------------------------------------------------- | --------------------- | ------------------------------------------- | -------------------- |
-| 1   | `/admin` (dashboard home, role-branched)             | admin + collaborator  | `portal:access`                             | 259                  |
-| 2   | `/admin/layout` (top nav)                            | staff + collaborator  | `portal:access`                             | 127                  |
-| 3   | `/admin/products` (list)                             | admin/owner           | `catalog:manage`                            | 193                  |
-| 4   | `/admin/products/new` (create)                       | admin/owner           | `catalog:manage` (action)                   | ~150                 |
-| 5   | `/admin/products/[id]/edit` (Details + Prompts tabs) | admin/owner           | `catalog:manage`                            | 196 + 3 client files |
-| 6   | `/admin/orders` (list)                               | admin/owner           | `orders:view_all`                           | 196                  |
-| 7   | `/admin/orders/[orderNumber]` (detail)               | admin/owner           | `orders:view_all`                           | ~300                 |
-| 8   | `/admin/inventory`                                   | admin/owner           | `inventory:manage`                          | 99                   |
-| 9   | `/admin/sessions` (all bookings)                     | admin/owner           | `bookings:manage_all`                       | 326                  |
-| 10  | `/admin/bookings` → redirect to `/sessions`          | —                     | —                                           | 15                   |
-| 11  | `/admin/users`                                       | admin/owner           | `users:manage`                              | 94                   |
-| 12  | `/admin/customers` + `/customers/[id]`               | admin/owner           | `users:manage`                              | 137 + 210            |
-| 13  | `/admin/jobs`                                        | admin/owner           | `jobs:manage`                               | 203                  |
-| 14  | `/admin/deliverables`                                | admin/owner           | `orders:view_all` (+`jobs:manage` to retry) | 155                  |
-| 15  | `/admin/newsletter` + `/newsletter/export` (CSV)     | admin/owner           | `users:manage`                              | 101 + 62             |
-| 16  | `/admin/my-sessions`                                 | collaborator (+staff) | scoped query                                | 106                  |
-| 17  | `/admin/my-orders`                                   | collaborator (+staff) | scoped query                                | 69                   |
-| 18  | `/admin/my-calendar`                                 | collaborator (+staff) | `bookings:manage_own_schedule` (action)     | 187                  |
-| 19  | `/admin/my-profile`                                  | collaborator (+staff) | `bookings:manage_own_schedule` (action)     | 52                   |
-| 20  | `/account` (customer portal, 5 tabs)                 | customer (+staff)     | session                                     | 277                  |
+| # | Route | Role | Capability | Lines |
+|---|---|---|---|---|
+| 1 | `/admin` (dashboard home, role-branched) | admin + collaborator | `portal:access` | 259 |
+| 2 | `/admin/layout` (top nav) | staff + collaborator | `portal:access` | 127 |
+| 3 | `/admin/products` (list) | admin/owner | `catalog:manage` | 193 |
+| 4 | `/admin/products/new` (create) | admin/owner | `catalog:manage` (action) | ~150 |
+| 5 | `/admin/products/[id]/edit` (Details + Prompts tabs) | admin/owner | `catalog:manage` | 196 + 3 client files |
+| 6 | `/admin/orders` (list) | admin/owner | `orders:view_all` | 196 |
+| 7 | `/admin/orders/[orderNumber]` (detail) | admin/owner | `orders:view_all` | ~300 |
+| 8 | `/admin/inventory` | admin/owner | `inventory:manage` | 99 |
+| 9 | `/admin/sessions` (all bookings) | admin/owner | `bookings:manage_all` | 326 |
+| 10 | `/admin/bookings` → redirect to `/sessions` | — | — | 15 |
+| 11 | `/admin/users` | admin/owner | `users:manage` | 94 |
+| 12 | `/admin/customers` + `/customers/[id]` | admin/owner | `users:manage` | 137 + 210 |
+| 13 | `/admin/jobs` | admin/owner | `jobs:manage` | 203 |
+| 14 | `/admin/deliverables` | admin/owner | `orders:view_all` (+`jobs:manage` to retry) | 155 |
+| 15 | `/admin/newsletter` + `/newsletter/export` (CSV) | admin/owner | `users:manage` | 101 + 62 |
+| 16 | `/admin/my-sessions` | collaborator (+staff) | scoped query | 106 |
+| 17 | `/admin/my-orders` | collaborator (+staff) | scoped query | 69 |
+| 18 | `/admin/my-calendar` | collaborator (+staff) | `bookings:manage_own_schedule` (action) | 187 |
+| 19 | `/admin/my-profile` | collaborator (+staff) | `bookings:manage_own_schedule` (action) | 52 |
+| 20 | `/account` (customer portal, 5 tabs) | customer (+staff) | session | 277 |
 
 ### 1.2 Planned pages (spec'd, not built)
 
-| Page                                                                      | Source                      | Capability                  |
-| ------------------------------------------------------------------------- | --------------------------- | --------------------------- |
-| `/admin/settings/legal` (Identity / Jurisdiction / Documents / Readiness) | ISS-126 §A                  | `legal:manage` (owner only) |
-| `/admin/compliance` (read-only readiness)                                 | ISS-126 §A                  | `legal:manage` (owner only) |
-| `/unsubscribe?token=…` (GET confirm + POST)                               | ISS-127 Phase B             | public, signed token        |
-| `/admin/contact` (inbox: list/detail/reply/notes/tags/bulk/CSV)           | ISS-127 Phase C             | staff (`isStaff`)           |
-| Store settings UI                                                         | ISS-117 out-of-scope        | —                           |
-| Discounts engine UI                                                       | ISS-117 / EPIC-011 deferred | —                           |
-| Shipping zones/rates UI                                                   | ISS-117 out-of-scope        | —                           |
-| Analytics beyond KPIs                                                     | ISS-117 out-of-scope        | —                           |
-| Webhook event log viewer                                                  | ISS-117 out-of-scope        | —                           |
-| Bulk ops / CSV import                                                     | ISS-117 out-of-scope        | —                           |
-| Activity log viewer                                                       | ISS-117 out-of-scope        | —                           |
+| Page | Source | Capability |
+|---|---|---|
+| `/admin/settings/legal` (Identity / Jurisdiction / Documents / Readiness) | ISS-126 §A | `legal:manage` (owner only) |
+| `/admin/compliance` (read-only readiness) | ISS-126 §A | `legal:manage` (owner only) |
+| `/unsubscribe?token=…` (GET confirm + POST) | ISS-127 Phase B | public, signed token |
+| `/admin/contact` (inbox: list/detail/reply/notes/tags/bulk/CSV) | ISS-127 Phase C | staff (`isStaff`) |
+| Store settings UI | ISS-117 out-of-scope | — |
+| Discounts engine UI | ISS-117 / EPIC-011 deferred | — |
+| Shipping zones/rates UI | ISS-117 out-of-scope | — |
+| Analytics beyond KPIs | ISS-117 out-of-scope | — |
+| Webhook event log viewer | ISS-117 out-of-scope | — |
+| Bulk ops / CSV import | ISS-117 out-of-scope | — |
+| Activity log viewer | ISS-117 out-of-scope | — |
 
 ### 1.3 Tables with no admin UI at all (schema exists, dashboard blind)
 
-| Table                      | What it holds                                            | Consequence                                                                |
-| -------------------------- | -------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `categories`               | Catalog categories (hierarchical)                        | Cannot create/edit categories; product edit can only pick from seeded rows |
-| `product_images`           | Product media                                            | Cannot add/edit/reorder images; PDP gallery is unmanageable from UI        |
-| `booking_configs`          | Duration/buffer/assignee/max-advance per booking variant | Booking products cannot be tuned; defaults are invisible                   |
-| `admin_audit_log`          | Append-only audit trail (ISS-124)                        | Written for role changes, **never viewable** — audit without a viewer      |
-| `processed_webhook_events` | Payment webhook dedupe ledger                            | Cannot debug payment issues; no replay visibility                          |
-| `carts` / `cart_items`     | Active + abandoned carts                                 | No abandoned-cart view, no cart inspection                                 |
-| `payments` (standalone)    | Payment records (only visible per-order)                 | No payments list, no reconciliation, no refund queue                       |
-| `sessions` (auth)          | Login sessions                                           | Cannot revoke a user's sessions from UI (needed for offboarding)           |
-| `app_settings`             | Key/value settings incl. `owner_governance` lock row     | No settings surface; store config is code-only (`store.config.ts`)         |
+| Table | What it holds | Consequence |
+|---|---|---|
+| `categories` | Catalog categories (hierarchical) | Cannot create/edit categories; product edit can only pick from seeded rows |
+| `product_images` | Product media | Cannot add/edit/reorder images; PDP gallery is unmanageable from UI |
+| `booking_configs` | Duration/buffer/assignee/max-advance per booking variant | Booking products cannot be tuned; defaults are invisible |
+| `admin_audit_log` | Append-only audit trail (ISS-124) | Written for role changes, **never viewable** — audit without a viewer |
+| `processed_webhook_events` | Payment webhook dedupe ledger | Cannot debug payment issues; no replay visibility |
+| `carts` / `cart_items` | Active + abandoned carts | No abandoned-cart view, no cart inspection |
+| `payments` (standalone) | Payment records (only visible per-order) | No payments list, no reconciliation, no refund queue |
+| `sessions` (auth) | Login sessions | Cannot revoke a user's sessions from UI (needed for offboarding) |
+| `app_settings` | Key/value settings incl. `owner_governance` lock row | No settings surface; store config is code-only (`store.config.ts`) |
 
 ---
 
@@ -133,7 +133,7 @@ screen. **Fix (S):** rename the field; add an E2E that submits from the dashboar
 `actions/admin.ts:44-95` does three separate non-transactional inserts and ignores
 `productType`, `categoryId`, `attributes`, `metadata`, `images`, `options`, and
 booking config. Consequences: (a) every UI-created product is `physical` (schema
-default) — the PAGES_SPEC claim _"Create physical, digital, or booking products"_
+default) — the PAGES_SPEC claim *"Create physical, digital, or booking products"*
 is false for the UI; (b) a slug/SKU collision throws a raw DB error (500), unlike
 `updateProductAction` which maps it to a friendly redirect; (c) partial failure
 leaves an orphan product with no variant/inventory; (d) `currency` is unvalidated
@@ -171,10 +171,10 @@ leaves an orphan product with no variant/inventory; (d) `currency` is unvalidate
 > created through the dashboard is created with zero sellable stock** and fails
 > at checkout with `InsufficientStockError` while the admin screen displays a
 > positive figure. `catalogService.createProduct` sets it correctly
-> (`service.ts:204-209`), so the C-02 rewrite _is_ the fix — this raises C-02
+> (`service.ts:204-209`), so the C-02 rewrite *is* the fix — this raises C-02
 > from P1 "divergence" to P0 "the primary product-creation path produces an
 > unsellable product". It also narrows the "(c) orphan product" framing above:
-> the damage is on the _successful_ path, not only on partial failure. Tracked
+> the damage is on the *successful* path, not only on partial failure. Tracked
 > in **ISS-170** DSH-AC-04.
 
 **C-03 · Order status vocabulary is incoherent across three layers.**
@@ -195,10 +195,10 @@ union), add a real order state machine (see C-04), and align UI/API/filters.
 `collaboratorService.updateAssignedOrderStatus` write any status with no
 transition validation, no stock release on cancel, no payment check. The orders
 list and `my-orders` both offer `paid` as a manual option — directly violating
-Product Contract invariant #4 (_"Orders are marked paid solely upon cryptographic
-webhook confirmation"_). A collaborator can also move `cancelled → paid` or
+Product Contract invariant #4 (*"Orders are marked paid solely upon cryptographic
+webhook confirmation"*). A collaborator can also move `cancelled → paid` or
 `fulfilled → cancelled` (no stock/payment side effects either way). Contrast with
-bookings, which _do_ have `validateBookingStatusTransition`. **Fix (M):** add
+bookings, which *do* have `validateBookingStatusTransition`. **Fix (M):** add
 `validateOrderStatusTransition` mirroring the booking pattern; remove `paid`
 from manual selects (or gate it behind a `payments:override` capability with
 audit); release reserved stock on cancel via `inventoryService.releaseReservation`.
@@ -226,7 +226,7 @@ one shared generator.
 
 **S-03 · Deliverable download IDOR / guest bypass (H).**
 `getDeliverableDownloadUrlAction` (`actions/deliverables.ts`): for unauthenticated
-callers it only checks the _order_ exists, then returns a presigned URL for any
+callers it only checks the *order* exists, then returns a presigned URL for any
 `deliverableId`. For authenticated non-staff, the check is
 `if (deliverable.userId && deliverable.userId !== user.id)` — so deliverables
 with `userId = null` (guest orders) are downloadable by **any** logged-in user.
@@ -250,14 +250,14 @@ require current password + confirm field, show errors, revoke other sessions
 `account/page.tsx:29` do `db.select().from(users)` — pulling `passwordHash` and
 `mfaSecret` into every render. Today only the account page renders the secret
 (S-01), but the pattern means any future `JSON.stringify` / logging / client
-component prop leaks credentials. The customers _list_ page correctly projects
+component prop leaks credentials. The customers *list* page correctly projects
 columns — the detail page should too. **Fix (S):** explicit column projections
 everywhere; add a lint/test guard against `select().from(users)`.
 
 **S-06 · Collaborator revenue opacity is projection-level, not query-level (M).**
 `getAssignedOrdersForCollaborator` does `select().from(orders)` (all money
 columns) then projects to `OperationalAssignedOrder`. The ADMIN_SPEC and code
-comments claim _"proven at the query level"_ — it is not; it is proven at the
+comments claim *"proven at the query level"* — it is not; it is proven at the
 projection layer. Any future change that returns the raw rows leaks revenue.
 **Fix (S):** select only the operational columns in the query itself, so the
 invariant holds even if the projection is bypassed.
@@ -265,7 +265,7 @@ invariant holds even if the projection is bypassed.
 **S-07 · No audit trail for destructive actions (H).**
 `admin_audit_log` is written only for role changes (`owner-governance.ts`).
 Inventory adjustments, order cancel/fulfill, product edits, session reassign,
-job retry/drain, role-change _successes_ (only denials are logged in
+job retry/drain, role-change *successes* (only denials are logged in
 `portal.ts:72`), and the newsletter PII export write **nothing**. There is also
 no viewer (§1.3). A merchant cannot answer "who cancelled this order?" — and
 neither can you. **Fix (M):** `recordAuditEvent` on every mutation (actor,
@@ -288,7 +288,7 @@ for cancel/adjust, async drain via cron/worker instead of in-request.
 **S-10 · Error messages leak internals (L).**
 `PresignedLinkButton` renders raw `result.error` (which is `error.message` from
 storage/DB) to the admin UI; `new product` renders `Error: {error}` (raw code);
-product edit maps _any_ constraint failure to `slug_taken` via regex on the
+product edit maps *any* constraint failure to `slug_taken` via regex on the
 message (`/duplicate key|unique|slug/i`) — fragile and misleading. **Fix (S):**
 map to i18n keys, log details server-side only.
 
@@ -308,8 +308,8 @@ no history, no audit. **Fix (M):** adjust `total` and recompute
 require a reason, write an `inventory_adjustments` history row.
 
 **D-02 · In-memory filtering + full-table loads everywhere (H, scaling).**
-Dashboard loads _all_ variants/products/inventory/jobs/bookings to count rows
-(`admin/page.tsx:82-87`); orders loads _all_ orders + staff and filters in JS
+Dashboard loads *all* variants/products/inventory/jobs/bookings to count rows
+(`admin/page.tsx:82-87`); orders loads *all* orders + staff and filters in JS
 (`admin/orders/page.tsx:38-60`); products loads all products+variants+inventory
 and filters in JS; users loads all users. No pagination on any list (limits of
 50–200 with no "showing X of Y", no next page). At 10k orders this is a
@@ -319,7 +319,7 @@ multi-MB HTML page and a slow query. **Fix (M):** SQL `WHERE`/`COUNT`/`LIMIT`/
 
 **D-03 · Fake streaming in newsletter export (M).**
 The route claims 64 KiB `ReadableStream` chunks, but first builds the entire CSV
-string from _all_ rows in memory (`serializeSubscribersCsv(rows)`), then chunks
+string from *all* rows in memory (`serializeSubscribersCsv(rows)`), then chunks
 the bytes. Memory grows with list size; the stream buys nothing. **Fix (S):**
 cursor-paginate the query and enqueue per batch, or accept buffering and say so.
 
@@ -360,7 +360,7 @@ semantically wrong. **Fix (S):** escape LIKE wildcards or use `ilike` with an
 escaped pattern.
 
 **D-10 · Sessions date filter timezone bug (M).**
-`new Date(`${from}T00:00:00`)` parses in _server_ local time, while
+`new Date(`${from}T00:00:00`)` parses in *server* local time, while
 `scheduledStartAt` is timestamptz (UTC). On Vercel (UTC) a Mexico-City merchant
 filtering "from 2026-12-05" gets a 6-hour-shifted window. Same class of bug in
 `countTodaySessions` (server midnight). **Fix (S):** interpret filter dates in
@@ -372,28 +372,28 @@ Key parity is good (466/466, ICU placeholders validated, scanner green). The
 holes are **hardcoded strings the scanner cannot see** (it only checks
 `t("key")` existence, never JSX text):
 
-| File                                                                                                  | Hardcoded                                                                                                                    |
-| ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `admin/inventory/page.tsx:37,47-48`                                                                   | `← Back to Dashboard`, `SKU`, `Product`                                                                                      |
-| `admin/users/page.tsx:33,35,59,63` + subtitle paragraph                                               | `Email`, `MFA`, `Enabled`/`Off`, `Owner — read-only`, the whole _"Owner rows are read-only…"_ note                           |
-| `admin/my-calendar/page.tsx`                                                                          | `DAY_NAMES` (English only), `Date`, `Type`, `Reason`, `Custom Open`, `Holiday / Conference`, `Remove`, `No reason`, `to`     |
-| `admin/my-sessions/page.tsx`                                                                          | `Customer:`, `Status:`, `Save`                                                                                               |
-| `admin/page.tsx`                                                                                      | `Active`/`Paused`, fallback `"Product"`                                                                                      |
+| File | Hardcoded |
+|---|---|
+| `admin/inventory/page.tsx:37,47-48` | `← Back to Dashboard`, `SKU`, `Product` |
+| `admin/users/page.tsx:33,35,59,63` + subtitle paragraph | `Email`, `MFA`, `Enabled`/`Off`, `Owner — read-only`, the whole *"Owner rows are read-only…"* note |
+| `admin/my-calendar/page.tsx` | `DAY_NAMES` (English only), `Date`, `Type`, `Reason`, `Custom Open`, `Holiday / Conference`, `Remove`, `No reason`, `to` |
+| `admin/my-sessions/page.tsx` | `Customer:`, `Status:`, `Save` |
+| `admin/page.tsx` | `Active`/`Paused`, fallback `"Product"` |
 | `admin/orders/page.tsx`, `admin/sessions/page.tsx`, `admin/users/page.tsx`, `admin/products/page.tsx` | Status/role/productType `<option>` labels are raw DB values (`paid`, `no_show`, `collaborator`, `physical`…) in both locales |
-| `admin/products/new/page.tsx`                                                                         | `Error: {error}` (raw code)                                                                                                  |
-| `account/page.tsx`                                                                                    | `Secret:`, `Status:`                                                                                                         |
-| `admin/deliverables/presigned-link-button.tsx`                                                        | Raw `error` string                                                                                                           |
+| `admin/products/new/page.tsx` | `Error: {error}` (raw code) |
+| `account/page.tsx` | `Secret:`, `Status:` |
+| `admin/deliverables/presigned-link-button.tsx` | Raw `error` string |
 
 Plus three systemic i18n issues:
 
 - **Dates are inconsistent.** `my-sessions` and `account` use `toUTCString()`
-  (always English, always UTC, ignores locale _and_ the collaborator's timezone).
+  (always English, always UTC, ignores locale *and* the collaborator's timezone).
   Everything else uses `toLocaleString(locale)` with no `timeZone` — i.e. server
   TZ (UTC on Vercel), not store or collaborator TZ. A collaborator in
   `America/Mexico_City` sees session times 6 hours off. **Fix (S):** one
   `formatDateTime(date, locale, timeZone)` helper; store TZ in config, viewer TZ
   for collaborator surfaces.
-- **Money entry is in cents.** `productPrice` label is _"Price (in cents)"_ with
+- **Money entry is in cents.** `productPrice` label is *"Price (in cents)"* with
   default `2999`. Merchants will enter `29.99` and create a $0.30 product (or
   `2999` meaning $29.99 with no preview). The edit form's price inputs are
   placeholder-only cents fields with no formatted preview. **Fix (M):** enter
@@ -413,7 +413,7 @@ Plus three systemic i18n issues:
 - **No feedback system.** Mutations either redirect with `?success=`/`?error=`
   codes or throw raw errors (500 page). No toasts, no inline field errors, no
   `loading.tsx`/`error.tsx` under `admin/`. Silent failures: `changeCustomer
-PasswordAction` returns silently; `updateUserRoleAction` returns silently on
+  PasswordAction` returns silently; `updateUserRoleAction` returns silently on
   invalid input.
 - **No confirmations, no undo** (§S-09). Cancel order and drain queue are one
   click from data loss / load spikes.
@@ -451,10 +451,9 @@ variant); no alerts list (counts without "what to do"); no revenue/trend;
 counts with no "next session" or "needs attention" list.
 
 **Quick wins:**
-
 - P0 [S] Fix C-01; relabel KPI to "Recent orders (20)" or query a real count.
-- P0 [S] Replace the dashboard inventory table with a _low-stock alerts_ list
-  (top 10, link to inventory) + _failed jobs_ list (link to jobs). The full
+- P0 [S] Replace the dashboard inventory table with a *low-stock alerts* list
+  (top 10, link to inventory) + *failed jobs* list (link to jobs). The full
   table belongs on `/inventory` only.
 - P1 [M] Add "Needs attention" queue: unfulfilled paid orders, pending_payment
   ageing, sessions in next 24h, failed deliverable generations.
@@ -474,7 +473,6 @@ active state; no sidebar/breadcrumbs/search; no logout/storefront/locale;
 mixed in one bar.
 
 **Quick wins:**
-
 - **Implemented 2026-12-10 (#215):** the sidebar is grouped as Overview,
   Catalog, Sales & Bookings, Customers & Communication, Operations
   (collapsible), and Account, with owner governance in a labelled secondary
@@ -496,16 +494,15 @@ mixed in one bar.
 low-stock highlight, edit links, `catalog:manage` guard.
 
 **Issues:** Full load + in-memory filter (D-02); no pagination/sorting; shows
-only the _first_ variant's price (multi-variant products mislead); stock badge
+only the *first* variant's price (multi-variant products mislead); stock badge
 sums across variants (a product with 0 + 100 shows "100" green); no image
 thumbnails; no category column/filter; no SKU search; no export/import/bulk;
 empty state has no CTA.
 
 **Quick wins:**
-
 - P0 [M] SQL filtering + pagination + sort (created, title, stock).
 - P0 [S] Fix stock badge: show per-variant min / "0 in one variant" warning;
-  show price _range_ when variants differ.
+  show price *range* when variants differ.
 - P1 [L] **Catalog import (CSV/JSON)** — the headline missing feature. Template
   download, dry-run preview with per-row errors, SKU-based upsert, image URL
   column, stock column. Reuse `CreateProductSchema` validation. (See §6, ISS-131.)
@@ -525,7 +522,6 @@ booking-config); price in cents (i18n §2.4); stays on the form after success
 auto-generation; no SKU uniqueness pre-check.
 
 **Quick wins:**
-
 - P0 [M] Rewrite on `catalogService.createProduct` (C-02); redirect to
   `…/products/{id}/edit?success=created`.
 - P1 [S] Product-type selector that reveals booking fields (duration, buffer,
@@ -551,7 +547,6 @@ no archive/unarchive button (only the checkbox); no dirty-state warning;
 placeholder-only inputs (a11y); no SEO preview; `parseJson*` silent wipe (D-08).
 
 **Quick wins:**
-
 - P0 [S] Add remove buttons (variant → deactivate confirm; option → delete
   with warning if referenced by carts); fix archived checkbox to a labelled
   toggle + explicit Archive/Unarchive actions.
@@ -577,7 +572,6 @@ filter; no pagination/date/amount/assignee/payment filters; status filter
 missing 3 statuses; no export/bulk; no customer link; no totals row.
 
 **Quick wins:**
-
 - P0 [M] State machine + vocabulary alignment (C-03/C-04); remove manual `paid`.
 - P0 [M] SQL filtering + pagination; add date-range + assignee + payment-status
   filters.
@@ -600,7 +594,6 @@ profile); no deliverables section; no resend-email / print-invoice; cancel has
 no confirm/reason and does not release stock (C-04).
 
 **Quick wins:**
-
 - P0 [S] Confirm + reason on cancel; release stock on cancel (C-04).
 - P1 [M] Timeline from `admin_audit_log` (once S-07 lands) + payment webhook
   events; show provider transaction ID.
@@ -621,7 +614,6 @@ hold stock?); single global threshold (no per-variant reorder point); no
 export/bulk; hardcoded English headers (i18n §2.4); no pagination.
 
 **Quick wins:**
-
 - P0 [M] Fix adjust math (D-01) + reason field + history table.
 - P1 [S] Search + low/out-of-stock filters; set-absolute input; export CSV.
 - P1 [M] **Bulk adjust via CSV** (SKU, delta/set, reason) with dry-run.
@@ -642,7 +634,6 @@ no reminder status; no conflict check on reassign (assignee may be unavailable
 at that time); no export; meeting links shown even for cancelled/completed.
 
 **Quick wins:**
-
 - P0 [S] Hide meeting links for terminal statuses; fix date TZ (D-10).
 - P1 [M] Row detail drawer: customer notes, cancel/reschedule history,
   reminders sent, Jitsi regenerate.
@@ -663,7 +654,6 @@ last-login; no confirm on admin/owner promotion; hardcoded English (i18n §2.4);
 no per-user audit history.
 
 **Quick wins:**
-
 - P0 [S] Column projection (S-05); confirm on promote-to-admin/owner.
 - P1 [M] Deactivate/reactivate + revoke all sessions + force password reset
   (all audited); search/filter/pagination.
@@ -681,7 +671,6 @@ but no `userId` are invisible here); no totals/LTV, no export, no merge, no
 deactivate; deliverables table lacks status/order link.
 
 **Quick wins:**
-
 - P0 [S] Projection + LIKE escape (S-05/D-09).
 - P1 [S] Pagination; guest orders by email section; export filtered customers.
 - P1 [M] Customer timeline (orders + sessions + deliverables + contact
@@ -700,7 +689,6 @@ no timestamps/duration in recent table; no filter by queue/status; no pause/
 cancel; no worker health; retry creates an unlinked new row (no lineage).
 
 **Quick wins:**
-
 - P0 [S] Move drain to async (cron/worker trigger) + confirm; per-queue drain.
 - P1 [M] Job detail: redacted payload, result, attempts timeline, retry
   lineage link, scheduled-at.
@@ -717,7 +705,6 @@ row existence); no customer column; failed list has no order/customer link;
 raw error display (S-10); limit 100, no filters; no regenerate/preview.
 
 **Quick wins:**
-
 - P1 [S] Customer + status columns (derive status from jobs until a
   `deliverables.status` column exists); link failed jobs to orders.
 - P1 [M] Regenerate button (re-enqueue generation for a specific deliverable);
@@ -735,7 +722,6 @@ no status/consent columns (ISS-127 adds them); **no unsubscribe/delete action**
 audit on export (S-08); no growth view.
 
 **Quick wins:**
-
 - P0 [S] Audit exports (S-08); true streaming or honest buffering (D-03).
 - P1 [M] Unsubscribe/delete per subscriber (until ISS-127's token flow lands,
   at minimum an admin action); search + source filter + pagination.
@@ -748,7 +734,7 @@ audit on export (S-08); no growth view.
 collaborator transitions restricted by the state machine (completed/no-show
 only, 10-min grace enforced server-side).
 
-**Issues:** Shows _all_ sessions ever (no upcoming/past split, no limit);
+**Issues:** Shows *all* sessions ever (no upcoming/past split, no limit);
 `toUTCString()` (wrong TZ + English); notes is a single-line input; `Save`
 hardcoded; current status offered as a no-op option; join links shown for
 cancelled/completed; no customer contact (no mailto/tel); no next-session
@@ -756,7 +742,6 @@ countdown; staff see the same page with a different status list (incoherent
 with `/sessions`).
 
 **Quick wins:**
-
 - P0 [S] Upcoming/past tabs + limit; TZ-aware formatting (i18n §2.4); hide
   join for terminal statuses.
 - P1 [S] Textarea notes; mailto/tel links; "next session in Xh" countdown;
@@ -774,7 +759,6 @@ button labelled "Mark Fulfilled" (incoherent); only city/country shown;
 N+1 queries (D-06); no tracking input.
 
 **Quick wins:**
-
 - P0 [S] Fix button/select coherence; remove `paid` (C-04).
 - P1 [M] Operational order detail: full shipping address, contact, items,
   tracking number entry — still zero money columns.
@@ -792,7 +776,6 @@ hidden-field hack (D-05); hardcoded English (i18n §2.4); no preview of
 bookable slots; no DST warning.
 
 **Quick wins:**
-
 - P1 [M] Multiple windows per day (add/remove rows per day).
 - P1 [S] Full IANA list via `Intl.supportedValuesOf("timeZone")`.
 - P1 [M] Exception time ranges (start/end) + recurring (e.g. every Friday);
@@ -811,7 +794,6 @@ gap, not just UI); hidden-field fragility (D-05); no public-profile preview;
 hardcoded labels (i18n §2.4).
 
 **Quick wins:**
-
 - P1 [M] Schema + UI: photo (S3 upload), specialties tags, languages,
   public-profile preview link.
 - P1 [S] Split the profile action (D-05); add `htmlFor` labels.
@@ -829,7 +811,6 @@ size/date/order); overview is counts only (no next session, no recent orders);
 no newsletter/consent preferences; no session list.
 
 **Quick wins:**
-
 - P0 [S] S-01/S-02/S-04 fixes; validate `tab` with fallback to overview.
 - P1 [M] Profile + address book (name, phone, addresses) — needed for
   checkout reuse; order search; next-session card with join/reschedule/cancel.
@@ -852,7 +833,6 @@ checkout consent capture with versioned storage, and a release gate
 the right shape.
 
 **Gaps / risks in the plan:**
-
 - **No locale editing workflow.** Documents are per-locale (`key/pack/locale`);
   the plan has no side-by-side EN/ES editing, no "missing translation" report,
   no fallback display rules in the editor. Add a locale-coverage matrix.
@@ -882,7 +862,6 @@ buckets shared with newsletter, Resend fail-closed in production. Phase A/B/C
 split is sensible.
 
 **Gaps / risks in the plan:**
-
 - **No SLA / assignment notifications.** Inbox without "unread count in nav",
   assignee email alerts, or SLA timers becomes a graveyard. Add unread badge
   in the admin layout + assignee notification (email) on assign.
@@ -895,7 +874,7 @@ split is sensible.
   fields) is correctly scoped — add the import path (§3.14) and a
   "send test email" action.
 - **Resend migration** must include a fallback alert: if `RESEND_API_KEY` is
-  missing in production, fail closed _and_ surface it in `/admin/jobs` /
+  missing in production, fail closed *and* surface it in `/admin/jobs` /
   health, not just logs.
 
 **Quick wins to add:** unread badge; assignee notifications; reply templates;
@@ -903,15 +882,15 @@ spam heuristics; health surfacing for email provider state.
 
 ### 4.3 Deferred surfaces (ISS-117 out-of-scope) — what "useful" means for each
 
-| Deferred surface      | Why it matters                                                                                                                                                        | Smallest useful version                                                                                             |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Store settings UI     | `store.config.ts` is code-only; every tweak = redeploy. Brand, free-shipping threshold, return window, feature flags, low-stock threshold are all merchant decisions. | `/admin/settings/store`: brand identity, merch thresholds, feature toggles — DB-backed (`app_settings`) with audit. |
-| Discounts engine      | No promo codes at all — the promo bar advertises free shipping with no engine behind it.                                                                              | Codes (percent/fixed, min-cart, usage limit, expiry) applied server-side in checkout; admin CRUD + usage report.    |
-| Shipping zones/rates  | Flat policy in code; no zones, no carrier rates.                                                                                                                      | Zones (country/state) + flat/weight rates; preview at checkout.                                                     |
-| Analytics             | Dashboard is counts only. Merchants need revenue, conversion, top products, inventory turns.                                                                          | Revenue/orders trend, top products, low-stock & dead-stock lists (admin only).                                      |
-| Webhook log viewer    | Payment debugging is blind (`processed_webhook_events` has no UI).                                                                                                    | Filterable event list (provider, type, status, order link, replay button).                                          |
-| Bulk ops / CSV import | The single biggest usability gap (§3.3).                                                                                                                              | Catalog import/export first; then inventory bulk adjust, subscriber import, order export.                           |
-| Activity log          | `admin_audit_log` exists with no viewer (S-07).                                                                                                                       | `/admin/audit`: actor/entity/action/date filters, before/after diff.                                                |
+| Deferred surface | Why it matters | Smallest useful version |
+|---|---|---|
+| Store settings UI | `store.config.ts` is code-only; every tweak = redeploy. Brand, free-shipping threshold, return window, feature flags, low-stock threshold are all merchant decisions. | `/admin/settings/store`: brand identity, merch thresholds, feature toggles — DB-backed (`app_settings`) with audit. |
+| Discounts engine | No promo codes at all — the promo bar advertises free shipping with no engine behind it. | Codes (percent/fixed, min-cart, usage limit, expiry) applied server-side in checkout; admin CRUD + usage report. |
+| Shipping zones/rates | Flat policy in code; no zones, no carrier rates. | Zones (country/state) + flat/weight rates; preview at checkout. |
+| Analytics | Dashboard is counts only. Merchants need revenue, conversion, top products, inventory turns. | Revenue/orders trend, top products, low-stock & dead-stock lists (admin only). |
+| Webhook log viewer | Payment debugging is blind (`processed_webhook_events` has no UI). | Filterable event list (provider, type, status, order link, replay button). |
+| Bulk ops / CSV import | The single biggest usability gap (§3.3). | Catalog import/export first; then inventory bulk adjust, subscriber import, order export. |
+| Activity log | `admin_audit_log` exists with no viewer (S-07). | `/admin/audit`: actor/entity/action/date filters, before/after diff. |
 
 ### 4.4 Surfaces nobody has spec'd yet (recommend adding)
 
@@ -942,47 +921,48 @@ order-status vocabulary is fixed in one shared module both layers import.
 
 ### Sprint 0 — Fix what's broken (1 week)
 
-| #   | Item                                                             | Findings   | Effort |
-| --- | ---------------------------------------------------------------- | ---------- | ------ |
-| 0.1 | Dashboard adjust field rename + E2E                              | C-01       | S      |
-| 0.2 | MFA secret: show-once + verified enrollment + re-auth to disable | S-01, S-02 | M      |
-| 0.3 | Deliverable download auth (align action + API)                   | S-03       | S      |
-| 0.4 | Password change: current + confirm + revoke sessions             | S-04       | S      |
-| 0.5 | `SELECT *` projections on users pages                            | S-05       | S      |
-| 0.6 | Order vocabulary + state machine; remove manual `paid`           | C-03, C-04 | M      |
-| 0.7 | `createProductAction` on `catalogService`                        | C-02       | M      |
-| 0.8 | Orphan nav links (customers/newsletter/deliverables)             | §3.2       | S      |
-| 0.9 | Audit every mutation + export; stub `/admin/audit` viewer        | S-07, S-08 | M      |
+| # | Item | Findings | Effort |
+|---|---|---|---|
+| 0.1 | Dashboard adjust field rename + E2E | C-01 | S |
+| 0.2 | MFA secret: show-once + verified enrollment + re-auth to disable | S-01, S-02 | M |
+| 0.3 | Deliverable download auth (align action + API) | S-03 | S |
+| 0.4 | Password change: current + confirm + revoke sessions | S-04 | S |
+| 0.5 | `SELECT *` projections on users pages | S-05 | S |
+| 0.6 | Order vocabulary + state machine; remove manual `paid` | C-03, C-04 | M |
+| 0.7 | `createProductAction` on `catalogService` | C-02 | M |
+| 0.8 | Orphan nav links (customers/newsletter/deliverables) | §3.2 | S |
+| 0.9 | Audit every mutation + export; stub `/admin/audit` viewer | S-07, S-08 | M |
 
 ### Sprint 1 — Make daily operations possible (2–3 weeks)
 
-| #   | Item                                                                  | Findings | Effort |
-| --- | --------------------------------------------------------------------- | -------- | ------ |
-| 1.1 | Pagination + SQL filtering on all lists; shared `<Pagination>`        | D-02     | M      |
-| 1.2 | Confirm dialog + reason fields; async job drain                       | S-09     | M      |
-| 1.3 | Inventory: fix math, reason + history, search, set-absolute           | D-01     | M      |
-| 1.4 | Users: deactivate/reactivate, revoke sessions, reset password         | §3.10    | M      |
-| 1.5 | Product edit: images, booking config, remove buttons, stock editor    | §3.5     | L      |
-| 1.6 | Order detail: timeline, customer link, deliverables, refund recording | §3.7     | M      |
-| 1.7 | i18n sweep: hardcoded strings, TZ-aware dates, major-unit prices      | §2.4     | M      |
-| 1.8 | Feedback system: toasts, inline errors, `loading`/`error` boundaries  | §2.5     | M      |
+| # | Item | Findings | Effort |
+|---|---|---|---|
+| 1.1 | Pagination + SQL filtering on all lists; shared `<Pagination>` | D-02 | M |
+| 1.2 | Confirm dialog + reason fields; async job drain | S-09 | M |
+| 1.3 | Inventory: fix math, reason + history, search, set-absolute | D-01 | M |
+| 1.4 | Users: deactivate/reactivate, revoke sessions, reset password | §3.10 | M |
+| 1.5 | Product edit: images, booking config, remove buttons, stock editor | §3.5 | L |
+| 1.6 | Order detail: timeline, customer link, deliverables, refund recording | §3.7 | M |
+| 1.7 | i18n sweep: hardcoded strings, TZ-aware dates, major-unit prices | §2.4 | M |
+| 1.8 | Feedback system: toasts, inline errors, `loading`/`error` boundaries | §2.5 | M |
 
 ### Sprint 2 — The features that make it a product (3–5 weeks)
 
-| #    | Item                                                                      | Findings   | Effort |
-| ---- | ------------------------------------------------------------------------- | ---------- | ------ |
-| 2.1  | **Catalog import (CSV/JSON) + export** with dry-run preview               | §3.3       | L      |
-| 2.2  | Order/inventory/subscriber export + inventory bulk adjust                 | §3.6–3.14  | M      |
-| 2.3  | Store settings UI (DB-backed config)                                      | §4.3       | M      |
-| 2.4  | Categories CRUD + media library                                           | §4.4       | M      |
-| 2.5  | Webhook log viewer + payments list                                        | §4.4       | M      |
-| 2.6  | ISS-126 legal dashboard (as spec'd + §4.1 additions)                      | §4.1       | L      |
-| 2.7  | ISS-127 contact inbox + newsletter lifecycle (as spec'd + §4.2 additions) | §4.2       | L      |
-| 2.8  | Discount codes (smallest useful engine)                                   | §4.3       | M      |
-| 2.9  | Collaborator: order detail, multi-window calendar, TZ fixes               | §3.15–3.18 | M      |
-| 2.10 | Customer account: profile/address book, session list, consent history     | §3.19      | M      |
+| # | Item | Findings | Effort |
+|---|---|---|---|
+| 2.1 | **Catalog import (CSV/JSON) + export** with dry-run preview | §3.3 | L |
+| 2.2 | Order/inventory/subscriber export + inventory bulk adjust | §3.6–3.14 | M |
+| 2.3 | Store settings UI (DB-backed config) | §4.3 | M |
+| 2.4 | Categories CRUD + media library | §4.4 | M |
+| 2.5 | Webhook log viewer + payments list | §4.4 | M |
+| 2.6 | ISS-126 legal dashboard (as spec'd + §4.1 additions) | §4.1 | L |
+| 2.7 | ISS-127 contact inbox + newsletter lifecycle (as spec'd + §4.2 additions) | §4.2 | L |
+| 2.8 | Discount codes (smallest useful engine) | §4.3 | M |
+| 2.9 | Collaborator: order detail, multi-window calendar, TZ fixes | §3.15–3.18 | M |
+| 2.10 | Customer account: profile/address book, session list, consent history | §3.19 | M |
 
 ### Suggested issue breakdown
+
 
 > **Numbering (re-planned 2026-12-05).** The suggested block in this
 > document is **ISS-170…ISS-179** (10 issues). `ISS-131` belongs to the legal-mode
@@ -1024,13 +1004,13 @@ order-status vocabulary is fixed in one shared module both layers import.
 - LIKE wildcards: `admin/customers/page.tsx:44`.
 - Date TZ: `admin/sessions/page.tsx:59-63`, `admin/page.tsx:249-258`, `admin/my-sessions/page.tsx:35` (`toUTCString`).
 - Orphans: `admin/layout.tsx:40-117` (no customers/newsletter/deliverables links).
-- No images/categories/booking-config UI: grep `productImages|booking_configs` under `src/app/[locale]/admin` → only category _select_ in product edit.
+- No images/categories/booking-config UI: grep `productImages|booking_configs` under `src/app/[locale]/admin` → only category *select* in product edit.
 
 ## Appendix B. What is genuinely good (keep it)
 
 - Per-page + per-action capability checks (not layout-only) — the ISS-117
   regression-guard discipline is working; extend it to new surfaces.
-- Collaborator revenue opacity as a _design constraint_ (even if currently
+- Collaborator revenue opacity as a *design constraint* (even if currently
   projection-level) — fix the query, keep the intent.
 - Booking state machine with grace periods — the pattern orders should copy.
 - Never-delete variant reconciliation; immutable order snapshots.
@@ -1067,7 +1047,7 @@ rows created before the fix.
 (unauthenticated → redirect), **DSH-AC-04** (create → cart, the C-02a regression),
 **DSH-AC-06** (duplicate slug → redirect) and the price half of **DSH-AC-07**
 (non-numeric price rejected). It does **not** cover DSH-AC-05 (product fields),
-the negative/`NaN` _stock_ half of DSH-AC-07, or DSH-AC-08 (mid-transaction
+the negative/`NaN` *stock* half of DSH-AC-07, or DSH-AC-08 (mid-transaction
 failure) — those are open and belong with the C-02 residual above.
 
 **Still open, unchanged.** `F-C02` (inactive variants render on the PDP) and

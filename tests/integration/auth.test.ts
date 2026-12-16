@@ -1,16 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import {
-  registerUser,
-  authenticateUser,
-  validateSessionToken,
-  invalidateSession,
-} from "@/modules/identity/service";
-import {
-  assertAdmin,
-  assertAuthenticated,
-  ForbiddenError,
-  UnauthorizedError,
-} from "@/modules/authorization/guards";
+import { registerUser, authenticateUser, validateSessionToken, invalidateSession } from "@/modules/identity/service";
+import { assertAdmin, assertAuthenticated, ForbiddenError, UnauthorizedError } from "@/modules/authorization/guards";
 import { sql } from "@/infrastructure/db/client";
 
 describe("Identity & RBAC Integration Tests (Real Database)", () => {
@@ -44,9 +34,7 @@ describe("Identity & RBAC Integration Tests (Real Database)", () => {
   });
 
   it("rejects invalid password authentication", async () => {
-    await expect(authenticateUser(testEmail, "WrongPassword!")).rejects.toThrow(
-      "Invalid email or password",
-    );
+    await expect(authenticateUser(testEmail, "WrongPassword!")).rejects.toThrow("Invalid email or password");
   });
 
   it("rejects a deactivated account and issues no session row", async () => {
@@ -63,7 +51,7 @@ describe("Identity & RBAC Integration Tests (Real Database)", () => {
 
   it("enforces role guards server-side (prevents customer from acting as admin)", async () => {
     const auth = await authenticateUser(testEmail, testPassword);
-
+    
     // Authenticated check passes
     expect(() => assertAuthenticated(auth.user)).not.toThrow();
 

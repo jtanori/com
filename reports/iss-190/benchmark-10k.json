@@ -95,7 +95,11 @@
         "Bitmap Index Scan",
         "Index Scan"
       ],
-      "indexes": ["products_pkey", "idx_product_variants_product", "idx_inventory_variant"]
+      "indexes": [
+        "products_pkey",
+        "idx_product_variants_product",
+        "idx_inventory_variant"
+      ]
     },
     {
       "query": "page-1 price-asc",

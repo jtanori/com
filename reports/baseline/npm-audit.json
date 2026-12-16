@@ -5,10 +5,16 @@
       "name": "@esbuild-kit/core-utils",
       "severity": "moderate",
       "isDirect": false,
-      "via": ["esbuild"],
-      "effects": ["@esbuild-kit/esm-loader"],
+      "via": [
+        "esbuild"
+      ],
+      "effects": [
+        "@esbuild-kit/esm-loader"
+      ],
       "range": "*",
-      "nodes": ["node_modules/@esbuild-kit/core-utils"],
+      "nodes": [
+        "node_modules/@esbuild-kit/core-utils"
+      ],
       "fixAvailable": {
         "name": "drizzle-kit",
         "version": "0.31.11",
@@ -19,10 +25,16 @@
       "name": "@esbuild-kit/esm-loader",
       "severity": "moderate",
       "isDirect": false,
-      "via": ["@esbuild-kit/core-utils"],
-      "effects": ["drizzle-kit"],
+      "via": [
+        "@esbuild-kit/core-utils"
+      ],
+      "effects": [
+        "drizzle-kit"
+      ],
       "range": "*",
-      "nodes": ["node_modules/@esbuild-kit/esm-loader"],
+      "nodes": [
+        "node_modules/@esbuild-kit/esm-loader"
+      ],
       "fixAvailable": {
         "name": "drizzle-kit",
         "version": "0.31.11",
@@ -41,7 +53,9 @@
           "title": "Vitest: Path Traversal / Arbitrary File Read via @vitest/mocker Redirect Mock",
           "url": "https://github.com/advisories/GHSA-82fw-gwwq-j7x9",
           "severity": "moderate",
-          "cwe": ["CWE-22"],
+          "cwe": [
+            "CWE-22"
+          ],
           "cvss": {
             "score": 5.9,
             "vectorString": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N"
@@ -55,7 +69,11 @@
           "title": "Vitest: Code injection via unauthenticated manual mock registration",
           "url": "https://github.com/advisories/GHSA-qxg6-89mg-rqv8",
           "severity": "moderate",
-          "cwe": ["CWE-94", "CWE-116", "CWE-306"],
+          "cwe": [
+            "CWE-94",
+            "CWE-116",
+            "CWE-306"
+          ],
           "cvss": {
             "score": 4.7,
             "vectorString": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:C/C:L/I:L/A:N"
@@ -63,9 +81,13 @@
           "range": ">=2.1.0-beta.7 <4.1.12"
         }
       ],
-      "effects": ["vitest"],
+      "effects": [
+        "vitest"
+      ],
       "range": "<=4.1.11",
-      "nodes": ["node_modules/@vitest/mocker"],
+      "nodes": [
+        "node_modules/@vitest/mocker"
+      ],
       "fixAvailable": {
         "name": "vitest",
         "version": "5.1.2",
@@ -76,10 +98,15 @@
       "name": "drizzle-kit",
       "severity": "moderate",
       "isDirect": true,
-      "via": ["@esbuild-kit/esm-loader", "esbuild"],
+      "via": [
+        "@esbuild-kit/esm-loader",
+        "esbuild"
+      ],
       "effects": [],
       "range": "0.9.1 - 0.9.54 || 0.12.9 - 1.0.0-beta.1-fd8bfcc",
-      "nodes": ["node_modules/drizzle-kit"],
+      "nodes": [
+        "node_modules/drizzle-kit"
+      ],
       "fixAvailable": {
         "name": "drizzle-kit",
         "version": "0.31.11",
@@ -98,7 +125,9 @@
           "title": "Drizzle ORM has SQL injection via improperly escaped SQL identifiers",
           "url": "https://github.com/advisories/GHSA-gpj5-g38j-94v9",
           "severity": "high",
-          "cwe": ["CWE-89"],
+          "cwe": [
+            "CWE-89"
+          ],
           "cvss": {
             "score": 7.5,
             "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
@@ -108,7 +137,9 @@
       ],
       "effects": [],
       "range": "<0.45.2",
-      "nodes": ["node_modules/drizzle-orm"],
+      "nodes": [
+        "node_modules/drizzle-orm"
+      ],
       "fixAvailable": {
         "name": "drizzle-orm",
         "version": "0.45.4",
@@ -127,7 +158,9 @@
           "title": "esbuild enables any website to send any requests to the development server and read the response",
           "url": "https://github.com/advisories/GHSA-67mh-4wv8-2f99",
           "severity": "moderate",
-          "cwe": ["CWE-346"],
+          "cwe": [
+            "CWE-346"
+          ],
           "cvss": {
             "score": 5.3,
             "vectorString": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:H/I:N/A:N"
@@ -135,7 +168,10 @@
           "range": "<=0.24.2"
         }
       ],
-      "effects": ["@esbuild-kit/core-utils", "drizzle-kit"],
+      "effects": [
+        "@esbuild-kit/core-utils",
+        "drizzle-kit"
+      ],
       "range": "<=0.24.2",
       "nodes": [
         "node_modules/@esbuild-kit/core-utils/node_modules/esbuild",
@@ -151,10 +187,16 @@
       "name": "next",
       "severity": "moderate",
       "isDirect": true,
-      "via": ["postcss"],
-      "effects": ["next-intl"],
+      "via": [
+        "postcss"
+      ],
+      "effects": [
+        "next-intl"
+      ],
       "range": "9.3.4-canary.0 - 16.3.0-preview.10",
-      "nodes": ["node_modules/next"],
+      "nodes": [
+        "node_modules/next"
+      ],
       "fixAvailable": {
         "name": "next",
         "version": "16.4.6",
@@ -173,7 +215,9 @@
           "title": "next-intl has an open redirect vulnerability",
           "url": "https://github.com/advisories/GHSA-8f24-v5vv-gm5j",
           "severity": "moderate",
-          "cwe": ["CWE-601"],
+          "cwe": [
+            "CWE-601"
+          ],
           "cvss": {
             "score": 0,
             "vectorString": null
@@ -187,7 +231,9 @@
           "title": "next-intl has prototype pollution with `experimental.messages.precompile` via attacker-controlled translation catalog keys",
           "url": "https://github.com/advisories/GHSA-4c35-wcg5-mm9h",
           "severity": "moderate",
-          "cwe": ["CWE-1321"],
+          "cwe": [
+            "CWE-1321"
+          ],
           "cvss": {
             "score": 4.2,
             "vectorString": "CVSS:3.1/AV:L/AC:H/PR:L/UI:R/S:U/C:L/I:L/A:L"
@@ -198,7 +244,9 @@
       ],
       "effects": [],
       "range": "<=4.9.1",
-      "nodes": ["node_modules/next-intl"],
+      "nodes": [
+        "node_modules/next-intl"
+      ],
       "fixAvailable": {
         "name": "next-intl",
         "version": "4.16.2",
@@ -217,7 +265,9 @@
           "title": "PostCSS has XSS via Unescaped </style> in its CSS Stringify Output",
           "url": "https://github.com/advisories/GHSA-qx2v-qp2m-jg93",
           "severity": "moderate",
-          "cwe": ["CWE-79"],
+          "cwe": [
+            "CWE-79"
+          ],
           "cvss": {
             "score": 6.1,
             "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N"
@@ -231,7 +281,10 @@
           "title": "PostCSS: Arbitrary file read and information disclosure via attacker-controlled sourceMappingURL in CSS comments",
           "url": "https://github.com/advisories/GHSA-6g55-p6wh-862q",
           "severity": "high",
-          "cwe": ["CWE-22", "CWE-200"],
+          "cwe": [
+            "CWE-22",
+            "CWE-200"
+          ],
           "cvss": {
             "score": 7.5,
             "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
@@ -245,7 +298,10 @@
           "title": "PostCSS: incomplete fix of GHSA-6g55-p6wh-862q — attacker-controlled sourceMappingURL reads arbitrary .map files when `from` is unset",
           "url": "https://github.com/advisories/GHSA-fxqj-rqcc-2cmp",
           "severity": "moderate",
-          "cwe": ["CWE-22", "CWE-200"],
+          "cwe": [
+            "CWE-22",
+            "CWE-200"
+          ],
           "cvss": {
             "score": 0,
             "vectorString": null
@@ -259,7 +315,9 @@
           "title": "PostCSS: Path Traversal in Previous Source Map Auto-Loading (sourceMappingURL) leads to Arbitrary .map File Disclosure",
           "url": "https://github.com/advisories/GHSA-r28c-9q8g-f849",
           "severity": "high",
-          "cwe": ["CWE-22"],
+          "cwe": [
+            "CWE-22"
+          ],
           "cvss": {
             "score": 7.5,
             "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
@@ -267,9 +325,13 @@
           "range": "<=8.5.17"
         }
       ],
-      "effects": ["next"],
+      "effects": [
+        "next"
+      ],
       "range": "<=8.5.22",
-      "nodes": ["node_modules/next/node_modules/postcss"],
+      "nodes": [
+        "node_modules/next/node_modules/postcss"
+      ],
       "fixAvailable": {
         "name": "next",
         "version": "16.4.6",
@@ -288,7 +350,9 @@
           "title": "Tinypool: Prototype Pollution gadget in worker options leads to Remote Code Execution",
           "url": "https://github.com/advisories/GHSA-5gmw-xhrv-c9v3",
           "severity": "critical",
-          "cwe": ["CWE-1321"],
+          "cwe": [
+            "CWE-1321"
+          ],
           "cvss": {
             "score": 0,
             "vectorString": null
@@ -302,7 +366,10 @@
           "title": "Tinypool: Prototype Pollution Gadget to RCE in run() options",
           "url": "https://github.com/advisories/GHSA-85c8-ppgw-ccpr",
           "severity": "critical",
-          "cwe": ["CWE-94", "CWE-1321"],
+          "cwe": [
+            "CWE-94",
+            "CWE-1321"
+          ],
           "cvss": {
             "score": 0,
             "vectorString": null
@@ -310,9 +377,13 @@
           "range": "<2.1.2"
         }
       ],
-      "effects": ["vitest"],
+      "effects": [
+        "vitest"
+      ],
       "range": "<=2.1.1",
-      "nodes": ["node_modules/tinypool"],
+      "nodes": [
+        "node_modules/tinypool"
+      ],
       "fixAvailable": {
         "name": "vitest",
         "version": "5.1.2",
@@ -332,7 +403,9 @@
           "title": "Vitest: Path Traversal / Arbitrary File Read via @vitest/mocker Redirect Mock",
           "url": "https://github.com/advisories/GHSA-82fw-gwwq-j7x9",
           "severity": "moderate",
-          "cwe": ["CWE-22"],
+          "cwe": [
+            "CWE-22"
+          ],
           "cvss": {
             "score": 5.9,
             "vectorString": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N"
@@ -343,7 +416,9 @@
       ],
       "effects": [],
       "range": "0.0.95 - 4.1.10",
-      "nodes": ["node_modules/vitest"],
+      "nodes": [
+        "node_modules/vitest"
+      ],
       "fixAvailable": {
         "name": "vitest",
         "version": "5.1.2",
@@ -362,7 +437,9 @@
           "title": "Zod can exhaust memory while validating oversized constrained collections",
           "url": "https://github.com/advisories/GHSA-mrhx-c7xc-m3w5",
           "severity": "high",
-          "cwe": ["CWE-770"],
+          "cwe": [
+            "CWE-770"
+          ],
           "cvss": {
             "score": 7.5,
             "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H"
@@ -372,7 +449,9 @@
       ],
       "effects": [],
       "range": "<4.6.6",
-      "nodes": ["node_modules/zod"],
+      "nodes": [
+        "node_modules/zod"
+      ],
       "fixAvailable": {
         "name": "zod",
         "version": "4.6.7",

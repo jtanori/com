@@ -12,11 +12,7 @@ const BUNDLED_SCREEN_PACKS = { "editorial-reference": editorialReferenceScreensP
 
 export function resolveActivePackNames(env: NodeJS.ProcessEnv = process.env): string[] {
   const raw = env.THEME_PACKS?.trim();
-  if (raw)
-    return raw
-      .split(",")
-      .map((name) => name.trim())
-      .filter(Boolean);
+  if (raw) return raw.split(",").map((name) => name.trim()).filter(Boolean);
   return activeThemeConfig.themePacks ?? [];
 }
 

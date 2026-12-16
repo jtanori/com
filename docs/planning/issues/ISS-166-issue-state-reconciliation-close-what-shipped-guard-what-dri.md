@@ -15,12 +15,12 @@
 
 Tracker drift found during the PR #72/#73 reviews (`BATCH-EXECUTION.md` §5). `sync-issue-plans.ts` is body-only **by design** ("Never touches issue state"), so specs that shipped stay open:
 
-| GitHub      | Spec says                        | Merge evidence                 |
-| ----------- | -------------------------------- | ------------------------------ |
-| #53 ISS-126 | Verification — merged            | PR #72                         |
-| #52 ISS-125 | Verification                     | PR #72 (supersedes)            |
-| #57 ISS-128 | Verification — `v0.1.1` released | tag `v0.1.1`                   |
-| #59 ISS-129 | Done                             | PR #73 (already closed — good) |
+| GitHub | Spec says | Merge evidence |
+|---|---|---|
+| #53 ISS-126 | Verification — merged | PR #72 |
+| #52 ISS-125 | Verification | PR #72 (supersedes) |
+| #57 ISS-128 | Verification — `v0.1.1` released | tag `v0.1.1` |
+| #59 ISS-129 | Done | PR #73 (already closed — good) |
 
 Two side effects: the open list no longer means "unfinished work", and #53's
 body still carries the owner's plaintext merge instruction.
@@ -36,13 +36,13 @@ body still carries the owner's plaintext merge instruction.
 
 - [x] Dry-run lists every spec with its GitHub number and a proposed action.
 - [x] `--apply` closes only `Done` issues; `Verification` is reported, never closed.
-      `scripts/sync-issue-state.ts` closes only `classification === "done"` and
-      emits a `REVIEW` line for every `Verification` spec.
+  `scripts/sync-issue-state.ts` closes only `classification === "done"` and
+  emits a `REVIEW` line for every `Verification` spec.
 - [x] A test proves the parser handles the real status-line formats in `docs/planning/issues/`.
-      `tests/unit/sync-issue-state.test.ts` replays the verbatim status lines from
-      the specs (all `Done` variants, both `Verification` spellings, all four
-      `Ready` shapes, missing) and pins that `Verification` outranks `Done` and
-      that "not started … done" prose stays `open`.
+  `tests/unit/sync-issue-state.test.ts` replays the verbatim status lines from
+  the specs (all `Done` variants, both `Verification` spellings, all four
+  `Ready` shapes, missing) and pins that `Verification` outranks `Done` and
+  that "not started … done" prose stays `open`.
 - [ ] Owner approves the first `--apply` run.
 
 Dry-run at `4f1e543` (the reconciliation #87 asked for): **zero** `Done` specs

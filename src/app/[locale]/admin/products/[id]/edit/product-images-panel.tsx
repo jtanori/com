@@ -94,13 +94,7 @@ export function ProductImagesPanel({
           body,
         });
         const payload = (await response.json().catch(() => null)) as {
-          data?: {
-            id: string;
-            url: string;
-            name?: string;
-            altText: string | null;
-            sortOrder: number;
-          };
+          data?: { id: string; url: string; name?: string; altText: string | null; sortOrder: number };
           error?: { code?: string; message?: string };
         } | null;
 

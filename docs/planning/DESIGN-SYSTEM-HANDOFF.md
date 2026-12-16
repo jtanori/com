@@ -15,18 +15,18 @@ Read [`docs/guides/DESIGN-SYSTEM-CONTRIBUTING.md`](../guides/DESIGN-SYSTEM-CONTR
 
 ## 1. Issues
 
-| ID        | GitHub                                            | Title                                          | Depends on               | Sprint |
-| --------- | ------------------------------------------------- | ---------------------------------------------- | ------------------------ | ------ |
-| `ISS-200` | [#106](https://github.com/jtanori/com/issues/106) | Token contract unification + generated CSS     | —                        | 0      |
-| `ISS-201` | [#107](https://github.com/jtanori/com/issues/107) | Primitive component library (atoms)            | 200                      | 0      |
-| `ISS-202` | [#108](https://github.com/jtanori/com/issues/108) | Migrate auth, owner setup, admin forms         | 200, 201; coordinate 170 | 0      |
-| `ISS-203` | [#109](https://github.com/jtanori/com/issues/109) | Admin surface contracts                        | 200, 201, 202            | 1      |
-| `ISS-204` | [#110](https://github.com/jtanori/com/issues/110) | Storefront templates/default screens/slots     | 200, 201, 203            | 2      |
-| `ISS-205` | [#111](https://github.com/jtanori/com/issues/111) | Token expansion II                             | 200; runs with 203/204   | 2      |
-| `ISS-206` | [#112](https://github.com/jtanori/com/issues/112) | Theming prompts + docs rewrite                 | 200                      | 3      |
-| `ISS-207` | [#113](https://github.com/jtanori/com/issues/113) | Design-system governance gates                 | 200–206                  | 3      |
-| `ISS-208` | [#114](https://github.com/jtanori/com/issues/114) | Config boundary split                          | — ; pair with F-C03      | 3      |
-| `ISS-210` | [#115](https://github.com/jtanori/com/issues/115) | Catalog + contributor guide + anti-duplication | 200, 201                 | 0→3    |
+| ID | GitHub | Title | Depends on | Sprint |
+|---|---|---|---|---|
+| `ISS-200` | [#106](https://github.com/jtanori/com/issues/106) | Token contract unification + generated CSS | — | 0 |
+| `ISS-201` | [#107](https://github.com/jtanori/com/issues/107) | Primitive component library (atoms) | 200 | 0 |
+| `ISS-202` | [#108](https://github.com/jtanori/com/issues/108) | Migrate auth, owner setup, admin forms | 200, 201; coordinate 170 | 0 |
+| `ISS-203` | [#109](https://github.com/jtanori/com/issues/109) | Admin surface contracts | 200, 201, 202 | 1 |
+| `ISS-204` | [#110](https://github.com/jtanori/com/issues/110) | Storefront templates/default screens/slots | 200, 201, 203 | 2 |
+| `ISS-205` | [#111](https://github.com/jtanori/com/issues/111) | Token expansion II | 200; runs with 203/204 | 2 |
+| `ISS-206` | [#112](https://github.com/jtanori/com/issues/112) | Theming prompts + docs rewrite | 200 | 3 |
+| `ISS-207` | [#113](https://github.com/jtanori/com/issues/113) | Design-system governance gates | 200–206 | 3 |
+| `ISS-208` | [#114](https://github.com/jtanori/com/issues/114) | Config boundary split | — ; pair with F-C03 | 3 |
+| `ISS-210` | [#115](https://github.com/jtanori/com/issues/115) | Catalog + contributor guide + anti-duplication | 200, 201 | 0→3 |
 
 `ISS-209` is reserved for visual regression (post-contract); do not allocate it.
 
@@ -99,13 +99,13 @@ complete.
 
 ## 5. Verification per issue
 
-| Level       | What                                                                         |
-| ----------- | ---------------------------------------------------------------------------- |
-| Static      | `npm run catalog:check`, palette/manifest/slot/contrast gates (as they land) |
-| Unit        | tokens/contrast, atoms/molecules, manifest/catalog                           |
-| Integration | surfaces with fixture props, layout attributes, slot overrides               |
-| E2E         | theme × mode × density smoke; legal/checkout journeys unchanged              |
-| Manual      | preset switch visible; density; focus/keyboard spot-check                    |
+| Level | What |
+|---|---|
+| Static | `npm run catalog:check`, palette/manifest/slot/contrast gates (as they land) |
+| Unit | tokens/contrast, atoms/molecules, manifest/catalog |
+| Integration | surfaces with fixture props, layout attributes, slot overrides |
+| E2E | theme × mode × density smoke; legal/checkout journeys unchanged |
+| Manual | preset switch visible; density; focus/keyboard spot-check |
 
 Capture command + output + revision per acceptance criterion. Report
 `Verified / Implemented (unverified) / Failed / Blocked` separately. Do not mark an issue Done without

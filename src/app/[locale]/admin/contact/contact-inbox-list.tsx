@@ -39,22 +39,22 @@ export function ContactInboxList({
                   className="mt-1"
                 />
                 <div>
-                  <p className="text-sm font-semibold text-fg-default">
-                    <Link
-                      href={`/${locale}/admin/contact/${message.id}`}
-                      className="underline-offset-2 hover:underline"
-                    >
-                      {message.subject || t("contactDetail")}
-                    </Link>
-                    {message.orderNumber ? ` · ${message.orderNumber}` : ""}
-                  </p>
-                  <p className="mt-1 text-xs text-fg-muted">
-                    {message.name} ·{" "}
-                    <a href={`mailto:${message.email}`} className="underline">
-                      {message.email}
-                    </a>{" "}
-                    · {new Date(message.createdAt).toISOString().slice(0, 16).replace("T", " ")} UTC
-                  </p>
+                <p className="text-sm font-semibold text-fg-default">
+                  <Link
+                    href={`/${locale}/admin/contact/${message.id}`}
+                    className="underline-offset-2 hover:underline"
+                  >
+                    {message.subject || t("contactDetail")}
+                  </Link>
+                  {message.orderNumber ? ` · ${message.orderNumber}` : ""}
+                </p>
+                <p className="mt-1 text-xs text-fg-muted">
+                  {message.name} ·{" "}
+                  <a href={`mailto:${message.email}`} className="underline">
+                    {message.email}
+                  </a>{" "}
+                  · {new Date(message.createdAt).toISOString().slice(0, 16).replace("T", " ")} UTC
+                </p>
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">

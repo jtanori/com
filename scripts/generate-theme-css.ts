@@ -20,14 +20,12 @@ function assertBundledThemeAllowlist(): void {
 
 function assertGeneratedCssBudget(gzipBytes: number): void {
   const corePresetIds = new Set(Object.keys(THEME_PRESETS));
-  const additionalPackCount = BUNDLED_THEME_PRESETS.filter(
-    ({ id }) => !corePresetIds.has(id),
-  ).length;
+  const additionalPackCount = BUNDLED_THEME_PRESETS.filter(({ id }) => !corePresetIds.has(id)).length;
   const budgetBytes = 15 * 1024 + additionalPackCount * 5 * 1024;
   if (gzipBytes > budgetBytes) {
     throw new Error(
       `Generated theme CSS is ${gzipBytes} bytes gzip; budget is ${budgetBytes} bytes gzip ` +
-        `for ${corePresetIds.size} core presets and ${additionalPackCount} additional pack(s)`,
+      `for ${corePresetIds.size} core presets and ${additionalPackCount} additional pack(s)`,
     );
   }
 }

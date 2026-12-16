@@ -28,8 +28,7 @@ export function SurfaceStateBoundary({
   errorLabelledBy,
   surface,
 }: SurfaceStateBoundaryProps) {
-  const hasStateContent =
-    stateContent != null && Object.prototype.hasOwnProperty.call(stateContent, state);
+  const hasStateContent = stateContent != null && Object.prototype.hasOwnProperty.call(stateContent, state);
   const content = hasStateContent ? stateContent[state] : children;
 
   return (

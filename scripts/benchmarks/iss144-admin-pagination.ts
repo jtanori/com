@@ -84,8 +84,7 @@ function positiveInteger(value: string | undefined, fallback: number, label: str
   if (value === undefined) return fallback;
   if (!/^\d+$/.test(value)) throw new Error(`${label} must be a positive integer`);
   const parsed = Number(value);
-  if (!Number.isSafeInteger(parsed) || parsed < 1)
-    throw new Error(`${label} must be a positive integer`);
+  if (!Number.isSafeInteger(parsed) || parsed < 1) throw new Error(`${label} must be a positive integer`);
   return parsed;
 }
 
@@ -98,7 +97,10 @@ function benchmarkUrl(): string {
   }
 
   const parsed = new URL(value);
-  if (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") {
+  if (
+    parsed.protocol !== "postgres:" &&
+    parsed.protocol !== "postgresql:"
+  ) {
     throw new Error("Benchmark URL must use PostgreSQL");
   }
   if (
@@ -107,21 +109,21 @@ function benchmarkUrl(): string {
     parsed.pathname !== "/iss144_bench" ||
     parsed.username !== "commerce"
   ) {
-    throw new Error("Safety guard: benchmark must use commerce@127.0.0.1:5543/iss144_bench only");
+    throw new Error(
+      "Safety guard: benchmark must use commerce@127.0.0.1:5543/iss144_bench only",
+    );
   }
   return value;
 }
 
 async function assertBenchmarkInstance(client: ReturnType<typeof postgres>) {
-  const [identity] = await client<
-    {
-      database: string;
-      version: string;
-      data_directory: string;
-      loopback: boolean;
-      port: number;
-    }[]
-  >`
+  const [identity] = await client<{
+    database: string;
+    version: string;
+    data_directory: string;
+    loopback: boolean;
+    port: number;
+  }[]>`
     SELECT current_database() AS database, version(),
       current_setting('data_directory') AS data_directory,
       inet_server_addr() = '127.0.0.1'::inet AS loopback,
@@ -192,9 +194,7 @@ async function prepareOutputPath(requestedPath: string): Promise<string> {
       encoding: "utf8",
     }).trim();
   } catch {
-    throw new Error(
-      "Could not locate the Git worktree; run the benchmark from inside the repository",
-    );
+    throw new Error("Could not locate the Git worktree; run the benchmark from inside the repository");
   }
   worktreePath = await realpath(worktreePath);
 
@@ -435,9 +435,7 @@ async function seed(client: ReturnType<typeof postgres>, rows: number) {
       console.log(`${step.label}: ${(Date.now() - stepStart) / 1000}s`);
     }
   });
-  console.log(
-    `Synthetic seed transaction committed in ${((Date.now() - start) / 1000).toFixed(1)}s`,
-  );
+  console.log(`Synthetic seed transaction committed in ${((Date.now() - start) / 1000).toFixed(1)}s`);
 
   for (const table of [
     "categories",
@@ -531,15 +529,8 @@ async function seedApiExtensions(client: ReturnType<typeof postgres>, rows: numb
   ) {
     throw new Error("API extension row-count verification failed");
   }
-  console.log(
-    `API-only synthetic relationships committed in ${((Date.now() - start) / 1000).toFixed(1)}s`,
-  );
-  console.log(
-    JSON.stringify({
-      product_images: finalCounts.product_images,
-      collaborator_assigned_orders: assigned?.count,
-    }),
-  );
+  console.log(`API-only synthetic relationships committed in ${((Date.now() - start) / 1000).toFixed(1)}s`);
+  console.log(JSON.stringify({ product_images: finalCounts.product_images, collaborator_assigned_orders: assigned?.count }));
 }
 
 async function tableCounts(client: ReturnType<typeof postgres>): Promise<Record<string, number>> {
@@ -774,9 +765,7 @@ function querySpecs(db: DrizzleDatabase): QuerySpec[] {
   const hotBookingsCount = db
     .select({ count: sql<number>`count(*)::int` })
     .from(bookings)
-    .where(
-      or(eq(bookings.userId, HOT_CUSTOMER_ID), eq(bookings.customerEmail, HOT_CUSTOMER_EMAIL)),
-    );
+    .where(or(eq(bookings.userId, HOT_CUSTOMER_ID), eq(bookings.customerEmail, HOT_CUSTOMER_EMAIL)));
   const hotDeliverablesCount = db
     .select({ count: sql<number>`count(*)::int` })
     .from(deliverables)
@@ -843,8 +832,7 @@ function querySpecs(db: DrizzleDatabase): QuerySpec[] {
     },
     {
       name: "orders.search_1pct",
-      description:
-        "Admin orders route ILIKE order number/customer email search; deterministic 1% match rate",
+      description: "Admin orders route ILIKE order number/customer email search; deterministic 1% match rate",
       countQuery: orderSearchCount,
       buildQuery: (offset) =>
         db
@@ -909,8 +897,7 @@ function querySpecs(db: DrizzleDatabase): QuerySpec[] {
     },
     {
       name: "sessions.collaborator_status",
-      description:
-        "Admin sessions route: collaborator plus status filters, left-joined email projection",
+      description: "Admin sessions route: collaborator plus status filters, left-joined email projection",
       countQuery: scopedSessionsCount,
       buildQuery: (offset) =>
         db
@@ -943,12 +930,7 @@ function querySpecs(db: DrizzleDatabase): QuerySpec[] {
         db
           .select()
           .from(bookings)
-          .where(
-            or(
-              eq(bookings.userId, HOT_CUSTOMER_ID),
-              eq(bookings.customerEmail, HOT_CUSTOMER_EMAIL),
-            ),
-          )
+          .where(or(eq(bookings.userId, HOT_CUSTOMER_ID), eq(bookings.customerEmail, HOT_CUSTOMER_EMAIL)))
           .orderBy(desc(bookings.scheduledStartAt), desc(bookings.id))
           .limit(LOOKAHEAD)
           .offset(offset),
@@ -1057,7 +1039,9 @@ function apiQuerySpecs(db: DrizzleDatabase): QuerySpec[] {
     gte(bookings.scheduledStartAt, new Date("2025-10-01T00:00:00.000Z")),
     lte(bookings.scheduledEndAt, new Date("2026-01-01T00:00:00.000Z")),
   );
-  const allSessionsCount = db.select({ count: sql<number>`count(*)::int` }).from(bookings);
+  const allSessionsCount = db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(bookings);
   const scopedSessionsCount = db
     .select({ count: sql<number>`count(*)::int` })
     .from(bookings)
@@ -1070,120 +1054,78 @@ function apiQuerySpecs(db: DrizzleDatabase): QuerySpec[] {
   return [
     {
       name: "api.products.admin.default_active",
-      description:
-        "GET /api/v1/admin/products; includeArchived defaults false; API maximum limit=200; category + active variants/inventory + ordered images; no explicit orderBy",
+      description: "GET /api/v1/admin/products; includeArchived defaults false; API maximum limit=200; category + active variants/inventory + ordered images; no explicit orderBy",
       countQuery: productActiveCount,
       ...apiPage,
-      buildQuery: (offset, limit = API_MAX_LIMIT) =>
-        apiProductsQuery(db, productActiveWhere, offset, limit),
+      buildQuery: (offset, limit = API_MAX_LIMIT) => apiProductsQuery(db, productActiveWhere, offset, limit),
     },
     {
       name: "api.products.admin.digital_active",
-      description:
-        "GET /api/v1/admin/products?productType=digital; default excludes archived; API maximum limit=200; no explicit orderBy",
+      description: "GET /api/v1/admin/products?productType=digital; default excludes archived; API maximum limit=200; no explicit orderBy",
       countQuery: productDigitalCount,
       ...apiPage,
-      buildQuery: (offset, limit = API_MAX_LIMIT) =>
-        apiProductsQuery(db, productDigitalWhere, offset, limit),
+      buildQuery: (offset, limit = API_MAX_LIMIT) => apiProductsQuery(db, productDigitalWhere, offset, limit),
     },
     {
       name: "api.products.admin.search_include_archived",
-      description:
-        "GET /api/v1/admin/products?search=needle&includeArchived=true; 1% match rate; API maximum limit=200; no explicit orderBy",
+      description: "GET /api/v1/admin/products?search=needle&includeArchived=true; 1% match rate; API maximum limit=200; no explicit orderBy",
       countQuery: productSearchCount,
       ...apiPage,
-      buildQuery: (offset, limit = API_MAX_LIMIT) =>
-        apiProductsQuery(db, productSearchWhere, offset, limit),
+      buildQuery: (offset, limit = API_MAX_LIMIT) => apiProductsQuery(db, productSearchWhere, offset, limit),
     },
     {
       name: "api.orders.admin.all",
-      description:
-        "GET /api/v1/admin/orders, staff branch; maximum limit=200; created_at DESC only (no id tie-breaker)",
+      description: "GET /api/v1/admin/orders, staff branch; maximum limit=200; created_at DESC only (no id tie-breaker)",
       countQuery: allOrdersCount,
       ...apiPage,
       buildQuery: (offset, limit = API_MAX_LIMIT) =>
-        db
-          .select()
-          .from(orders)
-          .where(allOrdersWhere)
-          .orderBy(desc(orders.createdAt))
-          .limit(limit)
-          .offset(offset),
+        db.select().from(orders).where(allOrdersWhere)
+          .orderBy(desc(orders.createdAt)).limit(limit).offset(offset),
     },
     {
       name: "api.orders.admin.paid",
-      description:
-        "GET /api/v1/admin/orders?status=paid, staff branch; maximum limit=200; created_at DESC only",
+      description: "GET /api/v1/admin/orders?status=paid, staff branch; maximum limit=200; created_at DESC only",
       countQuery: paidOrdersCount,
       ...apiPage,
       buildQuery: (offset, limit = API_MAX_LIMIT) =>
-        db
-          .select()
-          .from(orders)
-          .where(paidOrdersWhere)
-          .orderBy(desc(orders.createdAt))
-          .limit(limit)
-          .offset(offset),
+        db.select().from(orders).where(paidOrdersWhere)
+          .orderBy(desc(orders.createdAt)).limit(limit).offset(offset),
     },
     {
       name: "api.orders.admin.search_1pct",
-      description:
-        "GET /api/v1/admin/orders?search=needle, staff branch; order_number/guest_email ILIKE; maximum limit=200",
+      description: "GET /api/v1/admin/orders?search=needle, staff branch; order_number/guest_email ILIKE; maximum limit=200",
       countQuery: searchedOrdersCount,
       ...apiPage,
       buildQuery: (offset, limit = API_MAX_LIMIT) =>
-        db
-          .select()
-          .from(orders)
-          .where(searchedOrdersWhere)
-          .orderBy(desc(orders.createdAt))
-          .limit(limit)
-          .offset(offset),
+        db.select().from(orders).where(searchedOrdersWhere)
+          .orderBy(desc(orders.createdAt)).limit(limit).offset(offset),
     },
     {
       name: "api.sessions.admin.all",
-      description:
-        "GET /api/v1/admin/sessions, admin branch; maximum limit=200; scheduled_start_at DESC only (no id tie-breaker)",
+      description: "GET /api/v1/admin/sessions, admin branch; maximum limit=200; scheduled_start_at DESC only (no id tie-breaker)",
       countQuery: allSessionsCount,
       ...apiPage,
       buildQuery: (offset, limit = API_MAX_LIMIT) =>
-        db
-          .select()
-          .from(bookings)
-          .where(allSessionsWhere)
-          .orderBy(desc(bookings.scheduledStartAt))
-          .limit(limit)
-          .offset(offset),
+        db.select().from(bookings).where(allSessionsWhere)
+          .orderBy(desc(bookings.scheduledStartAt)).limit(limit).offset(offset),
     },
     {
       name: "api.sessions.admin.collaborator_confirmed",
-      description:
-        "GET /api/v1/admin/sessions?collaboratorId=...&status=confirmed, admin branch; maximum limit=200",
+      description: "GET /api/v1/admin/sessions?collaboratorId=...&status=confirmed, admin branch; maximum limit=200",
       countQuery: scopedSessionsCount,
       ...apiPage,
       buildQuery: (offset, limit = API_MAX_LIMIT) =>
-        db
-          .select()
-          .from(bookings)
-          .where(scopedSessionsWhere)
-          .orderBy(desc(bookings.scheduledStartAt))
-          .limit(limit)
-          .offset(offset),
+        db.select().from(bookings).where(scopedSessionsWhere)
+          .orderBy(desc(bookings.scheduledStartAt)).limit(limit).offset(offset),
     },
     {
       name: "api.sessions.admin.date_range",
-      description:
-        "GET /api/v1/admin/sessions?from=2025-10-01&to=2026-01-01; scheduled_start_at/scheduled_end_at filters; maximum limit=200",
+      description: "GET /api/v1/admin/sessions?from=2025-10-01&to=2026-01-01; scheduled_start_at/scheduled_end_at filters; maximum limit=200",
       countQuery: recentSessionsCount,
       ...apiPage,
       buildQuery: (offset, limit = API_MAX_LIMIT) =>
-        db
-          .select()
-          .from(bookings)
-          .where(recentSessionsWhere)
-          .orderBy(desc(bookings.scheduledStartAt))
-          .limit(limit)
-          .offset(offset),
+        db.select().from(bookings).where(recentSessionsWhere)
+          .orderBy(desc(bookings.scheduledStartAt)).limit(limit).offset(offset),
     },
   ];
 }
@@ -1334,21 +1276,19 @@ async function benchmark(client: ReturnType<typeof postgres>, rows: number, runs
   await client.unsafe("SET track_io_timing = on");
   await client.unsafe("SET statement_timeout = '5min'");
 
-  const [server] = await client<
-    {
-      version: string;
-      version_num: string;
-      database: string;
-      shared_buffers: string;
-      work_mem: string;
-      effective_cache_size: string;
-      max_parallel_workers_per_gather: string;
-      track_io_timing: string;
-      jit: string;
-      max_wal_size: string;
-      checkpoint_timeout: string;
-    }[]
-  >`
+  const [server] = await client<{
+    version: string;
+    version_num: string;
+    database: string;
+    shared_buffers: string;
+    work_mem: string;
+    effective_cache_size: string;
+    max_parallel_workers_per_gather: string;
+    track_io_timing: string;
+    jit: string;
+    max_wal_size: string;
+    checkpoint_timeout: string;
+  }[]>`
     SELECT version(), current_setting('server_version_num') AS version_num,
       current_database() AS database,
       current_setting('shared_buffers') AS shared_buffers,
@@ -1361,13 +1301,11 @@ async function benchmark(client: ReturnType<typeof postgres>, rows: number, runs
       current_setting('checkpoint_timeout') AS checkpoint_timeout
   `;
   if (!server) throw new Error("Could not read PostgreSQL benchmark settings");
-  const indexes = await client<
-    {
-      tablename: string;
-      indexname: string;
-      indexdef: string;
-    }[]
-  >`
+  const indexes = await client<{
+    tablename: string;
+    indexname: string;
+    indexdef: string;
+  }[]>`
     SELECT tablename, indexname, indexdef
     FROM pg_indexes
     WHERE schemaname = 'public'
@@ -1377,9 +1315,7 @@ async function benchmark(client: ReturnType<typeof postgres>, rows: number, runs
 
   const queries: QuerySpec[] = querySpecs(db);
   const measuredQueries = [];
-  console.log(
-    `Measuring ${queries.length} paginated query shapes, ${runs} runs/window plus one warm-up`,
-  );
+  console.log(`Measuring ${queries.length} paginated query shapes, ${runs} runs/window plus one warm-up`);
   for (const spec of queries) {
     const total = await countRows(client, spec);
     console.log(`${spec.name}: ${total.toLocaleString()} matching rows`);
@@ -1473,21 +1409,19 @@ async function benchmarkApi(client: ReturnType<typeof postgres>, rows: number, r
 
   await client.unsafe("SET track_io_timing = on");
   await client.unsafe("SET statement_timeout = '5min'");
-  const [server] = await client<
-    {
-      version: string;
-      version_num: string;
-      database: string;
-      shared_buffers: string;
-      work_mem: string;
-      effective_cache_size: string;
-      max_parallel_workers_per_gather: string;
-      track_io_timing: string;
-      jit: string;
-      max_wal_size: string;
-      checkpoint_timeout: string;
-    }[]
-  >`
+  const [server] = await client<{
+    version: string;
+    version_num: string;
+    database: string;
+    shared_buffers: string;
+    work_mem: string;
+    effective_cache_size: string;
+    max_parallel_workers_per_gather: string;
+    track_io_timing: string;
+    jit: string;
+    max_wal_size: string;
+    checkpoint_timeout: string;
+  }[]>`
     SELECT version(), current_setting('server_version_num') AS version_num,
       current_database() AS database,
       current_setting('shared_buffers') AS shared_buffers,
@@ -1499,20 +1433,14 @@ async function benchmarkApi(client: ReturnType<typeof postgres>, rows: number, r
       current_setting('max_wal_size') AS max_wal_size,
       current_setting('checkpoint_timeout') AS checkpoint_timeout
   `;
-  if (
-    !server ||
-    server.database !== "iss144_bench" ||
-    !server.version.includes("PostgreSQL 19.0")
-  ) {
+  if (!server || server.database !== "iss144_bench" || !server.version.includes("PostgreSQL 19.0")) {
     throw new Error("API benchmark requires the verified PostgreSQL 19 disposable database");
   }
-  const indexes = await client<
-    {
-      tablename: string;
-      indexname: string;
-      indexdef: string;
-    }[]
-  >`
+  const indexes = await client<{
+    tablename: string;
+    indexname: string;
+    indexdef: string;
+  }[]>`
     SELECT tablename, indexname, indexdef
     FROM pg_indexes
     WHERE schemaname = 'public'
@@ -1640,12 +1568,7 @@ async function benchmarkApi(client: ReturnType<typeof postgres>, rows: number, r
 
 async function main() {
   const [mode, ...options] = process.argv.slice(2);
-  if (
-    mode !== "--seed" &&
-    mode !== "--seed-api" &&
-    mode !== "--measure" &&
-    mode !== "--measure-api"
-  ) {
+  if (mode !== "--seed" && mode !== "--seed-api" && mode !== "--measure" && mode !== "--measure-api") {
     throw new Error(
       "Usage: tsx scripts/benchmarks/iss144-admin-pagination.ts --seed|--seed-api|--measure|--measure-api",
     );

@@ -12,9 +12,9 @@ Source: `.cache/iss-126/baseline-setup.log`
 
 SHA-256: `5bc8f36a8ded72b1f017065fd791c82c5c13c0b5d706f143958e9c658ee85ddd`
 
-```text
+````text
 [setup] docker not found
-```
+````
 
 ## Baseline doctor (exit 1; missing infrastructure/config)
 
@@ -22,7 +22,7 @@ Source: `.cache/iss-126/baseline-doctor.log`
 
 SHA-256: `c6c4ea33e8ff3805002ed6d4e356ea7de8b078507e4565dd25b0254fc552993b`
 
-```text
+````text
 > commerce-starter@0.1.0 doctor
 > bash scripts/doctor.sh
 
@@ -46,7 +46,7 @@ SHA-256: `c6c4ea33e8ff3805002ed6d4e356ea7de8b078507e4565dd25b0254fc552993b`
   SKIP app not running (start with: npm run dev)
 
 doctor: 7 failure(s)
-```
+````
 
 ## Baseline verify (exit 1; 340 unit, 121 integration pass / 8 infrastructure failures)
 
@@ -54,7 +54,7 @@ Source: `.cache/iss-126/baseline-verify.log`
 
 SHA-256: `62063587878d9bce879be51b400e3ebfe9af8c87c16310d52ecc59ce2526a321`
 
-```text
+````text
 ==========================================================
   COMMERCE STARTER - UNIVERSAL VERIFICATION GATEKEEPER
 ==========================================================
@@ -624,7 +624,7 @@ AssertionError: expected +0 to be 1 // Object.is equality
    Duration  7.49s (transform 743ms, setup 0ms, collect 1.59s, tests 5.44s, environment 1ms, prepare 134ms)
 
     ❌ Integration Tests Failed
-```
+````
 
 ## Expand migration 0008 (exit 0)
 
@@ -632,7 +632,7 @@ Source: `.cache/iss-126/migrate.log`
 
 SHA-256: `5c02bb7bc59e844b77790080d2a8d99a8e499412a7e7df5f5d0c5a77f926b097`
 
-```text
+````text
 > commerce-starter@0.1.0 db:migrate
 > tsx src/infrastructure/db/migrate.ts
 
@@ -640,7 +640,7 @@ SHA-256: `5c02bb7bc59e844b77790080d2a8d99a8e499412a7e7df5f5d0c5a77f926b097`
 [db:migrate] advisory lock acquired
 [db:migrate] applying pending drizzle migrations...
 [db:migrate] migrations applied successfully
-```
+````
 
 ## Final focused tests (exit 0; 59 passed)
 
@@ -648,7 +648,7 @@ Source: `.cache/iss-126/targeted-final.log`
 
 SHA-256: `98b2b27f53996b1bb1149e316cc2191b020472833db3edce55ffcf869f249dff`
 
-```text
+````text
  RUN  v3.2.7 /home/user/com
 
  ✓ tests/integration/legal-release.test.ts > ISS-126 real PostgreSQL optimistic concurrency > allows exactly one of two simultaneous identity writes and one of two document writes 30ms
@@ -715,7 +715,7 @@ SHA-256: `98b2b27f53996b1bb1149e316cc2191b020472833db3edce55ffcf869f249dff`
       Tests  59 passed (59)
    Start at  04:04:21
    Duration  10.39s (transform 515ms, setup 0ms, collect 860ms, tests 9.13s, environment 2ms, prepare 128ms)
-```
+````
 
 ## Final universal verification (exit 1; same 8 infrastructure failures)
 
@@ -723,7 +723,7 @@ Source: `.cache/iss-126/verify-final.log`
 
 SHA-256: `f8b37bcf375e32f2585c0d24eb53df829d44b6693751e389bde0471294d12ee4`
 
-```text
+````text
 > commerce-starter@0.1.0 verify
 > bash scripts/verify.sh
 
@@ -1299,7 +1299,7 @@ AssertionError: expected +0 to be 1 // Object.is equality
    Duration  15.79s (transform 924ms, setup 0ms, collect 1.84s, tests 13.39s, environment 1ms, prepare 84ms)
 
     ❌ Integration Tests Failed
-```
+````
 
 ## Final production build (exit 0)
 
@@ -1307,7 +1307,7 @@ Source: `.cache/iss-126/build-final.log`
 
 SHA-256: `e81d6e726f7b25a146b723eb6a5ff237c3b9d08e7761c0afedbc13eb92dec843`
 
-```text
+````text
 > commerce-starter@0.1.0 build
 > next build
 
@@ -1416,7 +1416,7 @@ Route (app)                                                 Size  First Load JS
 
 ○  (Static)   prerendered as static content
 ƒ  (Dynamic)  server-rendered on demand
-```
+````
 
 ## Final full browser run (exit 0; 33 pass / 1 theme skip)
 
@@ -1424,7 +1424,7 @@ Source: `.cache/iss-126/browser-full-final.log`
 
 SHA-256: `9b829f0b3df397ddaca62a042b7d164626e0203ce2687f6b47a01f293a0f9c06`
 
-```text
+````text
 Running 34 tests using 1 worker
 
   ✓   1 [chromium] › tests/e2e/admin-inventory.spec.ts:4:3 › Admin Backoffice Inventory Adjustment E2E › authenticates as admin, navigates to inventory, and updates stock level (1.2s)
@@ -1464,7 +1464,7 @@ Running 34 tests using 1 worker
 
   1 skipped
   33 passed (30.0s)
-```
+````
 
 ## Final separate theme run (exit 0; 1 pass)
 
@@ -1472,13 +1472,13 @@ Source: `.cache/iss-126/browser-themed-final.log`
 
 SHA-256: `b6283e695e38977a2b7ef41d8cb62345fec5c19d0bd925d992898cae2e9bb6ef`
 
-```text
+````text
 Running 1 test using 1 worker
 
   ✓  1 [chromium] › tests/e2e/theme-override.spec.ts:6:3 › Theming override (THEME_PACKS active) › renders the registered hero slot override (528ms)
 
   1 passed (1.1s)
-```
+````
 
 ## Migration safety (exit 0; 9 applied)
 
@@ -1486,14 +1486,14 @@ Source: `.cache/iss-126/migration-safety.log`
 
 SHA-256: `231f24f85e618b81a92e5aa1c39d1eca460430ec50ecdd8083dc3e6920fb4872`
 
-```text
+````text
 [PASS] migration-journal (block): 9 journal entries match their SQL + snapshot files
 [PASS] migration-phase (block): Every non-legacy migration declares expand or contract
 [PASS] migration-destructive-ops (block): No unphased destructive/blocking statements
 [PASS] migration-url (warn): Migration URL uses a direct endpoint (localhost/commerce)
 [PASS] migration-applied (block): All 9 journaled migrations are applied
 Migration safety: passed
-```
+````
 
 ## Schema drift generation (exit 0; no change)
 
@@ -1501,7 +1501,7 @@ Source: `.cache/iss-126/drift.log`
 
 SHA-256: `800329a362d14bc1c834b476e8d1818a9c7c1d81585c218087f7f1ba8c6b785a`
 
-```text
+````text
 > commerce-starter@0.1.0 db:generate
 > drizzle-kit generate --name ci-drift-check
 
@@ -1539,7 +1539,7 @@ sessions 5 columns 1 indexes 1 fks
 users 9 columns 0 indexes 0 fks
 
 No schema changes, nothing to migrate 😴
-```
+````
 
 ## Deliberate snapshot-guard removal (expected exit 1)
 
@@ -1547,7 +1547,7 @@ Source: `.cache/iss-126/regression-missing-snapshot.log`
 
 SHA-256: `dc667794270e1ae7ab35ef2130e01632948fce3808053f484a131c97d2d2870c`
 
-```text
+````text
  RUN  v3.2.7 /home/user/com
 
  ❯ tests/unit/legal-compliance.test.tsx (26 tests | 1 failed | 25 skipped) 15ms
@@ -1605,7 +1605,7 @@ undefined
       Tests  1 failed | 25 skipped (26)
    Start at  03:56:18
    Duration  1.06s (transform 232ms, setup 0ms, collect 701ms, tests 15ms, environment 0ms, prepare 65ms)
-```
+````
 
 ## Restored snapshot guard (exit 0; 26 then-existing tests)
 
@@ -1613,7 +1613,7 @@ Source: `.cache/iss-126/regression-restored.log`
 
 SHA-256: `608ada01906c51c9e946131c159c879f76d76ee4f6d0af5792d63c1ed3ae3a1d`
 
-```text
+````text
  RUN  v3.2.7 /home/user/com
 
  ✓ tests/unit/legal-compliance.test.tsx (26 tests) 44ms
@@ -1622,7 +1622,7 @@ SHA-256: `608ada01906c51c9e946131c159c879f76d76ee4f6d0af5792d63c1ed3ae3a1d`
       Tests  26 passed (26)
    Start at  03:56:20
    Duration  1.07s (transform 213ms, setup 0ms, collect 688ms, tests 44ms, environment 0ms, prepare 142ms)
-```
+````
 
 ## Unknown-mode tests before fix (expected exit 1; 4 fail)
 
@@ -1630,7 +1630,7 @@ Source: `.cache/iss-126/regression-unknown-mode-before.log`
 
 SHA-256: `867a8828fad536aaec27a01395be50578803e99ece28d282186ad4e63ea47014`
 
-```text
+````text
  RUN  v3.2.7 /home/user/com
 
  ❯ tests/unit/legal-compliance.test.tsx (30 tests | 4 failed | 26 skipped) 25ms
@@ -1724,7 +1724,7 @@ AssertionError: expected true to be false // Object.is equality
       Tests  4 failed | 26 skipped (30)
    Start at  04:01:11
    Duration  1.09s (transform 227ms, setup 0ms, collect 691ms, tests 25ms, environment 0ms, prepare 73ms)
-```
+````
 
 ## Unknown-mode tests after fix (exit 0; 30 pass)
 
@@ -1732,7 +1732,7 @@ Source: `.cache/iss-126/regression-unknown-mode-after.log`
 
 SHA-256: `579f9bc522dc3ecb645768697d0abdd33ec426b9d25f5503bd0cfb295528b04d`
 
-```text
+````text
  RUN  v3.2.7 /home/user/com
 
  ✓ tests/unit/legal-compliance.test.tsx (30 tests) 47ms
@@ -1741,7 +1741,7 @@ SHA-256: `579f9bc522dc3ecb645768697d0abdd33ec426b9d25f5503bd0cfb295528b04d`
       Tests  30 passed (30)
    Start at  04:01:46
    Duration  1.05s (transform 213ms, setup 0ms, collect 637ms, tests 47ms, environment 0ms, prepare 154ms)
-```
+````
 
 ## Read-only local database projection (synthetic fixtures only)
 
@@ -1749,7 +1749,7 @@ Source: `.cache/iss-126/database-evidence.json`
 
 SHA-256: `34cb793532d5667cd467b89229ec789d0f7d99842bff05ccc4e2e64f3e25b1d7`
 
-```json
+````json
 {
   "columns": [
     {
@@ -1815,7 +1815,7 @@ SHA-256: `34cb793532d5667cd467b89229ec789d0f7d99842bff05ccc4e2e64f3e25b1d7`
     }
   ]
 }
-```
+````
 
 ## Temporary local browser configuration (not the canonical CI config)
 
@@ -1823,29 +1823,21 @@ Source: `.cache/iss-126/playwright.config.mjs`
 
 SHA-256: `c3f50b8734a5426dcc0ccb74ac5de4a6166c47409ee8a15fe4049b7cf6eeb3f6`
 
-```js
-import { defineConfig, devices } from "@playwright/test";
-import chromium from "./browser/node_modules/@sparticuz/chromium/build/index.js";
+````js
+import { defineConfig, devices } from '@playwright/test';
+import chromium from './browser/node_modules/@sparticuz/chromium/build/index.js';
 export default defineConfig({
-  testDir: "../../tests/e2e",
-  outputDir: "./browser-results",
+  testDir: '../../tests/e2e',
+  outputDir: './browser-results',
   timeout: 60000,
   workers: 1,
   fullyParallel: false,
   retries: 0,
-  reporter: [["list"]],
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
-  use: {
-    baseURL: "http://localhost:3000",
-    screenshot: "only-on-failure",
-    video: "off",
-    launchOptions: {
-      executablePath: await chromium.executablePath(),
-      args: ["--no-sandbox", "--no-zygote", "--disable-dev-shm-usage"],
-    },
-  },
+  reporter: [['list']],
+  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  use: { baseURL: 'http://localhost:3000', screenshot: 'only-on-failure', video: 'off', launchOptions: { executablePath: await chromium.executablePath(), args: ["--no-sandbox", "--no-zygote", "--disable-dev-shm-usage"] } },
 });
-```
+````
 
 ## Negative release-audit fixture (expected FAILED; not a production operation)
 
@@ -1853,7 +1845,7 @@ Source: `reports/release-audit.md`
 
 SHA-256: `b546c558b0a7cb2433a7b9bb9b23519e0090cc836eaba1867c2d52613541ca25`
 
-```text
+````text
 # Production Release Audit
 
 - **Timestamp**: 2026-12-05 04:09:06 UTC
@@ -1980,4 +1972,4 @@ SHA-256: `b546c558b0a7cb2433a7b9bb9b23519e0090cc836eaba1867c2d52613541ca25`
 ## Result
 
 **FAILED** — one or more BLOCK-severity checks failed.
-```
+````

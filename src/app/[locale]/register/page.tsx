@@ -12,7 +12,9 @@ interface RegisterPageProps {
   params: Promise<{ locale: string }>;
 }
 
-export async function generateMetadata({ params }: RegisterPageProps): Promise<Metadata> {
+export async function generateMetadata({
+  params,
+}: RegisterPageProps): Promise<Metadata> {
   const { locale } = await params;
   const t = await getTranslations({ locale, namespace: "Auth" });
   return {

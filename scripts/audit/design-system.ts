@@ -64,14 +64,7 @@ export function stripComments(source: string): string {
 /** Count rule matches and their 1-based lines in one source string. */
 export function scanText(rule: Rule, source: string): { count: number; lines: number[] } {
   if (rule === "surface-size") return { count: 0, lines: [] };
-  const regex =
-    rule === "palette"
-      ? PALETTE
-      : rule === "raw-element"
-        ? RAW_ELEMENT
-        : rule === "dark"
-          ? DARK
-          : INLINE_STYLE;
+  const regex = rule === "palette" ? PALETTE : rule === "raw-element" ? RAW_ELEMENT : rule === "dark" ? DARK : INLINE_STYLE;
   const lines = stripComments(source)
     .split("\n")
     .flatMap((line, index) => {
@@ -124,32 +117,28 @@ function ruleFindings(files: string[], rule: Rule, allowlist: AllowlistEntry[]):
       if (lines <= 250) return [];
       const entry = allowlist.find((item) => item.file === path && item.rule === rule);
       const allowed = isAllowlisted(entry, 1, lines);
-      return [
-        {
-          file: path,
-          rule,
-          count: 1,
-          lines: [lines],
-          detail: `${lines} lines (warn >250, error >400)`,
-          severity: lines > 400 ? "error" : "warning",
-          allowlisted: allowed,
-        } as Finding,
-      ];
+      return [{
+        file: path,
+        rule,
+        count: 1,
+        lines: [lines],
+        detail: `${lines} lines (warn >250, error >400)`,
+        severity: lines > 400 ? "error" : "warning",
+        allowlisted: allowed,
+      } as Finding];
     }
     const match = scanText(rule, source);
     if (match.count === 0) return [];
     const entry = allowlist.find((item) => item.file === path && item.rule === rule);
-    return [
-      {
-        file: path,
-        rule,
-        count: match.count,
-        lines: match.lines,
-        detail: `${match.count} occurrence(s)`,
-        severity: "error",
-        allowlisted: isAllowlisted(entry, match.count),
-      } as Finding,
-    ];
+    return [{
+      file: path,
+      rule,
+      count: match.count,
+      lines: match.lines,
+      detail: `${match.count} occurrence(s)`,
+      severity: "error",
+      allowlisted: isAllowlisted(entry, match.count),
+    } as Finding];
   });
 }
 
@@ -176,13 +165,7 @@ function writeReport(mode: Mode, findings: Finding[]): void {
     const allowed = list.filter((finding) => finding.allowlisted).length;
     lines.push(`| ${rule} | ${list.length} | ${allowed} | ${list.length - allowed} |`);
   }
-  lines.push(
-    "",
-    "## Findings",
-    "",
-    "| File | Rule | Detail | Severity | Allowlisted |",
-    "|---|---|---|---|---|",
-  );
+  lines.push("", "## Findings", "", "| File | Rule | Detail | Severity | Allowlisted |", "|---|---|---|---|---|");
   for (const finding of findings) {
     lines.push(
       `| \`${finding.file}\` | ${finding.rule} | ${finding.detail} | ${finding.severity} | ${finding.allowlisted ? "yes" : "no"} |`,
@@ -227,9 +210,7 @@ function main(): void {
     ...ruleFindings(allFiles, "inline-style", allowlist),
     ...ruleFindings(appFiles, "raw-element", allowlist),
     ...ruleFindings(
-      allFiles.filter(
-        (file) => basename(file) === "page.tsx" || rel(file).startsWith("src/components/surfaces/"),
-      ),
+      allFiles.filter((file) => basename(file) === "page.tsx" || rel(file).startsWith("src/components/surfaces/")),
       "surface-size",
       allowlist,
     ),
@@ -241,21 +222,11 @@ function main(): void {
   }
 
   writeReport(mode, findings);
-  const newErrors = findings.filter(
-    (finding) => finding.severity === "error" && !finding.allowlisted,
-  );
-  const warnings = findings.filter(
-    (finding) => finding.severity === "warning" && !finding.allowlisted,
-  );
+  const newErrors = findings.filter((finding) => finding.severity === "error" && !finding.allowlisted);
+  const warnings = findings.filter((finding) => finding.severity === "warning" && !finding.allowlisted);
 
   if (json) {
-    console.log(
-      JSON.stringify(
-        { mode, findings, newErrors: newErrors.length, warnings: warnings.length },
-        null,
-        2,
-      ),
-    );
+    console.log(JSON.stringify({ mode, findings, newErrors: newErrors.length, warnings: warnings.length }, null, 2));
   } else {
     const byRule = new Map<Rule, number>();
     for (const finding of findings) byRule.set(finding.rule, (byRule.get(finding.rule) ?? 0) + 1);

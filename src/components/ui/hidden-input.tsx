@@ -15,7 +15,10 @@ import * as React from "react";
  * it and the audit allowlist does not need to grow for every route that posts a
  * locale or an opaque id.
  */
-export type NativeHiddenInputProps = Omit<React.InputHTMLAttributes<HTMLInputElement>, "type">;
+export type NativeHiddenInputProps = Omit<
+  React.InputHTMLAttributes<HTMLInputElement>,
+  "type"
+>;
 
 export const NativeHiddenInput = React.forwardRef<HTMLInputElement, NativeHiddenInputProps>(
   function NativeHiddenInput(props, ref) {

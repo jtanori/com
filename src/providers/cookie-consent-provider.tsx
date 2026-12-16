@@ -26,10 +26,7 @@ const CONSENT_COOKIE_NAME = "commerce_cookie_consent";
 
 export function CookieConsentProvider({ children }: { children: React.ReactNode }) {
   const [consentState, setConsentState] = useState<ConsentState>("pending");
-  const [preferences, setPreferences] = useState<CookiePreferences>({
-    analytics: false,
-    marketing: false,
-  });
+  const [preferences, setPreferences] = useState<CookiePreferences>({ analytics: false, marketing: false });
   const [isBannerVisible, setIsBannerVisible] = useState(false);
   const [isPreferencesOpen, setIsPreferencesOpen] = useState(false);
 
@@ -55,9 +52,7 @@ export function CookieConsentProvider({ children }: { children: React.ReactNode 
   }, []);
 
   const setConsentCookie = (state: ConsentState, prefs: CookiePreferences) => {
-    const value = encodeURIComponent(
-      JSON.stringify({ state, prefs, timestamp: new Date().toISOString() }),
-    );
+    const value = encodeURIComponent(JSON.stringify({ state, prefs, timestamp: new Date().toISOString() }));
     document.cookie = `${CONSENT_COOKIE_NAME}=${value}; path=/; max-age=31536000; SameSite=Lax`;
     setConsentState(state);
     setPreferences(prefs);
@@ -65,8 +60,7 @@ export function CookieConsentProvider({ children }: { children: React.ReactNode 
   };
 
   const acceptAll = () => setConsentCookie("all", { analytics: true, marketing: true });
-  const acceptEssential = () =>
-    setConsentCookie("essential", { analytics: false, marketing: false });
+  const acceptEssential = () => setConsentCookie("essential", { analytics: false, marketing: false });
   const openPreferences = () => setIsPreferencesOpen(true);
   const closePreferences = () => setIsPreferencesOpen(false);
   const savePreferences = (prefs: CookiePreferences) => {

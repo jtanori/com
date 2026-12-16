@@ -30,7 +30,7 @@ export function renderDeliverableToHtml(content: DeliverableContent): string {
           : ""
       }
     </section>
-  `,
+  `
     )
     .join("\n");
 

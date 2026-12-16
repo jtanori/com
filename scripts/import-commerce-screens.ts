@@ -21,9 +21,7 @@ async function main() {
 
   const result = validateCommerceScreensPack(pack);
   if (!result.valid) {
-    console.error(
-      `[Commerce Screens Importer] Validation FAILED with ${result.errors.length} error(s):`,
-    );
+    console.error(`[Commerce Screens Importer] Validation FAILED with ${result.errors.length} error(s):`);
     result.errors.forEach((err, i) => console.error(`  ${i + 1}. ${err}`));
     process.exit(1);
   }
@@ -33,9 +31,7 @@ async function main() {
     result.warnings.forEach((warn, i) => console.warn(`  ${i + 1}. ${warn}`));
   }
 
-  console.log(
-    `[Commerce Screens Importer] Commerce Screens Pack '${pack.name}' (v${pack.version}) is VALID and ready for registry!`,
-  );
+  console.log(`[Commerce Screens Importer] Commerce Screens Pack '${pack.name}' (v${pack.version}) is VALID and ready for registry!`);
   if (pack.screens) {
     console.log(`  - Screens provided: ${Object.keys(pack.screens).join(", ")}`);
   }

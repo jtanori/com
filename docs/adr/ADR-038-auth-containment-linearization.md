@@ -50,12 +50,12 @@ security questions and must not be conflated with this fix.
 
 ## Alternatives considered
 
-| Alternative                              | Why not                                                                                                                          |
-| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Second role/session check without a lock | Still races between the check and the delete                                                                                     |
-| Row locks on actor/target users only     | Cross-revocations and global revocation create deadlock/ordering surface; a single lock is simpler                               |
-| Serializable transaction + retry         | More complexity and retry semantics for a low-volume admin operation                                                             |
-| Persistent containment epoch             | Needed only if a containment path cannot change actor session/role/active/expiry state (for example, cross-process key rotation) |
+| Alternative | Why not |
+|---|---|
+| Second role/session check without a lock | Still races between the check and the delete |
+| Row locks on actor/target users only | Cross-revocations and global revocation create deadlock/ordering surface; a single lock is simpler |
+| Serializable transaction + retry | More complexity and retry semantics for a low-volume admin operation |
+| Persistent containment epoch | Needed only if a containment path cannot change actor session/role/active/expiry state (for example, cross-process key rotation) |
 
 ## Consequences
 

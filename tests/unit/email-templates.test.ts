@@ -8,17 +8,9 @@ import {
   renderContactNotificationEmail,
 } from "@/modules/email/templates/contact-notification";
 import { renderContactAcknowledgmentEmail } from "@/modules/email/templates/contact-acknowledgment";
-import {
-  contactReplySubject,
-  renderContactReplyEmail,
-} from "@/modules/email/templates/contact-reply";
+import { contactReplySubject, renderContactReplyEmail } from "@/modules/email/templates/contact-reply";
 import { renderOrderConfirmationEmail } from "@/modules/email/templates/order-confirmation";
-import {
-  escapeAttr,
-  escapeHtml,
-  safeHttpUrl,
-  sanitizeHeader,
-} from "@/modules/email/templates/html";
+import { escapeAttr, escapeHtml, safeHttpUrl, sanitizeHeader } from "@/modules/email/templates/html";
 
 /**
  * API-MAIL / GH-311 AC-03: the four extracted renderers plus the two
@@ -33,7 +25,7 @@ import {
 const start = new Date("2026-04-02T15:00:00.000Z");
 const end = new Date("2026-04-02T16:00:00.000Z");
 
-const HOSTILE = "<script>alert(\"x\")</script> & 'quotes'";
+const HOSTILE = '<script>alert("x")</script> & \'quotes\'';
 
 describe("GH-311 AC-03: booking lifecycle renderer", () => {
   const types: BookingEmailType[] = [
@@ -190,7 +182,9 @@ describe("GH-311 AC-03: pre-existing templates escape their inputs", () => {
           quantity: 1,
           unitPriceInCents: 1000,
           totalPriceInCents: 1000,
-          optionsSnapshot: [{ optionName: HOSTILE, valueLabel: HOSTILE, priceDeltaInCents: 0 }],
+          optionsSnapshot: [
+            { optionName: HOSTILE, valueLabel: HOSTILE, priceDeltaInCents: 0 },
+          ],
         },
       ],
       shippingAddress: {

@@ -97,15 +97,17 @@ describe("Collaborator Profile, Calendar & Order Assignment Isolation", () => {
     );
 
     // CollabA sees only ord1, with no revenue/totalInCents properties exposed
-    const collabAOrders = (await collaboratorService.getAssignedOrdersForCollaborator(collabAId))
-      .orders;
+    const collabAOrders = (
+      await collaboratorService.getAssignedOrdersForCollaborator(collabAId)
+    ).orders;
     expect(collabAOrders.length).toBe(1);
     expect(collabAOrders[0]!.id).toBe(assignedOrderId);
     expect("totalInCents" in collabAOrders[0]!).toBe(false);
 
     // CollabB sees 0 orders and cannot mutate CollabA's order
-    const collabBOrders = (await collaboratorService.getAssignedOrdersForCollaborator(collabBId))
-      .orders;
+    const collabBOrders = (
+      await collaboratorService.getAssignedOrdersForCollaborator(collabBId)
+    ).orders;
     expect(collabBOrders.length).toBe(0);
 
     await expect(

@@ -3,7 +3,12 @@ import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/infrastructure/db/client";
 import { users } from "@/infrastructure/db/schema";
 import { revokeOtherSessionsInTransaction } from "./service";
-import { generateBase32Secret, secretHex, storedBase32Secret, verifyTOTPCode } from "./totp";
+import {
+  generateBase32Secret,
+  secretHex,
+  storedBase32Secret,
+  verifyTOTPCode,
+} from "./totp";
 
 /**
  * Two-step MFA enrollment (ISS-314 / FE-MFA-AC-02).

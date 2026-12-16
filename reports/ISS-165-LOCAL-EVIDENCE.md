@@ -1,11 +1,7 @@
 # command: npx tsx scripts/check-evidence-hygiene.ts && npx vitest run tests/unit/evidence-hygiene.test.ts tests/unit/sync-issue-state.test.ts
-
 # revision: 4f1e543 (+44 dirty)
-
 # runner: sandbox
-
 # date: 2026-12-06T08:53:23.864Z
-
 # exit: 0
 
 # ISS-165 — LOCAL-EVIDENCE
@@ -50,13 +46,13 @@ Evidence hygiene: passed
 
 Reviewed by the implementation agent on 2026-12-06.
 
-| AC                                                                         | Result | How it is proved                                                                                                                         |
-| -------------------------------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Zero ANSI escapes under `reports/`                                         | PASS   | `evidence-no-ansi` (block) over every evidence file                                                                                      |
-| Checker exits 0 and runs as CI Gate 7                                      | PASS   | named step in `.github/workflows/ci.yml`; exit 0 above                                                                                   |
-| `EVIDENCE.md` defines header, forbidden content, naming, redaction, review | PASS   | §What evidence must contain / §never contain / §Naming / §Redaction / §Reviewer commentary                                               |
-| At least one new bundle demonstrates the header                            | PASS   | `reports/ISS-165-LOCAL-EVIDENCE.md` and `reports/ISS-167-LOCAL-EVIDENCE.md`, both written by `scripts/capture-evidence.ts`               |
-| Reviewer-commentary rule decided and recorded                              | PASS   | `docs/operations/EVIDENCE.md` §"Reviewer commentary: decided rule" — allowed only in a dated `## Review` section; empty sections flagged |
+| AC | Result | How it is proved |
+|---|---|---|
+| Zero ANSI escapes under `reports/` | PASS | `evidence-no-ansi` (block) over every evidence file |
+| Checker exits 0 and runs as CI Gate 7 | PASS | named step in `.github/workflows/ci.yml`; exit 0 above |
+| `EVIDENCE.md` defines header, forbidden content, naming, redaction, review | PASS | §What evidence must contain / §never contain / §Naming / §Redaction / §Reviewer commentary |
+| At least one new bundle demonstrates the header | PASS | `reports/ISS-165-LOCAL-EVIDENCE.md` and `reports/ISS-167-LOCAL-EVIDENCE.md`, both written by `scripts/capture-evidence.ts` |
+| Reviewer-commentary rule decided and recorded | PASS | `docs/operations/EVIDENCE.md` §"Reviewer commentary: decided rule" — allowed only in a dated `## Review` section; empty sections flagged |
 
 **Honest gaps:**
 

@@ -21,17 +21,12 @@ beforeAll(async () => {
   fixture = await createDisposableDatabase();
   await fixture.migrateThrough();
   db = fixture.connection;
-  const [a, b, c] = await db
-    .insert(users)
-    .values([
-      { email: `session-admin-${suffix}@example.test`, role: "admin" },
-      { email: `session-user-${suffix}@example.test`, role: "customer" },
-      { email: `session-other-${suffix}@example.test`, role: "customer" },
-    ])
-    .returning({ id: users.id, email: users.email });
-  admin = { ...a!, role: "admin" };
-  customer = { ...b!, role: "customer" };
-  other = { ...c!, role: "customer" };
+  const [a, b, c] = await db.insert(users).values([
+    { email: `session-admin-${suffix}@example.test`, role: "admin" },
+    { email: `session-user-${suffix}@example.test`, role: "customer" },
+    { email: `session-other-${suffix}@example.test`, role: "customer" },
+  ]).returning({ id: users.id, email: users.email });
+  admin = { ...a!, role: "admin" }; customer = { ...b!, role: "customer" }; other = { ...c!, role: "customer" };
 });
 
 afterAll(async () => {
@@ -71,13 +66,11 @@ describe("session revocation and rejection signals", () => {
         database: db,
       }),
     ).rejects.toThrow("Forbidden");
-    await expect(revokeSessions({ actor: null, actorToken: null, database: db })).rejects.toThrow(
-      "Forbidden",
-    );
+    await expect(
+      revokeSessions({ actor: null, actorToken: null, database: db }),
+    ).rejects.toThrow("Forbidden");
     expect((await inspectSessionToken(token, db)).status).toBe("valid");
-    expect(
-      await db.select().from(adminAuditLog).where(eq(adminAuditLog.actorUserId, customer.id)),
-    ).toHaveLength(0);
+    expect(await db.select().from(adminAuditLog).where(eq(adminAuditLog.actorUserId, customer.id))).toHaveLength(0);
     await db.delete(sessions).where(eq(sessions.token, sessionLookupKey(token)!));
     await db.delete(sessions).where(eq(sessions.token, sessionLookupKey(customerToken)!));
   });
@@ -106,17 +99,9 @@ describe("session revocation and rejection signals", () => {
         database: db,
       }),
     ).toBe(0);
-    const events = await db
-      .select()
-      .from(adminAuditLog)
-      .where(
-        and(
-          eq(adminAuditLog.actorUserId, admin.id),
-          eq(adminAuditLog.action, "sessions.revoked_user"),
-        ),
-      );
-    expect(events.map((e) => e.after?.count).sort()).toEqual([0, 2]);
-    expect(events.every((e) => e.entityId === customer.id)).toBe(true);
+    const events = await db.select().from(adminAuditLog).where(and(eq(adminAuditLog.actorUserId, admin.id), eq(adminAuditLog.action, "sessions.revoked_user")));
+    expect(events.map(e => e.after?.count).sort()).toEqual([0, 2]);
+    expect(events.every(e => e.entityId === customer.id)).toBe(true);
   });
 
   it("globally revokes including the acting administrator and audits count", async () => {
@@ -125,15 +110,7 @@ describe("session revocation and rejection signals", () => {
     const count = await revokeSessions({ actor: admin, actorToken: token, database: db });
     expect(count).toBe(countBefore);
     expect((await inspectSessionToken(token, db)).status).toBe("unknown");
-    const [event] = await db
-      .select()
-      .from(adminAuditLog)
-      .where(
-        and(
-          eq(adminAuditLog.actorUserId, admin.id),
-          eq(adminAuditLog.action, "sessions.revoked_all"),
-        ),
-      );
+    const [event] = await db.select().from(adminAuditLog).where(and(eq(adminAuditLog.actorUserId, admin.id), eq(adminAuditLog.action, "sessions.revoked_all")));
     expect(event?.after).toEqual({ count });
     expect(event?.entityId).toBeNull();
   });
@@ -187,53 +164,35 @@ describe("session revocation and rejection signals", () => {
     await db.delete(adminAuditLog).where(eq(adminAuditLog.action, "security.session_rejected"));
     expect((await inspectSessionToken(undefined, db)).status).toBe("missing");
     expect(await resolveApiUser(new NextRequest("http://localhost/api/v1/test"))).toBeNull();
-    expect(
-      await db
-        .select()
-        .from(adminAuditLog)
-        .where(eq(adminAuditLog.action, "security.session_rejected")),
-    ).toHaveLength(0);
+    expect(await db.select().from(adminAuditLog).where(eq(adminAuditLog.action, "security.session_rejected"))).toHaveLength(0);
     const invalid = `invalid-${suffix}`;
     const unknown = randomBytes(32).toString("hex");
     const results = await Promise.all([
       ...Array.from({ length: 12 }, () => inspectSessionToken(invalid, db)),
       ...Array.from({ length: 12 }, () => inspectSessionToken(unknown, db)),
     ]);
-    expect(results.filter((r) => r.status === "revoked_or_rotated")).toHaveLength(12);
-    expect(results.filter((r) => r.status === "unknown")).toHaveLength(12);
-    const rows = await db
-      .select()
-      .from(adminAuditLog)
-      .where(eq(adminAuditLog.action, "security.session_rejected"));
+    expect(results.filter(r => r.status === "revoked_or_rotated")).toHaveLength(12);
+    expect(results.filter(r => r.status === "unknown")).toHaveLength(12);
+    const rows = await db.select().from(adminAuditLog).where(eq(adminAuditLog.action, "security.session_rejected"));
     expect(rows).toHaveLength(2);
-    expect(rows.map((row) => row.after?.reason).sort()).toEqual(["revoked_or_rotated", "unknown"]);
+    expect(rows.map(row => row.after?.reason).sort()).toEqual(["revoked_or_rotated", "unknown"]);
     expect(JSON.stringify(rows)).not.toContain(invalid);
-    await db
-      .update(adminAuditLog)
-      .set({ createdAt: new Date(Date.now() - 61 * 60 * 1000) })
-      .where(eq(adminAuditLog.id, rows.find((row) => row.after?.reason === "unknown")!.id));
+    await db.update(adminAuditLog).set({ createdAt: new Date(Date.now() - 61 * 60 * 1000) }).where(eq(adminAuditLog.id, rows.find(row => row.after?.reason === "unknown")!.id));
     await inspectSessionToken(unknown, db);
     await inspectSessionToken(invalid, db);
-    const later = await db
-      .select()
-      .from(adminAuditLog)
-      .where(eq(adminAuditLog.action, "security.session_rejected"));
+    const later = await db.select().from(adminAuditLog).where(eq(adminAuditLog.action, "security.session_rejected"));
     expect(later).toHaveLength(3);
-    expect(later.filter((row) => row.after?.reason === "unknown")).toHaveLength(2);
-    expect(later.filter((row) => row.after?.reason === "revoked_or_rotated")).toHaveLength(1);
+    expect(later.filter(row => row.after?.reason === "unknown")).toHaveLength(2);
+    expect(later.filter(row => row.after?.reason === "revoked_or_rotated")).toHaveLength(1);
   });
 
   it("does not wait for a busy reason lock or suppress the other reason", async () => {
     await db.delete(adminAuditLog).where(eq(adminAuditLog.action, "security.session_rejected"));
     let release!: () => void;
     let locked!: () => void;
-    const lockedPromise = new Promise<void>((resolve) => {
-      locked = resolve;
-    });
-    const releasePromise = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const holder = db.transaction(async (tx) => {
+    const lockedPromise = new Promise<void>(resolve => { locked = resolve; });
+    const releasePromise = new Promise<void>(resolve => { release = resolve; });
+    const holder = db.transaction(async tx => {
       await tx.execute(sql`select pg_advisory_xact_lock(1936028517, 1)`);
       locked();
       await releasePromise;
@@ -242,30 +201,19 @@ describe("session revocation and rejection signals", () => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([
-        Promise.all([
-          recordSessionRejection("revoked_or_rotated", db),
-          recordSessionRejection("unknown", db),
-        ]),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error("rejection check blocked on lock")), 2000);
-        }),
+        Promise.all([recordSessionRejection("revoked_or_rotated", db), recordSessionRejection("unknown", db)]),
+        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("rejection check blocked on lock")), 2000); }),
       ]);
-      const rows = await db
-        .select()
-        .from(adminAuditLog)
-        .where(eq(adminAuditLog.action, "security.session_rejected"));
-      expect(rows.map((row) => row.after?.reason)).toEqual(["unknown"]);
+      const rows = await db.select().from(adminAuditLog).where(eq(adminAuditLog.action, "security.session_rejected"));
+      expect(rows.map(row => row.after?.reason)).toEqual(["unknown"]);
     } finally {
       if (timer) clearTimeout(timer);
       release();
       await holder;
     }
     await recordSessionRejection("revoked_or_rotated", db);
-    const rows = await db
-      .select()
-      .from(adminAuditLog)
-      .where(eq(adminAuditLog.action, "security.session_rejected"));
-    expect(rows.map((row) => row.after?.reason).sort()).toEqual(["revoked_or_rotated", "unknown"]);
+    const rows = await db.select().from(adminAuditLog).where(eq(adminAuditLog.action, "security.session_rejected"));
+    expect(rows.map(row => row.after?.reason).sort()).toEqual(["revoked_or_rotated", "unknown"]);
   });
 
   it("treats a token signed with a rotated secret as unverifiable", async () => {
@@ -279,8 +227,7 @@ describe("session revocation and rejection signals", () => {
       expect(sid).toBeTruthy();
       expect(await db.select().from(sessions).where(eq(sessions.token, sid!))).toHaveLength(1);
     } finally {
-      if (old === undefined) delete process.env.BETTER_AUTH_SECRET;
-      else process.env.BETTER_AUTH_SECRET = old;
+      if (old === undefined) delete process.env.BETTER_AUTH_SECRET; else process.env.BETTER_AUTH_SECRET = old;
     }
   });
 });

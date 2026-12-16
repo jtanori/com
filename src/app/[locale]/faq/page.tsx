@@ -69,13 +69,13 @@ export default async function FaqPage({ params }: { params: Promise<{ locale: st
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(faqJsonLd) }}
       />
       <CommerceScreen
-        name="FaqScreen"
-        props={toInstitutionalScreenProps({
-          locale,
-          title: tPages("faqPageTitle"),
-          description: tPages("faqPageSubtitle"),
-          children: content,
-        })}
+      name="FaqScreen"
+      props={toInstitutionalScreenProps({
+        locale,
+        title: tPages("faqPageTitle"),
+        description: tPages("faqPageSubtitle"),
+        children: content,
+      })}
         fallback={content}
       />
     </>

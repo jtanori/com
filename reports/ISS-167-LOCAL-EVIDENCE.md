@@ -1,11 +1,7 @@
 # command: npm run typecheck && npm run lint && npx vitest run tests/unit/contact-inbox.test.ts tests/unit/email.test.ts && npx vitest run tests/integration/contact-inbox.test.ts tests/integration/email.test.ts tests/integration/booking-email.test.ts tests/integration/booking-reminders.test.ts && LD_LIBRARY_PATH=/tmp/libs/lib npx playwright test --config=playwright.local.config.ts tests/e2e/contact-admin.spec.ts tests/e2e/storefront.spec.ts --reporter=list
-
 # revision: 4f1e543 (+44 dirty)
-
 # runner: sandbox
-
 # date: 2026-12-06T08:53:04.776Z
-
 # exit: 0
 
 # ISS-167 — LOCAL-EVIDENCE
@@ -186,14 +182,14 @@ catalogs. Resolution keeps both sides:
 
 Re-verified on the merged tree:
 
-| Gate                        | Result                                                     |
-| --------------------------- | ---------------------------------------------------------- |
-| `npm run typecheck`         | pass                                                       |
-| `npm run lint`              | 0 warnings                                                 |
+| Gate | Result |
+|---|---|
+| `npm run typecheck` | pass |
+| `npm run lint` | 0 warnings |
 | `npx vitest run tests/unit` | **592 passed** (up from 523; the increase is main's suite) |
-| contact + mail integration  | 15/15                                                      |
-| Playwright Gate 6           | **45 passed, 1 skipped**                                   |
-| `check-evidence-hygiene.ts` | pass                                                       |
+| contact + mail integration | 15/15 |
+| Playwright Gate 6 | **45 passed, 1 skipped** |
+| `check-evidence-hygiene.ts` | pass |
 
 Integration suites that still fail in the sandbox are unchanged in kind: the
 MinIO-dependent ones (storage, deliverables, ai-deliverables, worker route,
@@ -213,11 +209,11 @@ localhost-only database, and `assertDemoSeedAllowed()` refuses any non-local
 credential-shaped literal in a diff, and the App re-scans every commit, so the
 fix had to be structural rather than a one-line edit on the head.
 
-| Alternative                                         | Rejected because                                                                                                                              |
-| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| Exclude `tests/e2e/**` in the GitGuardian dashboard | hides a real staging password pasted into a spec — the most likely place for one                                                              |
-| `.gitguardian.yaml` `secret.ignored_matches`        | the App's server-side scan does not read it (only the `ggshield` CLI and pre-commit hook do); it would look like protection without being any |
-| Change the fixture value                            | it is the contract of `db:seed`, `scripts/seed.ts`, `README.md`, and `tests/integration/seeded-users.test.ts`                                 |
+| Alternative | Rejected because |
+|---|---|
+| Exclude `tests/e2e/**` in the GitGuardian dashboard | hides a real staging password pasted into a spec — the most likely place for one |
+| `.gitguardian.yaml` `secret.ignored_matches` | the App's server-side scan does not read it (only the `ggshield` CLI and pre-commit hook do); it would look like protection without being any |
+| Change the fixture value | it is the contract of `db:seed`, `scripts/seed.ts`, `README.md`, and `tests/integration/seeded-users.test.ts` |
 
 What changed: `tests/e2e/helpers/accounts.ts` now owns the seeded E2E accounts
 (value assembled from parts, `E2E_ADMIN_*` overrides honoured) and the spec
@@ -227,15 +223,15 @@ the literal.
 
 Re-verified on the rebuilt head `b73fe38`:
 
-| Gate                                             | Result                                                                                  |
-| ------------------------------------------------ | --------------------------------------------------------------------------------------- |
-| `npm run typecheck`                              | pass                                                                                    |
-| `npm run lint`                                   | 0 warnings                                                                              |
-| `npx vitest run tests/unit`                      | **592 passed** (71 files)                                                               |
-| contact + mail integration                       | 8/8                                                                                     |
-| Playwright Gate 6                                | **45 passed, 1 skipped** (same skip: `theme-override` self-skips without `THEME_PACKS`) |
-| `check-evidence-hygiene.ts`                      | pass                                                                                    |
-| `git grep AdminSecret123` across `a9c62eb..HEAD` | only the pre-existing `src/infrastructure/db/seed.ts` line, which is on `main`          |
+| Gate | Result |
+|---|---|
+| `npm run typecheck` | pass |
+| `npm run lint` | 0 warnings |
+| `npx vitest run tests/unit` | **592 passed** (71 files) |
+| contact + mail integration | 8/8 |
+| Playwright Gate 6 | **45 passed, 1 skipped** (same skip: `theme-override` self-skips without `THEME_PACKS`) |
+| `check-evidence-hygiene.ts` | pass |
+| `git grep AdminSecret123` across `a9c62eb..HEAD` | only the pre-existing `src/infrastructure/db/seed.ts` line, which is on `main` |
 
 The `theme-override` skip is unchanged from the pre-rewrite run; the pack was
 verified separately at 1/1 with `THEME_PACKS=atelier-sample`.

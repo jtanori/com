@@ -8,50 +8,50 @@
 
 ## Acceptance matrix
 
-| Criterion                           | Implementation / evidence                                                                                                                                                                   | Result |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| AC-01 — 10 default implementations  | `src/components/surfaces/commerce-screen-defaults.tsx` maps every `CommerceScreenName` to `StorefrontTemplate`, `CheckoutTemplate`, or `LegalTemplate`. Integration fixtures render all 10. | PASS   |
-| AC-02 — every slot used or reserved | `tests/unit/storefront-slot-usage.test.ts` checks comment-stripped source for all 14 names.                                                                                                 | PASS   |
-| AC-03 — PromoBar/CartDrawer slots   | Both resolve through `<StoreSlot>` in `src/app/[locale]/layout.tsx`; integration tests register and render overrides.                                                                       | PASS   |
-| AC-04 — surface states              | `SurfaceStateBoundary` retains `data-surface` for `ready`/`loading`/`empty`/`error`/`unauthorized`; catalog loading and empty routes are wired.                                             | PASS   |
-| AC-05 — legal/checkout invariants   | Existing legal/checkout integration and E2E suites pass; source guards pin statutory identity, draft warnings, `checkoutAction`, and `LegalConsent`.                                        | PASS   |
-| AC-06 — page budget                 | Catalog and PDP data loaders were extracted; every localized `page.tsx` is now at most 245 lines. Integration test enforces 250.                                                            | PASS   |
+| Criterion | Implementation / evidence | Result |
+|---|---|---|
+| AC-01 — 10 default implementations | `src/components/surfaces/commerce-screen-defaults.tsx` maps every `CommerceScreenName` to `StorefrontTemplate`, `CheckoutTemplate`, or `LegalTemplate`. Integration fixtures render all 10. | PASS |
+| AC-02 — every slot used or reserved | `tests/unit/storefront-slot-usage.test.ts` checks comment-stripped source for all 14 names. | PASS |
+| AC-03 — PromoBar/CartDrawer slots | Both resolve through `<StoreSlot>` in `src/app/[locale]/layout.tsx`; integration tests register and render overrides. | PASS |
+| AC-04 — surface states | `SurfaceStateBoundary` retains `data-surface` for `ready`/`loading`/`empty`/`error`/`unauthorized`; catalog loading and empty routes are wired. | PASS |
+| AC-05 — legal/checkout invariants | Existing legal/checkout integration and E2E suites pass; source guards pin statutory identity, draft warnings, `checkoutAction`, and `LegalConsent`. | PASS |
+| AC-06 — page budget | Catalog and PDP data loaders were extracted; every localized `page.tsx` is now at most 245 lines. Integration test enforces 250. | PASS |
 
 ## Screen implementation matrix
 
-| Screen                    | Built-in default     | Route-authored content / behavior                                                          |
-| ------------------------- | -------------------- | ------------------------------------------------------------------------------------------ |
-| `LandingScreen`           | `StorefrontTemplate` | Existing landing slots and empty featured region remain the fallback.                      |
-| `CatalogScreen`           | `StorefrontTemplate` | Filters, JSON-LD, product-card slot, and empty taxonomy remain route-owned.                |
-| `ProductDetailScreen`     | `StorefrontTemplate` | Server slots plus `ProductDetailClient`; gallery/buy-box/details/booking are split.        |
-| `CheckoutScreen`          | `CheckoutTemplate`   | Complete route form, `LegalConsent`, and `checkoutAction` remain the fallback.             |
+| Screen | Built-in default | Route-authored content / behavior |
+|---|---|---|
+| `LandingScreen` | `StorefrontTemplate` | Existing landing slots and empty featured region remain the fallback. |
+| `CatalogScreen` | `StorefrontTemplate` | Filters, JSON-LD, product-card slot, and empty taxonomy remain route-owned. |
+| `ProductDetailScreen` | `StorefrontTemplate` | Server slots plus `ProductDetailClient`; gallery/buy-box/details/booking are split. |
+| `CheckoutScreen` | `CheckoutTemplate` | Complete route form, `LegalConsent`, and `checkoutAction` remain the fallback. |
 | `OrderConfirmationScreen` | `StorefrontTemplate` | Public deliverable metadata is in props; authorized download actions remain in `children`. |
-| `AboutScreen`             | `StorefrontTemplate` | Institutional body is populated into `children`.                                           |
-| `ContactScreen`           | `StorefrontTemplate` | Contact form and honest result states remain in `children`.                                |
-| `FaqScreen`               | `StorefrontTemplate` | Translated Q&A and FAQ JSON-LD remain route-owned.                                         |
-| `TermsScreen`             | `LegalTemplate`      | Safe rendered legal content is `children`; warnings stay outside the screen.               |
-| `PrivacyScreen`           | `LegalTemplate`      | Safe rendered legal content is `children`; warnings stay outside the screen.               |
+| `AboutScreen` | `StorefrontTemplate` | Institutional body is populated into `children`. |
+| `ContactScreen` | `StorefrontTemplate` | Contact form and honest result states remain in `children`. |
+| `FaqScreen` | `StorefrontTemplate` | Translated Q&A and FAQ JSON-LD remain route-owned. |
+| `TermsScreen` | `LegalTemplate` | Safe rendered legal content is `children`; warnings stay outside the screen. |
+| `PrivacyScreen` | `LegalTemplate` | Safe rendered legal content is `children`; warnings stay outside the screen. |
 
 `CommerceScreen` now passes the fallback to registered overrides as `children` unless the route supplied an explicit children value. This prevents institutional and order overrides from silently dropping bodies or download actions.
 
 ## Slot usage report
 
-| Slot                 | Runtime usage                               |
-| -------------------- | ------------------------------------------- |
-| `PromoBar`           | `src/app/[locale]/layout.tsx`               |
-| `Header`             | `src/app/[locale]/layout.tsx`               |
-| `Footer`             | `src/app/[locale]/layout.tsx`               |
-| `CartDrawer`         | `src/app/[locale]/layout.tsx`               |
-| `HeroSection`        | `src/app/[locale]/page.tsx`                 |
-| `FeaturedGrid`       | `src/app/[locale]/page.tsx`                 |
-| `FeaturedCategories` | `src/app/[locale]/page.tsx`                 |
-| `TrustStrip`         | `src/app/[locale]/page.tsx`                 |
-| `BrandStory`         | `src/app/[locale]/page.tsx`                 |
-| `FaqPreview`         | `src/app/[locale]/page.tsx`                 |
-| `NewsletterSection`  | `src/app/[locale]/page.tsx`                 |
-| `ProductCard`        | `src/app/[locale]/catalog/page.tsx`         |
-| `PdpMediaGallery`    | `src/app/[locale]/products/[slug]/page.tsx` |
-| `BookingSlotPicker`  | `src/app/[locale]/products/[slug]/page.tsx` |
+| Slot | Runtime usage |
+|---|---|
+| `PromoBar` | `src/app/[locale]/layout.tsx` |
+| `Header` | `src/app/[locale]/layout.tsx` |
+| `Footer` | `src/app/[locale]/layout.tsx` |
+| `CartDrawer` | `src/app/[locale]/layout.tsx` |
+| `HeroSection` | `src/app/[locale]/page.tsx` |
+| `FeaturedGrid` | `src/app/[locale]/page.tsx` |
+| `FeaturedCategories` | `src/app/[locale]/page.tsx` |
+| `TrustStrip` | `src/app/[locale]/page.tsx` |
+| `BrandStory` | `src/app/[locale]/page.tsx` |
+| `FaqPreview` | `src/app/[locale]/page.tsx` |
+| `NewsletterSection` | `src/app/[locale]/page.tsx` |
+| `ProductCard` | `src/app/[locale]/catalog/page.tsx` |
+| `PdpMediaGallery` | `src/app/[locale]/products/[slug]/page.tsx` |
+| `BookingSlotPicker` | `src/app/[locale]/products/[slug]/page.tsx` |
 
 ## Commands and results
 

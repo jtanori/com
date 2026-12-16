@@ -26,7 +26,7 @@ export interface StateTransitionContext {
 export function validateBookingStatusTransition(
   currentStatus: BookingStatus,
   targetStatus: BookingStatus,
-  context: StateTransitionContext,
+  context: StateTransitionContext
 ): { allowed: boolean; reason?: string; code?: BookingTransitionReasonCode } {
   const now = context.now || new Date();
 

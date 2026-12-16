@@ -350,9 +350,7 @@ describe("AdminTemplate (states + regions + slots)", () => {
   );
 
   it("keeps the header but replaces the body in a non-ready state", () => {
-    const html = render(
-      React.createElement(Template, { ...templateProps, state: "error" }, templateBody),
-    );
+    const html = render(React.createElement(Template, { ...templateProps, state: "error" }, templateBody));
     expect(html).toContain("Orders");
     expect(html).not.toContain('data-testid="fixture-body"');
     expect(html).toContain('data-slot="admin-state"');
@@ -361,17 +359,13 @@ describe("AdminTemplate (states + regions + slots)", () => {
 
   it("honours a whole-state override via stateContent", () => {
     const html = render(
-      React.createElement(
-        Template,
-        {
-          ...templateProps,
-          state: "empty",
-          stateContent: {
-            empty: React.createElement("p", { "data-testid": "custom-empty" }, "No orders yet"),
-          },
+      React.createElement(Template, {
+        ...templateProps,
+        state: "empty",
+        stateContent: {
+          empty: React.createElement("p", { "data-testid": "custom-empty" }, "No orders yet"),
         },
-        templateBody,
-      ),
+      }, templateBody),
     );
     expect(html).toContain('data-testid="custom-empty"');
     expect(html).toContain('data-slot="admin-state-content"');

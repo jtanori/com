@@ -10,7 +10,7 @@ export class DeliverableService {
    */
   async createDeliverable(
     rawInput: CreateDeliverableInput,
-    fileBuffer: Buffer,
+    fileBuffer: Buffer
   ): Promise<DeliverableRecord> {
     const input = CreateDeliverableSchema.parse(rawInput);
 

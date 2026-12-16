@@ -24,20 +24,20 @@ expand/contract migrations, tag-gated releases, evidence artifacts). The
 gaps are concentrated in **observability, LLM cost controls, data-protection
 rights, and dependency hygiene** — the things that only bite in production.
 
-| Category                          | Verdict                                                                  |
-| --------------------------------- | ------------------------------------------------------------------------ |
-| 1. Authentication & Authorization | 🟡 App-layer RBAC solid; no RLS defense-in-depth                         |
-| 2. Secrets & Environment Hygiene  | 🟢 Strong (gitignore, env contract, no hardcoded secrets)                |
-| 3. Observability                  | 🔴 ADR-022 decided but not implemented; no error tracking/alerting       |
-| 4. Error Handling & Resilience    | 🟡 Good job/DB resilience; no error boundaries; silent LLM fallback      |
-| 5. LLM Cost Controls              | 🔴 No budgets, rate limits, alerts, or caps (module off by default)      |
-| 6. Test Coverage & CI/CD          | 🟢 6+ gates, drift checks; no coverage thresholds, no audit gate         |
-| 7. Database Integrity             | 🟡 Migrations/backups good; restore untested; 10 tables unindexed        |
-| 8. Security Posture               | 🟡 Headers/validation good; 3 high CVEs; no Dependabot; prompt injection |
-| 9. Performance & Scale            | 🟡 N+1 + no pagination (canonical F-P01/P02); no CDN/ISR                 |
-| 10. GDPR & Data Protection        | 🔴 No ARCO/deletion/export; legal content is TODO (ISS-126 pending)      |
-| 11. Deployment & Rollback         | 🟢 Tag-gated release + rollback workflows; drills pending                |
-| 12. Incident Readiness            | 🔴 No runbook, status page, on-call, or post-incident process            |
+| Category | Verdict |
+|---|---|
+| 1. Authentication & Authorization | 🟡 App-layer RBAC solid; no RLS defense-in-depth |
+| 2. Secrets & Environment Hygiene | 🟢 Strong (gitignore, env contract, no hardcoded secrets) |
+| 3. Observability | 🔴 ADR-022 decided but not implemented; no error tracking/alerting |
+| 4. Error Handling & Resilience | 🟡 Good job/DB resilience; no error boundaries; silent LLM fallback |
+| 5. LLM Cost Controls | 🔴 No budgets, rate limits, alerts, or caps (module off by default) |
+| 6. Test Coverage & CI/CD | 🟢 6+ gates, drift checks; no coverage thresholds, no audit gate |
+| 7. Database Integrity | 🟡 Migrations/backups good; restore untested; 10 tables unindexed |
+| 8. Security Posture | 🟡 Headers/validation good; 3 high CVEs; no Dependabot; prompt injection |
+| 9. Performance & Scale | 🟡 N+1 + no pagination (canonical F-P01/P02); no CDN/ISR |
+| 10. GDPR & Data Protection | 🔴 No ARCO/deletion/export; legal content is TODO (ISS-126 pending) |
+| 11. Deployment & Rollback | 🟢 Tag-gated release + rollback workflows; drills pending |
+| 12. Incident Readiness | 🔴 No runbook, status page, on-call, or post-incident process |
 
 **New findings:** 4 critical/high, 13 medium, 6 low/info (G- prefix).
 **Cross-referenced canonical findings:** 21 (not duplicated).
@@ -239,7 +239,7 @@ CI (non-blocking initially, blocking after G-SEC01 remediation). Scripted:
 > **Applied, then corrected.** Bare `npm audit --audit-level=high` is
 > permanently red while G-SEC01's advisories are open, which trains everyone to
 > ignore the job. Instead `scripts/check-dependency-audit.ts` blocks every high
-> advisory _except_ those in `.github/audit-allowlist.json` — and each entry
+> advisory *except* those in `.github/audit-allowlist.json` — and each entry
 > there names its owning issue and a `reviewBy` date, after which it blocks
 > again. So a new CVE fails immediately, the four known ones stay visible as
 > WARN, and the allowance cannot silently rot. Verified against the live audit
@@ -445,30 +445,29 @@ by customers today.
 dry-run by default, `--apply` to write). Run in order; each script prints
 what it changed and verifies with the relevant gate.
 
-| #   | Fix                                                                       | Finding         | Script                       |
-| --- | ------------------------------------------------------------------------- | --------------- | ---------------------------- |
-| 1   | gitleaks secret scanning in CI                                            | G-S01/G-T03     | `01-ci-hygiene.sh`           |
-| 2   | Dependabot (npm, weekly)                                                  | G-T03           | `01-ci-hygiene.sh`           |
-| 3   | `npm audit` gate in CI                                                    | G-T02           | `01-ci-hygiene.sh`           |
-| 4   | Vitest coverage thresholds                                                | G-T01           | `01-ci-hygiene.sh`           |
-| 5   | 17 schema indexes on 9 unindexed tables (+ `drizzle-kit generate` → 0008) | G-D02           | `04-db-indexes.sh`           |
-| 6   | `error.tsx` + `global-error.tsx` + `Errors` i18n namespace                | G-E01           | `05-error-boundaries.sh`     |
-| 7   | `loading.tsx` skeletons (catalog/PDP)                                     | F-P03           | `05-error-boundaries.sh`     |
-| 8   | Metadata on all public pages                                              | F-SEO01         | `02-seo-quickwins.sh`        |
-| 9   | Sitemap static entries                                                    | F-SEO02         | `02-seo-quickwins.sh`        |
-| 10  | FAQPage + Organization JSON-LD                                            | F-SEO03         | `02-seo-quickwins.sh`        |
-| 11  | Checkout locale redirect fix                                              | Storefront §3.5 | `03-storefront-quickwins.sh` |
-| 12  | Cart line totals (unit × qty)                                             | F-S04           | `03-storefront-quickwins.sh` |
-| 13  | Checkout "Order Subtotal" i18n                                            | §2.4            | `03-storefront-quickwins.sh` |
-| 14  | Cart "Update" i18n                                                        | §2.4            | `03-storefront-quickwins.sh` |
-| 15  | PDP breadcrumb i18n (reuses existing `Navigation.home`/`catalog`)         | §2.4            | `03-storefront-quickwins.sh` |
-| 16  | `vercel.json` static cache headers                                        | G-P01           | `06-deploy-config.sh`        |
-| 17  | Preflight WARN on `SPEC_PUBLIC_ENABLED=true`                              | G-S02           | `06-deploy-config.sh`        |
-| 18  | Incident-response section in OPERATIONS.md                                | G-I01           | `06-deploy-config.sh`        |
-| 19  | Hoist checkout consent above cart/provider work, once per submit          | G-C05           | `07-checkout-consent.sh`     |
+| # | Fix | Finding | Script |
+|---|---|---|---|
+| 1 | gitleaks secret scanning in CI | G-S01/G-T03 | `01-ci-hygiene.sh` |
+| 2 | Dependabot (npm, weekly) | G-T03 | `01-ci-hygiene.sh` |
+| 3 | `npm audit` gate in CI | G-T02 | `01-ci-hygiene.sh` |
+| 4 | Vitest coverage thresholds | G-T01 | `01-ci-hygiene.sh` |
+| 5 | 17 schema indexes on 9 unindexed tables (+ `drizzle-kit generate` → 0008) | G-D02 | `04-db-indexes.sh` |
+| 6 | `error.tsx` + `global-error.tsx` + `Errors` i18n namespace | G-E01 | `05-error-boundaries.sh` |
+| 7 | `loading.tsx` skeletons (catalog/PDP) | F-P03 | `05-error-boundaries.sh` |
+| 8 | Metadata on all public pages | F-SEO01 | `02-seo-quickwins.sh` |
+| 9 | Sitemap static entries | F-SEO02 | `02-seo-quickwins.sh` |
+| 10 | FAQPage + Organization JSON-LD | F-SEO03 | `02-seo-quickwins.sh` |
+| 11 | Checkout locale redirect fix | Storefront §3.5 | `03-storefront-quickwins.sh` |
+| 12 | Cart line totals (unit × qty) | F-S04 | `03-storefront-quickwins.sh` |
+| 13 | Checkout "Order Subtotal" i18n | §2.4 | `03-storefront-quickwins.sh` |
+| 14 | Cart "Update" i18n | §2.4 | `03-storefront-quickwins.sh` |
+| 15 | PDP breadcrumb i18n (reuses existing `Navigation.home`/`catalog`) | §2.4 | `03-storefront-quickwins.sh` |
+| 16 | `vercel.json` static cache headers | G-P01 | `06-deploy-config.sh` |
+| 17 | Preflight WARN on `SPEC_PUBLIC_ENABLED=true` | G-S02 | `06-deploy-config.sh` |
+| 18 | Incident-response section in OPERATIONS.md | G-I01 | `06-deploy-config.sh` |
+| 19 | Hoist checkout consent above cart/provider work, once per submit | G-C05 | `07-checkout-consent.sh` |
 
 **Usage:**
-
 ```bash
 bash scripts/fixes/00-run-all.sh --dry-run   # preview everything (writes nothing)
 bash scripts/fixes/00-run-all.sh --apply     # apply all 19
@@ -501,14 +500,14 @@ drift gate — corrected below.
 Every script was dry-run against this branch **and** applied to a scratch
 copy (`/tmp`), then verified with the real gates:
 
-| Gate                                            | Result                                                     |
-| ----------------------------------------------- | ---------------------------------------------------------- |
-| `npx tsc --noEmit`                              | pass                                                       |
-| `npx next lint`                                 | pass (0 warnings)                                          |
-| `npx vitest run tests/unit`                     | 49 files / 340 tests pass                                  |
-| `npx drizzle-kit generate`                      | emits `drizzle/0008_*.sql` with exactly the 17 new indexes |
-| `npx tsx scripts/deploy/preflight.ts --dry-run` | `SEC-B-spec-public` row appears when the flag is set       |
-| Re-running `00-run-all.sh --apply`              | every step reports `[skip: already applied]` (idempotent)  |
+| Gate | Result |
+|---|---|
+| `npx tsc --noEmit` | pass |
+| `npx next lint` | pass (0 warnings) |
+| `npx vitest run tests/unit` | 49 files / 340 tests pass |
+| `npx drizzle-kit generate` | emits `drizzle/0008_*.sql` with exactly the 17 new indexes |
+| `npx tsx scripts/deploy/preflight.ts --dry-run` | `SEC-B-spec-public` row appears when the flag is set |
+| Re-running `00-run-all.sh --apply` | every step reports `[skip: already applied]` (idempotent) |
 
 Re-verified on the merged tree (`8df2149`, PR #72, and again on `befd513`, PR #73):
 all writes apply cleanly (35 planned lines), `tsc` pass, `next lint` 0 warnings, `vitest tests/unit`
@@ -529,17 +528,17 @@ Two findings surfaced during verification and are recorded here:
 
 ## 14. Planned fixes — detailed plans
 
-| Issue | Spec file                                            | Scope                                                                                                | Findings                    | Effort |
-| ----- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | --------------------------- | ------ |
-| G-156 | `issues/ISS-156-postgres-row-level-security…md`      | RLS on orders/bookings/deliverables/carts/sessions + cross-tenant tests                              | G-A01                       | M      |
-| G-157 | `issues/ISS-157-llm-cost-controls…md`                | Budgets, rate limit, `max_tokens`, cost attribution, prompt-injection delimiters, fallback labelling | G-L01…L04, G-E02, G-S03     | M      |
-| G-158 | `issues/ISS-158-observability…md`                    | JSON logger + `x-request-id`, error tracker, `/api/ready` component detail, uptime alerts            | G-O01…O03                   | L      |
-| G-159 | `issues/ISS-159-backup-restore-drill…md`             | `restore.ts`, rollback drill, N-1 verification, release-gate config check                            | G-D01, G-R01, G-R02, G-R04  | M      |
-| G-160 | `issues/ISS-160-resolve-high-severity-dependency…md` | zod 4 → drizzle 0.45 → next 16 → next-intl; audit gate                                               | G-SEC01                     | L      |
-| G-161 | `issues/ISS-161-nonce-based-csp…md`                  | Nonce CSP, drop `unsafe-*`, enumerate img/connect hosts                                              | G-SEC02, G-SEC05            | M      |
-| G-162 | `issues/ISS-162-cdn-caching-strategy…md`             | ISR + tag revalidation, immutable static assets, image optimization                                  | G-P01, G-P02 (+F-C01/F-P02) | M      |
-| G-163 | `issues/ISS-163-data-subject-rights…md`              | Export, deletion + grace, rectification inbox, retention schedule                                    | G-G01, G-G04                | L      |
-| G-164 | `issues/ISS-164-incident-readiness…md`               | Status page, on-call rota, post-incident template (runbook ships in fix 06)                          | G-I01, G-I02                | M      |
+| Issue | Spec file | Scope | Findings | Effort |
+|---|---|---|---|---|
+| G-156 | `issues/ISS-156-postgres-row-level-security…md` | RLS on orders/bookings/deliverables/carts/sessions + cross-tenant tests | G-A01 | M |
+| G-157 | `issues/ISS-157-llm-cost-controls…md` | Budgets, rate limit, `max_tokens`, cost attribution, prompt-injection delimiters, fallback labelling | G-L01…L04, G-E02, G-S03 | M |
+| G-158 | `issues/ISS-158-observability…md` | JSON logger + `x-request-id`, error tracker, `/api/ready` component detail, uptime alerts | G-O01…O03 | L |
+| G-159 | `issues/ISS-159-backup-restore-drill…md` | `restore.ts`, rollback drill, N-1 verification, release-gate config check | G-D01, G-R01, G-R02, G-R04 | M |
+| G-160 | `issues/ISS-160-resolve-high-severity-dependency…md` | zod 4 → drizzle 0.45 → next 16 → next-intl; audit gate | G-SEC01 | L |
+| G-161 | `issues/ISS-161-nonce-based-csp…md` | Nonce CSP, drop `unsafe-*`, enumerate img/connect hosts | G-SEC02, G-SEC05 | M |
+| G-162 | `issues/ISS-162-cdn-caching-strategy…md` | ISR + tag revalidation, immutable static assets, image optimization | G-P01, G-P02 (+F-C01/F-P02) | M |
+| G-163 | `issues/ISS-163-data-subject-rights…md` | Export, deletion + grace, rectification inbox, retention schedule | G-G01, G-G04 | L |
+| G-164 | `issues/ISS-164-incident-readiness…md` | Status page, on-call rota, post-incident template (runbook ships in fix 06) | G-I01, G-I02 | M |
 
 Nine spec files were written to `docs/planning/issues/` and registered in
 `ISSUES.md` (registry IDs `G-156`…`G-164`, epic `EPIC-013`). They carry a
@@ -591,32 +590,32 @@ session now, in parallel with the issue pipeline, for four reasons:
 branch was fast-forwarded to it; **no finding in any audit was invalidated
 by the merge, and every critical/high finding re-verified as still present.**
 The merge implements ISS-126, which the three page audits had recorded as
-_planned, not implemented_.
+*planned, not implemented*.
 
 ### 16.1 What changed (relevant to the audits)
 
-| Area          | Change                                                                                                                                                                                               |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Checkout      | Mandatory `acceptTerms`/`acceptPrivacy`; server-resolved consent snapshot written to `orders` (`privacy_version`, `terms_version`, `consent_accepted_at`)                                            |
-| Checkout code | `createCheckoutSession` is now genuinely the single path: the action no longer keeps its own copy, and input is validated with `CheckoutInputSchema` even on replay                                  |
-| Orders        | `getLatestOrderByIdempotencyPrefix` lookup added (replay without re-creating the order)                                                                                                              |
-| Schema        | `orders` +3 nullable consent columns; `legal_settings.revision` CAS token; migration `0008_legal_owner_consent.sql` (`-- migration-phase: expand`)                                                   |
-| Admin         | `/admin/settings/legal` (owner-only, CAS-edits, audit-logged via `editor.ts`), `/admin/compliance`, nav gated by `legal:manage`                                                                      |
+| Area | Change |
+|---|---|
+| Checkout | Mandatory `acceptTerms`/`acceptPrivacy`; server-resolved consent snapshot written to `orders` (`privacy_version`, `terms_version`, `consent_accepted_at`) |
+| Checkout code | `createCheckoutSession` is now genuinely the single path: the action no longer keeps its own copy, and input is validated with `CheckoutInputSchema` even on replay |
+| Orders | `getLatestOrderByIdempotencyPrefix` lookup added (replay without re-creating the order) |
+| Schema | `orders` +3 nullable consent columns; `legal_settings.revision` CAS token; migration `0008_legal_owner_consent.sql` (`-- migration-phase: expand`) |
+| Admin | `/admin/settings/legal` (owner-only, CAS-edits, audit-logged via `editor.ts`), `/admin/compliance`, nav gated by `legal:manage` |
 | GDPR-adjacent | `CheckoutConsentSchema`, `LegalConsentError` → 422 `consent_required` / 503 `legal_unavailable` on both transports; demo consent is `demo:`-prefixed so it can never be mistaken for live acceptance |
-| Layout        | Statutory identity region rendered in the root layout, with an explicit "unavailable" state                                                                                                          |
-| Preflight     | `legal-readiness` is now a real DB check (`scripts/deploy/legal-preflight.ts`) instead of a file-existence placeholder                                                                               |
-| CI/release    | `db:seed:legal` in both pipelines; new post-migration `check-legal-compliance.ts` gate; `LEGAL_ROUTES_ENABLED` removed from `release.yml` (legal smoke is now unconditional)                         |
-| Tests         | +51 unit / +4 integration files-worth / +3 e2e (now 51 unit, 40 integration, 17 e2e); new `checkout-consent.test.ts` (392 lines) and `checkout-consent.spec.ts` cover the bypass case                |
+| Layout | Statutory identity region rendered in the root layout, with an explicit "unavailable" state |
+| Preflight | `legal-readiness` is now a real DB check (`scripts/deploy/legal-preflight.ts`) instead of a file-existence placeholder |
+| CI/release | `db:seed:legal` in both pipelines; new post-migration `check-legal-compliance.ts` gate; `LEGAL_ROUTES_ENABLED` removed from `release.yml` (legal smoke is now unconditional) |
+| Tests | +51 unit / +4 integration files-worth / +3 e2e (now 51 unit, 40 integration, 17 e2e); new `checkout-consent.test.ts` (392 lines) and `checkout-consent.spec.ts` cover the bypass case |
 
 ### 16.2 Findings the merge addressed or materially advanced
 
-| Finding                                                          | Status after merge                                                                                                                                                                                                        |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **G-G02** consent records                                        | **Advanced.** Versioned server-resolved consent now persists per order; still no _cookie_ consent record and no server-side gating of the cookie banner (that half is ISS-127/131). Keep open.                            |
-| **G-G01** ARCO rights                                            | **Partially advanced.** The `arcoEmail` identity field is now actually rendered publicly (statutory identity), so the contact route for ARCO requests exists. Still **no export, deletion, rectification, or retention**. |
-| Dashboard **S-07** audit trail                                   | **Partially advanced.** Legal edits are audited with before/after + actor (`editor.ts`), the strongest audit implementation in the repo. Still no `/admin/audit` viewer and no audit coverage for the other mutations.    |
-| **G-T04** missing tests                                          | **Improved.** Legal + consent paths now have real-DB integration and e2e coverage, including "reject even after browser validation is bypassed".                                                                          |
-| ISS-126 finding ("legal pages are TODO / consent not persisted") | **Resolved by implementation.** Note the separate, deliberate deferral below.                                                                                                                                             |
+| Finding | Status after merge |
+|---|---|
+| **G-G02** consent records | **Advanced.** Versioned server-resolved consent now persists per order; still no *cookie* consent record and no server-side gating of the cookie banner (that half is ISS-127/131). Keep open. |
+| **G-G01** ARCO rights | **Partially advanced.** The `arcoEmail` identity field is now actually rendered publicly (statutory identity), so the contact route for ARCO requests exists. Still **no export, deletion, rectification, or retention**. |
+| Dashboard **S-07** audit trail | **Partially advanced.** Legal edits are audited with before/after + actor (`editor.ts`), the strongest audit implementation in the repo. Still no `/admin/audit` viewer and no audit coverage for the other mutations. |
+| **G-T04** missing tests | **Improved.** Legal + consent paths now have real-DB integration and e2e coverage, including "reject even after browser validation is bypassed". |
+| ISS-126 finding ("legal pages are TODO / consent not persisted") | **Resolved by implementation.** Note the separate, deliberate deferral below. |
 
 ### 16.3 New findings from the merge
 
@@ -637,7 +636,7 @@ resolved consent object into `createOrder`. Mechanical, ~10 lines.
 `orders/service.ts` now stores `consent` alongside `userId`, but
 `checkoutAction` still supplies no `userId` (only `guestEmail`), so a signed-in
 buyer's web order is written with `user_id = NULL`. This is canonical
-**U-C01** and it now applies to the _single_ shared path; the merge is a good
+**U-C01** and it now applies to the *single* shared path; the merge is a good
 moment to fix it, because `createCheckoutSession` already accepts `userId`
 and the API route already passes it correctly. **Canonical update:**
 `ACCOUNT-AUDIT.md` U-C01 addendum (2026-12-05). **Fix:** ISS-141.
@@ -710,22 +709,22 @@ audit finding changed state.**
 
 ### 17.1 What changed
 
-| Area          | Change                                                                                                                                                                                                                        |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Env tooling   | New `scripts/deploy/env-manifest.ts` (declarative map of every key → Vercel / GitHub secret / GitHub variable) and `scripts/deploy/push-env.ts` (769 lines, **dry-run by default**, `--apply` to write, `--check` to compare) |
-| Config guard  | `doctor.sh` now fails if `.env.production` is **tracked by git**, and prints only names + a filled/total count — never values                                                                                                 |
-| Docs          | `docs/operations/DEPLOYMENT.md` (299 lines) + `.env.production.example` (96 lines, allowlisted in `.gitignore`)                                                                                                               |
-| Preconditions | `push-env` requires the `production` GitHub environment to exist and refuses to overwrite system-managed Vercel vars                                                                                                          |
-| Tests         | `tests/unit/push-env.test.ts` (392 lines)                                                                                                                                                                                     |
+| Area | Change |
+|---|---|
+| Env tooling | New `scripts/deploy/env-manifest.ts` (declarative map of every key → Vercel / GitHub secret / GitHub variable) and `scripts/deploy/push-env.ts` (769 lines, **dry-run by default**, `--apply` to write, `--check` to compare) |
+| Config guard | `doctor.sh` now fails if `.env.production` is **tracked by git**, and prints only names + a filled/total count — never values |
+| Docs | `docs/operations/DEPLOYMENT.md` (299 lines) + `.env.production.example` (96 lines, allowlisted in `.gitignore`) |
+| Preconditions | `push-env` requires the `production` GitHub environment to exist and refuses to overwrite system-managed Vercel vars |
+| Tests | `tests/unit/push-env.test.ts` (392 lines) |
 
 ### 17.2 Findings affected
 
-| Finding                                     | Status                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **G-S01** secret scanning                   | **Improved.** `.env.production` is now template-first and `doctor.sh` blocks a tracked production env file. This complements, not replaces, fix 01 (gitleaks).                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| **G-R02** `RELEASE_GATE_ENABLED` unverified | **Resolved — it is enabled and working.** Verified from the workflow run, not the docs: `.github/workflows/release.yml:37` gates the job on `vars.RELEASE_GATE_ENABLED == 'true'`, and the `v0.1.1` release run (2026-12-05T02:42Z, `completed/success`) executed all 28 steps — backup, expand migrations, legal seed, **Deploy exact SHA to Vercel**, post-deploy smoke, evidence upload, GitHub Deployment status. Note the API still returns 403 for repo _variables_ (read-only issue scope), so the value itself stays unreadable here; the successful gated run is stronger evidence than the variable. |
-| **G-SEC-adjacent** secret sprawl            | **Improved.** One declarative manifest replaces hand-copied values between Vercel and GitHub — the "secret drift" risk ISS-129 was filed for.                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| **G-D01/G-R01** drills                      | Unchanged (ISS-128 still "drills/N-1 pending").                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Finding | Status |
+|---|---|
+| **G-S01** secret scanning | **Improved.** `.env.production` is now template-first and `doctor.sh` blocks a tracked production env file. This complements, not replaces, fix 01 (gitleaks). |
+| **G-R02** `RELEASE_GATE_ENABLED` unverified | **Resolved — it is enabled and working.** Verified from the workflow run, not the docs: `.github/workflows/release.yml:37` gates the job on `vars.RELEASE_GATE_ENABLED == 'true'`, and the `v0.1.1` release run (2026-12-05T02:42Z, `completed/success`) executed all 28 steps — backup, expand migrations, legal seed, **Deploy exact SHA to Vercel**, post-deploy smoke, evidence upload, GitHub Deployment status. Note the API still returns 403 for repo *variables* (read-only issue scope), so the value itself stays unreadable here; the successful gated run is stronger evidence than the variable. |
+| **G-SEC-adjacent** secret sprawl | **Improved.** One declarative manifest replaces hand-copied values between Vercel and GitHub — the "secret drift" risk ISS-129 was filed for. |
+| **G-D01/G-R01** drills | Unchanged (ISS-128 still "drills/N-1 pending"). |
 
 ### 17.3 New findings
 
@@ -749,7 +748,7 @@ URLs except the repo's own `localhost` fixtures, and runs as **CI Gate 7**.
 
 **G-EH04 · No written rule for what evidence may contain (M).**
 Which is why the ISS-126 bundle raised the "verbatim reviewer notes" question.
-**On review:** the bundle is command output with ANSI stripped and _no_
+**On review:** the bundle is command output with ANSI stripped and *no*
 reviewer prose, API keys, PII, or agent narration — it is defensible as
 evidence. What was missing is the written standard, now
 `docs/operations/EVIDENCE.md`.
@@ -767,7 +766,7 @@ The operator asked for a settings audit after noticing that
 audit, and in Vercel, while **no runtime code read it**: the module was gated on
 `LLM_API_KEY` presence, so enabling sales of the product required a redeploy and
 the switch operators could see controlled nothing. That is a category-13 failure
-(_the system made a claim about itself the code did not honour_), so the audit
+(*the system made a claim about itself the code did not honour*), so the audit
 procedure now carries it as a standing category (§2A, categories 13–14).
 
 **Revision:** `arena/8f62b134-com` (PR #104). **Method:** static + gate.
@@ -778,7 +777,7 @@ Full classification, per-setting rationale and migration paths:
 **`docs/operations/SETTINGS-MATRIX.md`**. Headline: of 55 declared variables,
 **43 are now classified** (13 secret / 15 config var / 15 admin setting) and
 **10 are recorded as genuinely unread**. The unread set is no longer a rumour:
-`npm run audit:settings` fails if a _new_ one appears.
+`npm run audit:settings` fails if a *new* one appears.
 
 ### 18.2 New findings (G-S)
 
@@ -788,7 +787,7 @@ Full classification, per-setting rationale and migration paths:
 requires both — yet no runtime code reads either. Mail is delivered over HTTP
 (`MAILPIT_URL`, or Resend when `RESEND_API_KEY` is set). Consequence: an operator
 can pass the gate with transactional mail silently going to Mailpit.
-**Fix (M):** implement a real SMTP transport driven by these values, _or_ move
+**Fix (M):** implement a real SMTP transport driven by these values, *or* move
 the gate to the variables that actually send. Recorded as unread in the matrix
 until then; do not leave a gate pointing at nothing.
 
@@ -805,7 +804,7 @@ this audit because it is a false security control, not a missing feature.
 used the `"setup-audit"` default that is printed in the source tree. Now declared.
 
 **G-S07 · `JITSI_BASE_URL` could never reach production (M). — Fixed.**
-Read by `src/modules/booking/jitsi.ts:10`, absent from every template _and_ from
+Read by `src/modules/booking/jitsi.ts:10`, absent from every template *and* from
 `env-manifest`, so promotion could not set it and every deployment silently used
 the public Jitsi service. Now documented and promoted.
 
@@ -817,7 +816,7 @@ an audit row, and change nothing. Found by the new gate
 resolves the setting; transports accept it as an argument.
 
 **G-S09 · Two spans of the env surface disagreed with the code (M, process). — Fixed.**
-The audit found variables declared-but-unread _and_ read-but-undeclared
+The audit found variables declared-but-unread *and* read-but-undeclared
 (`JITSI_BASE_URL`, `SETUP_AUDIT_SALT`) in the same tree. The class, not the
 instances, was the problem. `npm run audit:settings` now runs as **CI Gate 2b**
 and blocks both directions, and audit procedure §2A.1 defines what each failure
@@ -827,9 +826,10 @@ means.
 
 The audit's §2 verdict for secrets was 🟢 on hygiene (gitignore, contract script,
 gitleaks, preflight). ISS-182 keeps that and adds the missing half: a
-_classification_ gate that notices when the env surface and the runtime drift
+*classification* gate that notices when the env surface and the runtime drift
 apart — which hygiene alone never would have caught, because every one of these
 variables was correctly gitignored and correctly documented.
+
 
 ## Appendix A. Evidence index
 

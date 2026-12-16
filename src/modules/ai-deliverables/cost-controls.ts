@@ -45,7 +45,7 @@ export function normalizeModelId(model: string): string {
 
 export function resolveModelPricing(
   model: string,
-  pricing: Readonly<Record<string, ModelPricing>> = DEFAULT_MODEL_PRICING,
+  pricing: Readonly<Record<string, ModelPricing>> = DEFAULT_MODEL_PRICING
 ): ModelPricing {
   return pricing[normalizeModelId(model)] ?? DEFAULT_UNKNOWN_MODEL_PRICING;
 }
@@ -64,7 +64,7 @@ export function roundUsd(value: number): number {
 export function computeCostUsd(
   model: string,
   usage: Pick<TokenUsage, "promptTokens" | "completionTokens">,
-  pricing: Readonly<Record<string, ModelPricing>> = DEFAULT_MODEL_PRICING,
+  pricing: Readonly<Record<string, ModelPricing>> = DEFAULT_MODEL_PRICING
 ): number {
   const rates = resolveModelPricing(model, pricing);
   const input = Math.max(0, usage.promptTokens) * rates.inputPerMillionUsd;
@@ -184,10 +184,7 @@ export function isCostAlertDue(dailyTokensUsed: number, config: LlmBudgetConfig)
   return dailyTokensUsed >= threshold;
 }
 
-export function budgetUsagePercent(
-  dailyTokensUsed: number,
-  config: LlmBudgetConfig,
-): number | null {
+export function budgetUsagePercent(dailyTokensUsed: number, config: LlmBudgetConfig): number | null {
   if (config.dailyTokenBudget === null || config.dailyTokenBudget <= 0) return null;
   return Math.min(100, Math.round((dailyTokensUsed / config.dailyTokenBudget) * 100));
 }
@@ -231,7 +228,7 @@ export interface CustomerNotesAssessment {
  */
 export function assessCustomerNotes(
   notes: string | undefined | null,
-  maxLength: number = CUSTOMER_NOTES_MAX_LENGTH,
+  maxLength: number = CUSTOMER_NOTES_MAX_LENGTH
 ): CustomerNotesAssessment {
   const raw = (notes ?? "").replace(/\u0000/g, "").trim();
   if (raw.length === 0) {
@@ -239,8 +236,9 @@ export function assessCustomerNotes(
   }
 
   const lowered = raw.toLowerCase();
-  const matchedMarker =
-    PROMPT_INJECTION_MARKERS.find((marker) => lowered.includes(marker.toLowerCase())) ?? null;
+  const matchedMarker = PROMPT_INJECTION_MARKERS.find((marker) =>
+    lowered.includes(marker.toLowerCase())
+  ) ?? null;
 
   if (matchedMarker) {
     return { text: null, suspected: true, matchedMarker, truncated: false };
@@ -285,7 +283,7 @@ export interface DeliverableGeneratorMetadata {
 export function describeGenerator(
   provider: string,
   model: string,
-  fallbackReason?: string,
+  fallbackReason?: string
 ): DeliverableGeneratorMetadata {
   if (fallbackReason) {
     return {
@@ -299,17 +297,13 @@ export function describeGenerator(
 }
 
 /** True when a stored deliverable row was skipped for budget reasons (no file exists). */
-export function isSkippedDeliverable(
-  metadata: Record<string, unknown> | null | undefined,
-): boolean {
+export function isSkippedDeliverable(metadata: Record<string, unknown> | null | undefined): boolean {
   if (!metadata) return false;
   return metadata.skipped === true;
 }
 
 /** True when a stored deliverable row was produced by the deterministic fallback. */
-export function isFallbackDeliverable(
-  metadata: Record<string, unknown> | null | undefined,
-): boolean {
+export function isFallbackDeliverable(metadata: Record<string, unknown> | null | undefined): boolean {
   if (!metadata) return false;
   return metadata.generator === DETERMINISTIC_FALLBACK_GENERATOR || metadata.fallback === true;
 }
@@ -325,7 +319,7 @@ export function estimatePromptTokens(prompt: string): number {
 export function estimateRequestTokens(
   systemPrompt: string,
   userPrompt: string,
-  config: LlmBudgetConfig,
+  config: LlmBudgetConfig
 ): number {
   return estimatePromptTokens(`${systemPrompt}${userPrompt}`) + config.maxCompletionTokens;
 }
@@ -335,10 +329,7 @@ export function sanitizeProviderError(message: string): string {
   return message
     .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [redacted]")
     .replace(/(sk|pk|key|whsec)-[A-Za-z0-9_-]+/gi, "[redacted]")
-    .replace(
-      /(api[-_]?key|authorization|token|secret)["']?\s*[:=]\s*["']?[^\s"',}]+/gi,
-      "$1=[redacted]",
-    )
+    .replace(/(api[-_]?key|authorization|token|secret)["']?\s*[:=]\s*["']?[^\s"',}]+/gi, "$1=[redacted]")
     .slice(0, 300);
 }
 

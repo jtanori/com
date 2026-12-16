@@ -23,10 +23,7 @@ export function FaqPreview() {
             <h2 className="text-2xl font-bold text-zinc-900">{t("faqTitle")}</h2>
             <p className="mt-1 text-sm text-zinc-600">{t("faqSubtitle")}</p>
           </div>
-          <Link
-            href={`/${locale}/faq`}
-            className="text-sm font-semibold text-zinc-900 hover:underline"
-          >
+          <Link href={`/${locale}/faq`} className="text-sm font-semibold text-zinc-900 hover:underline">
             {t("faqViewAll")} →
           </Link>
         </div>

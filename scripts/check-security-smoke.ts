@@ -1,7 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { finishChecker, hasFlag, rootFromArgv, type AuditCheck } from "./release-audit/types";
+import {
+  finishChecker,
+  hasFlag,
+  rootFromArgv,
+  type AuditCheck,
+} from "./release-audit/types";
 
 export interface SourceFile {
   path: string;
@@ -15,7 +20,11 @@ const OPENAI_ENV = /process\.env\.OPENAI_[A-Z0-9_]+/;
 const LOCAL_URL = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?::|\/)/i;
 const LLM_CONFIG_PATH = "src/modules/ai-deliverables/llm-config.ts";
 
-function check(id: string, status: AuditCheck["status"], detail: string): AuditCheck {
+function check(
+  id: string,
+  status: AuditCheck["status"],
+  detail: string
+): AuditCheck {
   return { check: id, severity: "block", status, detail };
 }
 
@@ -66,7 +75,7 @@ export function scanLogHygiene(files: SourceFile[]): AuditCheck {
         "fail",
         `Possible secret logging at ${violations.slice(0, 6).join(", ")}${
           violations.length > 6 ? ` (+${violations.length - 6} more)` : ""
-        }`,
+        }`
       );
 }
 
@@ -89,7 +98,7 @@ export function scanOpenAiBoundary(files: SourceFile[]): AuditCheck {
     : check(
         "openai-boundary",
         "fail",
-        `OPENAI_* env access outside llm-config.ts: ${violations.join(", ")}`,
+        `OPENAI_* env access outside llm-config.ts: ${violations.join(", ")}`
       );
 }
 
@@ -110,7 +119,7 @@ export function scanCommittedCredentials(trackedFiles: string[]): AuditCheck {
     : check(
         "committed-credentials",
         "fail",
-        `Tracked credential files: ${violations.slice(0, 8).join(", ")}`,
+        `Tracked credential files: ${violations.slice(0, 8).join(", ")}`
       );
 }
 
@@ -142,7 +151,11 @@ export function scanLocalhostConfig(files: SourceFile[]): AuditCheck {
 
   return violations.length === 0
     ? check("localhost-config", "pass", "No localhost service URLs in src/config")
-    : check("localhost-config", "fail", `Localhost URLs in src/config: ${violations.join(", ")}`);
+    : check(
+        "localhost-config",
+        "fail",
+        `Localhost URLs in src/config: ${violations.join(", ")}`
+      );
 }
 
 function readSourceFiles(root: string): SourceFile[] {
@@ -194,7 +207,9 @@ function readTrackedFiles(root: string): string[] {
 
 export function runSecuritySmoke(root: string): AuditCheck[] {
   const sourceFiles = readSourceFiles(root);
-  const configFiles = sourceFiles.filter((file) => normalize(file.path).startsWith("src/config/"));
+  const configFiles = sourceFiles.filter((file) =>
+    normalize(file.path).startsWith("src/config/")
+  );
 
   return [
     scanLogHygiene(sourceFiles),

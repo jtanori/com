@@ -1,7 +1,4 @@
-import {
-  confirmUnsubscribe,
-  resolveUnsubscribeTarget,
-} from "@/modules/marketing/unsubscribe-service";
+import { confirmUnsubscribe, resolveUnsubscribeTarget } from "@/modules/marketing/unsubscribe-service";
 import { ApiError, handleApi, json } from "../../_lib/http";
 
 /**
@@ -26,11 +23,7 @@ export const GET = handleApi(async (request) => {
   }
   throw new ApiError(
     400,
-    target.kind === "expired"
-      ? "token_expired"
-      : target.kind === "unavailable"
-        ? "unsubscribe_unavailable"
-        : "token_invalid",
+    target.kind === "expired" ? "token_expired" : target.kind === "unavailable" ? "unsubscribe_unavailable" : "token_invalid",
     target.kind === "expired"
       ? "This unsubscribe link has expired"
       : target.kind === "unavailable"
@@ -65,18 +58,10 @@ export const POST = handleApi(async (request) => {
     case "expired":
       throw new ApiError(400, "token_expired", "This unsubscribe link has expired");
     case "unavailable":
-      throw new ApiError(
-        503,
-        "unsubscribe_unavailable",
-        "Unsubscribe is not configured on this deployment",
-      );
+      throw new ApiError(503, "unsubscribe_unavailable", "Unsubscribe is not configured on this deployment");
     case "invalid":
       throw new ApiError(400, "token_invalid", "This unsubscribe link is not valid");
     default:
-      throw new ApiError(
-        503,
-        "unsubscribe_failed",
-        "The unsubscribe request could not be completed",
-      );
+      throw new ApiError(503, "unsubscribe_failed", "The unsubscribe request could not be completed");
   }
 });

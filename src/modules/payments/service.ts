@@ -93,6 +93,7 @@ export function reconcileLinkedPaymentStatus(statuses: ReadonlyArray<string>): s
   return statuses.reduce((reconciled, status) => nextPaymentStatus(reconciled, status));
 }
 
+
 function addIdentifier(ids: Set<string>, value: unknown): void {
   if (typeof value === "string" && value.trim()) ids.add(value.trim());
 }

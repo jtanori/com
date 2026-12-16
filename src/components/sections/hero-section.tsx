@@ -60,9 +60,7 @@ export function HeroSection() {
                 </div>
                 <div className="rounded-lg bg-fg-inverse/10 p-4">
                   <p className="text-xs font-mono text-fg-inverse/70">03 / DIGITAL GOODS</p>
-                  <p className="mt-1 text-sm font-semibold">
-                    Durable Async Queue + Presigned S3 PDFs
-                  </p>
+                  <p className="mt-1 text-sm font-semibold">Durable Async Queue + Presigned S3 PDFs</p>
                 </div>
               </div>
             </div>

@@ -24,8 +24,9 @@ describe("Integration: Storefront Auth Credentials & Session Flow", () => {
   it("refuses credentials, issuance, and API login for a deactivated account", async () => {
     const { NextRequest } = await import("next/server");
     const { POST } = await import("@/app/api/v1/auth/login/route");
-    const { InactiveAccountError, createSessionToken, registerUser } =
-      await import("@/modules/identity/service");
+    const { InactiveAccountError, createSessionToken, registerUser } = await import(
+      "@/modules/identity/service"
+    );
     const { db } = await import("@/infrastructure/db/client");
     const { sessions, users } = await import("@/infrastructure/db/schema");
     const { eq } = await import("drizzle-orm");
@@ -85,10 +86,7 @@ describe("Session token validation (real database)", () => {
     // ISS-212: the cookie carries `v1.<sid>.<mac>`; the row stores the bare sid.
     // Expiring the row must be keyed on the sid, not on the signed token.
     const sid = token.split(".")[1]!;
-    await db
-      .update(sessions)
-      .set({ expiresAt: new Date(Date.now() - 1000) })
-      .where(eq(sessions.token, sid));
+    await db.update(sessions).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(sessions.token, sid));
     expect(await getUserForSessionToken(token)).toBeNull();
   });
 });

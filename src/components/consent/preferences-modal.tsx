@@ -18,10 +18,7 @@ export function CookiePreferencesModal() {
   if (!isPreferencesOpen) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-900/50 p-4 backdrop-blur-xs"
-      data-testid="cookie-modal"
-    >
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-900/50 p-4 backdrop-blur-xs" data-testid="cookie-modal">
       <div className="w-full max-w-lg rounded-xl border border-zinc-200 bg-white p-6 shadow-2xl">
         <div className="flex items-center justify-between border-b border-zinc-100 pb-4">
           <h2 className="text-lg font-bold text-zinc-900">{t("modalTitle")}</h2>

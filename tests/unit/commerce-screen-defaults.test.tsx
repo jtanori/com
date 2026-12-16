@@ -1,11 +1,7 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  clearCommerceScreens,
-  CommerceScreen,
-  registerCommerceScreen,
-} from "@/themes/screen-registry";
+import { clearCommerceScreens, CommerceScreen, registerCommerceScreen } from "@/themes/screen-registry";
 import type { CommerceScreenName, CommerceScreenPropsMap } from "@/themes/screen-contracts";
 import { StorefrontTemplate } from "@/components/surfaces/storefront-template";
 import { CheckoutTemplate } from "@/components/surfaces/checkout-template";
@@ -18,24 +14,10 @@ const SCREEN_PROPS: { [K in CommerceScreenName]: CommerceScreenPropsMap[K] } = {
   CatalogScreen: { locale: "en", products: [], totalCount: 0 },
   ProductDetailScreen: {
     locale: "en",
-    product: {
-      id: "p1",
-      slug: "item",
-      title: "Item",
-      description: "Description",
-      priceInCents: 100,
-      currency: "USD",
-    },
+    product: { id: "p1", slug: "item", title: "Item", description: "Description", priceInCents: 100, currency: "USD" },
   },
   CheckoutScreen: { locale: "en", items: [], subtotalInCents: 0, currency: "USD" },
-  OrderConfirmationScreen: {
-    locale: "en",
-    orderNumber: "order-1",
-    totalInCents: 0,
-    currency: "USD",
-    status: "paid",
-    items: [],
-  },
+  OrderConfirmationScreen: { locale: "en", orderNumber: "order-1", totalInCents: 0, currency: "USD", status: "paid", items: [] },
   AboutScreen: { locale: "en", title: "About" },
   ContactScreen: { locale: "en", title: "Contact" },
   FaqScreen: { locale: "en", title: "FAQ" },
@@ -64,7 +46,7 @@ describe("default commerce screen surfaces", () => {
 
   it.each(screenNames)("provides the %s default surface without changing route content", (name) => {
     const html = renderToStaticMarkup(
-      <CommerceScreen name={name} props={SCREEN_PROPS[name]} fallback={<p>route content</p>} />,
+      <CommerceScreen name={name} props={SCREEN_PROPS[name]} fallback={<p>route content</p>} />
     );
     expect(html).toContain(`data-surface="${EXPECTED_SURFACE[name]}"`);
     expect(html).toContain("route content");
@@ -74,7 +56,7 @@ describe("default commerce screen surfaces", () => {
     const html = renderToStaticMarkup(
       <StorefrontTemplate state="loading" stateContent={{ loading: <p>Loading products</p> }}>
         <p>Products</p>
-      </StorefrontTemplate>,
+      </StorefrontTemplate>
     );
     expect(html).toContain('aria-busy="true"');
     expect(html).toContain("Loading products");
@@ -89,7 +71,7 @@ describe("default commerce screen surfaces", () => {
         inStockLabel="Disponible"
         outOfStockLabel="Agotado"
         mediaLabel="Imágenes del producto"
-      />,
+      />
     );
     expect(html).toContain('aria-label="Imágenes del producto"');
   });
@@ -98,7 +80,7 @@ describe("default commerce screen surfaces", () => {
     const html = renderToStaticMarkup(
       <SurfaceStateBoundary state="loading" stateContent={{ loading: null }}>
         <p>Fallback content</p>
-      </SurfaceStateBoundary>,
+      </SurfaceStateBoundary>
     );
     expect(html).toContain('data-surface-state="loading"');
     expect(html).not.toContain("Fallback content");
@@ -110,16 +92,14 @@ describe("default commerce screen surfaces", () => {
     expect(noSummary).not.toContain("lg:col-span-8");
 
     const withSummary = renderToStaticMarkup(
-      <CheckoutTemplate checkoutForm={<p>Form</p>} summary={<p>Summary</p>} />,
+      <CheckoutTemplate checkoutForm={<p>Form</p>} summary={<p>Summary</p>} />
     );
     expect(withSummary).toContain("lg:col-span-8");
     expect(withSummary).toContain("lg:col-span-4");
   });
 
   it("gives error and unauthorized surfaces caller-owned content without losing the state marker", () => {
-    const error = renderToStaticMarkup(
-      <ErrorTemplate title="Unavailable">Try again</ErrorTemplate>,
-    );
+    const error = renderToStaticMarkup(<ErrorTemplate title="Unavailable">Try again</ErrorTemplate>);
     expect(error).toContain('data-surface-state="error"');
     expect(error).toContain('role="region"');
     expect(error).toContain("aria-labelledby=");
@@ -128,12 +108,9 @@ describe("default commerce screen surfaces", () => {
     expect(error).toContain(`<h1 id="${labelledBy}"`);
     expect(error).toContain("Unavailable");
     const unauthorized = renderToStaticMarkup(
-      <StorefrontTemplate
-        state="unauthorized"
-        stateContent={{ unauthorized: <p>Sign in to continue</p> }}
-      >
+      <StorefrontTemplate state="unauthorized" stateContent={{ unauthorized: <p>Sign in to continue</p> }}>
         <p>Private content</p>
-      </StorefrontTemplate>,
+      </StorefrontTemplate>
     );
     expect(unauthorized).toContain('data-surface-state="unauthorized"');
     expect(unauthorized).toContain("Sign in to continue");
@@ -141,15 +118,9 @@ describe("default commerce screen surfaces", () => {
   });
 
   it("keeps a registered screen pack override ahead of the built-in default", () => {
-    registerCommerceScreen("AboutScreen", () => (
-      <aside data-testid="theme-screen">Theme screen</aside>
-    ));
+    registerCommerceScreen("AboutScreen", () => <aside data-testid="theme-screen">Theme screen</aside>);
     const html = renderToStaticMarkup(
-      <CommerceScreen
-        name="AboutScreen"
-        props={SCREEN_PROPS.AboutScreen}
-        fallback={<p>route content</p>}
-      />,
+      <CommerceScreen name="AboutScreen" props={SCREEN_PROPS.AboutScreen} fallback={<p>route content</p>} />
     );
     expect(html).toContain("Theme screen");
     expect(html).not.toContain('data-surface="storefront"');
@@ -164,7 +135,7 @@ describe("default commerce screen surfaces", () => {
         name="AboutScreen"
         props={SCREEN_PROPS.AboutScreen}
         fallback={<p data-testid="route-body">About body</p>}
-      />,
+      />
     );
     expect(html).toContain('data-testid="theme-screen"');
     expect(html).toContain('data-testid="route-body"');
@@ -179,7 +150,7 @@ describe("default commerce screen surfaces", () => {
         name="AboutScreen"
         props={{ ...SCREEN_PROPS.AboutScreen, children: null }}
         fallback={<p>route body</p>}
-      />,
+      />
     );
     expect(html).toContain("explicit null");
     expect(html).not.toContain("fallback");
@@ -193,7 +164,7 @@ describe("default commerce screen surfaces", () => {
         fallback={<p>Products</p>}
         state="empty"
         stateContent={{ empty: <p>No products yet</p> }}
-      />,
+      />
     );
     expect(html).toContain('data-surface-state="empty"');
     expect(html).toContain("No products yet");

@@ -23,14 +23,14 @@ pagination, no related products, no reviews, no wishlist, and a checkout that
 hides line items, shipping, and tax until after purchase. A visitor can browse
 and buy, but nothing on the storefront sells.
 
-| Verdict                                                                       | Count                                |
-| ----------------------------------------------------------------------------- | ------------------------------------ |
-| Critical (stale catalog / inactive variants purchasable / fake free shipping) | 4                                    |
-| High security / integrity / conversion blockers                               | 9                                    |
-| Medium incoherences / anti-patterns                                           | 13                                   |
-| Pages with no SEO metadata                                                    | 8 of 14                              |
-| Product images rendered anywhere                                              | 0 (table populated, never displayed) |
-| `next/image` usage                                                            | 0                                    |
+| Verdict | Count |
+|---|---|
+| Critical (stale catalog / inactive variants purchasable / fake free shipping) | 4 |
+| High security / integrity / conversion blockers | 9 |
+| Medium incoherences / anti-patterns | 13 |
+| Pages with no SEO metadata | 8 of 14 |
+| Product images rendered anywhere | 0 (table populated, never displayed) |
+| `next/image` usage | 0 |
 
 **The five things that most block real sales:**
 
@@ -44,10 +44,10 @@ and buy, but nothing on the storefront sells.
    stock changes don't appear until redeploy (or the build fails without a DB).
 3. **Deactivated variants are still purchasable on the PDP.** The PDP page
    queries `productVariants` directly with no `isActive` filter (the catalog
-   _service_ filters, the page bypasses it). A variant the merchant
+   *service* filters, the page bypasses it). A variant the merchant
    deactivated in admin still renders and can be added to cart.
-4. **Free shipping is fake.** Promo bar says _"Free shipping on orders over
-   $100"_, the cart drawer shows progress toward $100 — but checkout always
+4. **Free shipping is fake.** Promo bar says *"Free shipping on orders over
+   $100"*, the cart drawer shows progress toward $100 — but checkout always
    charges a flat $5 (`CHECKOUT_SHIPPING_IN_CENTS = 500`) and never checks
    the threshold. The promise is never kept.
 5. **Checkout hides the purchase.** The default fallback shows only a
@@ -59,20 +59,20 @@ and buy, but nothing on the storefront sells.
 
 ## 1. Inventory map
 
-| #   | Page                                                                            | File                                                     | Metadata | Dynamic                 |
-| --- | ------------------------------------------------------------------------------- | -------------------------------------------------------- | -------- | ----------------------- |
-| 1   | Home `/`                                                                        | `[locale]/page.tsx` (186)                                | ✗        | ✗ (static)              |
-| 2   | Catalog `/catalog`                                                              | `[locale]/catalog/page.tsx` (244)                        | ✓        | ✗ (static)              |
-| 3   | PDP `/products/[slug]`                                                          | `[locale]/products/[slug]/page.tsx` (283)                | ✓        | ✗ (static)              |
-| 4   | Cart `/cart`                                                                    | `[locale]/cart/page.tsx` (108)                           | ✗        | `force-dynamic`         |
-| 5   | Checkout `/checkout`                                                            | `[locale]/checkout/page.tsx` (216)                       | ✗        | `force-dynamic`         |
-| 6   | Contact `/contact`                                                              | `[locale]/contact/page.tsx` (27) + `contact-content.tsx` | ✗        | —                       |
-| 7   | About `/about`                                                                  | `[locale]/about/page.tsx` (50)                           | ✗        | —                       |
-| 8   | FAQ `/faq`                                                                      | `[locale]/faq/page.tsx` (43)                             | ✗        | —                       |
-| 9   | Legal ×6 (`/terms /privacy /cookies /shipping /refunds /accessibility`)         | 6× one-liners → `legal-document-page.tsx`                | ✗        | —                       |
-| 10  | 404                                                                             | `[locale]/not-found.tsx` (15)                            | —        | —                       |
-| 11  | Chrome: header, footer, promo bar, cookie banner/modal, newsletter, cart drawer | `components/{layout,consent,sections,cart}/`             | —        | —                       |
-| 12  | SEO: `sitemap.ts`, `robots.ts`, `spec` routes                                   | `src/app/`                                               | —        | sitemap `force-dynamic` |
+| # | Page | File | Metadata | Dynamic |
+|---|---|---|---|---|
+| 1 | Home `/` | `[locale]/page.tsx` (186) | ✗ | ✗ (static) |
+| 2 | Catalog `/catalog` | `[locale]/catalog/page.tsx` (244) | ✓ | ✗ (static) |
+| 3 | PDP `/products/[slug]` | `[locale]/products/[slug]/page.tsx` (283) | ✓ | ✗ (static) |
+| 4 | Cart `/cart` | `[locale]/cart/page.tsx` (108) | ✗ | `force-dynamic` |
+| 5 | Checkout `/checkout` | `[locale]/checkout/page.tsx` (216) | ✗ | `force-dynamic` |
+| 6 | Contact `/contact` | `[locale]/contact/page.tsx` (27) + `contact-content.tsx` | ✗ | — |
+| 7 | About `/about` | `[locale]/about/page.tsx` (50) | ✗ | — |
+| 8 | FAQ `/faq` | `[locale]/faq/page.tsx` (43) | ✗ | — |
+| 9 | Legal ×6 (`/terms /privacy /cookies /shipping /refunds /accessibility`) | 6× one-liners → `legal-document-page.tsx` | ✗ | — |
+| 10 | 404 | `[locale]/not-found.tsx` (15) | — | — |
+| 11 | Chrome: header, footer, promo bar, cookie banner/modal, newsletter, cart drawer | `components/{layout,consent,sections,cart}/` | — | — |
+| 12 | SEO: `sitemap.ts`, `robots.ts`, `spec` routes | `src/app/` | — | sitemap `force-dynamic` |
 
 ---
 
@@ -82,19 +82,18 @@ and buy, but nothing on the storefront sells.
 
 **F-C01 · Storefront catalog pages are static with no revalidation (C).**
 Home, catalog, and PDP export neither `dynamic` nor `revalidate`. In Next 15
-they are prerendered at build time — querying the _build-time_ database.
+they are prerendered at build time — querying the *build-time* database.
 Consequences: (a) products created/edited/archived in admin don't appear
 until redeploy; (b) stock badges go stale (oversell risk in display, though
 checkout re-checks); (c) builds without DB access fail or bake empty pages.
 Cart/checkout correctly use `force-dynamic`; the browsing pages should use
 `revalidate = 60` (ISR) or `force-dynamic` until a cache strategy exists.
 **Fix (S):** add `export const revalidate = 60` (or `force-dynamic` for PDP)
-
-- `generateStaticParams` decision recorded; add an E2E that creates a product
-  and sees it without redeploy.
++ `generateStaticParams` decision recorded; add an E2E that creates a product
+and sees it without redeploy.
 
 **Re-baselined 2026-12-09 (ISS-190 / #176) — the premise was wrong.** Measured on
-the production build _before_ any code change: `/en`, `/en/catalog` and
+the production build *before* any code change: `/en`, `/en/catalog` and
 `/en/products/<slug>` are all `ƒ (Dynamic)` in the build route table and all
 return `Cache-Control: private, no-cache, no-store, max-age=0, must-revalidate`
 with no `x-nextjs-cache`. They were never prerendered — the localized shell reads
@@ -114,7 +113,7 @@ reserves stock for it. **Fix (S):** filter `eq(productVariants.isActive, true)`
 in the page query (or use the service).
 
 **F-C03 · Free-shipping promise never honoured (C, trust).**
-Promo bar (`Navigation.promoBar`: _"Free shipping on orders over $100"_),
+Promo bar (`Navigation.promoBar`: *"Free shipping on orders over $100"*),
 drawer progress bar (`CartDrawer.tsx:17-19`, threshold $100), and checkout
 (`CHECKOUT_SHIPPING_IN_CENTS = 500` flat, `checkout/service.ts:116`) are
 three disconnected implementations. Orders over $100 still pay $5.
@@ -134,8 +133,8 @@ Home (`page.tsx:49`), catalog (`catalog/page.tsx:72`), PDP slot/JSON-LD
 `variants[0]` for price/stock/SKU. Multi-variant products show the first
 variant's price even if it's the most expensive/out-of-stock/inactive;
 catalog stock badge reflects one variant only; JSON-LD `sku` is the first
-variant's. **Fix (M):** price _range_ (min–max) + total/min stock across
-active variants; PDP defaults to the first _in-stock_ variant.
+variant's. **Fix (M):** price *range* (min–max) + total/min stock across
+active variants; PDP defaults to the first *in-stock* variant.
 
 **Partially addressed, deliberately not closed (2026-12-09, ISS-190 / #176).**
 The catalog no longer takes `variants[0]` blindly: the display variant is the
@@ -148,7 +147,7 @@ and PDP defaults remain **ISS-192** — #176 does not touch PDP variant selectio
 
 **F-P01 · N+1 queries on every browsing page (H).**
 Home: 1 + 8×(variants + inventory) queries. Catalog: 1 + N×(variants +
-inventory) for _all_ products. PDP: 1 + N×inventory. All wrapped in
+inventory) for *all* products. PDP: 1 + N×inventory. All wrapped in
 `Promise.all` (parallel, but still N+1 round trips). At 500 products the
 catalog page issues ~1,000 queries per request. **Fix (M):** single joined
 query (`db.query.products.findMany({ with: { variants: { with: {
@@ -171,7 +170,7 @@ with admin lists — dashboard D-02).
 **Resolved 2026-12-09 (ISS-190 / #176).** Filtering (`q`, `category`, `type`,
 `inStock=1`, `attr_*`), sorting, counting and paging are SQL predicates with a
 24-row window and the ADR-039 depth cap (40,000). The admin lists and the
-storefront share the _policy_ (`src/lib/pagination.ts`: cap, page parser,
+storefront share the *policy* (`src/lib/pagination.ts`: cap, page parser,
 literal-search escaping) but keep separate footers, because they page different
 things in different namespaces — no second pagination component was added.
 
@@ -184,7 +183,7 @@ the hero/first card; `loading.tsx` skeletons for catalog/PDP.
 ### 2.3 Security & integrity (storefront)
 
 **F-S01 · Contact form always reports success (H).**
-`submitContactFormAction` catches _all_ errors and returns `{success:true}`;
+`submitContactFormAction` catches *all* errors and returns `{success:true}`;
 `submitContactMessage` only emails (no persistence — ISS-127 planned). A
 mail outage = silent data loss with a success message. No honeypot, no rate
 limit, no consent (contrast newsletter, which has honeypot + dedupe).
@@ -222,19 +221,19 @@ action boundary, map to inline errors; add phone to schema + form.
 
 Key parity holds, but hardcoded English is scattered across the shopper flow:
 
-| File                            | Hardcoded                                                                                                                                                                                                    |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `checkout/page.tsx:179`         | `Order Subtotal:`                                                                                                                                                                                            |
-| `cart/page.tsx`                 | `Update` button                                                                                                                                                                                              |
-| `orders/[orderNumber]/page.tsx` | `Subtotal/Tax/Shipping/Total` (account audit)                                                                                                                                                                |
-| `product-detail-client.tsx`     | Breadcrumb `Home`/`Catalog` (should be `tNav`), `✓` trust icons are fine                                                                                                                                     |
-| `hero-section.tsx`              | `COMMERCE CORE v1.0`, `Verified`, `01 / INVENTORY`, `SELECT FOR UPDATE Concurrency Safe`, `Stripe + Conekta + Replay Ledger`, `Durable Async Queue + Presigned S3 PDFs` — developer jargon in _both_ locales |
-| `featured-categories.tsx`       | Tags `PHYSICAL`, `INSTANT PDF`                                                                                                                                                                               |
-| `brand-logo.tsx`                | `EST. 2025`                                                                                                                                                                                                  |
-| `header.tsx` (mobile)           | Menu labels from `storeConfig` (English) vs desktop `t()`                                                                                                                                                    |
-| `account-popover.tsx`           | `aria-label="Account menu"`                                                                                                                                                                                  |
-| `booking-slot-picker.tsx`       | All picker copy (account audit)                                                                                                                                                                              |
-| `owner-setup/page.tsx`          | Entire page (no namespace)                                                                                                                                                                                   |
+| File | Hardcoded |
+|---|---|
+| `checkout/page.tsx:179` | `Order Subtotal:` |
+| `cart/page.tsx` | `Update` button |
+| `orders/[orderNumber]/page.tsx` | `Subtotal/Tax/Shipping/Total` (account audit) |
+| `product-detail-client.tsx` | Breadcrumb `Home`/`Catalog` (should be `tNav`), `✓` trust icons are fine |
+| `hero-section.tsx` | `COMMERCE CORE v1.0`, `Verified`, `01 / INVENTORY`, `SELECT FOR UPDATE Concurrency Safe`, `Stripe + Conekta + Replay Ledger`, `Durable Async Queue + Presigned S3 PDFs` — developer jargon in *both* locales |
+| `featured-categories.tsx` | Tags `PHYSICAL`, `INSTANT PDF` |
+| `brand-logo.tsx` | `EST. 2025` |
+| `header.tsx` (mobile) | Menu labels from `storeConfig` (English) vs desktop `t()` |
+| `account-popover.tsx` | `aria-label="Account menu"` |
+| `booking-slot-picker.tsx` | All picker copy (account audit) |
+| `owner-setup/page.tsx` | Entire page (no namespace) |
 
 Plus: `Catalog.inStockOnly` key exists but there is **no in-stock UI control**
 to use it; `pdp.relatedProducts` / `pdp.addedToCart` keys exist with no UI;
@@ -244,8 +243,8 @@ footer `labelKey` fallback silently shows English `label` if a key is missing.
 
 **F-SEO01 · Only 2 of 14 pages have metadata.** Catalog + PDP have
 `generateMetadata`; home, about, contact, FAQ, all six legal pages, cart,
-checkout have none — they inherit the layout default _"Commerce Starter /
-Production-ready modular e-commerce"_ (identical title/description for every
+checkout have none — they inherit the layout default *"Commerce Starter /
+Production-ready modular e-commerce"* (identical title/description for every
 page). **Fix (S):** `buildPageMetadata` for every public page (the builder
 already exists and is tested).
 
@@ -303,12 +302,11 @@ hack), hero right panel is engineering jargon, secondary CTA → `/about`
 bestsellers/new/sale/booking sections, no metadata (F-SEO01).
 
 **Quick wins:**
-
 - P0 [S] `revalidate`/dynamic (F-C01); price range + total stock (F-C04).
 - P1 [M] Real product images (F-IMG01) + `next/image`.
 - P1 [S] Featured flag (`products.metadata.featured` or a `featured` column)
-  - curated sections: Bestsellers (by order count), New arrivals, On sale,
-    Booking spotlight.
+  + curated sections: Bestsellers (by order count), New arrivals, On sale,
+  Booking spotlight.
 - P1 [S] Rewrite hero/trust copy for shoppers (delivery, returns, support);
   secondary CTA → featured booking product or catalog.
 - P2 [M] Social proof (reviews/testimonials once reviews exist); shop-the-look.
@@ -326,7 +324,6 @@ attribute facets have no UI (URL-only); search covers title+description only
 no images; filter inputs unlabeled.
 
 **Quick wins:**
-
 - P0 [M] SQL filtering + pagination + joined query (F-P01/F-P02).
 - P1 [S] Type filter UI (Physical/Digital/Booking/Service) + in-stock
   checkbox (key already exists) + attribute facet UI generated from distinct
@@ -350,7 +347,6 @@ variants selectable; accordions inaccessible; no delivery estimate; no
 "notify me when back in stock" for out-of-stock.
 
 **Quick wins:**
-
 - P0 [S] Active-variant filter (F-C02); default to first in-stock variant.
 - P1 [M] Real gallery (`next/image`, thumbnails, zoom, alt text from
   `product_images`); booking picker per selected variant with real duration
@@ -373,7 +369,6 @@ no save-for-later, no empty-cart recommendations, drawer a11y (no trap/
 Escape), `clearCart` doesn't clear server cart.
 
 **Quick wins:**
-
 - P0 [M] Single source of truth (server cart); surface errors; cart currency.
 - P1 [S] Line totals + images + stock warnings ("Only 2 left", "Out of stock
   — remove"); shipping estimate preview (once F-C03 policy exists).
@@ -394,7 +389,6 @@ silent); no consent checkboxes (ISS-126); no order notes; `redirect("/cart")`
 without locale; labels unlabeled; no `autoComplete`; no express wallets.
 
 **Quick wins:**
-
 - P0 [S] Render line items + shipping + tax + total in the fallback (mirror
   the theme props); fix locale redirect (`/${locale}/cart`).
 - P1 [M] Phone field + address validation + `autoComplete`; payment method
@@ -415,7 +409,6 @@ labels unlabeled, no attachment, no order lookup, no acknowledgment email,
 no response-time expectation beyond static hours text.
 
 **Quick wins:**
-
 - P0 [M] Persist-first + real errors (ISS-127 Phase C); honeypot + rate limit.
 - P1 [S] `Reply-To` + store `From` (ISS-127 Phase A); customer acknowledgment
   email with ticket reference; labelled inputs.
@@ -434,7 +427,6 @@ media; no accessibility of FAQ (not expandable, no headings hierarchy beyond
 h2 per item — actually correct, but no summary/detail semantics).
 
 **Quick wins:**
-
 - P1 [S] Metadata + FAQPage JSON-LD; expandable FAQ (details/summary or
   accessible accordion) + search + categories.
 - P1 [M] Merchant-editable About (CMS-lite: `app_settings` or a
@@ -455,7 +447,6 @@ stylesheet; TOC stacks above content on mobile; no per-document
 is invisible to the reader (no "translated version unavailable" note).
 
 **Quick wins:**
-
 - P1 [S] Metadata per document (title + summary); print CSS; mobile TOC
   collapse.
 - P1 [M] ISS-126 owner editor (admin side) + MX pack — the content fix.
@@ -470,7 +461,6 @@ the layout's header/footer chrome (double chrome + excess height), no
 search, no popular links, no locale hint.
 
 **Quick wins:**
-
 - P1 [S] Search box + popular categories/products + contact link; fix token;
   remove double chrome height.
 
@@ -490,7 +480,6 @@ no analytics/marketing cookies exist to gate); newsletter `source` always
 `"footer"` even on home; no unsubscribe path yet (ISS-127).
 
 **Quick wins:**
-
 - P0 [S] F-C03 policy alignment; footer identity must come from
   `legal_settings` (ISS-125 already resolves it — the fake `storeConfig`
   address/phone should not render when identity is pending).
@@ -503,15 +492,15 @@ no analytics/marketing cookies exist to gate); newsletter `source` always
 
 ## 4. Planned pages & features — evaluation
 
-| Planned                                 | Source          | Assessment                                                                                                                                                               |
-| --------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `/unsubscribe?token=…`                  | ISS-127 Phase B | Well-spec'd (signed token, GET-confirm/POST-mutate, 180d expiry). Storefront addition: footer "Unsubscribe" link + account preference (account audit §4.2).              |
-| Legal owner editor + MX pack            | ISS-126         | Admin-side; storefront impact is content + consent at checkout + footer identity block. Correctly sequenced before launch.                                               |
-| Contact inbox (admin)                   | ISS-127 Phase C | Storefront impact: persist-first form, acknowledgment email, ticket reference. Add a public "your ticket" lookup? (email + reference) — useful and cheap once persisted. |
-| Search results page                     | — (not spec'd)  | Header search dumps to `catalog?q=`. A dedicated results view with facets/counts is the catalog page itself — keep it there, don't fork.                                 |
-| Wishlist / reviews / compare            | — (not spec'd)  | All need tables. Reviews are the highest-value missing trust signal; wishlist is the highest-value missing retention signal. Spec both.                                  |
-| Gift cards                              | —               | Needs balance ledger + checkout integration. Defer until discounts exist.                                                                                                |
-| Multi-currency / multi-language catalog | —               | Prices are per-variant currency already; storefront assumes one currency per cart. Defer.                                                                                |
+| Planned | Source | Assessment |
+|---|---|---|
+| `/unsubscribe?token=…` | ISS-127 Phase B | Well-spec'd (signed token, GET-confirm/POST-mutate, 180d expiry). Storefront addition: footer "Unsubscribe" link + account preference (account audit §4.2). |
+| Legal owner editor + MX pack | ISS-126 | Admin-side; storefront impact is content + consent at checkout + footer identity block. Correctly sequenced before launch. |
+| Contact inbox (admin) | ISS-127 Phase C | Storefront impact: persist-first form, acknowledgment email, ticket reference. Add a public "your ticket" lookup? (email + reference) — useful and cheap once persisted. |
+| Search results page | — (not spec'd) | Header search dumps to `catalog?q=`. A dedicated results view with facets/counts is the catalog page itself — keep it there, don't fork. |
+| Wishlist / reviews / compare | — (not spec'd) | All need tables. Reviews are the highest-value missing trust signal; wishlist is the highest-value missing retention signal. Spec both. |
+| Gift cards | — | Needs balance ledger + checkout integration. Defer until discounts exist. |
+| Multi-currency / multi-language catalog | — | Prices are per-variant currency already; storefront assumes one currency per cart. Defer. |
 
 ---
 
@@ -519,40 +508,41 @@ no analytics/marketing cookies exist to gate); newsletter `source` always
 
 ### Sprint 0 — Correctness (1 week)
 
-| #   | Item                                                                | Findings   | Effort |
-| --- | ------------------------------------------------------------------- | ---------- | ------ |
-| 0.1 | `revalidate`/dynamic on home/catalog/PDP                            | F-C01      | S      |
-| 0.2 | Active-variant filter on PDP                                        | F-C02      | S      |
-| 0.3 | Free-shipping policy single source (or remove copy)                 | F-C03      | S      |
-| 0.4 | Checkout fallback: line items + shipping/tax/total; locale redirect | §3.5       | S      |
-| 0.5 | Contact: real errors (stop always-success)                          | F-S01      | S      |
-| 0.6 | Metadata for all public pages; sitemap static entries               | F-SEO01/02 | S      |
+| # | Item | Findings | Effort |
+|---|---|---|---|
+| 0.1 | `revalidate`/dynamic on home/catalog/PDP | F-C01 | S |
+| 0.2 | Active-variant filter on PDP | F-C02 | S |
+| 0.3 | Free-shipping policy single source (or remove copy) | F-C03 | S |
+| 0.4 | Checkout fallback: line items + shipping/tax/total; locale redirect | §3.5 | S |
+| 0.5 | Contact: real errors (stop always-success) | F-S01 | S |
+| 0.6 | Metadata for all public pages; sitemap static entries | F-SEO01/02 | S |
 
 ### Sprint 1 — Sell (2–3 weeks)
 
-| #   | Item                                                                 | Findings      | Effort |
-| --- | -------------------------------------------------------------------- | ------------- | ------ |
-| 1.1 | Product images end-to-end (`next/image`, gallery, cards)             | F-IMG01/F-P03 | M      |
-| 1.2 | Joined queries + catalog pagination/filters (type, in-stock, facets) | F-P01/P02     | M      |
-| 1.3 | Price ranges + total stock (kill first-variant bias)                 | F-C04         | M      |
-| 1.4 | Cart single source of truth + line totals + currency                 | F-S03/S04     | M      |
-| 1.5 | PDP: related products, share, delivery estimate, booking per-variant | §3.3          | M      |
-| 1.6 | FAQ expansion + FAQPage JSON-LD; home curation sections              | §3.1/3.7      | S      |
-| 1.7 | i18n sweep (hardcoded strings, labels, autocomplete)                 | §2.4          | M      |
+| # | Item | Findings | Effort |
+|---|---|---|---|
+| 1.1 | Product images end-to-end (`next/image`, gallery, cards) | F-IMG01/F-P03 | M |
+| 1.2 | Joined queries + catalog pagination/filters (type, in-stock, facets) | F-P01/P02 | M |
+| 1.3 | Price ranges + total stock (kill first-variant bias) | F-C04 | M |
+| 1.4 | Cart single source of truth + line totals + currency | F-S03/S04 | M |
+| 1.5 | PDP: related products, share, delivery estimate, booking per-variant | §3.3 | M |
+| 1.6 | FAQ expansion + FAQPage JSON-LD; home curation sections | §3.1/3.7 | S |
+| 1.7 | i18n sweep (hardcoded strings, labels, autocomplete) | §2.4 | M |
 
 ### Sprint 2 — Trust & retention (3–5 weeks)
 
-| #   | Item                                                             | Findings | Effort |
-| --- | ---------------------------------------------------------------- | -------- | ------ |
-| 2.1 | Reviews + ratings (table, PDP, catalog badges, JSON-LD)          | §4       | M      |
-| 2.2 | Wishlist (table, PDP/catalog toggles, account tab)               | §4       | M      |
-| 2.3 | Promo codes + real free-shipping engine                          | §3.4     | M      |
-| 2.4 | Contact persist-first + acknowledgment + ticket lookup (ISS-127) | F-S01    | M      |
-| 2.5 | Consent versioning + unsubscribe (ISS-126/127 storefront)        | §3.10    | M      |
-| 2.6 | CMS-lite for About/FAQ/home sections (no redeploy for copy)      | §3.7     | M      |
-| 2.7 | Back-in-stock notify; abandoned-cart recovery                    | §3.3/3.4 | M      |
+| # | Item | Findings | Effort |
+|---|---|---|---|
+| 2.1 | Reviews + ratings (table, PDP, catalog badges, JSON-LD) | §4 | M |
+| 2.2 | Wishlist (table, PDP/catalog toggles, account tab) | §4 | M |
+| 2.3 | Promo codes + real free-shipping engine | §3.4 | M |
+| 2.4 | Contact persist-first + acknowledgment + ticket lookup (ISS-127) | F-S01 | M |
+| 2.5 | Consent versioning + unsubscribe (ISS-126/127 storefront) | §3.10 | M |
+| 2.6 | CMS-lite for About/FAQ/home sections (no redeploy for copy) | §3.7 | M |
+| 2.7 | Back-in-stock notify; abandoned-cart recovery | §3.3/3.4 | M |
 
 ### Suggested issue breakdown
+
 
 > **Numbering (re-planned 2026-12-05).** The suggested block in this
 > document is **ISS-190…ISS-199** (7 issues). `ISS-131` belongs to the legal-mode

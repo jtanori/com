@@ -50,30 +50,10 @@ export default {
           ghost: { hover: rgb("action-ghost-hover") },
         },
         status: {
-          success: {
-            DEFAULT: rgb("status-success"),
-            bg: rgb("status-success-bg"),
-            border: rgb("status-success-border"),
-            fg: rgb("status-success-fg"),
-          },
-          warning: {
-            DEFAULT: rgb("status-warning"),
-            bg: rgb("status-warning-bg"),
-            border: rgb("status-warning-border"),
-            fg: rgb("status-warning-fg"),
-          },
-          error: {
-            DEFAULT: rgb("status-error"),
-            bg: rgb("status-error-bg"),
-            border: rgb("status-error-border"),
-            fg: rgb("status-error-fg"),
-          },
-          info: {
-            DEFAULT: rgb("status-info"),
-            bg: rgb("status-info-bg"),
-            border: rgb("status-info-border"),
-            fg: rgb("status-info-fg"),
-          },
+          success: { DEFAULT: rgb("status-success"), bg: rgb("status-success-bg"), border: rgb("status-success-border"), fg: rgb("status-success-fg") },
+          warning: { DEFAULT: rgb("status-warning"), bg: rgb("status-warning-bg"), border: rgb("status-warning-border"), fg: rgb("status-warning-fg") },
+          error: { DEFAULT: rgb("status-error"), bg: rgb("status-error-bg"), border: rgb("status-error-border"), fg: rgb("status-error-fg") },
+          info: { DEFAULT: rgb("status-info"), bg: rgb("status-info-bg"), border: rgb("status-info-border"), fg: rgb("status-info-fg") },
         },
         border: {
           DEFAULT: rgb("border-default"),
@@ -84,11 +64,7 @@ export default {
           disabled: rgb("border-disabled"),
           inverse: rgb("border-inverse"),
         },
-        focus: {
-          DEFAULT: rgb("focus-ring"),
-          ring: rgb("focus-ring"),
-          offset: rgb("focus-ring-offset"),
-        },
+        focus: { DEFAULT: rgb("focus-ring"), ring: rgb("focus-ring"), offset: rgb("focus-ring-offset") },
         overlay: { backdrop: rgb("overlay-backdrop") },
         skeleton: { base: rgb("skeleton-base"), highlight: rgb("skeleton-highlight") },
         chart: {

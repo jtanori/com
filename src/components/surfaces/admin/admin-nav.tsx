@@ -237,6 +237,7 @@ export function GroupedNavigation({
   );
 }
 
+
 /** Client flat navigation; `usePathname` keeps active state live. */
 export function NavigationList(props: Omit<FlatNavigationProps, "pathname">) {
   const pathname = usePathname();

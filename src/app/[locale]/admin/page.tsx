@@ -47,8 +47,9 @@ async function DashboardContent({ locale, user }: { locale: string; user: Curren
     // driver's bound-parameter limit just to render a stat card.
     const countOptions = { limit: 0, includeTotal: true } as const;
     const assignedOrderCount =
-      (await collaboratorService.getAssignedOrdersForCollaborator(user.id, countOptions)).total ??
-      0;
+      (
+        await collaboratorService.getAssignedOrdersForCollaborator(user.id, countOptions)
+      ).total ?? 0;
     const mySessionCount = bookingEnabled
       ? ((await collaboratorService.getCollaboratorSessions(user.id, countOptions)).total ?? 0)
       : 0;

@@ -26,13 +26,13 @@ function colorDeclarations(colors: ThemeColorTokens): string[] {
 
 function scalarDeclarations(tokens: object): string[] {
   return Object.entries(tokens)
-    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+    .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)
     .map(([name, value]) => `--${toKebabCase(name)}: ${String(value)};`);
 }
 
 function prefixedDeclarations(prefix: string, tokens: object): string[] {
   return Object.entries(tokens)
-    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+    .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)
     .map(([name, value]) => `--${prefix}${toKebabCase(name)}: ${String(value)};`);
 }
 
@@ -66,8 +66,8 @@ function spacingDeclarations(preset: ThemePreset): string[] {
   const spacing = preset.spacing;
   return [
     ...THEME_SPACE_STEPS.map((step) => `--space-${step}: ${spacing.primitive[step]};`),
-    ...REQUIRED_THEME_SPACING_TOKENS.map(
-      (token) => `--space-${toKebabCase(token)}: ${spacing[token]};`,
+    ...REQUIRED_THEME_SPACING_TOKENS.map((token) =>
+      `--space-${toKebabCase(token)}: ${spacing[token]};`,
     ),
   ];
 }
@@ -77,8 +77,7 @@ function extensionDeclarations(preset: ThemePreset): string[] {
   const primitive = preset.tokens.primitive ?? {};
   for (const name of Object.keys(primitive).sort()) {
     const value = primitive[name as keyof typeof primitive];
-    if (value)
-      declarations.push(`--${name}: ${value};`, `--${name}-rgb: ${hexToRgbChannels(value)};`);
+    if (value) declarations.push(`--${name}: ${value};`, `--${name}-rgb: ${hexToRgbChannels(value)};`);
   }
 
   const component = preset.tokens.component ?? {};
@@ -87,7 +86,10 @@ function extensionDeclarations(preset: ThemePreset): string[] {
     if (!reference) continue;
     const semanticName = /^var\(--([a-z0-9-]+)\)$/.exec(reference)?.[1];
     if (!semanticName) throw new Error(`Invalid component token reference for ${name}`);
-    declarations.push(`--${name}: ${reference};`, `--${name}-rgb: var(--${semanticName}-rgb);`);
+    declarations.push(
+      `--${name}: ${reference};`,
+      `--${name}-rgb: var(--${semanticName}-rgb);`,
+    );
   }
 
   return declarations;
@@ -115,10 +117,9 @@ function rule(selector: string, declarations: readonly string[]): string {
 
 function colorModeRule(preset: ThemePreset, mode: "light" | "dark"): string {
   const colors = preset.tokens.semantic.colors[mode];
-  const selectors =
-    mode === "light"
-      ? `:root[data-theme="${preset.id}"][data-mode="light"],\n:root[data-theme="${preset.id}"][data-mode="system"]`
-      : `:root[data-theme="${preset.id}"][data-mode="dark"]`;
+  const selectors = mode === "light"
+    ? `:root[data-theme="${preset.id}"][data-mode="light"],\n:root[data-theme="${preset.id}"][data-mode="system"]`
+    : `:root[data-theme="${preset.id}"][data-mode="dark"]`;
   return rule(selectors, [`color-scheme: ${mode};`, ...colorDeclarations(colors)]);
 }
 
@@ -162,14 +163,14 @@ export function generateThemeCss(presets: readonly ThemePreset[]): string {
     [
       "@media (prefers-color-scheme: dark) {",
       ...orderedPresets.map((preset) => {
-        const block = rule(`:root[data-theme="${preset.id}"][data-mode="system"]`, [
-          "color-scheme: dark;",
-          ...colorDeclarations(preset.tokens.semantic.colors.dark),
-        ]);
-        return block
-          .split("\n")
-          .map((line) => `  ${line}`)
-          .join("\n");
+        const block = rule(
+          `:root[data-theme="${preset.id}"][data-mode="system"]`,
+          [
+            "color-scheme: dark;",
+            ...colorDeclarations(preset.tokens.semantic.colors.dark),
+          ],
+        );
+        return block.split("\n").map((line) => `  ${line}`).join("\n");
       }),
       "}",
     ].join("\n"),

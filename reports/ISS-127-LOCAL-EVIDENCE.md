@@ -1,11 +1,7 @@
 # command: npx vitest run tests/unit/email-provider.test.ts tests/unit/email-transport.test.ts tests/unit/email-scope-guards.test.ts tests/unit/unsubscribe-token.test.ts tests/unit/newsletter-welcome-fail-closed.test.ts tests/unit/no-pii-logs.test.ts tests/unit/rate-limit-buckets.test.ts
-
 # revision: 9591ea9 (+2 dirty)
-
 # runner: sandbox
-
 # date: 2026-12-09T06:41:43.061Z
-
 # exit: 0
 
 # ISS-127 — LOCAL-EVIDENCE
@@ -439,9 +435,9 @@ stdout | tests/integration/catalog.test.ts > Integration: Catalog Module
   Finished TypeScript in 8.3s ...
   Collecting page data using 1 worker ...
   Generating static pages using 1 worker (0/22) ...
-  Generating static pages using 1 worker (5/22)
-  Generating static pages using 1 worker (10/22)
-  Generating static pages using 1 worker (16/22)
+  Generating static pages using 1 worker (5/22) 
+  Generating static pages using 1 worker (10/22) 
+  Generating static pages using 1 worker (16/22) 
 ✓ Generating static pages using 1 worker (22/22) in 126ms
   Finalizing page optimization ...
 
@@ -622,7 +618,7 @@ Running 72 tests using 1 worker
   ✓  73 [chromium] › tests/e2e/legal-outage.spec.ts:7:1 › cold-start legal settings failure keeps statutory disclosure visible instead of assuming MX is off (960ms)
 
 
-  1) [chromium] › tests/e2e/admin-list-pagination.spec.ts:51:1 › products and orders page real filtered rows; a changed filter resets the page
+  1) [chromium] › tests/e2e/admin-list-pagination.spec.ts:51:1 › products and orders page real filtered rows; a changed filter resets the page 
 
     Error: locator.click: Error: strict mode violation: locator('[data-testid="pagination-page"] a[rel="next"]') resolved to 2 elements:
         1) <a rel="next" data-size="sm" data-slot="button" data-state="default" data-variant="outline" href="/en/admin/orders?q=ac02-browser-1796798648750&status=paid&page=2" class="inline-flex select-none items-center justify-center gap-2 whitespace-nowrap rounded-control border-control font-medium transition-colors duration-fast ease-standard focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-focus-offset disabled:cursor-not-allow…>Next</a> aka getByRole('link', { name: 'Next' })
@@ -650,7 +646,7 @@ Running 72 tests using 1 worker
     Error Context: test-results/admin-list-pagination-prod-42a12-nged-filter-resets-the-page-chromium/error-context.md
 
   1 flaky
-    [chromium] › tests/e2e/admin-list-pagination.spec.ts:51:1 › products and orders page real filtered rows; a changed filter resets the page
+    [chromium] › tests/e2e/admin-list-pagination.spec.ts:51:1 › products and orders page real filtered rows; a changed filter resets the page 
   1 skipped
   70 passed (1.5m)
     ✓ E2E Tests Passed
@@ -707,6 +703,7 @@ Secret scan (gitleaks)	pass	14s	https://github.com/jtanori/com/actions/runs/4824
 Vercel	pass	0	https://vercel.com/jaime-tanoris-projects/commerce-starter/HRqfohvquh7WV9BaGmmEc6NWbj2j
 Vercel Preview Comments	pass	0	https://vercel.com/github
 ```
+
 
 ## Scope split verification attempt — 2026-12-09 (current branch off 84e4107)
 
@@ -928,6 +925,7 @@ exit 1: script does not exist in this checkout; direct GitHub issue update also 
 Node.js v22.22.3
 ```
 
+
 ### GitHub tracker update
 
 `gh issue create` succeeded: https://github.com/jtanori/com/issues/175. Both `gh issue edit 54 --body-file ...` and a REST PATCH failed with `Resource not accessible by integration` (HTTP 403); commenting on #54 failed as well. The spec on this branch is amended, but #54 itself is **not** yet synced. Do not close it until its body is amended and remaining evidence is green.
@@ -1108,7 +1106,7 @@ The final head still requires a green CI run and a fresh substantive review.
 
 ## CodeRabbit third review — 2026-12-09
 
-- Retry now refuses while _either_ claim is retained, and the inbox hides Retry
+- Retry now refuses while *either* claim is retained, and the inbox hides Retry
   when an acknowledgment claim remains. The one-at-a-time integration test
   asserts the refusal.
 - Claim creation takes a shared advisory lock; rollback takes the same key
@@ -1176,7 +1174,7 @@ This round still needs a green CI run and a fresh review.
   generation **before** sending the promotion request, so a hard interruption
   leaves durable evidence.
 - The thaw is a generation-guarded CLI (`npm run thaw:contact-delivery --
---generation <g>`); it takes the same exclusive advisory lock and refuses when
+  --generation <g>`); it takes the same exclusive advisory lock and refuses when
   a newer rollback changed the generation.
 - The freeze writes now use `jsonb_build_object` instead of double-encoded
   JSON strings, so the settings row stays an object (the earlier form could
@@ -1237,7 +1235,7 @@ This round still needs a green CI run and a fresh review.
   with `--confirm-no-promotion`, after the operator verifies the claim-aware
   build is still live and the target is not.
 - The runbook uses Vercel's actual fields: `lastAliasRequest.type ===
-"rollback"`, `lastAliasRequest.toDeploymentId === <target>`, a terminal
+  "rollback"`, `lastAliasRequest.toDeploymentId === <target>`, a terminal
   `jobStatus`, and a live deployment match; pending/unreadable means wait.
 - Affected units: **31 passed**; contact integration: **19 passed**; typecheck
   and lint pass.

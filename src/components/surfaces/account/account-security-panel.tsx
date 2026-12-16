@@ -34,7 +34,12 @@ function AccountCredentialFields({
       <input type="hidden" name="locale" value={locale} />
       {requirePassword ? (
         <Field label={currentPasswordLabel} required>
-          <Input type="password" name="currentPassword" required autoComplete="current-password" />
+          <Input
+            type="password"
+            name="currentPassword"
+            required
+            autoComplete="current-password"
+          />
         </Field>
       ) : null}
       {requireTotp ? (

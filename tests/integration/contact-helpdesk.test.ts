@@ -2,12 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { inArray, like } from "drizzle-orm";
 import { db } from "@/infrastructure/db/client";
-import {
-  adminAuditLog,
-  contactMessages,
-  rateLimitBuckets,
-  users,
-} from "@/infrastructure/db/schema";
+import { adminAuditLog, contactMessages, rateLimitBuckets, users } from "@/infrastructure/db/schema";
 import {
   addContactInternalNote,
   assignContactMessage,
@@ -169,9 +164,9 @@ describe("Integration: contact helpdesk core (ISS-175)", () => {
     expect(detail?.replies.some((row) => row.id === reply.id)).toBe(true);
 
     const audit = await db.select().from(adminAuditLog);
-    expect(audit.some((row) => row.action === "contact.message.reply" && row.entityId === id)).toBe(
-      true,
-    );
+    expect(
+      audit.some((row) => row.action === "contact.message.reply" && row.entityId === id),
+    ).toBe(true);
 
     await expect(
       replyToContactMessage({ id, actorUserId: adminId, body: "   " }),
@@ -220,11 +215,7 @@ describe("Integration: contact helpdesk core (ISS-175)", () => {
       const rows = await listContactMessages({ status: "all", q });
       expect(rows.some((row) => row.id === id)).toBe(true);
     }
-    const oldest = await listContactMessages({
-      status: "all",
-      q: emailFor("search"),
-      sort: "oldest",
-    });
+    const oldest = await listContactMessages({ status: "all", q: emailFor("search"), sort: "oldest" });
     expect(oldest[0]?.id).toBe(id);
   });
 });

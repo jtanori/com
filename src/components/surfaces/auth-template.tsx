@@ -36,9 +36,7 @@ export function AuthTemplate({
       >
         <section className="w-full rounded-card border border-border-subtle bg-surface-card p-card-padding shadow-xs">
           <header className="mb-stack">
-            <h1 className="font-display text-2xl font-semibold tracking-heading text-fg-default">
-              {title}
-            </h1>
+            <h1 className="font-display text-2xl font-semibold tracking-heading text-fg-default">{title}</h1>
             {description ? (
               <p className="mt-2 text-sm leading-relaxed text-fg-muted">{description}</p>
             ) : null}

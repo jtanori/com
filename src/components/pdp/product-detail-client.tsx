@@ -51,19 +51,14 @@ export function ProductDetailClient({
   const { addItem, isUpdating, needsRefresh } = useCart();
   const [selectedVariantId, setSelectedVariantId] = useState<string>(variants[0]?.id ?? "");
   const [quantity, setQuantity] = useState(1);
-  const [selections, setSelections] = useState<Record<string, { valueId?: string; text?: string }>>(
-    {},
-  );
+  const [selections, setSelections] = useState<Record<string, { valueId?: string; text?: string }>>({});
 
   // A refresh may remove or retire the shopper's choice. Never submit a
   // replacement just because it is now first in the server's list.
   const selectedVariant = variants.find((variant) => variant.id === selectedVariantId);
   const availableStock = selectedVariant?.isActive ? selectedVariant.availableStock : 0;
 
-  const setSelection = (
-    optionId: string,
-    selection: { valueId?: string; text?: string } | null,
-  ) => {
+  const setSelection = (optionId: string, selection: { valueId?: string; text?: string } | null) => {
     setSelections((previous) => {
       const next = { ...previous };
       if (selection === null) delete next[optionId];
@@ -75,13 +70,10 @@ export function ProductDetailClient({
   const isValidSelection = (option: PdpCustomOption): boolean => {
     const selection = selections[option.id];
     if (!selection) return false;
-    if (option.type === "text")
-      return typeof selection.text === "string" && selection.text.trim().length > 0;
-    return (
-      typeof selection.valueId === "string" &&
+    if (option.type === "text") return typeof selection.text === "string" && selection.text.trim().length > 0;
+    return typeof selection.valueId === "string" &&
       selection.valueId.length > 0 &&
-      option.values.some((value) => value.id === selection.valueId)
-    );
+      option.values.some((value) => value.id === selection.valueId);
   };
 
   const canAdd =
@@ -140,7 +132,10 @@ export function ProductDetailClient({
         needsRefresh={needsRefresh}
         specifications={<PdpDetails product={product} region="specifications" />}
         booking={
-          <PdpBooking key={selectedVariantId} selectedOptions={canAdd ? selectedOptions : null}>
+          <PdpBooking
+            key={selectedVariantId}
+            selectedOptions={canAdd ? selectedOptions : null}
+          >
             {selectedVariant?.isActive ? bookingPickers?.[selectedVariantId] : null}
           </PdpBooking>
         }

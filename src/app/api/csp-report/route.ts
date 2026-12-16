@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
-import { normalizeCspReports, shouldLogViolation } from "@/modules/security/csp-report";
+import {
+  normalizeCspReports,
+  shouldLogViolation,
+} from "@/modules/security/csp-report";
 import { createLogger } from "@/infrastructure/logging/logger";
 
 export const dynamic = "force-dynamic";

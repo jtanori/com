@@ -85,9 +85,7 @@ describe("PDP split regression contract (ISS-204)", () => {
     expect(html).toContain("$19.99");
     expect(html).toContain("SKU-1");
     expect(html).toContain("unavailable");
-    expect(html).not.toMatch(
-      /inStock|sale-badge|compare-at-price|aria-pressed="true"|Retired booking/,
-    );
+    expect(html).not.toMatch(/inStock|sale-badge|compare-at-price|aria-pressed="true"|Retired booking/);
     expect(html).not.toContain('name="variantId" value="v1"');
     expect(html).not.toContain('data-testid="product-custom-options"');
     expect(html).toMatch(/<button[^>]*data-testid="add-to-cart-button"[^>]*disabled/);
@@ -156,13 +154,7 @@ describe("PDP split regression contract (ISS-204)", () => {
   it.each(["physical", "digital", "service", "booking", undefined])(
     "#275: eligibility and reviewed policy links for %s products",
     (productType) => {
-      const product = {
-        id: "p",
-        title: "Book",
-        slug: "book",
-        description: "First edition",
-        productType,
-      };
+      const product = { id: "p", title: "Book", slug: "book", description: "First edition", productType };
       const info = {
         checkoutProvider: "Conekta",
         policies: [
@@ -170,36 +162,27 @@ describe("PDP split regression contract (ISS-204)", () => {
           { key: "refunds", title: "Approved refunds", href: "/es-MX/refunds" },
         ],
       } as const;
-      const output = (isActive: boolean) =>
-        render(
-          <ProductDetailClient
-            locale="es-MX"
-            product={product}
-            variants={[{ ...variant, isActive }]}
-            shoppingInfo={info}
-          />,
-        );
+      const output = (isActive: boolean) => render(
+        <ProductDetailClient
+          locale="es-MX"
+          product={product}
+          variants={[{ ...variant, isActive }]}
+          shoppingInfo={info}
+        />,
+      );
       const active = output(true);
       expect(active).toContain("checkoutProvider:Conekta");
       for (const { title, href } of info.policies) {
         expect(active.includes(title)).toBe(productType === "physical");
         expect(active.includes(`href="${href}"`)).toBe(productType === "physical");
       }
-      expect(active).not.toMatch(
-        /trustFastShipping|trustSecurePayment|trustEasyReturns|shippingBody/,
-      );
+      expect(active).not.toMatch(/trustFastShipping|trustSecurePayment|trustEasyReturns|shippingBody/);
       expect(output(false)).not.toMatch(/Conekta|Approved|trustFastShipping|shippingBody/);
     },
   );
 
   it("omits the booking region when no server-rendered picker is applicable", () => {
     expect(render(<PdpBooking />)).toBe("");
-    expect(
-      render(
-        <PdpBooking>
-          <p>Picker</p>
-        </PdpBooking>,
-      ),
-    ).toContain('data-surface="pdp-booking"');
+    expect(render(<PdpBooking><p>Picker</p></PdpBooking>)).toContain('data-surface="pdp-booking"');
   });
 });

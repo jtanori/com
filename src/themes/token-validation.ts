@@ -24,99 +24,32 @@ export interface ThemeContrastPair {
 }
 
 const statusNames = ["Success", "Warning", "Error", "Info"] as const;
-const DURATION_TOKEN_NAMES = [
-  "durationInstant",
-  "durationFast",
-  "durationBase",
-  "durationSlow",
-] as const;
+const DURATION_TOKEN_NAMES = ["durationInstant", "durationFast", "durationBase", "durationSlow"] as const;
 const EASING_TOKEN_NAMES = ["easeStandard", "easeEmphasized", "easeExit"] as const;
 const RADIUS_TOKEN_NAMES = [
-  "radiusNone",
-  "radiusXs",
-  "radiusSm",
-  "radiusMd",
-  "radiusLg",
-  "radiusXl",
-  "radius2xl",
-  "radiusFull",
-  "radiusControl",
-  "radiusCard",
-  "radiusOverlay",
-  "radiusPill",
+  "radiusNone", "radiusXs", "radiusSm", "radiusMd", "radiusLg", "radiusXl", "radius2xl", "radiusFull",
+  "radiusControl", "radiusCard", "radiusOverlay", "radiusPill",
 ] as const;
-const BORDER_WIDTH_TOKEN_NAMES = [
-  "borderWidth0",
-  "borderWidth1",
-  "borderWidth2",
-  "borderWidthControl",
-  "ringWidth",
-  "ringOffset",
-] as const;
+const BORDER_WIDTH_TOKEN_NAMES = ["borderWidth0", "borderWidth1", "borderWidth2", "borderWidthControl", "ringWidth", "ringOffset"] as const;
 
 export const REQUIRED_THEME_CONTRAST_PAIRS: readonly ThemeContrastPair[] = [
-  {
-    foreground: "fgDefault",
-    background: "surfacePage",
-    minimum: 4.5,
-    role: "default text on page",
-  },
+  { foreground: "fgDefault", background: "surfacePage", minimum: 4.5, role: "default text on page" },
   { foreground: "fgMuted", background: "surfacePage", minimum: 4.5, role: "muted text on page" },
-  {
-    foreground: "fgDefault",
-    background: "surfaceCard",
-    minimum: 4.5,
-    role: "default text on card",
-  },
+  { foreground: "fgDefault", background: "surfaceCard", minimum: 4.5, role: "default text on card" },
   { foreground: "fgMuted", background: "surfaceCard", minimum: 4.5, role: "muted text on card" },
   { foreground: "fgOnBrand", background: "brandPrimary", minimum: 4.5, role: "text on brand" },
-  {
-    foreground: "brandPrimaryFg",
-    background: "brandPrimary",
-    minimum: 4.5,
-    role: "brand action label",
-  },
+  { foreground: "brandPrimaryFg", background: "brandPrimary", minimum: 4.5, role: "brand action label" },
   { foreground: "brandAccentFg", background: "brandAccent", minimum: 4.5, role: "accent label" },
-  {
-    foreground: "actionSecondaryFg",
-    background: "actionSecondary",
-    minimum: 4.5,
-    role: "secondary action label",
-  },
+  { foreground: "actionSecondaryFg", background: "actionSecondary", minimum: 4.5, role: "secondary action label" },
   { foreground: "fgInverse", background: "surfaceInverse", minimum: 4.5, role: "inverse text" },
   { foreground: "fgLink", background: "surfacePage", minimum: 4.5, role: "link on page" },
-  {
-    foreground: "fgLinkHover",
-    background: "surfacePage",
-    minimum: 4.5,
-    role: "hovered link on page",
-  },
+  { foreground: "fgLinkHover", background: "surfacePage", minimum: 4.5, role: "hovered link on page" },
   { foreground: "selectionFg", background: "selectionBg", minimum: 4.5, role: "selected text" },
-  {
-    foreground: "borderDefault",
-    background: "surfacePage",
-    minimum: 3,
-    role: "default control boundary",
-  },
-  {
-    foreground: "borderInteractive",
-    background: "surfacePage",
-    minimum: 3,
-    role: "interactive boundary",
-  },
+  { foreground: "borderDefault", background: "surfacePage", minimum: 3, role: "default control boundary" },
+  { foreground: "borderInteractive", background: "surfacePage", minimum: 3, role: "interactive boundary" },
   { foreground: "focusRing", background: "surfacePage", minimum: 3, role: "focus ring on page" },
-  {
-    foreground: "focusRing",
-    background: "focusRingOffset",
-    minimum: 3,
-    role: "focus ring on offset",
-  },
-  {
-    foreground: "borderInverse",
-    background: "surfaceInverse",
-    minimum: 3,
-    role: "inverse boundary",
-  },
+  { foreground: "focusRing", background: "focusRingOffset", minimum: 3, role: "focus ring on offset" },
+  { foreground: "borderInverse", background: "surfaceInverse", minimum: 3, role: "inverse boundary" },
   ...statusNames.flatMap((name) => {
     const lower = name.toLowerCase();
     return [
@@ -160,10 +93,8 @@ const TRACKING = /^-?(?:\d+(?:\.\d+)?|\.\d+)(?:em|px|rem)$/;
 const LINE_HEIGHT = /^(?:\d+(?:\.\d+)?|\.\d+)(?:px|rem|em|%)?$/;
 const FONT_WEIGHT = /^(?:[1-9]00|normal|bold)$/;
 const DURATION = /^\d+(?:\.\d+)?(?:ms|s)$/;
-const TIMING_FUNCTION =
-  /^(?:linear|ease(?:-in|-out|-in-out)?|cubic-bezier\(\s*-?\d*\.?\d+\s*,\s*-?\d*\.?\d+\s*,\s*-?\d*\.?\d+\s*,\s*-?\d*\.?\d+\s*\))$/;
-const SHADOW_COLOR =
-  /^(?:#[\da-f]{6}(?:[\da-f]{2})?|rgba?\(\s*\d+(?:\.\d+)?\s*,\s*\d+(?:\.\d+)?\s*,\s*\d+(?:\.\d+)?(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\))$/i;
+const TIMING_FUNCTION = /^(?:linear|ease(?:-in|-out|-in-out)?|cubic-bezier\(\s*-?\d*\.?\d+\s*,\s*-?\d*\.?\d+\s*,\s*-?\d*\.?\d+\s*,\s*-?\d*\.?\d+\s*\))$/;
+const SHADOW_COLOR = /^(?:#[\da-f]{6}(?:[\da-f]{2})?|rgba?\(\s*\d+(?:\.\d+)?\s*,\s*\d+(?:\.\d+)?\s*,\s*\d+(?:\.\d+)?(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\))$/i;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -207,16 +138,8 @@ function isSafeBoxShadow(value: string): boolean {
     const colorMatch = /(#[\da-f]{6}(?:[\da-f]{2})?|rgba?\([^)]*\))$/i.exec(layer);
     if (!colorMatch || !SHADOW_COLOR.test(colorMatch[1]!)) return false;
 
-    const lengths = layer
-      .slice(0, colorMatch.index)
-      .trim()
-      .replace(/^inset\s+/, "")
-      .split(/\s+/);
-    return (
-      lengths.length >= 2 &&
-      lengths.length <= 4 &&
-      lengths.every((length) => SHADOW_LENGTH.test(length))
-    );
+    const lengths = layer.slice(0, colorMatch.index).trim().replace(/^inset\s+/, "").split(/\s+/);
+    return lengths.length >= 2 && lengths.length <= 4 && lengths.every((length) => SHADOW_LENGTH.test(length));
   });
 }
 
@@ -247,14 +170,10 @@ export function validateThemePreset(preset: unknown): string[] {
   if (typeof preset.id !== "string" || !THEME_ID.test(preset.id)) {
     errors.push("Theme preset id must be a non-empty kebab-case identifier");
   }
-  if (typeof preset.name !== "string" || !preset.name.trim())
-    errors.push("Theme preset name is required");
-  if (typeof preset.description !== "string")
-    errors.push("Theme preset description must be a string");
+  if (typeof preset.name !== "string" || !preset.name.trim()) errors.push("Theme preset name is required");
+  if (typeof preset.description !== "string") errors.push("Theme preset description must be a string");
   if (Object.prototype.hasOwnProperty.call(preset, "layout")) {
-    errors.push(
-      "Theme preset must not include the legacy layout field; use layoutTokens and screen/slot overrides",
-    );
+    errors.push("Theme preset must not include the legacy layout field; use layoutTokens and screen/slot overrides");
   }
 
   const tiers = preset.tokens;
@@ -344,63 +263,19 @@ export function validateThemePreset(preset: unknown): string[] {
         errors.push(`Typography token ${key} must be a safe CSS font stack`);
       }
     }
-    if (
-      typeof typography.headingTracking !== "string" ||
-      !TRACKING.test(typography.headingTracking)
-    ) {
+    if (typeof typography.headingTracking !== "string" || !TRACKING.test(typography.headingTracking)) {
       errors.push("Typography token headingTracking must be a CSS length");
     }
-    if (
-      typeof typography.headingWeight !== "string" ||
-      !FONT_WEIGHT.test(typography.headingWeight)
-    ) {
+    if (typeof typography.headingWeight !== "string" || !FONT_WEIGHT.test(typography.headingWeight)) {
       errors.push("Typography token headingWeight must be a supported font weight");
     }
 
-    validateStringTokens(
-      typography.fontSize,
-      THEME_FONT_SIZE_STEPS,
-      "Typography fontSize",
-      (value) => CSS_LENGTH.test(value),
-      "a CSS length",
-      errors,
-    );
-    validateStringTokens(
-      typography.lineHeight,
-      THEME_FONT_SIZE_STEPS,
-      "Typography lineHeight",
-      (value) => LINE_HEIGHT.test(value),
-      "a CSS line-height",
-      errors,
-    );
-    validateStringTokens(
-      typography.fontWeight,
-      THEME_FONT_WEIGHT_NAMES,
-      "Typography fontWeight",
-      (value) => FONT_WEIGHT.test(value),
-      "a supported font weight",
-      errors,
-    );
-    validateStringTokens(
-      typography.tracking,
-      THEME_TRACKING_NAMES,
-      "Typography tracking",
-      (value) => TRACKING.test(value),
-      "a CSS length",
-      errors,
-    );
-    validateStringTokens(
-      typography.leading,
-      THEME_LEADING_NAMES,
-      "Typography leading",
-      (value) => LINE_HEIGHT.test(value),
-      "a CSS line-height",
-      errors,
-    );
-    if (
-      typeof typography.proseMaxWidth !== "string" ||
-      !CSS_LENGTH.test(typography.proseMaxWidth)
-    ) {
+    validateStringTokens(typography.fontSize, THEME_FONT_SIZE_STEPS, "Typography fontSize", (value) => CSS_LENGTH.test(value), "a CSS length", errors);
+    validateStringTokens(typography.lineHeight, THEME_FONT_SIZE_STEPS, "Typography lineHeight", (value) => LINE_HEIGHT.test(value), "a CSS line-height", errors);
+    validateStringTokens(typography.fontWeight, THEME_FONT_WEIGHT_NAMES, "Typography fontWeight", (value) => FONT_WEIGHT.test(value), "a supported font weight", errors);
+    validateStringTokens(typography.tracking, THEME_TRACKING_NAMES, "Typography tracking", (value) => TRACKING.test(value), "a CSS length", errors);
+    validateStringTokens(typography.leading, THEME_LEADING_NAMES, "Typography leading", (value) => LINE_HEIGHT.test(value), "a CSS line-height", errors);
+    if (typeof typography.proseMaxWidth !== "string" || !CSS_LENGTH.test(typography.proseMaxWidth)) {
       errors.push("Typography proseMaxWidth must be a CSS length");
     }
   }
@@ -409,94 +284,38 @@ export function validateThemePreset(preset: unknown): string[] {
   if (!isRecord(spacing)) {
     errors.push("Theme preset spacing tokens are required");
   } else {
-    validateStringTokens(
-      spacing.primitive,
-      THEME_SPACE_STEPS,
-      "Spacing primitive",
-      (value) => CSS_LENGTH.test(value),
-      "a CSS length",
-      errors,
-    );
-    validateStringTokens(
-      spacing,
-      REQUIRED_THEME_SPACING_TOKENS,
-      "Spacing",
-      (value) => CSS_LENGTH.test(value),
-      "a CSS length",
-      errors,
-    );
+    validateStringTokens(spacing.primitive, THEME_SPACE_STEPS, "Spacing primitive", (value) => CSS_LENGTH.test(value), "a CSS length", errors);
+    validateStringTokens(spacing, REQUIRED_THEME_SPACING_TOKENS, "Spacing", (value) => CSS_LENGTH.test(value), "a CSS length", errors);
   }
 
   const shape = preset.shape;
   if (!isRecord(shape)) {
     errors.push("Theme preset shape tokens are required");
   } else {
-    validateStringTokens(
-      shape,
-      RADIUS_TOKEN_NAMES,
-      "Shape",
-      (value) => CSS_LENGTH.test(value),
-      "a CSS length",
-      errors,
-    );
-    validateStringTokens(
-      shape,
-      BORDER_WIDTH_TOKEN_NAMES,
-      "Shape",
-      (value) => CSS_LENGTH.test(value),
-      "a CSS length",
-      errors,
-    );
+    validateStringTokens(shape, RADIUS_TOKEN_NAMES, "Shape", (value) => CSS_LENGTH.test(value), "a CSS length", errors);
+    validateStringTokens(shape, BORDER_WIDTH_TOKEN_NAMES, "Shape", (value) => CSS_LENGTH.test(value), "a CSS length", errors);
   }
 
   const elevation = preset.elevation;
   if (!isRecord(elevation)) {
     errors.push("Theme preset elevation tokens are required");
   } else {
-    validateStringTokens(
-      elevation,
-      REQUIRED_THEME_ELEVATION_TOKENS,
-      "Elevation",
-      isSafeBoxShadow,
-      "a safe CSS box-shadow value",
-      errors,
-    );
+    validateStringTokens(elevation, REQUIRED_THEME_ELEVATION_TOKENS, "Elevation", isSafeBoxShadow, "a safe CSS box-shadow value", errors);
   }
 
   const motion = preset.motion;
   if (!isRecord(motion)) {
     errors.push("Theme preset motion tokens are required");
   } else {
-    validateStringTokens(
-      motion,
-      DURATION_TOKEN_NAMES,
-      "Motion",
-      (value) => DURATION.test(value),
-      "a CSS duration",
-      errors,
-    );
-    validateStringTokens(
-      motion,
-      EASING_TOKEN_NAMES,
-      "Motion",
-      (value) => TIMING_FUNCTION.test(value),
-      "a CSS timing function",
-      errors,
-    );
+    validateStringTokens(motion, DURATION_TOKEN_NAMES, "Motion", (value) => DURATION.test(value), "a CSS duration", errors);
+    validateStringTokens(motion, EASING_TOKEN_NAMES, "Motion", (value) => TIMING_FUNCTION.test(value), "a CSS timing function", errors);
   }
 
   const layout = preset.layoutTokens;
   if (!isRecord(layout)) {
     errors.push("Theme preset layout tokens are required");
   } else {
-    validateStringTokens(
-      layout,
-      REQUIRED_THEME_LAYOUT_LENGTH_TOKENS,
-      "Layout",
-      (value) => CSS_LENGTH.test(value),
-      "a CSS length",
-      errors,
-    );
+    validateStringTokens(layout, REQUIRED_THEME_LAYOUT_LENGTH_TOKENS, "Layout", (value) => CSS_LENGTH.test(value), "a CSS length", errors);
     for (const key of REQUIRED_THEME_Z_INDEX_TOKENS) {
       const value = layout[key];
       if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {

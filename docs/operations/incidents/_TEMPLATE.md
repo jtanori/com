@@ -34,13 +34,13 @@ long, and what stopped it.
 
 ## Timeline (UTC)
 
-| Time  | Event                                                              |
-| ----- | ------------------------------------------------------------------ |
-| HH:MM | First signal (alert, customer report, or operator noticed).        |
-| HH:MM | Acknowledged by <role>.                                            |
+| Time | Event |
+| --- | --- |
+| HH:MM | First signal (alert, customer report, or operator noticed). |
+| HH:MM | Acknowledged by <role>. |
 | HH:MM | Mitigation started (which one: rollback / maintenance mode / fix). |
-| HH:MM | Customer impact ended.                                             |
-| HH:MM | Root cause confirmed.                                              |
+| HH:MM | Customer impact ended. |
+| HH:MM | Root cause confirmed. |
 
 ## Customer impact
 
@@ -72,9 +72,9 @@ missing dashboard, no way to reproduce).
 
 ## Action items
 
-| Action         | Issue | Owner | Due        |
-| -------------- | ----- | ----- | ---------- |
-| <what changes> | #<n>  | <who> | YYYY-MM-DD |
+| Action | Issue | Owner | Due |
+| --- | --- | --- | --- |
+| <what changes> | #<n> | <who> | YYYY-MM-DD |
 
 ## Audit cross-reference
 

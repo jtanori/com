@@ -79,10 +79,7 @@ it.each(["success", "decline"])(
       unrelated: true,
       paymentAttempt: expect.anything(),
     });
-    expect(Object.keys(saved[0]!.order.metadata ?? {}).sort()).toEqual([
-      "paymentAttempt",
-      "unrelated",
-    ]);
+    expect(Object.keys(saved[0]!.order.metadata ?? {}).sort()).toEqual(["paymentAttempt", "unrelated"]);
   },
 );
 
