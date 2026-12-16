@@ -30,8 +30,11 @@ for migrations is a configuration error; the migration-safety audit warns. See
 **Deployment path (ISS-128):** production deploys only from a `v*` release or manual
 dispatch. The release workflow asserts CI for the exact SHA, creates a Neon branch (or
 verified encrypted dump), applies expand migrations through the direct URL, creates a
-Vercel deployment for that SHA through the API, polls to `READY`, smokes the production
-URL, and records evidence. Contract migrations use a separate manual workflow. Runtime
+Vercel deployment for that SHA through the API, polls to `READY`, verifies promotion
+and aliases, smokes the production URL, and records evidence. The public
+`meta.commerceStorefront` marker binds the [page profile](../operations/DEPLOYMENT.md#storefront-language-rollout-275)
+to a deployment ID, including after rollback; it is not a runtime override.
+Contract migrations use a separate protected workflow. Runtime
 variables live in Vercel; deploy/migration credentials live in the protected GitHub
 `production` environment.
 
@@ -47,9 +50,17 @@ installed.
 | **Stripe**  | `POST https://api.stripe.com/v1/checkout/sessions` | `application/x-www-form-urlencoded` | `Authorization: Bearer <secret>`                                                     | `Idempotency-Key` | `STRIPE_SECRET_KEY`   |
 | **Conekta** | `POST https://api.conekta.io/orders`               | `application/json`                  | `Authorization: Bearer <private key>`, `Accept: application/vnd.conekta-v2.1.0+json` | `Idempotency-Key` | `CONEKTA_PRIVATE_KEY` |
 
-Both adapters use a 30-second timeout and require a non-empty idempotency key. A missing key in
-`.env.local` returns `{ status: "not_configured" }` without making a request. A configured provider
-fails closed with a structured `PaymentProviderError`; it never falls back to the test provider.
+For storefront display, the [configured checkout identity](../domains/payments.md#public-checkout-identity-275-high-04)
+is a nullable **name**, not a list of badges or payment methods. Derive it from
+the same configured default as checkout, only with a live, ready legal bundle
+and a matching currency/shipping policy. Demo drafts do not qualify. Rendering
+it never calls the provider; use an authorized provider environment to verify
+enabled methods and currencies.
+
+At the adapter boundary, a missing or blank key returns `not_configured`
+before any network call. When configured, both adapters require a non-empty
+idempotency key and use a 30-second timeout. Transport and HTTP errors raise
+`PaymentProviderError`; neither adapter switches to a test provider.
 
 A request that may have left the process without a stored session is reconciled by the recovery
 sweep: it replays with the original `Idempotency-Key` and the identical body (same `success_url`,
@@ -63,20 +74,45 @@ selected provider against the store currency profile locked in the order transac
 writes the order or reserves stock. An order is bound to that provider before the remote request; a
 retry cannot switch provider midway through a pending attempt.
 
-A new checkout with no configured provider fails before creating an order or reserving stock.
-An existing pending order whose bound provider becomes unconfigured retains its reservation and
-original provider/key for recovery; it cannot switch providers. The cart is cleared only after a
-verified session is persisted. Local development and CI therefore need no fake provider keys.
+Stripe `success_url` / `cancel_url` and Conekta `success_url` / `failure_url`
+use `APP_URL`, then `NEXT_PUBLIC_APP_URL`. Without either, the web action uses
+`siteUrl()`'s local development origin and the API uses the request origin
+(`getBaseUrl`). Both append the canonical public order and checkout paths.
+For example, Spanish-only `never` uses `/orders/<number>?placed=1` and `/checkout`.
+The provider's own hosted URL is not a storefront page; never prefix it.
+
+Stripe supports `USD` and `MXN`; Conekta supports `MXN` only. New attempts require a
+configured, compatible provider. Without credentials, checkout stops **before** creating
+an order or reserving inventory (`402 payment_not_configured` in the API); credentials
+without currency support yield `422 provider_currency_unsupported`. There is no successful
+unconfigured checkout. Compatibility is rechecked against the locked currency profile.
+Pending orders retain their provider binding and reservation even if credentials disappear.
 
 Provider idempotency is scoped per order (`checkout_<orderId>`). A definitive failure cancels the
 order and releases stock, and the next submit creates a fresh order attempt and provider key.
 Ambiguous failures—including timeout/network/5xx/429, incomplete 2xx responses (including malformed JSON, JSON `null`, arrays or primitives), or a response whose
 amount/currency cannot be reconciled—keep the order pending and reservation intact; retry with the
-same order and key rather than creating another session or releasing stock. The web action emits
-typed `payment_pending`; the headless endpoint maps it to HTTP 409 without creating an unverified
-payment row or returning a redirect.
-Serialization regressions use intercepted HTTP with real PostgreSQL; signed webhook regressions and
-authorized provider sandbox acceptance are separate evidence, not implied by a synthetic 2xx.
+same order and key rather than creating another attempt or releasing stock. Even a
+provider 2xx containing JSON `null` maps to `409 payment_pending`. The cart stays
+available; neither a 2xx nor a redirect proves settlement. See [response checks](../domains/payments.md#configured-provider-failures).
+
+On a lookup miss checkout checks again after taking the cart lock. Replaying
+an order also requires the same buyer. A pending order has one active dispatch
+claim across workers. The claim expires independently of the reservation and
+never replaces provider idempotency. Concurrent callers can receive
+`payment_pending`. A committed hosted session can be recovered after cleanup
+rollback without another POST. See [retry semantics](../domains/payments.md#retry-semantics).
+
+A **line claim** is separate from the dispatch lease. A different attempt key
+that overlaps an unconsumed line cannot reserve or dispatch again. Stop on
+`409 checkout_reconciliation_required` and check the earlier order. Neither
+cart transport exposes the order ID on a line.
+
+After persistence or settlement recovery, [consume purchased quantities](../domains/payments.md#consuming-a-checkout-snapshot-290)
+by original cart, order and line ID. Increments get fresh IDs; replacements and
+later bookings stay linked to their own lines. Refetch on an authorized
+return, including `?placed=1` revisits. Do not send a cart DELETE or treat
+the return URL as proof of ownership or settlement.
 
 Checkout and webhooks lock the order and validate provider plus amount/currency against its immutable
 snapshot. `payments.external_id` is unique globally; historical orders may retain separate rows for
@@ -115,10 +151,32 @@ before any state change so it cannot suppress a later valid event (FE-SETTLE AC-
 [the payments domain doc](../domains/payments.md) for the classification matrix and the
 zero-total `no_payment_required` policy.
 
-**Implemented:** locked order → provider binding → remote session → `payments.payload` →
-redirect/cancel URL, with definitive failures cancelling/releasing stock and ambiguous failures
-keeping the reservation. The webhook snapshot gate rejects mismatched money before recording the
-event. The checkout page consumes `redirectUrl` (ISS-105 client half; PR #34).
+**Implemented:** order and binding → conditional dispatch claim → remote session
+(outside any transaction) → locked persistence in `payments.payload` → scoped cleanup.
+Signed settlement or expiry before persistence takes precedence over a late redirect. Definitive failures cancel and release stock; ambiguous failures keep the reservation. The webhook snapshot gate rejects mismatched money before recording theevent. The checkout page consumes `redirectUrl` (ISS-105 client half; PR #34).
+
+After consent but before cart or provider work, the shared address schema
+validates shipping and supplied billing countries against assigned ISO 3166-1
+alpha-2 codes (see [payments](../domains/payments.md#address-validation-before-payment-275-high-09)).
+An invalid code returns a field name on web or `400 validation_error` via API,
+not a payment failure. Do not send addresses through redirect parameters or logs.
+
+[Inactive variants](../domains/payments.md#retired-variants-before-a-new-hold-275-high-06)
+stop **new checkout stock** reservations before calling Stripe or Conekta.
+A [booking slot hold](../domains/booking.md#reservation-and-lifecycle) has
+independent activity checks at reservation and cart attachment. A verified
+attachment rollback is not a provider failure. A lost response requires a
+cart and booking read, not a new slot request. The storefront offers a localized return to the cart. API `409 variant_inactive`
+identifies the affected variant, not a pending payment. Do not route the
+shopper to a provider or issue another session to recover. Existing holds
+may still settle or release after retirement, in variant UUID order.
+
+Use the [web cart reader](../../src/app/guest-cart.ts) for server rendering
+and the projected `readCartAction` for client reconciliation. Neither creates
+a cart or selects an account cart on login. For API clients, use the
+[v1 cart contract](../guides/HEADLESS-API.md#cart-x-cart-id-never-a-required-cookie)
+instead: authenticated user first, otherwise a guest cart header before the
+guest cookie. Never forward the web cookie value as the header.
 
 ## Headless API Transport (ADR-031)
 
@@ -128,7 +186,7 @@ existing domain services (no second commerce implementation) and add:
 | Concern         | Contract                                                                                                                              |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | Auth            | `Authorization: Bearer <sessions.token>` first, existing cookie as fallback.                                                          |
-| Cart            | `X-Cart-Id` header (cookie-free); every cart/checkout response returns the id.                                                        |
+| Cart            | `X-Cart-Id` (cookie-free) on cart/checkout success; keep the ID across errors.                                                        |
 | CORS            | `CORS_ALLOWED_ORIGINS` allowlist; reflected origin + `Vary: Origin` + credentials; no wildcard-with-credentials; `OPTIONS` preflight. |
 | Spec            | `GET /spec` (OpenAPI 3.1 JSON) and `GET /spec/agent` (Markdown recipes). `SPEC_PUBLIC_ENABLED=false` requires an admin Bearer token.  |
 | API-only mode   | `HEADLESS_STOREFRONT_ONLY=true` 404s public storefront pages, keeps admin/login/API/spec.                                             |
