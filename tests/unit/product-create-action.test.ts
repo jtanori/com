@@ -1,4 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+// Forks share a module cache. The dashboard integration tests import the
+// same actions with a different session and a real catalog service.
+vi.hoisted(() => vi.resetModules());
+afterAll(() => {
+  vi.resetModules();
+});
 
 const mocks = vi.hoisted(() => ({
   user: vi.fn(),
@@ -68,7 +75,8 @@ describe("ISS-170 create product action", () => {
       categoryId,
       attributes: { material: "paper" },
       metadata: { featured: true },
-      images: [{ url: "https://example.com/product.jpg", altText: "Product", sortOrder: 2 }],
+      // sortOrder is an ordering hint. A singleton occupies the first slot.
+      images: [{ url: "https://example.com/product.jpg", altText: "Product", sortOrder: 0 }],
       options: [
         {
           name: "Size",
@@ -79,6 +87,22 @@ describe("ISS-170 create product action", () => {
       ],
       variants: [{ sku: "SKU-A", priceInCents: 100, initialStock: 3 }],
     });
+  });
+  it("passes dense positions in stable rank order, including the legacy productImages field", async () => {
+    const first = { url: "https://example.com/first.jpg", altText: "First", sortOrder: 2 };
+    const cover = { url: "https://example.com/cover.jpg", altText: "Cover" };
+    const second = { url: "https://example.com/second.jpg", altText: "Second", sortOrder: 2 };
+    const back = { url: "https://example.com/back.jpg", altText: "Back", sortOrder: 12 };
+    await expect(
+      createProductAction(form({ productImages: JSON.stringify([back, first, cover, second]) })),
+    ).rejects.toThrow("REDIRECT:/en/admin/products/created-id/edit?success=created");
+    expect(mocks.create).toHaveBeenCalledOnce();
+    expect(mocks.create.mock.calls[0]![0].images).toEqual([
+      { ...cover, sortOrder: 0 },
+      { ...first, sortOrder: 1 },
+      { ...second, sortOrder: 2 },
+      { ...back, sortOrder: 3 },
+    ]);
   });
   it("preserves defaults for old clients", async () => {
     await expect(createProductAction(form())).rejects.toThrow("REDIRECT:");
@@ -96,6 +120,13 @@ describe("ISS-170 create product action", () => {
     ["metadata", "[]"],
     ["images", "{}"],
     ["images", '[{"url":"not-a-url"}]'],
+    ["images", '[{"url":"https://example.com/cover.jpg","sortOrder":1.5}]'],
+    [
+      "images",
+      JSON.stringify(
+        Array.from({ length: 11 }, (_, n) => ({ url: `https://example.com/${n}.jpg` })),
+      ),
+    ],
     ["options", '[{"name":"Size","type":"select","values":[]}]'],
     ["categoryId", "not-a-uuid"],
     ["productType", "unknown"],
