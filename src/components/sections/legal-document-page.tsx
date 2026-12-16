@@ -1,4 +1,3 @@
-import { localePath } from "@/i18n/paths";
 import "server-only";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
@@ -42,7 +41,7 @@ export async function LegalDocumentPage({
           <p className="text-sm text-fg-muted">{t("rightsBody")}</p>
           <div className="flex flex-wrap gap-2">
             <Button asChild variant="primary" size="sm">
-              <Link href={localePath(locale, "/account?tab=security")}>{t("rightsManage")}</Link>
+              <Link href={`/${locale}/account?tab=security`}>{t("rightsManage")}</Link>
             </Button>
             {bundle.identity.arcoEmail ? (
               <Button asChild variant="outline" size="sm">

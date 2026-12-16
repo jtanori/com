@@ -3,7 +3,8 @@
 import React, { useState, useTransition } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { submitContactFormAction, type ContactFormResult } from "@/app/actions/contact";
-import { ConsentCheckbox } from "@/components/ui/consent-checkbox";
+import { brandConfig } from "@/config/brand";
+import { ConsentCheckbox, ConsentPrivacySentence } from "@/components/ui/consent-checkbox";
 
 /**
  * Storefront contact form (ISS-167).
@@ -18,9 +19,7 @@ import { ConsentCheckbox } from "@/components/ui/consent-checkbox";
  * user must never be able to "fill in the wrong field" and silently lose a
  * message.
  */
-export function ContactContent({ contact = {} }: {
-  contact?: { email?: string; phone?: string; address?: string; hours?: string };
-}) {
+export function ContactContent() {
   const t = useTranslations("Pages");
   const locale = useLocale();
   const [isPending, startTransition] = useTransition();
@@ -41,7 +40,6 @@ export function ContactContent({ contact = {} }: {
     });
   };
 
-  const hasDetails = Boolean(contact.email || contact.phone || contact.address || contact.hours);
   const sent = result?.status === "sent";
   const storedOnly = result?.status === "stored";
   const limited = result?.status === "limited";
@@ -74,7 +72,7 @@ export function ContactContent({ contact = {} }: {
       <p className="mt-2 text-base text-fg-muted">{t("contactSubtitle")}</p>
 
       <div className="mt-10 grid grid-cols-1 gap-10 lg:grid-cols-12">
-        <div className={hasDetails ? "lg:col-span-7" : "lg:col-span-12"}>
+        <div className="lg:col-span-7">
           {banner && (
             <div
               data-testid={banner.testId}
@@ -98,11 +96,7 @@ export function ContactContent({ contact = {} }: {
               className="mb-4 rounded-xl border border-status-error-border bg-status-error-bg p-6 text-sm text-status-error-fg"
             >
               <p className="font-bold">{t("contactErrorTitle")}</p>
-              <p className="mt-1">
-                {contact.email
-                  ? t("contactErrorBody", { email: contact.email })
-                  : t("contactRetryLater")}
-              </p>
+              <p className="mt-1">{t("contactErrorBody", { email: brandConfig.email })}</p>
             </div>
           )}
 
@@ -175,10 +169,7 @@ export function ContactContent({ contact = {} }: {
                   />
                 </div>
                 <div>
-                  <label
-                    htmlFor="contact-order"
-                    className="block text-xs font-bold text-fg-default"
-                  >
+                  <label htmlFor="contact-order" className="block text-xs font-bold text-fg-default">
                     {t("contactOrderNumber")}
                   </label>
                   <input
@@ -189,10 +180,7 @@ export function ContactContent({ contact = {} }: {
                 </div>
               </div>
               <div>
-                <label
-                  htmlFor="contact-message"
-                  className="block text-xs font-bold text-fg-default"
-                >
+                <label htmlFor="contact-message" className="block text-xs font-bold text-fg-default">
                   {t("contactMessage")}
                 </label>
                 <textarea
@@ -205,15 +193,17 @@ export function ContactContent({ contact = {} }: {
               </div>
               <ConsentCheckbox
                 id="contact-consent"
-                testId="contact-consent"
-                locale={locale}
-                disabled={isPending}
-                label={t("contactConsentLabel")}
-                linkLabel={t("contactConsentLink")}
                 error={result?.status === "consent_required" ? t("contactConsentRequired") : null}
-                onInvalid={() => setResult({ status: "consent_required" })}
-                onClearError={() => setResult(null)}
-              />
+                testId="contact-consent"
+                disabled={isPending}
+              >
+                <ConsentPrivacySentence
+                  locale={locale}
+                  before={t("contactConsentBefore")}
+                  linkLabel={t("contactConsentLink")}
+                  after={t("contactConsentAfter")}
+                />
+              </ConsentCheckbox>
               <button
                 type="submit"
                 disabled={isPending}
@@ -226,21 +216,17 @@ export function ContactContent({ contact = {} }: {
           )}
         </div>
 
-        {hasDetails && (
-          <div className="lg:col-span-5">
-            <div className="space-y-4 rounded-xl border border-border-subtle bg-surface-muted p-6">
-              <h2 className="text-base font-bold text-fg-default">{t("contactInfoTitle")}</h2>
-              {contact.email && <p className="text-sm text-fg-muted">{contact.email}</p>}
-              {contact.phone && <p className="text-sm text-fg-muted">{contact.phone}</p>}
-              {contact.address && <p className="text-sm text-fg-muted">{contact.address}</p>}
-              {contact.hours && (
-                <p data-testid="contact-hours" className="border-t border-border-subtle pt-2 text-xs text-fg-muted">
-                  {t("contactHours", { hours: contact.hours })}
-                </p>
-              )}
-            </div>
+        <div className="lg:col-span-5">
+          <div className="rounded-xl border border-border-subtle bg-surface-muted p-6 space-y-4">
+            <h2 className="text-base font-bold text-fg-default">{t("contactInfoTitle")}</h2>
+            <p className="text-sm text-fg-muted">{brandConfig.email}</p>
+            <p className="text-sm text-fg-muted">{brandConfig.phone}</p>
+            <p className="text-sm text-fg-muted">{brandConfig.address}</p>
+            <p className="text-xs text-fg-muted pt-2 border-t border-border-subtle">
+              {t("contactHours")}
+            </p>
           </div>
-        )}
+        </div>
       </div>
     </div>
   );

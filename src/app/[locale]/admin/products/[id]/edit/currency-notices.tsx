@@ -1,4 +1,3 @@
-import { localePath } from "@/i18n/paths";
 import { Alert } from "@/components/ui/alert";
 
 export function ProductCurrencyNotices({
@@ -27,7 +26,7 @@ export function ProductCurrencyNotices({
           {canManageCurrency ? (
             <a
               className="mt-2 inline-block font-semibold underline"
-              href={localePath(locale, "/admin/settings/currency")}
+              href={`/${locale}/admin/settings/currency`}
             >
               {labels.openSettings}
             </a>

@@ -7,7 +7,8 @@ import { TerminalJobError } from "@/modules/jobs/types";
 import { AiGeneratorAdapter } from "./adapters/interface";
 import { DeterministicAiGeneratorAdapter } from "./adapters/deterministic";
 import { OpenAiStructuredGeneratorAdapter } from "./adapters/openai";
-import { getGenerationRuntime } from "@/modules/settings/runtime";
+import { getLlmConfig } from "./llm-config";
+import { getEffectiveLlmConfig, getEffectiveLlmBudgetConfig } from "@/modules/settings/runtime";
 import { resolveModulePolicy } from "@/modules/settings/policy";
 import { composeDeliverablePrompts } from "./prompts";
 import { renderDeliverableToPdfBuffer } from "./renderer";
@@ -21,6 +22,7 @@ import {
   describeGenerator,
   estimateRequestTokens,
   evaluateBudget,
+  getLlmBudgetConfig,
   isCostAlertDue,
   isFallbackDeliverable,
 } from "./cost-controls";
@@ -110,13 +112,15 @@ export class AiDeliverablesService {
    * The singleton is created once per warm serverless instance, so resolving in
    * the constructor would freeze a budget that an administrator just changed —
    * the exact redeploy-to-change-a-policy trap this work removes. Resolution
-   * uses a single fresh settings read, independent of any editor refresh.
-   * Tests keep their explicit `budgetConfig`/`aiAdapter` overrides.
+   * goes through the settings layer, which is request-cached and reads the
+   * database; tests keep their explicit `budgetConfig`/`aiAdapter` overrides.
    */
-  private async resolveRuntime() {
-    const runtime = await getGenerationRuntime(this.db);
-    const budget = this.budgetOverride ?? runtime.budget;
-    const { config } = runtime;
+  private async resolveRuntime(): Promise<{
+    budget: LlmBudgetConfig;
+    adapter: AiGeneratorAdapter;
+  }> {
+    const budget = this.budgetOverride ?? (await getEffectiveLlmBudgetConfig());
+    const config = await getEffectiveLlmConfig();
     // ISS-229 follow-up: the same resolved config decides whether generation may run
     // *and* configures the adapter. Passing only the token cap left the adapter reading
     // the ambient environment, so an admin-configured provider (base URL or key supplied
@@ -129,7 +133,7 @@ export class AiDeliverablesService {
             resolvedConfig: config,
           })
         : new DeterministicAiGeneratorAdapter());
-    return { budget, adapter, policy: await resolveModulePolicy(runtime) };
+    return { budget, adapter };
   }
 
   /**
@@ -144,9 +148,11 @@ export class AiDeliverablesService {
     options: { skipCustomerRateLimit?: boolean } = {},
   ): Promise<string> {
     const validated = AiDeliverableJobPayloadSchema.parse(payload);
-    const { budget, policy } = await this.resolveRuntime();
+    const { budget } = await this.resolveRuntime();
 
-    // 0. Enforce the current module switch before creating any work.
+    // 0. Module gate (ISS-182): the switch is an admin setting, so turning the
+    //    product on or off takes effect on the next request with no redeploy.
+    const policy = await resolveModulePolicy();
     if (!policy.enabled) {
       throw new Error(
         `module_disabled: generated deliverables are ${policy.reason === "missing_provider_key" ? "enabled but the provider key is missing" : "disabled in admin settings"}`,
@@ -200,10 +206,11 @@ export class AiDeliverablesService {
     options: { jobId?: string } = {},
   ): Promise<GenerationJobResult> {
     const payload = AiDeliverableJobPayloadSchema.parse(rawPayload);
-    const { budget, adapter, policy } = await this.resolveRuntime();
+    const { budget, adapter } = await this.resolveRuntime();
 
     // 0. Module gate (ISS-182): a job enqueued while the module was on must not
     //    generate after an operator switched it off.
+    const policy = await resolveModulePolicy();
     if (!policy.enabled) {
       await this.recordSkippedBudget(payload, "module_disabled", { reason: policy.reason });
       throw new Error(`${SKIPPED_BUDGET_ERROR}: module_disabled (${policy.reason})`);
@@ -461,8 +468,8 @@ export class AiDeliverablesService {
   /** Tokens attributed to an order: stored deliverables + in-flight jobs. */
   private async getOrderTokensUsed(
     orderId: string,
-    excludeJobId: string | undefined,
-    budget: LlmBudgetConfig,
+    excludeJobId?: string,
+    budget?: LlmBudgetConfig,
   ): Promise<{ stored: number; pendingOrDone: number }> {
     const [storedRow] = await this.db
       .select({
@@ -486,7 +493,9 @@ export class AiDeliverablesService {
 
     // A pending job has no measured usage yet: reserve the per-order cap so a
     // duplicate enqueue cannot double-spend before the first run finishes.
-    const reserved = pendingJobs.length > 0 ? budget.maxTokensPerOrder : 0;
+    const cap = (budget ?? this.budgetOverride ?? (await getEffectiveLlmBudgetConfig()))
+      .maxTokensPerOrder;
+    const reserved = pendingJobs.length > 0 ? cap : 0;
     const stored = storedRow?.tokens ?? 0;
     return { stored, pendingOrDone: stored + reserved };
   }

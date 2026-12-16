@@ -1,5 +1,4 @@
 import { notFound, redirect } from "next/navigation";
-import { localePath } from "@/i18n/paths";
 import { can, isStaff, type Capability } from "./permissions";
 import { getCurrentUser, type CurrentUser } from "./service";
 
@@ -20,7 +19,7 @@ import { getCurrentUser, type CurrentUser } from "./service";
 export async function requirePortalUser(locale: string): Promise<CurrentUser> {
   const user = await getCurrentUser();
   if (!user) {
-    redirect(localePath(locale, "/login"));
+    redirect(`/${locale}/login`);
   }
   // An authenticated actor without portal access is denied, not sent back to a
   // login form that would accept the same account again.

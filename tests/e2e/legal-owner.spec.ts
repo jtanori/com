@@ -1,12 +1,13 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
-import { test, expect, type LegalApp } from "../helpers/legal-app";
+import { test, expect } from "../helpers/legal-app";
+import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { and, eq } from "drizzle-orm";
 import * as schema from "../../src/infrastructure/db/schema";
 import { seedLegalDefaults } from "../../src/modules/compliance/seed";
 import { legalIdentityFixture } from "../helpers/legal-fixtures";
 
-let db: LegalApp["database"];
+let db: PostgresJsDatabase<typeof schema>;
 let appUrl: string;
 const tokens: Record<string, string> = {};
 let mxPrivacyId: string;

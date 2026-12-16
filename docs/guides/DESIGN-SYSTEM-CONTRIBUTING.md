@@ -102,48 +102,6 @@ Answer these before writing code. Paste the answers into the issue/PR.
    instead of creating a second import component.
 6. **Do not build a `Later` capability** without an issue that promotes it in the capability map.
 
-For contact and newsletter, pass complete localized `label` and `linkLabel` strings
-to `ConsentCheckbox`. Test link activation with both checkbox states, then exercise
-server refusal and correction. Checkout uses its own two-part `LegalConsent`.
-
-For an interactive `Card`, keep the real link or button focusable and measure its
-outline against the rendered surface. Inverse cards must stay inverse on hover and
-selection. Use `aspect-product` rather than `aspect-4/3` for default product media;
-check badge bounds at narrow and wide widths. Run `npm run test:e2e:theme:screens`
-to check locked and switchable deployments, not just the preset token tests.
-
-For the drawer and full cart, share `CartFeedback` and `CartCheckoutButton`.
-`CartReceipt` renders the full-page and checkout lines. Pass only the projection:
-no session or internal booking IDs. Keep the localized `Alert` and effective
-line totals, including signed option deltas. In `storefront.spec.ts`, check
-Escape with Add disabled by a refresh. Test both waiting for focus to return
-and moving to another control first.
-Use the two `tests/e2e/cart-sync-*.spec.ts` suites. Check a dropped successful
-write, another tab removing the line and a refused increase at the shipping
-threshold against the database, not the drawer's own subtotal. Never show an
-ordinary add for a slot that requires reservation. In `checkout-retry.spec.ts`,
-change the quantity after an ambiguous response: all three surfaces must
-warn rather than offering a new checkout or shipping quote. Restoring the
-original basket can resume that attempt, not claim a fresh discount. Check
-that another tab re-reads before the hosted return. In `checkout-confirmation.spec.ts`, preserve a later line
-on first return, reload and revisit; never clear from a URL flag.
-
-For checkout, reuse `CheckoutForm` rather than building a second address editor.
-Use `Field` for the associated hint and correction, not just a banner. Test both
-native required and server validation with `tests/e2e/checkout-country.spec.ts`.
-For a retired SKU, use `Alert` with the cart recovery link rather than marking
-an address field invalid. In `tests/e2e/checkout-retirement.spec.ts` check the
-localized announcement, focus and keyboard navigation through removal.
-
-For runtime configuration, extend `SettingsForm` rather than creating another
-editor. Preserve its per-field labels, explicit resets, and comparison tokens.
-Check two tabs: disjoint edits must survive, conflicts must identify the field,
-a lost response requires checking the current values, and a refresh retry
-must not submit any changes. Exercise a deferred invalidation failure, not
-only a synchronous exception. In the admin gallery, keep `ImageDropzone` and
-use `Alert` for the response. A 202 is detached with cleanup pending: don't
-leave a second remove action for that image.
-
 ### Worked example
 
 > Task: "Add a compact status pill to the admin orders list."
@@ -206,25 +164,6 @@ leave a second remove action for that image.
 4. Add a usage test: every declared slot has at least one `<StoreSlot>` usage or a `reserved` note.
 5. Update spec §5.5 and `PAGES_SPEC.md`.
 
-For landing and footer work, reuse `FeaturedCategories`, `Footer` and `EmptyState`. Merchant
-names and slugs arrive in slot props. Verify links by following them in `en` and `es-MX`, not
-just checking for HTTP 200. `tests/e2e/catalog-promotions.spec.ts` also exercises the two packs
-via `npm run test:e2e:theme:screens`.
-
-For product availability, extend `ProductCardSlot`, `ProductDetailClient` and `PdpBuyBox`
-instead of implementing a second selector. Compare the card, selected SKU, stock and
-structured offers. Include a product whose retired choices still have inventory and a
-booking with two active choices; the same catalog spec covers these cases.
-
-Use the existing `PromoBar`, `TrustStrip`, `Footer`, `PdpDetails`, `FaqPreview`
-and `ContactContent`. Do not recreate method badges, hours or policy promises
-in a pack. `tests/e2e/storefront-facts.spec.ts` compares live, demo,
-unsupported and unknown states with `FAQPage`, policy destinations and
-checkout. Pair the currency with its own policy. Test below, at and above
-the minimum, a zero standard fee, then no policy. Keep statutory identity
-and consent outside optional regions. Verify real sections: the editorial
-landing omits the preview and trust strip.
-
 ### 5.5 Add or import a theme pack
 
 **Reference-to-pack rule:** supplied pages are approved visual targets. Inventory every capture, group related pages into design families, and build a pack to recreate as much of their visual composition as current stack contracts allow. A filename is not an instruction to create a route or feature. Map all families to existing surfaces first; document unsupported regions and accepted deviations. Custom compositions (for example, an approved landing screen) may use supported slot/screen contracts. Bespoke flows such as onboarding are exceptions only when explicitly scoped by the product brief. The stack wins: keep route, domain behavior, authz, data boundaries and governed legal content stack-owned. Feature gaps are evaluation candidates; upstream decides shared support, and downstream-only work carries downstream risk.
@@ -251,12 +190,6 @@ No inline `<style>`, no theme script, no `dark:` toggle.
 ---
 
 ## 6. How theming actually works
-
-For a page link, reuse the supplied public href or use `localePath(locale,
-"/catalog")` with `next/link`. Never split the pathname to detect language.
-Review mobile and desktop links in both prefixed and omitted builds. The
-[profile matrix](../../README.md#storefront-language-and-page-urls) covers
-search, pagination, checkout, legal notices, account and admin navigation.
 
 - The server renders `<html data-theme="…" data-mode="light|dark|system" data-density="comfortable|compact">`
   from cookies.

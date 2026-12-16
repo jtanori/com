@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { Alert } from "@/components/ui/alert";
 import { ImageDropzone, type StagedImage } from "@/components/catalog/image-dropzone";
 import type { ImageDropzoneLabels } from "@/components/catalog/image-dropzone";
 import {
@@ -43,7 +42,6 @@ export interface ProductImagesPanelLabels extends ImageDropzoneLabels {
   sectionHint: string;
   savedBanner: string;
   removedBanner: string;
-  cleanupPending: string;
   removeFailed: string;
 }
 
@@ -58,10 +56,7 @@ export function ProductImagesPanel({
 }) {
   const [existing, setExisting] = React.useState<ExistingProductImage[]>([...initialImages]);
   const [staged, setStaged] = React.useState<StagedImage[]>([]);
-  const [notice, setNotice] = React.useState<
-    "savedBanner" | "removedBanner" | "cleanupPending" | null
-  >(null);
-  const [detaching, setDetaching] = React.useState(false);
+  const [notice, setNotice] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   // A `File` cannot be recovered from a rendered row, so failed uploads keep
   // their original object here. Without it "Retry" can only re-announce the
@@ -99,13 +94,7 @@ export function ProductImagesPanel({
           body,
         });
         const payload = (await response.json().catch(() => null)) as {
-          data?: {
-            id: string;
-            url: string;
-            name?: string;
-            altText: string | null;
-            sortOrder: number;
-          };
+          data?: { id: string; url: string; name?: string; altText: string | null; sortOrder: number };
           error?: { code?: string; message?: string };
         } | null;
 
@@ -141,7 +130,7 @@ export function ProductImagesPanel({
             sortOrder: data.sortOrder,
           },
         ]);
-        setNotice("savedBanner");
+        setNotice(labels.savedBanner);
       } catch {
         // A network failure is not a validation failure; say so.
         setStaged((current) =>
@@ -152,7 +141,13 @@ export function ProductImagesPanel({
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [productId, labels.rejectSize, labels.rejectType, labels.rejectUploadFailed],
+    [
+      productId,
+      labels.rejectSize,
+      labels.rejectType,
+      labels.rejectUploadFailed,
+      labels.savedBanner,
+    ],
   );
 
   const handleUpload = React.useCallback(
@@ -190,28 +185,22 @@ export function ProductImagesPanel({
 
   const removeExisting = React.useCallback(
     async (id: string) => {
-      setDetaching(true);
       setError(null);
-      setNotice(null);
       try {
         const response = await fetch(`/api/v1/admin/products/${productId}/images/${id}`, {
           method: "DELETE",
-          redirect: "error",
         });
-        // A 200 page from an auth gateway is not a detach receipt.
-        if (response.status !== 202 && response.status !== 204) {
+        if (!response.ok) {
           setError(labels.removeFailed);
           return;
         }
         setExisting((current) => current.filter((image) => image.id !== id));
-        setNotice(response.status === 202 ? "cleanupPending" : "removedBanner");
+        setNotice(labels.removedBanner);
       } catch {
         setError(labels.removeFailed);
-      } finally {
-        setDetaching(false);
       }
     },
-    [productId, labels.removeFailed],
+    [productId, labels.removeFailed, labels.removedBanner],
   );
 
   return (
@@ -221,21 +210,26 @@ export function ProductImagesPanel({
         <p className="mt-1 text-sm text-fg-muted">{labels.sectionHint}</p>
       </div>
 
-      {notice && (
-        <Alert tone={notice === "cleanupPending" ? "warning" : "success"} data-testid="image-saved">
-          {labels[notice]}
-        </Alert>
-      )}
-      {error && (
-        <Alert tone="danger" live="assertive" data-testid="image-remove-error">
+      {notice ? (
+        <p
+          role="status"
+          className="text-sm font-medium text-status-success-fg"
+          data-testid="image-saved"
+        >
+          {notice}
+        </p>
+      ) : null}
+      {error ? (
+        <p
+          role="alert"
+          className="text-sm font-medium text-status-error-fg"
+          data-testid="image-remove-error"
+        >
           {error}
-        </Alert>
-      )}
+        </p>
+      ) : null}
 
       <ImageDropzone
-        disabled={
-          detaching || staged.some(({ status }) => status === "pending" || status === "uploading")
-        }
         existing={existing.map((image) => ({
           id: image.id,
           name: image.name,

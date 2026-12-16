@@ -12,9 +12,6 @@ export interface CommerceScreenBaseProps {
 
 export interface LandingScreenProps extends CommerceScreenBaseProps {
   heroBadge?: string;
-  /** Localized route content even when a pack replaces the entire landing screen. */
-  catalogLink?: ReactNode;
-  featuredEmpty?: ReactNode;
   featuredProducts?: Array<{
     id: string;
     slug: string;

@@ -1,5 +1,3 @@
-import { absoluteUrl } from "@/modules/seo/site-url";
-import { localePath } from "@/i18n/paths";
 import { createHash, randomBytes } from "node:crypto";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { db, type Database } from "@/infrastructure/db/client";
@@ -55,6 +53,11 @@ function normalizeEmail(value: string): string {
 
 function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
+}
+
+function appBaseUrl(): string {
+  const configured = process.env.APP_URL ?? process.env.NEXT_PUBLIC_APP_URL;
+  return (configured && configured.trim()) || "http://localhost:3000";
 }
 
 export interface IssuedEmailToken {
@@ -200,8 +203,8 @@ export async function confirmEmailVerification(input: {
 
 /** Builds the absolute link. Kept separate so tests can assert the path. */
 export function buildEmailVerificationUrl(locale: string, token: string): string {
-  const path = localePath(locale, "/account/verify-email");
-  return `${absoluteUrl(path)}?token=${encodeURIComponent(token)}`;
+  const safeLocale = locale === "es-MX" ? "es-MX" : "en";
+  return `${appBaseUrl().replace(/\/$/, "")}/${safeLocale}/account/verify-email?token=${encodeURIComponent(token)}`;
 }
 
 /**

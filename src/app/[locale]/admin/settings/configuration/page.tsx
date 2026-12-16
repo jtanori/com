@@ -7,16 +7,13 @@ import {
   adminSettingsByTier,
   type AdminSettingDefinition,
 } from "@/modules/settings/registry";
-import { getSettingsForEdit } from "@/modules/settings/service";
-import { envDefaultFor } from "@/modules/settings/values";
+import { getResolvedSettings } from "@/modules/settings/service";
 import { SettingsForm } from "@/components/settings/settings-form";
 import { buildSettingCopyMap } from "@/modules/settings/copy";
 import { AdminTemplate } from "@/components/surfaces/admin/admin-template";
 import { AdminFormSection } from "@/components/surfaces/admin/admin-form-section";
 import { AdminTabNav } from "@/components/surfaces/admin/admin-tab-nav";
-import { AdminStateRegion } from "@/components/surfaces/admin/admin-state";
 import { Alert } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +29,14 @@ const TIER_LABEL_KEY = {
   operations: "tierOperations",
   developer: "tierDeveloper",
 } as const;
+
+function sourceLabel(source: "stored" | "env" | "fallback"): string {
+  return source === "stored"
+    ? "set in admin"
+    : source === "env"
+      ? "env default"
+      : "built-in default";
+}
 
 /**
  * ISS-182: admin configuration.
@@ -50,27 +55,6 @@ export default async function ConfigurationPage({ params, searchParams }: Config
   const tier = TIERS.find((value) => value === query.tier) ?? "business";
 
   const t = await getTranslations({ locale, namespace: "Configuration" });
-  const snapshot = await getSettingsForEdit();
-  if (!snapshot) {
-    return (
-      <AdminTemplate title={t("title")}>
-        <AdminStateRegion
-          state="error"
-          labels={{ error: t("readUnavailable") }}
-          action={
-            <Button asChild>
-              <a href={`?tier=${tier}`}>{t("retryRead")}</a>
-            </Button>
-          }
-        />
-      </AdminTemplate>
-    );
-  }
-  const sourceLabels = {
-    stored: t("stored"),
-    env: t("inherited"),
-    fallback: t("builtIn"),
-  };
   // Labels and help text are translated: the registry stores copy *keys*, and
   // this map is the exhaustive literal lookup the i18n scanner can verify.
   // Root-scoped: copy keys in the registry are full catalog paths
@@ -78,10 +62,11 @@ export default async function ConfigurationPage({ params, searchParams }: Config
   // `Settings.Settings.<slug>Label` and miss every message.
   const tRoot = await getTranslations({ locale });
   const copyByKey = buildSettingCopyMap((key) => tRoot(key));
+  const resolved = await getResolvedSettings();
   const settings: readonly AdminSettingDefinition[] = adminSettingsByTier(tier);
 
   const describe = (definition: AdminSettingDefinition) => {
-    const entry = snapshot.resolved.get(definition.key)!;
+    const entry = resolved.get(definition.key);
     const copy = copyByKey[definition.key];
     if (!copy) {
       // A renderable setting without copy is a programming error, not a reason
@@ -92,12 +77,10 @@ export default async function ConfigurationPage({ params, searchParams }: Config
       key: definition.key,
       label: copy.label,
       help: copy.help,
-      value: entry.value,
-      expected: snapshot.expected[definition.key]!,
-      defaultValue: envDefaultFor(definition),
-      source: entry.source,
-      sourceLabel: sourceLabels[entry.source],
-      invalid: entry.invalid ?? false,
+      value: entry?.value ?? definition.fallback,
+      source: entry?.source ?? "fallback",
+      sourceLabel: sourceLabel(entry?.source ?? "fallback"),
+      invalid: entry?.invalid ?? false,
       options: definition.options,
       unit: definition.unit,
       safeDefaultOff: definition.safeDefaultOff ?? false,
@@ -130,27 +113,13 @@ export default async function ConfigurationPage({ params, searchParams }: Config
       )}
 
       <SettingsForm
-        key={tier}
         settings={settings.map(describe)}
         labels={{
           save: t("save"),
           saved: t("saved"),
           pending: t("pending"),
           invalid: t("invalid"),
-          invalidStored: t("invalidStored"),
-          on: t("on"),
-          off: t("off"),
-          reset: t("reset"),
-          conflict: t("conflict"),
-          conflictField: t("conflictField"),
-          reload: t("reload"),
-          forbidden: t("forbidden"),
-          unavailable: t("unavailable"),
-          unconfirmed: t("unconfirmed"),
-          refreshPending: t("refreshPending"),
-          refreshFailed: t("refreshFailed"),
-          retryRefresh: t("retryRefresh"),
-          refreshed: t("refreshed"),
+          inherited: t("inherited"),
           explain: t("explainPrefix"),
         }}
       />

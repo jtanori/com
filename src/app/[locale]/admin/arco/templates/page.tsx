@@ -1,4 +1,3 @@
-import { localePath } from "@/i18n/paths";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
@@ -21,7 +20,7 @@ export default async function AdminPrivacyTemplatesPage({
 }: AdminPrivacyTemplatesPageProps) {
   const { locale } = await params;
   const actor = await getCurrentUser();
-  if (!actor || !can(actor.role, "privacy:manage")) redirect(localePath(locale, "/admin"));
+  if (!actor || !can(actor.role, "privacy:manage")) redirect(`/${locale}/admin`);
   const t = await getTranslations({ locale, namespace: "Admin" });
 
   return (
@@ -30,12 +29,12 @@ export default async function AdminPrivacyTemplatesPage({
       description={t("privacyTemplatesSubtitle")}
       data-testid="admin-arco-templates"
       breadcrumbs={[
-        { label: t("privacy"), href: localePath(locale, "/admin/arco") },
+        { label: t("privacy"), href: `/${locale}/admin/arco` },
         { label: t("privacyTemplatesTitle") },
       ]}
     >
       <p className="text-sm">
-        <Link className="underline" href={localePath(locale, "/admin/arco")}>
+        <Link className="underline" href={`/${locale}/admin/arco`}>
           {t("privacyTemplatesBack")}
         </Link>
       </p>

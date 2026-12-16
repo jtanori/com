@@ -1,4 +1,3 @@
-import { localePath } from "@/i18n/paths";
 import type { MetadataRoute } from "next";
 import { eq } from "drizzle-orm";
 import { db } from "@/infrastructure/db/client";
@@ -9,8 +8,8 @@ import { absoluteUrl } from "@/modules/seo/site-url";
 /**
  * Runtime sitemap (ISS-114, SEO-AC-01): one entry per non-archived product PDP
  * for each routed locale, plus the static home + catalog routes. Emits
- * `alternates.languages` for the enabled public URLs only.
- * `lastModified` comes from `products.updated_at`.
+ * `alternates.languages` so hreflang parity matches the locale-prefixed routing
+ * (`localePrefix: "always"`). `lastModified` comes from `products.updated_at`.
  *
  * `force-dynamic` keeps this route out of build-time prerendering so the XML
  * always reflects current DB state (new/renamed products appear without a
@@ -20,9 +19,7 @@ export const dynamic = "force-dynamic";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const localeLanguages = (path: string) =>
-    Object.fromEntries(
-      routing.locales.map((locale) => [locale, absoluteUrl(localePath(locale, path))]),
-    );
+    Object.fromEntries(routing.locales.map((locale) => [locale, absoluteUrl(`/${locale}${path}`)]));
 
   const staticEntries: MetadataRoute.Sitemap = [
     "",
@@ -38,7 +35,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     "/accessibility",
   ].flatMap((path) =>
     routing.locales.map((locale) => ({
-      url: absoluteUrl(localePath(locale, path)),
+      url: absoluteUrl(`/${locale}${path}`),
       alternates: { languages: localeLanguages(path) },
     })),
   );
@@ -51,7 +48,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const productEntries: MetadataRoute.Sitemap = productRows.flatMap((product) => {
     const path = `/products/${product.slug}`;
     return routing.locales.map((locale) => ({
-      url: absoluteUrl(localePath(locale, path)),
+      url: absoluteUrl(`/${locale}${path}`),
       lastModified: product.updatedAt,
       alternates: { languages: localeLanguages(path) },
     }));

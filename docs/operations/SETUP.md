@@ -40,8 +40,8 @@ deployments. The wizard therefore:
 
 An explicitly configured store currency is a separate go-live prerequisite.
 The GO LIVE action locks the currency profile atomically with the transition;
-if a legacy store has not reconciled its denomination, the wizard stays on
-the live step and links the owner to currency settings. Shipping policy is still not
+if a legacy store has not reconciled its denomination, the action fails and
+returns the owner to the currency settings page. Shipping policy is still not
 a go-live prerequisite, although checkout remains blocked until an active
 currency policy is configured.
 

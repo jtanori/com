@@ -179,29 +179,6 @@ describe("manifest", () => {
   });
 });
 
-describe("#275 deployment URL profile", () => {
-  it("treats skipped template values as absent but rejects invalid selected pairs before a push", () => {
-    const values = {
-      ...BASE_VALUES,
-      NEXT_PUBLIC_STOREFRONT_LOCALES: "",
-      NEXT_PUBLIC_LOCALE_PREFIX: "",
-    };
-    expect(validateInputs(values, { target: "all" }).errors).toEqual([]);
-    values.NEXT_PUBLIC_LOCALE_PREFIX = "never";
-    expect(validateInputs(values, { target: "all" }).errors).toEqual([
-      expect.stringContaining("NEXT_PUBLIC_LOCALE_PREFIX"),
-    ]);
-    values.NEXT_PUBLIC_STOREFRONT_LOCALES = "es-MX";
-    const plan = planPush(values, { target: "all" });
-    expect(plan.errors).toEqual([]);
-    for (const name of ["NEXT_PUBLIC_STOREFRONT_LOCALES", "NEXT_PUBLIC_LOCALE_PREFIX"]) {
-      expect(
-        plan.entries.filter((entry) => entry.source === name).map((entry) => entry.remoteName),
-      ).toEqual([name, `PROD_${name}`]);
-    }
-  });
-});
-
 describe(".env.production.example", () => {
   const parsed = parseEnvFile(fs.readFileSync(path.resolve(".env.production.example"), "utf8"));
   const pushed = ENV_MANIFEST.filter((entry) => entry.targets !== "never").map(

@@ -1,4 +1,3 @@
-import { localePath } from "@/i18n/paths";
 import Link from "next/link";
 import { updatePrivacyRequestStatusAction } from "@/app/actions/privacy";
 import {
@@ -58,7 +57,7 @@ export function PrivacyRequestRow({
             isActivePrivacyRequestStatus(status) &&
             !request.rectifiedAt && (
               <Link
-                href={localePath(locale, `/admin/arco/${request.id}/rectify`)}
+                href={`/${locale}/admin/arco/${request.id}/rectify`}
                 className="text-xs underline"
                 data-testid={`privacy-rectify-${request.id}`}
               >

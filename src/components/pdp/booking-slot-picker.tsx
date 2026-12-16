@@ -1,11 +1,9 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useContext } from "react";
+import React, { useState, useEffect } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { getAvailableBookingSlotsAction, reserveBookingSlotAction } from "@/app/actions/booking";
-import { Alert } from "@/components/ui/alert";
 import { useCart } from "@/providers/cart-provider";
-import { BookingOptions } from "./pdp-booking";
 
 interface BookingSlotPickerProps {
   variantId: string;
@@ -17,18 +15,23 @@ interface BookingSlotPickerProps {
   sku?: string;
 }
 
-export function BookingSlotPicker({ variantId, currency }: BookingSlotPickerProps) {
+export function BookingSlotPicker({
+  variantId,
+  variantName,
+  productTitle,
+  priceInCents,
+  currency,
+  sku,
+}: BookingSlotPickerProps) {
   const [slots, setSlots] = useState<Array<{ start: string; end: string }>>([]);
   const [selectedSlot, setSelectedSlot] = useState<{ start: string; end: string } | null>(null);
   const [loading, setLoading] = useState(false);
-  const selectedOptions = useContext(BookingOptions);
-  const pending = useRef(false);
   const [reserving, setReserving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const t = useTranslations("BookingPicker");
   const locale = useLocale();
 
-  const { addItem, currency: storeCurrency, isUpdating, needsRefresh } = useCart();
+  const { addItem, openCartDrawer, currency: storeCurrency } = useCart();
 
   useEffect(() => {
     let mounted = true;
@@ -41,12 +44,11 @@ export function BookingSlotPicker({ variantId, currency }: BookingSlotPickerProp
         variantId,
         now.toISOString(),
         end.toISOString(),
-      ).catch(() => null);
+      );
       if (mounted) {
-        if (res?.success) {
+        if (res.success) {
           setSlots(res.slots);
         } else {
-          setSlots([]);
           setError(t("loadFailed"));
         }
         setLoading(false);
@@ -64,17 +66,17 @@ export function BookingSlotPicker({ variantId, currency }: BookingSlotPickerProp
   };
 
   const handleBookNow = async () => {
-    if (!selectedSlot || !selectedOptions || pending.current || isUpdating || needsRefresh) return;
+    if (!selectedSlot) return;
+    setReserving(true);
     setError(null);
 
     if (!storeCurrency || currency !== storeCurrency) {
       setError(t("currencyMismatch"));
+      setReserving(false);
       return;
     }
 
-    pending.current = true;
-    setReserving(true);
-    let reserved = false;
+    let bookingNumber: string | null = null;
     try {
       const fd = new FormData();
       fd.append("variantId", variantId);
@@ -83,52 +85,32 @@ export function BookingSlotPicker({ variantId, currency }: BookingSlotPickerProp
 
       const reservation = await reserveBookingSlotAction(fd);
       if (!reservation.success || !reservation.bookingNumber) {
-        if (reservation.code === "not_found") setSlots([]);
-        if (reservation.code === "reservation_unknown" || reservation.code === "not_found") {
-          setSelectedSlot(null);
-        }
-        setError(
-          t(
-            reservation.code === "authentication_required"
-              ? "signInRequired"
-              : reservation.code === "not_found"
-                ? "variantUnavailable"
-                : reservation.code === "reservation_unknown"
-                  ? "reservationUnknown"
-                  : "reservationFailed",
-          ),
-        );
+        setError(t("reservationFailed"));
         return;
       }
-      reserved = true;
-      setSelectedSlot(null);
-      const result = await addItem({
+      bookingNumber = reservation.bookingNumber;
+
+      const added = await addItem({
         variantId,
+        title: productTitle,
+        variantName,
+        sku: sku ?? variantId,
+        unitPriceInCents: priceInCents,
         quantity: 1,
-        bookingNumber: reservation.bookingNumber,
-        selectedOptions,
+        currency,
+        bookingNumber,
       });
-      if (!result.ok) {
-        // A verified cart rollback and a confirmed release are distinct. Never
-        // suggest a second reservation if the original may still be held.
-        setError(
-          t(
-            result.code === "booking_cart_add_failed"
-              ? result.holdReleased
-                ? "cartAddFailed"
-                : "releaseUnknown"
-              : "cartAddOutcomeUnknown",
-          ),
-        );
+      if (!added) {
+        setError(t("cartAddFailed"));
+        return;
       }
-      if (result.ok || !result.holdReleased) {
-        setSlots((current) => current.filter((slot) => slot.start !== selectedSlot.start));
-      }
+
+      openCartDrawer();
     } catch {
-      setSelectedSlot(null);
-      setError(t(reserved ? "cartAddOutcomeUnknown" : "reservationUnknown"));
+      // The cart action may have committed before its response was lost. Keep
+      // the slot hold for reconciliation; never release it on an ambiguous result.
+      setError(bookingNumber ? t("cartAddOutcomeUnknown") : t("reservationFailed"));
     } finally {
-      pending.current = false;
       setReserving(false);
     }
   };
@@ -139,13 +121,9 @@ export function BookingSlotPicker({ variantId, currency }: BookingSlotPickerProp
       <p className="text-xs text-fg-muted mt-1">{t("timesDisplayedUtc")}</p>
 
       {loading && <p className="text-sm text-fg-muted py-6">{t("loading")}</p>}
-      {error && (
-        <Alert live="assertive" tone="danger">
-          {error}
-        </Alert>
-      )}
+      {error && <p className="text-sm text-status-error py-2">{error}</p>}
 
-      {!loading && !error && slots.length === 0 && (
+      {!loading && slots.length === 0 && (
         <p className="text-sm text-fg-muted py-4">{t("noAvailableSessions")}</p>
       )}
 
@@ -169,8 +147,6 @@ export function BookingSlotPicker({ variantId, currency }: BookingSlotPickerProp
               <button
                 key={s.start}
                 type="button"
-                aria-pressed={isSelected}
-                disabled={reserving}
                 onClick={() => handleSelectSlot(s)}
                 className={`flex flex-col items-center justify-center p-2.5 rounded-control border text-xs transition-colors ${
                   isSelected
@@ -188,7 +164,7 @@ export function BookingSlotPicker({ variantId, currency }: BookingSlotPickerProp
 
       <button
         type="button"
-        disabled={!selectedSlot || !selectedOptions || reserving || isUpdating || needsRefresh}
+        disabled={!selectedSlot || reserving}
         onClick={handleBookNow}
         className="mt-5 w-full rounded-pill bg-brand-primary text-fg-on-brand py-3 text-sm font-medium hover:bg-brand-primary-hover disabled:opacity-50 transition-colors"
       >

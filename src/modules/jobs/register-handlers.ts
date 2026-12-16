@@ -1,6 +1,4 @@
 import { aiDeliverableHandler } from "@/modules/ai-deliverables/handler";
-import { IMAGE_CLEANUP_QUEUE } from "@/modules/catalog/gallery";
-import { deleteDetachedImage } from "@/modules/catalog/image-cleanup";
 import { accountDeletionHandler } from "@/modules/privacy/deletion";
 import { retentionHandler } from "@/modules/privacy/retention";
 import { defaultWorker } from "./worker";
@@ -16,7 +14,6 @@ export function registerDefaultHandlers(): void {
   defaultWorker.registerHandler("deliverables", aiDeliverableHandler);
   defaultWorker.registerHandler("privacy", accountDeletionHandler);
   defaultWorker.registerHandler("maintenance", retentionHandler);
-  defaultWorker.registerHandler(IMAGE_CLEANUP_QUEUE, deleteDetachedImage);
 }
 
 registerDefaultHandlers();

@@ -45,8 +45,6 @@ export interface ReleaseState {
       | "promoting"
       | "promotion-unverified"
       | "verified";
-    /** Public URL profile submitted with this exact deployment ID. */
-    storefrontProfile?: string;
     activeTargetId?: string;
     expectedHosts?: string[];
     verifiedAliases?: string[];

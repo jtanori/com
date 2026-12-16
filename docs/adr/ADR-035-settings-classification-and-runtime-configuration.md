@@ -108,7 +108,7 @@ default is used, rather than silently substituting a value nobody chose.
 
 ### Where the read happens
 
-For presentation, `src/modules/settings/service.ts` reads `app_settings` behind
+`src/modules/settings/service.ts` reads `app_settings` behind
 `unstable_cache` with the `settings` tag and a 60-second TTL, mirroring
 `src/config/legal.ts`. `src/modules/settings/runtime.ts` bridges resolved
 settings into the existing pure resolvers (`getLlmConfig(env)` and
@@ -116,23 +116,19 @@ settings into the existing pure resolvers (`getLlmConfig(env)` and
 cost-control maths and pricing table are unchanged and still unit-testable
 without infrastructure.
 
-`AiDeliverablesService` resolves one **uncached**, committed configuration
-per enqueue and per execution. Reuse it for the module policy, budget and adapter.
-An unavailable database or malformed configuration row is not an empty row:
-stop before spending. Neither a warm singleton nor a lost acknowledgement
-may authorize a new job on the previous budget. A later commit cannot revoke
-a provider request already in progress.
+`AiDeliverablesService` resolves its budget and adapter **per call**, not in the
+constructor. The service is a module-level singleton; resolving configuration at
+construction would freeze a budget the administrator just changed, which is the
+same redeploy trap in a different place.
 
 ### Storage and audit
 
 - One `app_settings` row per concern, key `configuration`, JSONB value.
   **No migration is needed** — the table already exists and is used by
   `owner_governance` and owner bootstrap.
-- Writes are a single read-modify-write inside a transaction. A `SELECT ...
-  FOR UPDATE` cannot lock a missing row. The #275 implementation first uses
-  `INSERT ... ON CONFLICT DO NOTHING` for patches needing a row, then locks
-  and compares each edited key against its raw observed state, including
-  absence. Omitted keys stay untouched. A reset alone need not create a row.
+- Writes are a single read-modify-write inside a transaction with
+  `SELECT ... FOR UPDATE`, so two administrators saving different tabs cannot
+  drop each other's keys.
 - Every changed key writes one `admin_audit_log` row
   (`action = settings.updated`, `entityType = settings`, `entityId = <key>`)
   carrying before and after values. Sensitive settings are redacted by the
@@ -213,13 +209,10 @@ is never written by a migration, a seed, or the wizard.
 
 **Negative / accepted**
 
-- Presentation is eventual, with a 60-second cache revalidation
-  interval. The #275 editor reads the database directly. It requests tag and
-  page invalidation in a separate authorized action after the save is
-  acknowledged; a deferred flush failure cannot turn the commit into a
-  reported rollback. If that second request never happens, displayed values
-  may lag until cache revalidation; generation decisions bypass this cache.
-  See [operator recovery](../operations/SETTINGS-MATRIX.md).
+- Configuration is eventual within a 60-second cache window. A save revalidates
+  the tag immediately, so the operator sees their own change at once; another
+  warm instance may lag by up to the TTL. Accepted: it is a policy value, not a
+  security control.
 - `MAINTENANCE_MODE` still requires a redeploy. Accepted and documented — the
   Edge constraint and the database-outage requirement are genuine.
 - A stored value can drift from the config var that seeded it. The admin screen

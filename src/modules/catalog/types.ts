@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { PRODUCT_IMAGE_MAX_COUNT } from "./image-upload";
 import { CurrencyCodeSchema } from "@/modules/pricing/types";
 import { StoreCurrencySchema } from "@/modules/store-currency/types";
 
@@ -10,7 +9,7 @@ import { StoreCurrencySchema } from "@/modules/store-currency/types";
 export const ProductOptionTypeSchema = z.enum(["select", "text", "checkbox"]);
 export type ProductOptionType = z.infer<typeof ProductOptionTypeSchema>;
 
-export const MAX_PRODUCT_IMAGES = PRODUCT_IMAGE_MAX_COUNT;
+export const MAX_PRODUCT_IMAGES = 10;
 
 export const ProductImageSchema = z.object({
   url: z
@@ -21,26 +20,11 @@ export const ProductImageSchema = z.object({
   sortOrder: z.number().int().default(0),
 });
 
-// A supplied array is a complete new gallery. Stable sort keeps input order
-// for ties (including omitted ranks). Normalize before import hashing as well
-// as writes so a preview describes exactly the positions that will be stored.
-const ProductImagesSchema = z
-  .array(ProductImageSchema)
-  .max(MAX_PRODUCT_IMAGES)
-  .transform((images) =>
-    images
-      .sort((a, b) => a.sortOrder - b.sortOrder)
-      .map((image, sortOrder) => ({ ...image, sortOrder })),
-  );
-
 /** Max length for free-text customizations (type "text"). */
 export const OPTION_TEXT_MAX_LENGTH = 200;
 
-// Measure the value we store, without folding internal spaces or Unicode.
-const ProductTitleSchema = z.string().trim().min(1, "Title is required").max(255);
-
 export const CreateProductSchema = z.object({
-  title: ProductTitleSchema,
+  title: z.string().min(1, "Title is required").max(255),
   slug: z
     .string()
     .min(1)
@@ -69,7 +53,7 @@ export const CreateProductSchema = z.object({
       }),
     )
     .min(1, "At least one variant is required"),
-  images: ProductImagesSchema.optional(),
+  images: z.array(ProductImageSchema).max(MAX_PRODUCT_IMAGES).optional(),
   metadata: z.record(z.string(), z.unknown()).default({}),
   // Purchase-time customizations (ISS-115). Shape rules per type:
   // - "select": at least one value (pick one at purchase time)
@@ -132,7 +116,7 @@ export type ProductType = z.infer<typeof ProductTypeSchema>;
  * the ISS-115 customization options.
  */
 export const UpdateProductSchema = z.object({
-  title: ProductTitleSchema,
+  title: z.string().min(1).max(255),
   slug: z
     .string()
     .min(1)
@@ -145,13 +129,12 @@ export const UpdateProductSchema = z.object({
   attributes: z.record(z.string(), z.string()).default({}),
   /** Required (CAT-AC-04): reassignment is explicit, never an implicit clear. */
   categoryId: z.string().uuid("Select a category"),
-  images: ProductImagesSchema.optional(),
+  images: z.array(ProductImageSchema).max(MAX_PRODUCT_IMAGES).optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
   variants: z
     .array(
       z.object({
-        // Match PostgreSQL's UUID spelling in the locked variant/currency map.
-        id: z.string().uuid().toLowerCase().optional(),
+        id: z.string().uuid().optional(),
         name: z.string().min(1).max(255),
         sku: z.string().trim().min(1).max(100),
         priceInCents: z.number().int().nonnegative(),
@@ -250,8 +233,6 @@ export interface ResolvedSelectedOption {
   optionId: string;
   optionName: string;
   valueType: ProductOptionType;
-  /** Canonical reference for a server-resolved select/checkbox value. */
-  valueId?: string;
   /** Purchased label for select/checkbox values. */
   valueLabel?: string;
   /** Purchased free text for text options. */

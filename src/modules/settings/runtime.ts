@@ -2,8 +2,7 @@ import "server-only";
 import type { EnvMap } from "@/modules/ai-deliverables/cost-controls";
 import { getLlmBudgetConfig, type LlmBudgetConfig } from "@/modules/ai-deliverables/cost-controls";
 import { getLlmConfig, type LlmConfig } from "@/modules/ai-deliverables/llm-config";
-import type { Database } from "@/infrastructure/db/client";
-import { getStoredConfiguration, readStoredConfiguration } from "./service";
+import { getStoredConfiguration } from "./service";
 import { resolveAdminSettings } from "./values";
 
 /**
@@ -81,10 +80,6 @@ export async function buildLlmEnv(base: EnvMap = process.env): Promise<EnvMap> {
   // Resolution runs against `base`, not `process.env`, so a caller that passes its own
   // map (tests, and any future per-tenant call) gets an answer consistent with it.
   const resolved = resolveAdminSettings({ stored: await getStoredConfiguration(), env: base });
-  return bridge(resolved, base);
-}
-
-function bridge(resolved: ReturnType<typeof resolveAdminSettings>, base: EnvMap): EnvMap {
   const merged: EnvMap = { ...base };
   for (const [settingKey, envName] of Object.entries(LLM_ENV_BRIDGE)) {
     const entry = resolved.get(settingKey);
@@ -99,19 +94,6 @@ function bridge(resolved: ReturnType<typeof resolveAdminSettings>, base: EnvMap)
     merged[envName] = legacyAlias ?? String(entry.value);
   }
   return merged;
-}
-
-/** One committed configuration per enqueue/execution. Never authorize spend
- * from the UI's tagged cache, or from env defaults on a database failure. */
-export async function getGenerationRuntime(database: Database) {
-  const stored = await readStoredConfiguration(database);
-  const resolved = resolveAdminSettings({ stored, env: process.env });
-  const env = bridge(resolved, process.env);
-  return {
-    enabled: resolved.get("module.generatedDeliverables")?.value === true,
-    config: getLlmConfig(env),
-    budget: getLlmBudgetConfig(env),
-  };
 }
 
 /** Resolved LLM provider config, honouring admin overrides. */

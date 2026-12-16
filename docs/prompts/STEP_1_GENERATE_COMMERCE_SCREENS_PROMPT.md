@@ -56,7 +56,7 @@ STRUCTURE
                                  ship the colors, wrap it in a `ThemePack` and follow
                                  THEME_IMPORT_PROMPT.md (bundled in activate.ts) alongside the
                                  screens pack; otherwise the screens render with the active theme's tokens
-  screens/LandingScreen.tsx      LandingScreenProps: locale, heroBadge?, featuredProducts?, categories?, catalogLink?, featuredEmpty?
+  screens/LandingScreen.tsx      LandingScreenProps: locale, heroBadge?, featuredProducts?, categories?
   screens/CatalogScreen.tsx      CatalogScreenProps: locale, products, searchQuery?, selectedCategory?, totalCount
   screens/ProductDetailScreen.tsx ProductDetailScreenProps: locale, product (id, slug, title, description,
                                  priceInCents, currency, productType?, variants?, images?)
@@ -143,50 +143,7 @@ nothing imports is not typechecked at all. So: annotate the export, and add the 
 Then hand off to STEP_2 for wiring. Do not claim success without them.
 ```
 
-## Catalog navigation
-
-A replacement `LandingScreen` keeps the supplied `catalogLink` or `featuredEmpty` and uses
-only the supplied categories. Do not treat the featured list as the entire store.
-
-Show display-only products without a buy, booking or sale action. A price is not an
-active variant; retain the product-detail children for selection and feedback.
-
-Show the supplied provider name and reviewed policy links only when applicable. Plan for
-absent facts without replacing them with example shipping, payment or hours claims.
-Show how a drawer handles the inclusive minimum, free shipping with no minimum,
-unknown policy and a saved attempt with no new quote. On return distinguish
-purchased items in the order summary from later additions in the drawer.
-
-## Storefront component checks
-
-Screens alone must not lock a preset. Preserve the default 4:3 product frame
-and stock labels when reusing the media regions. Keep contact and newsletter
-notice links separate from the complete `ConsentCheckbox` labels.
-
-## Checkout recovery
-
-Keep an explicit country input in `CheckoutForm`. Treat `{ fieldError: "country" }`
-as a focused local error, not a payment failure. Never default, infer or truncate the code.
-Include a separate retired-variant state: name the SKU, explain removal and
-focus the link to the cart. Keep unrelated selections intact.
-
 ## Admin feature components
-
-Design navigation for optional locale prefixes. A single-language header has no language switcher. Use the supplied page language for formatting, not as a currency decision.
-
-Reuse `SettingsForm` for admin configuration. Preserve changed-field submission,
-explicit resets and conflict feedback. Reload to check an unconfirmed save;
-retry only refresh after a confirmed commit. In the `ImageDropzone` gallery,
-announce queued cleanup without inviting another removal. These are admin
-behaviors, not theme overrides.
-
-Show distinct cart states for checking, empty, refused, uncertain and ready.
-Keep the focused close button available even in the checking state.
-A recheck is not a second add. Keep an inactive line removable. For a booking,
-show the selected time, one held unit and a separate release or uncertainty
-notice; no unreserved purchase button. Show a changed basket overlapping an
-earlier order as a separate blocked state: check the order, no normal retry
-or new shipping quote.
 
 Admin-only components such as `CatalogImportWizard` (ISS-213) follow the same
 manifest, semantic-token, and catalog rules. Reuse the registered component

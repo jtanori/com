@@ -1,4 +1,3 @@
-import { localePath } from "@/i18n/paths";
 import * as React from "react";
 import Link from "next/link";
 import { Separator } from "@/components/ui/separator";
@@ -84,7 +83,7 @@ export function AdminShell({
           <div className="flex flex-col gap-1">
             <div className="flex flex-col items-start gap-1">
               <Link
-                href={localePath(locale, "/admin")}
+                href={`/${locale}/admin`}
                 className="font-heading text-lg font-semibold tracking-heading text-fg-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2"
               >
                 {brand}
@@ -161,7 +160,7 @@ export function AdminShell({
             <div className="flex flex-wrap items-center justify-between gap-inline">
               <div className="flex items-center gap-inline lg:hidden">
                 <Link
-                  href={localePath(locale, "/admin")}
+                  href={`/${locale}/admin`}
                   className="font-heading text-sm font-semibold text-fg-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                 >
                   {brand}

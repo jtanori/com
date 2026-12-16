@@ -71,16 +71,6 @@ Evidence lives in the referenced modules and their tests; this document records 
 
 ## Input validation
 
-For page navigation, only enabled locale identifiers can become prefixes.
-Unknown form locales fall back to the deployment default, not an arbitrary
-path. Password and MFA actions use canonical login and account URLs; their
-query flags do not carry credentials or setup material. Legacy redirect
-handling replaces the pathname on the request URL; it
-does not resolve user text as a destination origin. Reserved API/spec and
-asset roots are not page aliases. Locale handling does not grant access or
-replace maintenance, CORS, CSP, session or role checks. Do not log query
-strings from signed links when testing redirects.
-
 - Zod schemas for checkout, product creation, cart input, and AI job payloads.
 - Integer minor units for all money; no floating-point currency math.
 
@@ -128,24 +118,12 @@ strings from signed links when testing redirects.
   Missing, malformed or contradictory evidence is rejected before any state change and cannot
   suppress a later valid event. See [payments domain doc](../domains/payments.md) for the matrix.
 
-- Hosted checkout creates `pending_payment` orders. The cart key does not grant
-  [replay rights](../domains/identity-auth.md#checkout-replay-289). A pending
-  response must not include the provider payload, order details or a proof.
-  A redirect or return URL is not evidence of payment. Keep dispatch claims
-  internal and continue to verify signed events against immutable amounts.
-
 ## Background endpoints
 
 - `/api/jobs/process` requires `Authorization: Bearer $CRON_SECRET` and returns **503 in production**
   when the secret is unset (fail closed). It performs booking expiry/reminders and queue draining.
 
 ## Storage
-
-- Product images use a public route, not a presigned download. A fresh public read requires a
-  non-archived product. Reads and `catalog:manage` detach operations check both the product/image
-  pair and the private key's product scope before object access. UUIDs compare case-insensitively;
-  storage reads and deletes use the exact key. See the
-  [image contract](../domains/catalog-inventory.md#product-image-storage-contract-iss-218).
 
 - Presigned download URLs (default 1h TTL) via `@aws-sdk/s3-request-presigner`; the storage client never
   exposes credentials to the browser. Local MinIO credentials are development-only.

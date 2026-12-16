@@ -199,12 +199,11 @@ test.describe("SEO metadata, sitemap & robots (ISS-114)", () => {
     const uniqueEmail = `seo-e2e-${Date.now()}@example.test`;
     await page.getByTestId("newsletter-email-input").fill(uniqueEmail);
 
-    // Match the actual native-validation feedback, not the initial label.
-    // privacy-consent.spec.ts separately bypasses this check to exercise the server.
+    // ISS-127 AC-05: consent is required and the server enforces it, so a
+    // submit without the checkbox must NOT show the success copy. Proving the
+    // refusal here is what makes the ticked path below meaningful.
     await page.getByTestId("newsletter-submit").click();
-    await expect(section.getByRole("alert")).toContainText("accept the privacy notice", {
-      timeout: 20_000,
-    });
+    await expect(section).toContainText("accept the privacy notice", { timeout: 20_000 });
     await expect(section).not.toContainText("Welcome aboard");
 
     // Now accept explicitly, as a visitor would.

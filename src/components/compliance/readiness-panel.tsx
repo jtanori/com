@@ -1,4 +1,3 @@
-import { localePath } from "@/i18n/paths";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import type { ComplianceReport } from "@/modules/compliance/report";
@@ -36,7 +35,7 @@ export async function ReadinessPanel({
     consumerAuthority: t("fields.consumerAuthority"),
     consumerAuthorityUrl: t("fields.consumerAuthorityUrl"),
   };
-  const base = localePath(locale, "/admin/settings/legal");
+  const base = `/${locale}/admin/settings/legal`;
   return (
     <AdminFormSection
       title={heading ? t("readiness") : undefined}

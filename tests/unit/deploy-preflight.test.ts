@@ -16,8 +16,6 @@ describe("Unit: release preflight environment mapping (REL2-AC-03)", () => {
       PROD_DATABASE_URL: "postgres://prod-db/app",
       PROD_DATABASE_URL_UNPOOLED: "postgres://prod-direct/app",
       PROD_NEXT_PUBLIC_APP_URL: "https://shop.example.com",
-      PROD_NEXT_PUBLIC_STOREFRONT_LOCALES: "es-MX",
-      PROD_NEXT_PUBLIC_LOCALE_PREFIX: "never",
       PROD_CRON_SECRET: "cron-secret",
       PROD_S3_ACCESS_KEY_ID: "AKIA",
       PROD_SMTP_HOST: "smtp.example.com",
@@ -26,8 +24,6 @@ describe("Unit: release preflight environment mapping (REL2-AC-03)", () => {
     expect(mapped.DATABASE_URL).toBe("postgres://prod-db/app");
     expect(mapped.DATABASE_URL_UNPOOLED).toBe("postgres://prod-direct/app");
     expect(mapped.NEXT_PUBLIC_APP_URL).toBe("https://shop.example.com");
-    expect(mapped.NEXT_PUBLIC_STOREFRONT_LOCALES).toBe("es-MX");
-    expect(mapped.NEXT_PUBLIC_LOCALE_PREFIX).toBe("never");
     expect(mapped.CRON_SECRET).toBe("cron-secret");
     expect(mapped.S3_ACCESS_KEY_ID).toBe("AKIA");
     expect(mapped.SMTP_HOST).toBe("smtp.example.com");

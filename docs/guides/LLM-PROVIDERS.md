@@ -135,12 +135,6 @@ is never stored.
 `LLM_API_KEY` and the legacy `OPENAI_API_KEY` are both honoured by the resolver, so
 the policy and the adapter agree about which deployments are configured.
 
-A save can commit even if the browser never receives the result. Reload the
-editor to confirm. The generation service reads one fresh configuration at
-enqueue and another when a worker starts the job. It will not spend based on
-an old page cache or an unavailable settings row. An absent override after a
-successful read still follows the precedence above. See [operator recovery](../operations/SETTINGS-MATRIX.md).
-
 ## Cost controls (ISS-157)
 
 ```bash

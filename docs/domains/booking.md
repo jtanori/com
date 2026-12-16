@@ -9,7 +9,7 @@ Sources: `modules/booking/{slots,service,state-machine,jobs,email,jitsi}.ts`, `a
   `availability_exceptions(starts_at, ends_at, type, reason)`
 - `booking_configs(variant_id unique, duration_minutes, buffer_minutes, assignee_mode, collaborator_id,
 max_advance_days, min_lead_hours, reschedule_cutoff_hours)`
-- `bookings(booking_number unique, cart_item_id nullable unique, order_id, order_item_id, variant_id, user_id, customer_email/name,
+- `bookings(booking_number unique, order_id, order_item_id, variant_id, user_id, customer_email/name,
 collaborator_id, scheduled_start_at, scheduled_end_at, duration_minutes, status, meeting_provider,
 meeting_room_name, meeting_url, voice_only_url, notes, reminder_24h_sent_at, reminder_1h_sent_at)`
 
@@ -28,48 +28,14 @@ so an inactive-only schedule contributes no slots and cannot create a hold (ISS-
 
 - `0021_booking_valid_time_range.sql` is a **contract migration**: it requires a positive scheduled window and prevents half-open time-range overlaps for `pending` / `confirmed` bookings assigned to the same collaborator. Adjacent sessions are allowed; completed/cancelled sessions do not occupy the exclusion range. Its deployment is gated from automatic expand releases because legacy builds do not translate the new database refusal to the booking-conflict response. Deploy compatible application code first, then apply 0021 in the approved maintenance window; do not roll back to a build that cannot translate the named constraint violation.
 - Availability generation is bounded by the exact requested UTC window, including the requested UTC date when revalidating a slot around midnight. Reservation rejects a duration that differs from the variant's configured duration before loading availability, resolves explicit collaborator IDs to their canonical database value, and revalidates explicit and automatic assignments alike.
-- Slot lookup requires an active variant. Before inserting a `pending` hold,
-  `reserveSlotForCheckout` locks the currency profile, then the variant `FOR SHARE`,
-  and checks activity, denomination and slot availability again. If retirement wins,
-  reject the request; a previously displayed slot is not authorization. A provisional
-  appointment is **not** a stock reservation or a guarantee of a successful add.
-- The PDP picker passes `bookingNumber` to `addToCartAction`. `cartService` verifies the
-  authenticated owner, matching variant and unlinked pending hold within 15 minutes. Each
-  booking gets a distinct quantity-one line. Deleting the line clears `cart_item_id`, not the
-  booking. The [cart transaction](catalog-inventory.md#cart-writes-before-reservation)
-  locks the hold before the variant so retirement between reserve and attach cannot
-  strand a verified hold merely by failing the variant lookup first.
-- Only a tagged failure inside that transaction **after** ownership and hold validation
-  starts compensation. The service re-locks the exact ID and number in a separate
-  transaction. It cancels only an unexpired, pending match for the same customer and
-  variant with no cart line, order or order item (`cart_add_failed`). Both transports
-  report `booking_cart_add_failed`; only `holdReleased: true` confirms release.
-  A racing link, expiry or recovery error cannot be treated as a successful release.
-  For a lost reply, including uncertain COMMIT, re-read the cart and check the exact
-  booking. Never compensate a possible success or automatically book again.
-- If another web cart write starts while the picker awaits a reservation, the
-  confirmed `bookingNumber` waits for that write to finish. Attempt **attachment**
-  once, not reservation again. The wait does not extend the hold or waive validation.
-- For a new order, `orderService.checkout` locks the cart before the booking and rechecks
-  ownership, age, state and line linkage. A hold on another order is ineligible unless that
-  order was cancelled. The order and order-item links commit with the new order.
-- [Deferred checkout cleanup](payments.md#consuming-a-checkout-snapshot-290)
-  matches the original cart and line UUID, not the variant. A purchased hold
-  loses only its cart link (`ON DELETE SET NULL`). A later hold keeps its own
-  quantity-one line, customer and pending state, even on repeated cleanup.
-  Do not cancel it or attach it to the earlier order.
-- A session or browser return is not confirmation. On payment settlement,
-  `confirmPendingBookingsForOrder` confirms linked pending bookings and saves meeting links
-  in the settlement transaction. Confirmation notices are best-effort after commit.
-- `processExpiredPendingBookings` cancels pending holds older than 15 minutes only when
-  unlinked from an order or linked to a cancelled one. It selects a bounded batch, takes the
-  cart → booking lock order, and rechecks status, order link and age inside the transaction, so a
-  confirmation that lands between selection and write survives and a hold linked to a
-  `pending_payment` order is not released (ISS-301). The [sweep](../guides/BACKGROUND-JOBS.md)
-  removes any linked line in the same transaction. It does not resolve unpaid orders. The sweep updates only `status` and `updatedAt`: a sweep-cancelled hold may
+- `reserveSlotForCheckout` inserts a `pending` booking holding the slot; a sweep cancels `pending` rows older
+  than 15 minutes (`processExpiredPendingBookings`, called from `/api/jobs/process`). The sweep selects
+  a bounded batch of pending rows with no order or a `cancelled` order, takes the cart → booking lock
+  order, and rechecks status, order link and age inside the transaction. A confirmation that lands
+  between selection and write therefore survives; a hold linked to a `pending_payment` order is not
+  released (ISS-301). The sweep updates only `status` and `updatedAt`: a sweep-cancelled hold may
   have null `cancelledBy` / `cancelReason`, so consumers must not use those columns to identify it
   (refund cancellations set `cancelledBy: "system"` and `cancelReason: "payment_refunded"`).
-
 - A verified full refund of a `pending_payment` order cancels its pending linked holds in the same
   payment transaction (`releasePendingBookingHoldsForOrder`, `cancelledBy: "system"`,
   `cancelReason: "payment_refunded"`), so the slot is freed immediately. The expiry sweep selects
@@ -92,6 +58,7 @@ so an inactive-only schedule contributes no slots and cannot create a hold (ISS-
   an emergency rollback is unavoidable, booking maintenance must stay disabled and the release is
   recorded as booking-degraded until the order-aware worker is restored; a released hold is not
   recovered by redeploying the safe worker. See `docs/guides/BACKGROUND-JOBS.md`.
+
 - Reminders: `processUpcomingBookingReminders` sweeps confirmed bookings entering the 24h and 1h windows,
   stamped via `reminder_24h_sent_at` / `reminder_1h_sent_at` (idempotent). Bookings created inside the 1h
   window receive only the 1h reminder.
@@ -207,10 +174,10 @@ booking preference; it defaults to true and is not a global store switch.
 
 ## Headless API (ADR-031)
 
-`GET /api/v1/booking/slots` is public. `POST /api/v1/booking/reserve` requires a Bearer or
-cookie session. Attach the number using `POST /api/v1/cart`, then check out as the same
-customer. See the [API example](../guides/HEADLESS-API.md#booking-slots--hold--checkout).
-Account cancellation/reschedule routes verify booking ownership before calling the state machine.
+`GET /api/v1/booking/slots` and `POST /api/v1/booking/reserve` expose the same slot engine and
+15-minute pending hold. Reservation requires a Bearer/cookie session and uses the existing
+`reserveSlotForCheckout`; account cancellation/reschedule routes verify booking ownership before
+calling the state machine. No new booking tables or lifecycle rules were added.
 
 ## Scheduling requirement
 
@@ -230,9 +197,6 @@ the linked line, and reserve-then-add),
 `tests/integration/booking-expiry.test.ts` (1), `tests/integration/booking-reminders.test.ts` (1),
 `tests/integration/booking-email.test.ts` (2 — Mailpit delivery for confirm/reschedule/cancel +
 recipient precedence, ISS-103).
-The [transport tests](../../tests/integration/cart-transports.test.ts) also cover a
-blocked reservation, competing attachments, expiry, failed release and lost COMMIT
-acknowledgements. The settlement fixtures exercise local application behavior, not a live payment provider.
 
 ## Query windows and counts (ISS-203, ISS-302)
 

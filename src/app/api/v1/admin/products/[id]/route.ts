@@ -17,7 +17,7 @@ export const GET = handleApi<{ id: string }>(async (request, context) => {
   if (!product) {
     throw new ApiError(404, "product_not_found", "Product not found");
   }
-  return json({ data: toProductDetail(product, "admin") });
+  return json({ data: toProductDetail(product) });
 });
 
 export const PATCH = handleApi<{ id: string }>(async (request, context) => {
@@ -31,7 +31,7 @@ export const PATCH = handleApi<{ id: string }>(async (request, context) => {
   }
 
   const full = await catalogService.getProductById(id);
-  return json({ data: full ? toProductDetail(full, "admin") : { id } });
+  return json({ data: full ? toProductDetail(full) : { id } });
 });
 
 export const DELETE = handleApi<{ id: string }>(async (request, context) => {

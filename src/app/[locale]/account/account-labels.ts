@@ -246,26 +246,24 @@ export function formatSetupExpiry(value: Date, locale: string): string {
   }).format(value);
 }
 
-export interface AccountSecurityQuery {
-  deletionError?: string;
-  emailError?: string;
-  deletionRequested?: string;
-  deletionCancelled?: string;
-  emailVerificationSent?: string;
-  emailChangeSent?: string;
-  emailVerified?: string;
-  mfaSetup?: string;
-  securityError?: string;
-  securityNotice?: string;
-}
-
 /** One route-owned object for the whole security tab, keeping the page a route. */
 export function buildAccountSecurityPanelProps(input: {
   locale: string;
   t: Translate;
   email: string;
   verified: boolean;
-  query: AccountSecurityQuery;
+  query: {
+    deletionError?: string;
+    emailError?: string;
+    deletionRequested?: string;
+    deletionCancelled?: string;
+    emailVerificationSent?: string;
+    emailChangeSent?: string;
+    emailVerified?: string;
+    mfaSetup?: string;
+    securityError?: string;
+    securityNotice?: string;
+  };
   deletion: AccountDeletionRow | null;
   changePasswordAction: AccountSecurityPanelProps["passwordAction"];
   beginMfaAction: AccountSecurityPanelProps["beginMfaAction"];

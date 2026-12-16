@@ -1,16 +1,16 @@
-import { localePath } from "@/i18n/paths";
-import { readWebCart } from "@/app/guest-cart";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
-import { CartReceipt } from "@/components/cart/cart-receipt";
+import { cartService } from "@/modules/cart/service";
 import { DomainError } from "@/infrastructure/errors/domain-error";
 import { StoreCurrencySchema } from "@/modules/store-currency/types";
+import { getCheckoutPageReadiness } from "@/modules/checkout/page-state";
 import {
   CHECKOUT_DOMAIN_ERROR_CODES,
   CHECKOUT_DOMAIN_ERROR_TRANSLATION_KEYS,
   type CheckoutDomainErrorCode,
 } from "@/modules/checkout/page-errors";
-import { checkoutAction, type CheckoutFieldError } from "@/app/actions/commerce";
+import { checkoutAction } from "@/app/actions/commerce";
 import {
   CHECKOUT_FAILURE_TRANSLATION_KEYS,
   planCheckoutNavigation,
@@ -38,23 +38,38 @@ interface CheckoutPageProps {
 export default async function CheckoutPage({ searchParams }: CheckoutPageProps) {
   const t = await getTranslations("Checkout");
   const locale = await getLocale();
-  const result = await readWebCart();
-  if (!result.ok) redirect(localePath(locale, `/cart?error=${result.code}`));
-  const { checkout, cart } = result;
+  const cookieStore = await cookies();
+  const sessionId = cookieStore.get("commerce_guest_session")?.value;
+
+  let cart: Awaited<ReturnType<typeof cartService.getCart>> = null;
+  let cartId: string | null = null;
+  try {
+    if (sessionId) {
+      cartId = await cartService.getOrCreateGuestCart(sessionId);
+      cart = await cartService.getCart(cartId);
+    }
+  } catch (error) {
+    if (
+      error instanceof DomainError &&
+      (error.code === "currency_unconfigured" || error.code === "currency_mismatch")
+    ) {
+      redirect(`/${locale}/cart?error=${error.code}`);
+    }
+    throw error;
+  }
+
   if (!cart || cart.items.length === 0) {
-    redirect(localePath(locale, "/cart"));
+    redirect(`/${locale}/cart`);
   }
   const checkoutCurrency = StoreCurrencySchema.safeParse(cart.currency);
-  if (!checkoutCurrency.success || !checkout) {
-    redirect(localePath(locale, "/cart?error=currency_unconfigured"));
+  if (!checkoutCurrency.success) {
+    redirect(`/${locale}/cart?error=currency_unconfigured`);
   }
 
   const { payment, consent, error } = await searchParams;
-  const checkoutError = checkout.needsReconciliation
-    ? "checkout_reconciliation_required"
-    : CHECKOUT_DOMAIN_ERROR_CODES.includes(error as CheckoutDomainErrorCode)
-      ? (error as CheckoutDomainErrorCode)
-      : null;
+  const checkoutError = CHECKOUT_DOMAIN_ERROR_CODES.includes(error as CheckoutDomainErrorCode)
+    ? (error as CheckoutDomainErrorCode)
+    : null;
   const currency = checkoutCurrency.data;
   const {
     shippingPolicy,
@@ -63,27 +78,27 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
     noConfiguredProviders,
     retryProviderUnavailable,
     checkoutBlocked,
-  } = checkout;
+  } = await getCheckoutPageReadiness({
+    cartId,
+    items: cart.items.map(({ id, quantity }) => ({ id, quantity })),
+    currency,
+  });
   const legal = await getLegalBundle(locale);
   const paymentError = PAYMENT_ERROR_CODES.includes(payment as CheckoutPaymentErrorCode)
     ? (payment as CheckoutPaymentErrorCode)
     : null;
 
-  async function handleCheckout(
-    _previous: CheckoutFieldError | null,
-    formData: FormData,
-  ): Promise<CheckoutFieldError> {
+  async function handleCheckout(formData: FormData) {
     "use server";
     // Capture both outcomes instead of try/catch: `redirect()` throws a control-
     // flow error that must never be mistaken for a checkout failure, and the
     // decision itself lives in the pure, unit-tested planner.
     const outcome = await checkoutAction(formData).then(
-      (result) => ("fieldError" in result ? result : ({ result } as const)),
+      (result) => ({ result }) as const,
       (error: unknown) => ({ error }) as const,
     );
-    if ("fieldError" in outcome) return outcome;
     if ("error" in outcome && outcome.error instanceof LegalConsentError) {
-      redirect(localePath(locale, `/checkout?consent=${outcome.error.code}`));
+      redirect(`/${locale}/checkout?consent=${outcome.error.code}`);
     }
     if (
       "error" in outcome &&
@@ -95,9 +110,9 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
         outcome.error.code === "currency_mismatch" ||
         outcome.error.code === "booking_conflict"
       ) {
-        redirect(localePath(locale, `/cart?error=${outcome.error.code}`));
+        redirect(`/${locale}/cart?error=${outcome.error.code}`);
       }
-      redirect(localePath(locale, `/checkout?error=${outcome.error.code}`));
+      redirect(`/${locale}/checkout?error=${outcome.error.code}`);
     }
     const plan = planCheckoutNavigation(outcome);
     switch (plan.kind) {
@@ -109,12 +124,11 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
         if (plan.placed) query.set("placed", "1");
         if (plan.notice) query.set("payment", plan.notice);
         const suffix = query.toString();
-        const confirmation = localePath(locale, `/orders/${plan.orderNumber}`);
-        redirect(suffix ? `${confirmation}?${suffix}` : confirmation);
+        redirect(suffix ? `/orders/${plan.orderNumber}?${suffix}` : `/orders/${plan.orderNumber}`);
         break;
       }
       case "payment_error":
-        redirect(localePath(locale, `/checkout?payment=${plan.code}`));
+        redirect(`/checkout?payment=${plan.code}`);
         break;
       case "rethrow":
         throw plan.error;
@@ -154,7 +168,7 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
             {t("paymentUnavailable")}
           </Alert>
         )}
-      {paymentError && !checkout.needsReconciliation && (
+      {paymentError && (
         <Alert
           tone={paymentError === "payment_failed" ? "danger" : "warning"}
           live="assertive"
@@ -170,13 +184,6 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
         </Alert>
       )}
 
-      <CartReceipt
-        locale={locale}
-        cart={cart}
-        shippingPolicy={
-          canReuseExistingOrder || checkout.needsReconciliation ? null : shippingPolicy
-        }
-      />
       <CheckoutForm
         action={handleCheckout}
         locale={locale}
@@ -201,9 +208,6 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
         subtotalInCents={cart.subtotalInCents}
         currency={currency}
         checkoutBlocked={checkoutBlocked}
-        inactiveSku={
-          canReuseExistingOrder ? undefined : cart.items.find((line) => !line.isActive)?.sku
-        }
       />
     </div>
   );

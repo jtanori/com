@@ -50,7 +50,7 @@ export const GET = handleApi(async (request: NextRequest) => {
   });
 
   return json({
-    data: products.map((product) => toProductSummary(product, "public")),
+    data: products.map(toProductSummary),
     meta: { limit: query.limit, offset: query.offset, count: products.length },
   });
 });

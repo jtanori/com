@@ -20,9 +20,9 @@ export function PdpMediaGallery({
 }: PdpMediaGalleryProps) {
   return (
     <section className="lg:col-span-7" aria-label={mediaLabel}>
-      <div className="relative flex aspect-product min-h-0 w-full items-center justify-center overflow-hidden rounded-card border border-border-subtle bg-surface-muted text-6xl font-bold text-fg-subtle">
+      <div className="relative flex aspect-4/3 w-full items-center justify-center overflow-hidden rounded-card border border-border-subtle bg-surface-muted text-6xl font-bold text-fg-subtle">
         {children ?? title.charAt(0)}
-        <div className="absolute start-4 top-4 flex">
+        <div className="absolute start-4 top-4">
           {availableStock > 0 ? (
             <span className="rounded-pill bg-status-success px-3 py-1 text-xs font-semibold text-fg-on-status shadow-xs">
               {inStockLabel}

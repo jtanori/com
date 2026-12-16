@@ -1,11 +1,8 @@
-import { promisify } from "node:util";
-import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import postgres from "postgres";
-import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import * as schema from "../../src/infrastructure/db/schema";
@@ -66,40 +63,6 @@ export async function createDisposableDatabase() {
       } finally {
         fs.rmSync(folder, { recursive: true, force: true });
       }
-    },
-    /** Only for suites exercising prices on this disposable, migrated store.
-     * A real fresh store starts in MXN without a reviewed MXN shipping policy. */
-    async configureCheckout(
-      currency: "USD" | "MXN",
-      policy = { freeThresholdInCents: 10_000, standardInCents: 500 },
-    ) {
-      const profile = schema.storeCurrencySettings;
-      const rows = await connection
-        .update(profile)
-        .set({ currency, shippingPolicies: { [currency]: policy } })
-        .where(eq(profile.id, 1))
-        .returning({ id: profile.id });
-      if (rows.length !== 1) throw new Error("Missing disposable store currency profile");
-    },
-    // The real owner publication path requires react-server conditions. The
-    // child also verifies the loopback URL and the generated database name.
-    async publishReviewedStorefront() {
-      await promisify(execFile)(
-        process.execPath,
-        [
-          "--conditions=react-server",
-          "--import",
-          "tsx",
-          "tests/helpers/seed-reviewed-storefront.ts",
-        ],
-        {
-          // Leave room for the 60s server deadline and fixture teardown
-          // inside the 90s worker budget, even if a query never returns.
-          timeout: 15_000,
-          killSignal: "SIGKILL",
-          env: { ...process.env, DATABASE_URL: url, DATABASE_URL_UNPOOLED: url },
-        },
-      );
     },
     async close() {
       await client.end({ timeout: 2 });

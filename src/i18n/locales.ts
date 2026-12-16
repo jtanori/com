@@ -1,6 +1,3 @@
-import { storefront } from "./paths";
-import { SUPPORTED_LOCALES } from "./profile";
-
 /**
  * Message locales and request-locale negotiation (ISS-309 / ADR-046).
  *
@@ -9,13 +6,13 @@ import { SUPPORTED_LOCALES } from "./profile";
  * 1. **Which message catalogs exist.** Both languages always ship, so a headless
  *    client may ask for either one regardless of the storefront's page profile.
  * 2. **Which page prefix a visitor sees.** That is a deployment decision owned by
- *    the compiled storefront profile.
+ *    `routing` (and, on the #275 branch, by the storefront profile).
  *
  * API error localization answers question 1. If page availability were allowed to
  * narrow it, an `es-MX`-only storefront would silently answer English requests in
  * Spanish (and vice versa) for no reason a caller could observe.
  */
-export const MESSAGE_LOCALES = SUPPORTED_LOCALES;
+export const MESSAGE_LOCALES = ["en", "es-MX"] as const;
 export type MessageLocale = (typeof MESSAGE_LOCALES)[number];
 
 export const DEFAULT_MESSAGE_LOCALE: MessageLocale = "en";
@@ -97,10 +94,38 @@ export function negotiateAcceptLanguage(header: string | null | undefined): Mess
   return null;
 }
 
-/** The API fallback follows the compiled page default, not a second
- * runtime configuration. Explicit API preferences can still name either catalog. */
+/**
+ * Page locales this deployment serves, from `LOCALES` (`en,es-MX`). A locale
+ * without a shipped catalog is dropped rather than produced as a page prefix
+ * that would render an untranslated page.
+ *
+ * This lives here, not in `profile.ts`, so the message layer can read the same
+ * configuration without importing the routing module — `profile.ts` imports
+ * *this* file, and a cycle back into it resolves `routing` mid-initialization.
+ */
+export function configuredPageLocales(): MessageLocale[] {
+  const configured = (process.env.LOCALES ?? "")
+    .split(",")
+    .map((locale) => locale.trim())
+    .filter((locale): locale is MessageLocale => isMessageLocale(locale));
+  const unique = Array.from(new Set(configured));
+  return unique.length > 0 ? unique : [...MESSAGE_LOCALES];
+}
+
+/**
+ * The locale used when a caller supplies no preference: the store default.
+ *
+ * In the bilingual profile that is `en`. A single-language deployment defaults to
+ * its only language, which is what its operators and customers expect — page
+ * availability never *narrows* the catalogs a caller may request, but it does
+ * choose the language used when nobody asks for one.
+ */
 export function defaultMessageLocale(): MessageLocale {
-  return storefront.defaultLocale;
+  const locales = configuredPageLocales();
+  const configured = process.env.DEFAULT_LOCALE?.trim();
+  if (configured && isMessageLocale(configured) && locales.includes(configured)) return configured;
+  if (locales.includes(DEFAULT_MESSAGE_LOCALE)) return DEFAULT_MESSAGE_LOCALE;
+  return locales[0]!;
 }
 
 export interface LocaleSources {

@@ -11,7 +11,7 @@
  * useless in exactly the moment the runbook tells an operator to link it.
  */
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { PHASES, runPhase, type Probe } from "../../scripts/deploy/incident-drill";
 
 const BASE = "https://shop.example.test";
@@ -35,27 +35,6 @@ describe("Unit: incident drill (ISS-164)", () => {
   it("runs the four phases in the runbook's order", () => {
     expect([...PHASES]).toEqual(["nominal", "outage", "maintenance", "recovery"]);
   });
-
-  it.each(["always", "never"])(
-    "probes the configured Spanish status, home and admin in %s mode",
-    async (policy) => {
-      vi.stubEnv("PROD_NEXT_PUBLIC_STOREFRONT_LOCALES", "es-MX");
-      vi.stubEnv("PROD_NEXT_PUBLIC_LOCALE_PREFIX", policy);
-      try {
-        const prefix = policy === "never" ? "" : "/es-MX";
-        const probe = probeFor({
-          [prefix || "/"]: { status: 503 },
-          "/api/ready": { status: 200 },
-          [`${prefix}/status`]: statusPage("ok"),
-          [`${prefix}/admin`]: { status: 307 },
-        });
-        expect((await runPhase("maintenance", BASE, probe)).ok).toBe(true);
-        expect((await runPhase("nominal", BASE, probe)).ok).toBe(true);
-      } finally {
-        vi.unstubAllEnvs();
-      }
-    },
-  );
 
   it("passes the nominal phase only when readiness and the page both agree", async () => {
     const result = await runPhase(

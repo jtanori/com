@@ -1,4 +1,3 @@
-import { localePath } from "@/i18n/paths";
 import { withListBoundary } from "../_list-boundary";
 import { PAGE_SIZE, pageNumber, paginationFooter, searchPattern } from "../_pagination";
 import { products } from "@/infrastructure/db/schema";
@@ -68,7 +67,7 @@ async function AdminProductsPage({ params, searchParams }: AdminProductsPageProp
   const storeIsEmpty = !anyProduct;
   const footer = await paginationFooter(
     locale,
-    localePath(locale, "/admin/products"),
+    `/${locale}/admin/products`,
     query,
     page,
     result.length > PAGE_SIZE,
@@ -80,10 +79,10 @@ async function AdminProductsPage({ params, searchParams }: AdminProductsPageProp
       actions={
         <div className="flex flex-wrap gap-2">
           <Button asChild variant="secondary" size="sm">
-            <Link href={localePath(locale, "/admin/products/import")}>{t("importProducts")}</Link>
+            <Link href={`/${locale}/admin/products/import`}>{t("importProducts")}</Link>
           </Button>
           <Button asChild variant="primary" size="sm">
-            <Link href={localePath(locale, "/admin/products/new")}>+ {t("newProduct")}</Link>
+            <Link href={`/${locale}/admin/products/new`}>+ {t("newProduct")}</Link>
           </Button>
         </div>
       }
@@ -91,7 +90,7 @@ async function AdminProductsPage({ params, searchParams }: AdminProductsPageProp
         <AdminFilterBar
           data-testid="products-filter"
           submitLabel={t("filter")}
-          resetHref={localePath(locale, "/admin/products")}
+          resetHref={`/${locale}/admin/products`}
           resetLabel={tCommon("resetFilters")}
           controls={[
             {
@@ -149,7 +148,7 @@ async function AdminProductsPage({ params, searchParams }: AdminProductsPageProp
         emptyAction={
           storeIsEmpty ? (
             <Button asChild variant="primary" size="sm">
-              <Link href={localePath(locale, "/admin/products/new")} data-testid="first-product-cta">
+              <Link href={`/${locale}/admin/products/new`} data-testid="first-product-cta">
                 {t("firstProductCta")}
               </Link>
             </Button>
@@ -157,7 +156,7 @@ async function AdminProductsPage({ params, searchParams }: AdminProductsPageProp
             // §5.4.1: a filtered-empty region that only describes the escape in
             // prose is a dead end. The description names it, so the link is it.
             <Button asChild variant="outline" size="sm">
-              <Link href={localePath(locale, "/admin/products")} data-testid="products-reset-filters">
+              <Link href={`/${locale}/admin/products`} data-testid="products-reset-filters">
                 {tCommon("resetFilters")}
               </Link>
             </Button>
@@ -209,7 +208,7 @@ async function AdminProductsPage({ params, searchParams }: AdminProductsPageProp
               <TableCell className="text-end">
                 <Button asChild size="sm" variant="outline">
                   <Link
-                    href={localePath(locale, `/admin/products/${product.id}/edit`)}
+                    href={`/${locale}/admin/products/${product.id}/edit`}
                     data-testid="edit-product-link"
                   >
                     {t("edit")}
@@ -231,6 +230,6 @@ export default async function AuthorizedAdminProductsPage(
 ) {
   const { locale } = await props.params;
   const actor = await getCurrentUser();
-  if (!actor || !can(actor.role, "catalog:manage")) redirect(localePath(locale, "/admin"));
+  if (!actor || !can(actor.role, "catalog:manage")) redirect(`/${locale}/admin`);
   return <AuthorizedList {...props} />;
 }

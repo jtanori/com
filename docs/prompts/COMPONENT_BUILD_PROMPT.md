@@ -130,48 +130,7 @@ list loading local; detail authorization/existence must precede streaming for HT
 404 correctness. Recovery must refresh server data and reset the boundary, not
 replay a failed payload. Preserve complete weekly editors and bounded previews.
 
-## Catalog navigation
-
-Reuse `FeaturedCategories` and `Footer` with their supplied categories and `catalogCategoryHref`.
-Keep a full catalog action in `EmptyState`; no eligible titles does not mean no published products.
-
-Keep disabled choices and the unavailable status in `PdpBuyBox`. Missing card stock
-means no availability claim, not permission to add the item.
-
-Consume public facts as props. Do not synthesize payment methods, shipping amounts,
-return guarantees or hours when a prop is missing. Keep FAQ and JSON-LD in sync.
-Use `Money` with the receipt currency. In the drawer omit progress while checking
-or replaying a saved attempt. Show no minimum if standard shipping costs zero.
-
-## Storefront component checks
-
-Use `ConsentCheckbox` with separate label and link strings. Use `aspect-product`
-for default 4:3 media. Keep `Card` titles legible and its links visibly focusable
-on both default and inverse surfaces, including hover and selection.
-
-## Checkout recovery
-
-Reuse `CheckoutForm`, `Field` and `Input` for country correction. Preserve the label,
-hint, focused inline error and editable fields. Keep `LegalConsent` separate from field state.
-For a retired variant, reuse the form's assertive `Alert` with the SKU and a
-focused cart link. Do not add a second checkout or a substitution control.
-
 ## Admin feature components
-
-For a new page link use `localePath(locale, path)` with a locale-less path, or reuse the supplied href. Format amounts with the active language and the supplied currency.
-
-Reuse `SettingsForm` for admin configuration. Preserve changed-field submission,
-explicit resets and conflict feedback. Reload to check an unconfirmed save;
-retry only refresh after a confirmed commit. In the `ImageDropzone` gallery,
-announce queued cleanup without inviting another removal. These are admin
-behaviors, not theme overrides.
-
-Reuse `CartFeedback` and `CartCheckoutButton` in the drawer and full cart.
-Compose `CartReceipt` with `CartLineControls` on the page; checkout uses it
-read-only. Never derive a cart line ID or unit price from a display label.
-Keep the drawer dismissible independently of the opener's disabled state.
-Respect `needsReconciliation`: warn with the existing alert, withhold shipping
-and disable checkout. Do not expose the earlier order ID in a receipt.
 
 Admin-only components such as `CatalogImportWizard` (ISS-213) follow the same
 manifest, semantic-token, and catalog rules. Reuse the registered component

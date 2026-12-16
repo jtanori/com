@@ -48,7 +48,6 @@ export const PRODUCT_IMAGE_LABEL_KEYS = {
   sectionHint: "imagesSectionHint",
   savedBanner: "imageUploaded",
   removedBanner: "imageRemoved",
-  cleanupPending: "imageCleanupPending",
   removeFailed: "imageRemoveFailed",
   dropHere: "imageDropHere",
   browse: "imageBrowse",

@@ -311,7 +311,6 @@ export function ImageDropzone({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  disabled={disabled}
                   aria-label={`${labels.remove} ${image.name}`}
                   onClick={() => void onRemoveExisting(image.id)}
                 >
@@ -344,7 +343,6 @@ export function ImageDropzone({
                     type="button"
                     variant="outline"
                     size="sm"
-                    disabled={disabled}
                     onClick={() => onRetry(item.id)}
                   >
                     {labels.retry}
@@ -355,7 +353,6 @@ export function ImageDropzone({
                     type="button"
                     variant="ghost"
                     size="sm"
-                    disabled={disabled}
                     aria-label={`${labels.remove} ${item.name}`}
                     onClick={() => onRemoveStaged(item.id)}
                   >

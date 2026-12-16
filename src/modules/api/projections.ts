@@ -21,12 +21,7 @@ function iso(value: Date | string | null | undefined): string | null {
   return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
 }
 
-type ProductAudience = "public" | "admin";
-
-export function toProductSummary(
-  product: ProductListRow | ProductDetailRow,
-  audience: ProductAudience = "public",
-) {
+export function toProductSummary(product: ProductListRow | ProductDetailRow) {
   return {
     id: product.id,
     slug: product.slug,
@@ -34,12 +29,9 @@ export function toProductSummary(
     description: product.description,
     productType: product.productType,
     attributes: product.attributes ?? {},
-    // The storefront must not advertise a filter that no longer matches.
-    // Keep the actual assignment available to the editor.
-    category:
-      product.category && (product.category.isActive || audience === "admin")
-        ? { id: product.category.id, name: product.category.name, slug: product.category.slug }
-        : null,
+    category: product.category
+      ? { id: product.category.id, name: product.category.name, slug: product.category.slug }
+      : null,
     images: (product.images ?? []).map((image) => ({
       id: image.id,
       url: productImageUrl(product.id, image.id, image.url),
@@ -65,9 +57,9 @@ export function toProductSummary(
   };
 }
 
-export function toProductDetail(product: ProductDetailRow, audience: ProductAudience = "public") {
+export function toProductDetail(product: ProductDetailRow) {
   return {
-    ...toProductSummary(product, audience),
+    ...toProductSummary(product),
     options: (product.options ?? []).map((option) => ({
       id: option.id,
       name: option.name,
@@ -96,7 +88,6 @@ export function toCartResponse(cart: CartSummary): CartResponseSnapshot {
       id: item.id,
       variantId: item.variantId,
       productType: item.productType,
-      isActive: item.isActive,
       ...(item.bookingNumber ? { bookingNumber: item.bookingNumber } : {}),
       quantity: item.quantity,
       productTitle: item.productTitle,

@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "@/infrastructure/db/client";
 import { productImages, products } from "@/infrastructure/db/schema";
-import { compactProductGallery, GalleryUuid, productGalleryLock } from "@/modules/catalog/gallery";
 import { catalogService } from "@/modules/catalog/service";
 import { storageService } from "@/modules/storage/service";
 import {
@@ -47,7 +46,7 @@ export const POST = handleApi<{ id: string }>(async (request, context) => {
   const user = await requireApiUser(request);
   requireCapability(user, "catalog:manage");
 
-  const productId = GalleryUuid.parse((await context.params).id);
+  const { id: productId } = await context.params;
   const contentType = request.headers.get("content-type") ?? "";
   const multipart = contentType.includes("multipart/form-data");
   const maxBody = multipart ? PRODUCT_IMAGE_MAX_REQUEST_BYTES : PRODUCT_IMAGE_MAX_BYTES;
@@ -131,7 +130,7 @@ export const POST = handleApi<{ id: string }>(async (request, context) => {
     // The cap is a check-then-insert race without a per-product lock. Hold a
     // transaction-scoped advisory lock through upload+insert so two concurrent
     // uploads cannot both see nine rows and write sortOrder 9.
-    await tx.execute(productGalleryLock(productId));
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${productId}, 0))`);
 
     const [product] = await tx
       .select({ id: products.id })
@@ -143,18 +142,13 @@ export const POST = handleApi<{ id: string }>(async (request, context) => {
     }
 
     const existing = await tx
-      .select({ sortOrder: productImages.sortOrder })
+      .select({ id: productImages.id })
       .from(productImages)
-      .where(eq(productImages.productId, productId))
-      .orderBy(productImages.sortOrder);
+      .where(eq(productImages.productId, productId));
     if (existing.length >= PRODUCT_IMAGE_MAX_COUNT) {
       throw new ApiError(422, "image_limit_reached", "Image limit reached", undefined, {
         limit: PRODUCT_IMAGE_MAX_COUNT,
       });
-    }
-
-    if (existing.some((image, index) => image.sortOrder !== index)) {
-      await tx.execute(compactProductGallery(productId));
     }
 
     try {
@@ -215,7 +209,7 @@ export const POST = handleApi<{ id: string }>(async (request, context) => {
 export const GET = handleApi<{ id: string }>(async (request, context) => {
   const user = await requireApiUser(request);
   requireCapability(user, "catalog:manage");
-  const id = GalleryUuid.parse((await context.params).id);
+  const { id } = await context.params;
 
   const product = await catalogService.getProductById(id);
   if (!product) {

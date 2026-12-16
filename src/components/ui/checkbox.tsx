@@ -12,8 +12,8 @@ import { focusRing } from "./control-styles";
  *
  * Accessibility
  * - The label is a separate `Label`/`Field` element associated through `id`; this
- *   component never renders its own copy. Keep policy links outside the label
- *   (see ConsentCheckbox), so reading a policy is not a toggle action.
+ *   component never renders its own copy, so a link inside the label text cannot
+ *   become a toggle target (the checkout-consent invariant).
  * - `invalid` sets `aria-invalid`; the message is rendered and described by
  *   `Field` through `aria-describedby`.
  */

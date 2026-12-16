@@ -81,28 +81,6 @@ if [ -f .env.local ]; then
   esac
 fi
 
-echo "== doctor: storefront URLs (rebuild after changing NEXT_PUBLIC_*) =="
-if [ -x node_modules/.bin/tsx ]; then
-  env_args=()
-  [ ! -f .env.local ] || env_args+=(--env-file=.env.local)
-  if node_modules/.bin/tsx "${env_args[@]}" -e 'import { storefront } from "./src/i18n/paths"; console.log("  languages:", storefront.locales.join(","), "prefix:", storefront.localePrefix, "default:", storefront.defaultLocale)' 2>/dev/null; then
-    pass "storefront locale profile (configured; check x-commerce-storefront on /api/health after building)"
-    echo "  Local settings only. Match build, start and PROD_ copies; test:e2e:locales also checks rollback URL drift."
-  else
-    fail "check NEXT_PUBLIC_STOREFRONT_LOCALES and NEXT_PUBLIC_LOCALE_PREFIX (never requires one language)"
-  fi
-else
-  skip "install dependencies to validate the storefront locale profile"
-fi
-
-# Public support hours are reviewed brand copy, not secret/env settings. Do
-# not log public identity or payment keys, or claim a provider account is ready.
-echo "  Storefront: optional support hours are per language in src/config/brand.ts."
-echo "  Currency and shipping are DB-backed. Check Admin > Settings > Currency before checkout."
-echo "  Public provider name: live, ready legal content and a compatible checkout with shipping."
-echo "  Check payment methods with the provider; key presence is not capability verification."
-echo "  Generated deliverables: check Admin > Settings > Configuration. Enqueue and execution read DB policy."
-
 echo "== doctor: headless api =="
 if [ -f .env.local ]; then
   CORS_ALLOWED="$(grep -E '^CORS_ALLOWED_ORIGINS=' .env.local 2>/dev/null | head -n 1 | cut -d= -f2- | tr -d '\r' | sed 's/[[:space:]]*$//')"
@@ -128,8 +106,6 @@ if [ -f .env.local ]; then
     fi
   else
     pass "storefront + API mode (HEADLESS_STOREFRONT_ONLY is not true)"
-    # Merchandising is optional. An empty catalog is not a setup failure.
-    echo "  Category links use active catalog data; no demo seed or category slug is required."
   fi
 fi
 

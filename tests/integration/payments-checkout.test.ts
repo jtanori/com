@@ -1873,20 +1873,7 @@ describe("Integration: checkout session persistence then webhook update", () => 
         session,
       });
       const afterReplay = await db.select().from(payments).where(eq(payments.orderId, order.id));
-      // Compare stable projections sorted by external id: an unordered
-      // full-row toEqual races under parallel load even when the rows are
-      // unchanged (this file's rowsBefore/rowsAfter use the same idiom).
-      const replayShape = (rows: typeof beforeReplay) =>
-        rows
-          .map((row) => ({
-            externalId: row.externalId,
-            status: row.status,
-            amountInCents: row.amountInCents,
-            currency: row.currency,
-            payload: row.payload,
-          }))
-          .sort((a, b) => (a.externalId < b.externalId ? -1 : 1));
-      expect(replayShape(afterReplay)).toEqual(replayShape(beforeReplay));
+      expect(afterReplay).toEqual(beforeReplay);
       const [stockAfterReplay] = await db
         .select()
         .from(inventoryLevels)

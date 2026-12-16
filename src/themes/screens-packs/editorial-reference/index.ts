@@ -1,8 +1,7 @@
 import React from "react";
-import { Money } from "@/components/ui/money";
-import { FeaturedCategories } from "@/components/sections/featured-categories";
 import type { CommerceScreensPack } from "../../screen-registry";
 import type { LandingScreenProps, CatalogScreenProps } from "../../screen-contracts";
+import { formatMoney } from "@/lib/money";
 
 const EditorialLandingScreen = (props: LandingScreenProps) => {
   return React.createElement(
@@ -19,23 +18,11 @@ const EditorialLandingScreen = (props: LandingScreenProps) => {
           props.featuredProducts.map((p) =>
             React.createElement("div", { key: p.id, className: "p-4 rounded-xl border border-border-default/50 bg-surface-card" },
               React.createElement("p", { className: "font-serif font-medium text-lg" }, p.title),
-              React.createElement(
-                "p",
-                { className: "text-sm text-brand-primary font-mono mt-1" },
-                p.currency
-                  ? React.createElement(Money, {
-                      amountInCents: p.priceInCents,
-                      currency: p.currency,
-                      locale: props.locale,
-                    })
-                  : null,
-              )
+              React.createElement("p", { className: "text-sm text-brand-primary font-mono mt-1" }, p.currency ? formatMoney(p.priceInCents, p.currency, props.locale) : "Price unavailable")
             )
           )
         )
-      ),
-    props.featuredProducts?.length ? props.catalogLink : props.featuredEmpty,
-    React.createElement(FeaturedCategories, { locale: props.locale, categories: props.categories })
+      )
   );
 };
 
@@ -51,17 +38,7 @@ const EditorialCatalogScreen = (props: CatalogScreenProps) => {
       props.products.map((p) =>
         React.createElement("div", { key: p.id, className: "p-4 rounded-xl border border-border-default/50 bg-surface-card" },
           React.createElement("p", { className: "font-serif font-medium text-lg" }, p.title),
-          React.createElement(
-            "p",
-            { className: "text-sm text-brand-primary font-mono mt-1" },
-            p.currency
-              ? React.createElement(Money, {
-                  amountInCents: p.priceInCents,
-                  currency: p.currency,
-                  locale: props.locale,
-                })
-              : null,
-          )
+          React.createElement("p", { className: "text-sm text-brand-primary font-mono mt-1" }, p.currency ? formatMoney(p.priceInCents, p.currency, props.locale) : "Price unavailable")
         )
       )
     )

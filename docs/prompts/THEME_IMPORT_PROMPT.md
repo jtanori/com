@@ -47,7 +47,7 @@ READ FIRST
 - docs/specs/COMPONENT-CATALOG.md (a slot override must not re-implement an existing component)
 - docs/specs/THEMING_SPEC.md (activation and precedence)
 - src/themes/pack-loader.ts, src/themes/activate.ts, src/themes/preset-catalog.ts,
-  src/themes/types.ts (BUNDLED_THEME_OPTIONS is the closed allowlist), src/config/theme.ts
+  src/themes/types.ts (BUNDLED_THEME_OPTIONS is the closed allowlist), src/config/store.config.ts
 - src/themes/packs/atelier-sample/index.ts (the only bundled pack; it ships `preset` + 2 slots)
 - docs/guides/THEME-REFERENCE-WORKFLOW.md and the approved
   `docs/planning/<theme-id>-VISUAL-SPEC.md` created from
@@ -77,12 +77,11 @@ STEPS
      npm run theme:check        # deterministic freshness + gzip budget (15 KB + 5 KB per extra pack)
 5. Activate with configuration, not component edits:
    - **required for a pack preset:** add the pack name to `activeThemeConfig.themePacks` in
-     src/config/theme.ts or select it in THEME_PACKS. After trimming, a nonempty
-     THEME_PACKS **replaces** the config list; it never merges. Update the comma-separated
-     environment list (including any other required packs), or unset it to use the config.
-     Blank/whitespace falls back to the config; commas alone select no packs.
-   - restart the app. The first selected pack with a preset locks that ID to the deployment.
-     Keep `activeThemeConfig.activeTheme` as the fallback for an unlocked deployment.
+     src/config/store.config.ts (or the THEME_PACKS env var). This is what registers the pack's
+     preset; without it `getThemePreset()` never sees it.
+   - then set `activeThemeConfig.activeTheme` to the pack's preset id, **or** rely on the selected
+     pack's preset as the default (`getActiveThemePreset()` returns the first selected pack that
+     declares one).
    Setting `activeTheme` alone does not activate a pack: `BUNDLED_THEME_PRESETS` only supplies CSS
    generation, and an unregistered preset resolves silently to `minimal-mono`.
    The server renders `data-theme="<id>"` on <html>. Do not add an inline <style>, a client script, or
@@ -96,15 +95,16 @@ STEPS
    at the approved persistent path.
 
 RUNTIME CONTRACT
-- <html data-theme data-mode data-density> is the single source of truth, rendered from deployment and cookies
+- <html data-theme data-mode data-density> is the single source of truth, rendered from cookies
   (commerce_theme, commerce_theme_mode, commerce_theme_density) against closed allowlists.
 - ThemeProvider is a switcher context only; it must not generate CSS or read localStorage in render.
 - Unknown/invalid cookie value -> validated default + a server warning; never a blank page. Unknown
   `activeTheme` is resolved by `getThemePreset()` to `minimal-mono` with no warning, so a preset that is
   not registered fails silently — verify the switch, do not trust the config.
-- `getDeploymentTheme()` uses the installed packs, not a second environment read.
-  A locked preset beats the theme cookie and `setThemeId` is a no-op. Mode and density
-  still work. With only screens (or no pack), a valid cookie beats the core default.
+- The default preset is resolved by `getActiveThemePreset()`: it walks `THEME_PACKS`/`themePacks` and
+  returns the first bundled pack that declares a `preset`, otherwise the core preset named by
+  `activeTheme`. A pack preset therefore has to be *activated by name* to become the default — listing
+  its id in `activeTheme` alone silently yields `minimal-mono`.
 
 MUST PRESERVE
 - Legal: unchecked required terms/privacy controls, links outside labels + aria-describedby,
@@ -131,64 +131,7 @@ the themed E2E gate. Report `Implemented (unverified)` until that run is linked;
 the strength of skipped stages alone.
 ```
 
-## Catalog navigation
-
-Bind category tiles and footer promotions to the active categories passed by the route. Check the
-empty, all-ineligible and populated catalog journeys in `tests/e2e/catalog-promotions.spec.ts`.
-
-A missing `availableStock` on `FeaturedGrid` or `ProductCard` is not positive stock. Keep
-retired choices disabled and verify the booking slot is bound to the selected active ID.
-
-Use `FaqPreview` with the supplied Q&A and canonical destinations. Do not port vendor logos,
-return windows, hours or shipping copy from a reference into a live slot.
-Import presentation, not checkout rules. A demo key is not a public provider
-name. Keep `PromoBar` in sync with the drawer for a zero standard charge;
-never show amount-left progress for a saved attempt.
-
-## Storefront component checks
-
-`npm run test:e2e:theme:screens` runs only `atelier-sample` and
-`editorial-reference`. Also check the **imported** preset alone. Use the default
-bilingual build, local test database and a free port 3000. Replace `my-pack` with
-its registry key and `my-preset` with the expected `preset.id`:
-
-```bash
-npm run build &&
-  CI=1 PORT=3000 PLAYWRIGHT_TEST_BASE_URL=http://localhost:3000 \
-  THEME_PACKS=my-pack E2E_EXPECTED_THEME_PRESET=my-preset \
-  npx playwright test tests/e2e/theme-override.spec.ts --grep HIGH-01 --retries=0
-```
-
-Check the conflicting cookie, server HTML, hydrated tokens and setter across
-navigation and reload. Add an assertion for each imported slot on its own route;
-a locked preset is not proof of slot registration. For a slots-only pack, omit
-`E2E_EXPECTED_THEME_PRESET` and verify the shopper can still switch themes.
-Test link outlines on default and inverse `Card`, 4:3 fallback media
-and the contact/newsletter notice links separately from their checkboxes.
-
-## Checkout recovery
-
-Retain `CheckoutForm` and its associated country hint, error and focus handling. Test
-correction without resetting editable fields or putting the address in the URL.
-Retain its retirement `Alert` and focused, canonical cart link in both languages.
-A retired selection must not trigger a provider redirect.
-
 ## Admin feature components
-
-Use the shell’s resolved public hrefs verbatim. Use `localePath` for new page paths, and derive switcher visibility from enabled languages, not the imported theme.
-
-Reuse `SettingsForm` for admin configuration. Preserve changed-field submission,
-explicit resets and conflict feedback. Reload to check an unconfirmed save;
-retry only refresh after a confirmed commit. In the `ImageDropzone` gallery,
-announce queued cleanup without inviting another removal. These are admin
-behaviors, not theme overrides.
-
-Keep `CartDrawer` prop-free and use the existing provider's checked lines.
-Withhold progress during a write or failed read. On `needsReconciliation`,
-keep the order-status warning and disable checkout. Keep `PdpBooking` around the
-selected picker so required options and slot eligibility still apply. Test
-keyboard recovery, including Escape while Add is disabled, without changing
-either slot contract.
 
 Admin-only components such as `CatalogImportWizard` (ISS-213) follow the same
 manifest, semantic-token, and catalog rules. Reuse the registered component

@@ -1,4 +1,3 @@
-import { localePath } from "@/i18n/paths";
 import React from "react";
 import Link from "next/link";
 
@@ -42,7 +41,7 @@ export function LegalConsent({
         </div>
         <Link
           id={`${idPrefix}-terms-link`}
-          href={localePath(locale, "/terms")}
+          href={`/${locale}/terms`}
           target="_blank"
           rel="noopener noreferrer"
           className="ml-6 underline"
@@ -64,7 +63,7 @@ export function LegalConsent({
         </div>
         <Link
           id={`${idPrefix}-privacy-link`}
-          href={localePath(locale, "/privacy")}
+          href={`/${locale}/privacy`}
           target="_blank"
           rel="noopener noreferrer"
           className="ml-6 underline"
