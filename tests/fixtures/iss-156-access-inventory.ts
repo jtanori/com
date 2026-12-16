@@ -19,6 +19,12 @@ export interface Iss156QueryInventoryEntry {
 
 export const iss156QueryInventory = [
   {
+    file: "src/modules/checkout/service.ts",
+    entrypoint: "finish",
+    access: ["U", "G"],
+    tables: ["orders"],
+  },
+  {
     file: "src/app/[locale]/account/page.tsx",
     entrypoint: "AccountPage",
     access: ["U"],
@@ -386,7 +392,7 @@ export const iss156QueryInventory = [
   },
   {
     file: "src/modules/cart/service.ts",
-    entrypoint: "CartService.clearCheckoutSnapshot",
+    entrypoint: "consume",
     access: ["U", "G", "S"],
     tables: ["cart_items", "cart_items", "cart_items", "carts"],
   },

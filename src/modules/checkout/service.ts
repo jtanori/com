@@ -1,3 +1,6 @@
+import { eq } from "drizzle-orm";
+import { db } from "@/infrastructure/db/client";
+import { orders, payments } from "@/infrastructure/db/schema";
 import { DomainError } from "@/infrastructure/errors/domain-error";
 import { createLogger } from "@/infrastructure/logging/logger";
 import { z } from "zod";
@@ -224,16 +227,53 @@ export async function createCheckoutSession(
   provider = order.paymentProvider ?? provider;
   // A signed event can settle the order before either lookup. Recovery must
   // consume the same snapshot as a successful session, not a later cart read.
-  const finish = async (result: CheckoutSessionResult) => {
+  const finish = async (
+    result: CheckoutSessionResult,
+    dispatchId?: string,
+  ): Promise<CheckoutSessionResult> => {
     try {
-      await cartService.clearCheckoutSnapshot(cart.id, checkoutCartSnapshot, result.orderId);
+      return await db.transaction(async (tx) => {
+        // Keep the order status/ownership check and cart consumption atomic.
+        // A replay must not hand off a session or consume a refunded basket.
+        const [current] = await tx
+          .select()
+          .from(orders)
+          .where(eq(orders.id, result.orderId))
+          .for("update")
+          .limit(1);
+        if (!current) throw new CheckoutPaymentError("payment_pending", result.provider);
+        const action = planCheckoutReplay(current.status);
+        if (action === "refunded") {
+          return { ...result, paymentStatus: "refunded", redirectUrl: null };
+        }
+        if (action === "retry_new_order") {
+          throw new CheckoutPaymentError("payment_failed", result.provider);
+        }
+        if (action === "create_session") {
+          const dispatch = current.metadata?.checkoutDispatch as { id?: string } | undefined;
+          if (!dispatchId || dispatch?.id !== dispatchId) {
+            throw new CheckoutPaymentError("payment_pending", result.provider);
+          }
+          const rows = await tx.select().from(payments).where(eq(payments.orderId, current.id));
+          const saved = paymentService.savedCheckoutRedirect(rows, result.provider);
+          if (!saved || saved !== result.redirectUrl) {
+            throw new CheckoutPaymentError("payment_pending", result.provider);
+          }
+        }
+        await cartService.clearCheckoutSnapshot(cart.id, checkoutCartSnapshot, result.orderId, tx);
+        return action === "settled" ? settled(current, result.provider) : result;
+      });
     } catch (error) {
+      if (error instanceof CheckoutPaymentError) throw error;
       throw new CheckoutPaymentError("payment_pending", result.provider, error);
     }
-    return result;
   };
   const orderId = order.id;
-  if (previousOrderId === orderId && cart.items.some((line) => line.checkoutOrderId !== orderId)) {
+  if (
+    replayAction !== "refunded" &&
+    previousOrderId === orderId &&
+    cart.items.some((line) => line.checkoutOrderId !== orderId)
+  ) {
     // An N-1 order may have no claims yet. A matching pending retry or a
     // provider settlement is recoverable. An internal order manually marked
     // paid with clearCart:false and no payment never requested consumption.
@@ -293,7 +333,7 @@ export async function createCheckoutSession(
     }
 
     const result = await dispatchPayment(input, current, provider, dispatchId);
-    return result.paymentStatus === "refunded" ? result : await finish(result);
+    return result.paymentStatus === "refunded" ? result : await finish(result, dispatchId);
   } finally {
     if (dispatchId) {
       try {
@@ -364,7 +404,16 @@ async function dispatchPayment(
 
   // A saved session needs no provider dispatch. Preserve its persisted attempt
   // evidence when retrying a checkout whose cart cleanup was interrupted.
-  const redirectUrl = paymentService.savedCheckoutRedirect(order.payments, provider);
+  let redirectUrl: string | null;
+  try {
+    redirectUrl = paymentService.savedCheckoutRedirect(order.payments, provider);
+  } catch (error) {
+    // A stored-session conflict is uncertainty, not evidence to cancel/release.
+    if (error instanceof PaymentProviderError) {
+      throw new CheckoutPaymentError("payment_pending", provider, error);
+    }
+    throw error;
+  }
   if (redirectUrl) {
     return {
       orderId: order.id,

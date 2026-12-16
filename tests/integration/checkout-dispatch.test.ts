@@ -329,6 +329,95 @@ it("preserves persisted attempt evidence when reusing a session after interrupte
   expect(await shop.lines()).toEqual([]);
 });
 
+it.each(["refunded", "cancelled", "paid", "takeover"] as const)(
+  "revalidates saved-session custody atomically before cart consumption: %s",
+  async (outcome) => {
+    const shop = await fixture.basket("stripe");
+    const requests = intercept("stripe");
+    const { paymentService } = await import("@/modules/payments/service");
+    const { orderService } = await import("@/modules/orders/service");
+    vi.spyOn(fixture.cart, "clearCheckoutSnapshot").mockRejectedValueOnce(new Error("interrupted"));
+    expect(await shop.submit("web")).toEqual(pending);
+    const { order } = (await shop.saved())[0]!;
+    const before = await shop.lines();
+    const savedRedirect = paymentService.savedCheckoutRedirect.bind(paymentService);
+    let transition: Promise<unknown> | undefined;
+    let successor: string | null = null;
+    // Schedule a concurrent status/ownership writer after reading the saved
+    // session. The cleanup wrapper waits for it before taking the real lock.
+    vi.spyOn(paymentService, "savedCheckoutRedirect").mockImplementationOnce((rows, provider) => {
+      const redirect = savedRedirect(rows, provider);
+      transition = (async () => {
+        if (outcome === "takeover") {
+          await fixture.client`update orders set metadata = jsonb_set(metadata,
+            '{checkoutDispatch,expiresAt}',to_jsonb(clock_timestamp() - interval '1 second'))
+            where id=${order.id}`;
+          successor = await orderService.claimCheckoutDispatch(order.id);
+          expect(successor).not.toBeNull();
+        } else {
+          await fixture.client`update orders set status=${outcome} where id=${order.id}`;
+        }
+      })();
+      return redirect;
+    });
+    // Pause the finalization transaction before it reads/locks the order.
+    const { db } = await import("@/infrastructure/db/client");
+    const transaction = db.transaction.bind(db);
+    // Binding/lease operations happen earlier; wait at the transaction entered
+    // only after savedCheckoutRedirect has scheduled the competing writer.
+    const gate = vi.spyOn(db, "transaction").mockImplementation(async (...args) => {
+      if (transition) await transition;
+      return transaction(...args);
+    });
+    try {
+      const result = await shop.submit("web");
+      expect(result).toEqual(
+        outcome === "paid"
+          ? { code: "already_settled", redirectUrl: null }
+          : outcome === "refunded"
+            ? { code: "refunded", redirectUrl: null }
+            : outcome === "cancelled"
+              ? { code: "payment_failed" }
+              : pending,
+      );
+      expect(requests).toHaveLength(1);
+      expect(await shop.lines()).toEqual(outcome === "paid" ? [] : before);
+    } finally {
+      gate.mockRestore();
+      await transition;
+      if (successor) await orderService.releaseCheckoutDispatch(order.id, successor);
+    }
+  },
+);
+
+it("keeps a failed saved-session conflict pending without creating another session", async () => {
+  const shop = await fixture.basket("stripe");
+  const requests = intercept("stripe");
+  vi.spyOn(fixture.cart, "clearCheckoutSnapshot").mockRejectedValueOnce(new Error("interrupted"));
+  expect(await shop.submit("web")).toEqual(pending);
+  const { order } = (await shop.saved())[0]!;
+  const before = await shop.lines();
+  await fixture.client`update payments set status='failed' where order_id=${order.id}`;
+  expect(await shop.submit("api")).toEqual(pending);
+  expect(requests).toHaveLength(1);
+  expect(await shop.lines()).toEqual(before);
+  expect(await shop.stock()).toMatchObject({ reservedStock: 2 });
+});
+
+it("does not adopt unclaimed cart lines on legacy refunded replay", async () => {
+  const shop = await fixture.basket("stripe");
+  const requests = intercept("stripe");
+  vi.spyOn(fixture.cart, "clearCheckoutSnapshot").mockRejectedValueOnce(new Error("interrupted"));
+  expect(await shop.submit("web")).toEqual(pending);
+  const { order } = (await shop.saved())[0]!;
+  await fixture.client`update orders set status='refunded' where id=${order.id}`;
+  await fixture.client`update cart_items set checkout_order_id=null where cart_id=${shop.cartId}`;
+  const before = await shop.lines();
+  expect(await shop.submit("web")).toEqual({ code: "refunded", redirectUrl: null });
+  expect(await shop.lines()).toEqual(before);
+  expect(requests).toHaveLength(1);
+});
+
 it.each([
   "before lookup",
   "during binding",

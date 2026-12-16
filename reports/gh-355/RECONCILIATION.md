@@ -160,3 +160,14 @@ browser acceptance. Test mocks are explicitly removed for the non-isolated suite
 Full unit suite passes: 180 files, 2,333 tests. TypeScript/lint and diff checks
 pass. Browser verification remains outstanding. Owner accepted these diffs and
 authorized commit/push, followed by waiting for CI. Steps 10–18 remain untouched.
+
+## Saved-redirect review follow-up — owner accepted; CI pending
+
+See `REVIEW-DESIGN-CHECK.md` for the attempted Playwright artifact inspection,
+atomic status/ownership/session revalidation plus cart consumption, legacy-refund
+non-adoption, guest recovery copy and exact test evidence/limits. Local targeted
+integration: 133/133 with PostgreSQL 16 and HTTP email stub; final full unit rerun:
+2,333/2,333. One earlier full unit run had intermittent PDP translation-context
+failures, recorded in the design check. Late-observation storage/recovery and job
+acknowledgment fencing are design proposals only, not implemented. Owner review
+completed; owner authorized commit/push for this bounded follow-up.

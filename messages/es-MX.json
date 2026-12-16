@@ -201,7 +201,7 @@
     "paymentNotConfigured": "Los pagos en línea no están disponibles en esta tienda por ahora. Contacta al propietario de la tienda para recibir ayuda con el pago.",
     "paymentUnavailable": "Esta tienda no tiene un proveedor de pagos configurado. Tu carrito está intacto; pide al propietario que habilite Stripe o Conekta para esta moneda.",
     "paymentFailed": "No pudimos iniciar el pago. Tu pedido fue cancelado y no se realizó ningún cargo.",
-    "paymentPending": "Aún no pudimos confirmar el pago. Revisa el estado de tu pedido antes de volver a intentarlo con el carrito original.",
+    "paymentPending": "Aún no pudimos confirmar el pago. Revisa el estado de tu pedido antes de volver a intentarlo con el carrito original. Si no puedes acceder al pedido, comunícate con la tienda para recibir ayuda.",
     "paymentRefunded": "Este pedido fue reembolsado en su totalidad. Está cerrado y no se puede volver a pagar; contacta a la tienda si tienes dudas.",
     "acceptTerms": "Acepto los Términos y Condiciones",
     "acceptPrivacy": "Acepto el Aviso de Privacidad",

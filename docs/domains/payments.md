@@ -764,3 +764,14 @@ pre-send marker remains available for recovery and signed webhooks still settle
 the order. This fence cannot recall a provider request already authorized or
 sent before lease transfer. Recovery callers without a checkout dispatch ID
 retain their existing transaction/claim checks.
+
+### Saved-session finalization under concurrent settlement
+
+Reusing a redirect does not overwrite the attempt marker. Before returning that
+redirect, checkout locks the order and revalidates its status, dispatch identity
+and saved session. Cart consumption shares that transaction: a refund returns
+`refunded` without consumption, cancellation refuses the handoff, and settlement
+returns `already_settled` without a provider redirect. Conflicting saved-session
+evidence returns `payment_pending`, preserving custody for reconciliation.
+Legacy refunded replays do not adopt previously unclaimed cart lines; this does
+not release claims that were already present before a refund.

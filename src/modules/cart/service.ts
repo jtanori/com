@@ -904,9 +904,10 @@ export class CartService {
     cartId: string,
     snapshot: ReadonlyArray<{ id: string; quantity: number }>,
     orderId?: string,
+    existingTx?: DrizzleTx,
   ) {
     if (snapshot.length === 0) return;
-    await db.transaction(async (tx) => {
+    const consume = async (tx: DrizzleTx) => {
       const storeCurrency = await optionalStoreCurrency(tx);
       const cartRow = await lockCartRow(tx, cartId);
       if (!cartRow) return;
@@ -957,7 +958,8 @@ export class CartService {
           updatedAt: new Date(),
         })
         .where(eq(carts.id, cartId));
-    });
+    };
+    await (existingTx ? consume(existingTx) : db.transaction(consume));
   }
 
   /** Clear the cart in the caller's transaction without opening a nested transaction. */
