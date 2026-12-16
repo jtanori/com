@@ -94,7 +94,7 @@ export const iss156QueryInventory = [
     file: "src/app/api/v1/_lib/cart.ts",
     entrypoint: "resolveCartId",
     access: ["U", "G"],
-    tables: ["carts", "carts", "carts"],
+    tables: ["carts", "carts"],
   },
   {
     file: "src/app/api/v1/account/bookings/[bookingNumber]/cancel/route.ts",
@@ -314,6 +314,12 @@ export const iss156QueryInventory = [
   },
   {
     file: "src/modules/cart/service.ts",
+    entrypoint: "CartService.findGuestCartId",
+    access: ["G"],
+    tables: ["carts"],
+  },
+  {
+    file: "src/modules/cart/service.ts",
     entrypoint: "CartService.getOrCreateGuestCart",
     access: ["G"],
     tables: ["carts", "carts"],
@@ -338,7 +344,7 @@ export const iss156QueryInventory = [
   },
   {
     file: "src/modules/cart/service.ts",
-    entrypoint: "CartService.addItemForIdentity",
+    entrypoint: "CartService.addToCart",
     access: ["U", "G"],
     tables: ["carts", "carts"],
   },
@@ -365,6 +371,18 @@ export const iss156QueryInventory = [
     entrypoint: "CartService.removeItem",
     access: ["U", "G"],
     tables: ["cart_items", "cart_items", "carts"],
+  },
+  {
+    file: "src/modules/cart/service.ts",
+    entrypoint: "CartService.hasUnconsumedCheckoutLines",
+    access: ["U", "G"],
+    tables: ["orders"],
+  },
+  {
+    file: "src/modules/cart/service.ts",
+    entrypoint: "CartService.claimCheckoutLines",
+    access: ["U", "G"],
+    tables: ["cart_items"],
   },
   {
     file: "src/modules/cart/service.ts",
@@ -509,7 +527,19 @@ export const iss156QueryInventory = [
     file: "src/modules/orders/service.ts",
     entrypoint: "OrderService.checkout",
     access: ["U", "G"],
-    tables: ["bookings", "bookings", "orders", "orders", "orders", "order_items"],
+    tables: ["bookings", "bookings", "orders", "orders", "orders", "orders", "order_items"],
+  },
+  {
+    file: "src/modules/orders/service.ts",
+    entrypoint: "OrderService.claimCheckoutDispatch",
+    access: ["S"],
+    tables: ["orders"],
+  },
+  {
+    file: "src/modules/orders/service.ts",
+    entrypoint: "OrderService.releaseCheckoutDispatch",
+    access: ["S"],
+    tables: ["orders"],
   },
   {
     file: "src/modules/orders/service.ts",

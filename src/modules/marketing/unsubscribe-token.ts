@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 /**
@@ -115,9 +116,7 @@ export function verifyUnsubscribeToken(
   if (!token || typeof token !== "string") return { ok: false, reason: "malformed" };
 
   const secret =
-    options.secret === undefined
-      ? unsubscribeSecret({ requireInProduction: true })
-      : options.secret;
+    options.secret === undefined ? unsubscribeSecret({ requireInProduction: true }) : options.secret;
   if (!secret) return { ok: false, reason: "missing_secret" };
 
   const dot = token.indexOf(".");
@@ -162,9 +161,8 @@ export function verifyUnsubscribeToken(
 }
 
 /**
- * Absolute unsubscribe URL for an email. The locale is part of the path because
- * the page is localized; `siteUrl()` is resolved by the caller so this module
- * stays free of Next imports and unit-testable.
+ * The deployment controls the page prefix. The caller supplies the base URL
+ * so this module stays free of Next imports and unit-testable.
  */
 export function buildUnsubscribeUrl(input: {
   baseUrl: string;
@@ -184,6 +182,6 @@ export function buildUnsubscribeUrl(input: {
   );
   if (!token) return null;
   const base = input.baseUrl.replace(/\/+$/, "");
-  const locale = input.locale.replace(/^\/+|\/+$/g, "");
-  return `${base}/${locale}/unsubscribe?token=${encodeURIComponent(token)}`;
+  const path = localePath(input.locale, "/unsubscribe");
+  return `${base}${path}?token=${encodeURIComponent(token)}`;
 }

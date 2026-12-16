@@ -37,7 +37,10 @@
       "accessibility": "Accessibility",
       "zServiceStatus": "Service status"
     },
-    "legalIdentityPending": "Legal identity pending review"
+    "legalIdentityPending": "Legal identity pending review",
+    "toggleMenu": "Toggle menu",
+    "shippingFree": "Free standard shipping.",
+    "checkoutProvider": "Checkout provider: {provider}"
   },
   "Home": {
     "heroBadge": "Production-Grade Modular Commerce",
@@ -93,7 +96,19 @@
     "newsletterConsentBefore": "I agree to receive newsletter emails and accept the",
     "newsletterConsentLink": "privacy notice",
     "newsletterConsentAfter": ".",
-    "newsletterConsentRequired": "Please accept the privacy notice to subscribe."
+    "newsletterConsentRequired": "Please accept the privacy notice to subscribe.",
+    "heroGuide": "Shopping guide",
+    "heroBrowse": "Browse",
+    "heroBrowseHint": "Search the catalog by name or description.",
+    "heroOptions": "Compare",
+    "heroOptionsHint": "Choose an option to see its price and availability.",
+    "heroHelp": "Ask a question",
+    "heroHelpHint": "Use the contact form for help with an item or order.",
+    "faq2Provider": "Checkout uses {provider}. Ask us about a specific payment method before ordering.",
+    "faqShippingQ": "Where can I check the shipping terms?",
+    "faqRefundsQ": "Where can I check the return and refund terms?",
+    "faqReadPolicy": "Read the policy: {title}",
+    "newsletterConsentLabel": "I agree to receive newsletter emails and accept the privacy notice."
   },
   "Catalog": {
     "title": "Product Catalog",
@@ -128,7 +143,8 @@
     "pageOutOfRangeHint": "Only {total} products match these filters, so page {page} has nothing to show.",
     "backToFirstPage": "Back to the first page",
     "recoveryToFirstPage": "Back to the first page of results",
-    "priceUnavailable": "Price unavailable"
+    "priceUnavailable": "Price unavailable",
+    "unavailable": "Unavailable"
   },
   "Cart": {
     "title": "Shopping Cart",
@@ -169,7 +185,16 @@
     "refreshCart": "Refresh cart",
     "providerCurrencyUnsupported": "This payment provider cannot process the store currency. Choose a supported payment option or contact the store owner.",
     "bookingUnavailable": "This booking slot is no longer held. Remove it from your cart and reserve an available time again.",
-    "bookingQuantityFixed": "One reserved session"
+    "bookingQuantityFixed": "One reserved session",
+    "standardShipping": "Standard shipping",
+    "loading": "Checking your cart…",
+    "refresh": "Refresh cart",
+    "outcomeUnknown": "We couldn’t confirm the change. Check the current quantities before trying again.",
+    "syncFailed": "We couldn’t check your cart. A change may have gone through. Refresh before trying again.",
+    "variantInactive": "This option is no longer available. Remove it to continue.",
+    "bookingReleased": "The booking wasn’t added. The slot was released. Check availability for another time.",
+    "bookingReleaseUnknown": "The booking wasn’t added. We couldn’t confirm the slot was released. Check your bookings before reserving again.",
+    "bookingSignIn": "Sign in with the account that reserved the slot and check your bookings."
   },
   "Checkout": {
     "title": "Checkout",
@@ -200,7 +225,12 @@
     "currencyMismatch": "This cart contains prices in a different currency from the store. Clear the incompatible cart before continuing.",
     "shippingUnavailable": "Shipping is not configured for this store currency. Checkout is unavailable until the owner adds a shipping policy.",
     "providerCurrencyUnsupported": "The configured payment provider does not support this store currency. Checkout is unavailable until the owner configures a supported provider.",
-    "cartChanged": "Your cart changed while checkout was starting. Review the current cart and try again."
+    "cartChanged": "Your cart changed while checkout was starting. Review the current cart and try again.",
+    "countryHint": "Use two letters, for example MX or US.",
+    "countryInvalid": "Enter a valid two-letter country code.",
+    "variantInactive": "The variant with SKU {sku} is no longer available. Remove it from your cart to continue.",
+    "reviewCart": "Review cart",
+    "reconciliationRequired": "Some items are part of an earlier checkout. Don’t place another order. Check the order status or contact the store before continuing."
   },
   "Admin": {
     "pagination": "Pagination",
@@ -813,7 +843,8 @@
     "importCategoryAvailable": "Available: {values}",
     "importCategoryMapLabel": "Map “{value}” to a category",
     "importCategoryInactive": "matches an inactive category",
-    "activateCategory": "Activate category"
+    "activateCategory": "Activate category",
+    "imageCleanupPending": "Image detached. File cleanup is queued. You don’t need to remove it again."
   },
   "Auth": {
     "signInTitle": "Sign in to your account",
@@ -958,7 +989,9 @@
     "relatedProducts": "You Might Also Like",
     "trustFastShipping": "24h Dispatch",
     "trustSecurePayment": "Encrypted Checkout",
-    "trustEasyReturns": "30-Day Returns"
+    "trustEasyReturns": "30-Day Returns",
+    "unavailableHint": "This item is unavailable. Browse the catalog for other products.",
+    "chooseAnother": "This option is unavailable. Choose another option to continue."
   },
   "orders": {
     "confirmed": "Order Confirmed",
@@ -1047,7 +1080,9 @@
     "contactConsentBefore": "I have read and accept the",
     "contactConsentLink": "privacy notice",
     "contactConsentAfter": "and agree that my details are used to answer this enquiry.",
-    "contactConsentRequired": "Please accept the privacy notice before sending."
+    "contactConsentRequired": "Please accept the privacy notice before sending.",
+    "contactRetryLater": "Something went wrong. Please try again later.",
+    "contactConsentLabel": "I have read and accept the privacy notice and agree that my details are used to answer this enquiry."
   },
   "Collaborator": {
     "sessions": "Assigned Sessions",
@@ -1093,7 +1128,10 @@
     "cancelCutoffNotice": "Free cancellation available up to 24 hours prior to session.",
     "noBookings": "No bookings yet.",
     "joinVideoCall": "Join Video Call",
-    "joinVoiceOnly": "Join Voice Only"
+    "joinVoiceOnly": "Join Voice Only",
+    "timeZone": "Times displayed in UTC",
+    "loadingSlots": "Loading available slots…",
+    "emptySlots": "No available sessions in the next 14 days."
   },
   "BookingPicker": {
     "selectSessionTime": "Select session time",
@@ -1106,7 +1144,11 @@
     "cartAddFailed": "This booking could not be added to your cart. Select the slot again and retry.",
     "cartAddOutcomeUnknown": "We could not confirm whether the booking reached your cart. Refresh your cart before retrying; the hold remains only for the 15-minute reservation window.",
     "holdingSlot": "Holding slot…",
-    "reserveAndAddToCart": "Reserve and add to cart"
+    "reserveAndAddToCart": "Reserve and add to cart",
+    "signInRequired": "Sign in to reserve a session.",
+    "variantUnavailable": "This session is no longer available. Refresh to see other options.",
+    "reservationUnknown": "We couldn’t confirm the reservation. Check your bookings before choosing another time.",
+    "releaseUnknown": "The booking wasn’t added. The slot may still be held. Check your bookings before reserving again."
   },
   "Legal": {
     "lastUpdated": "Last updated",
@@ -1312,7 +1354,10 @@
     "blocked": "The account still has an open order or an upcoming session.",
     "not_cancellable": "The deletion request can no longer be cancelled.",
     "not_due": "The deletion request is not due yet.",
-    "not_found": "That resource could not be found."
+    "not_found": "That resource could not be found.",
+    "image_cleanup_frozen": "Image cleanup is temporarily paused. The image was not detached.",
+    "variant_inactive": "Remove the unavailable variant from your cart to continue.",
+    "checkout_reconciliation_required": "This cart overlaps an earlier checkout. Check its status before placing another order."
   },
   "ApiImport": {
     "unknown": "The file could not be processed.",
@@ -1435,7 +1480,25 @@
     "auditNote": "{count} settings are admin-editable. Every change is written to the admin audit trail with its before and after value.",
     "tierBusiness": "Business",
     "tierOperations": "Operations",
-    "tierDeveloper": "Developer options"
+    "tierDeveloper": "Developer options",
+    "stored": "Set in admin",
+    "builtIn": "Built-in default",
+    "on": "On",
+    "off": "Off",
+    "reset": "Use the default when saved",
+    "invalidStored": "The saved value is invalid. The default is shown instead.",
+    "readUnavailable": "Settings could not be loaded. Try again before editing.",
+    "retryRead": "Try again",
+    "conflictField": "This setting changed since you opened the form.",
+    "conflict": "Another session changed a setting you edited. No changes were saved. Copy any edits you want to keep, then reload and review the latest values.",
+    "reload": "Discard edits and reload",
+    "forbidden": "You no longer have permission to manage these settings.",
+    "unavailable": "Settings could not be saved. Your edits are still here. Try again.",
+    "unconfirmed": "We could not confirm the save. Copy any edits you need, then reload and check the current values before making more changes.",
+    "refreshPending": "Settings were saved, but the store may still show older values. Retry the refresh without saving again.",
+    "refreshFailed": "The refresh failed again. Your settings are still saved.",
+    "retryRefresh": "Retry refresh",
+    "refreshed": "Settings refreshed. No changes were resubmitted."
   },
   "Settings": {
     "moduleGeneratedDeliverablesLabel": "Sell AI-generated deliverables",

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { eq } from "drizzle-orm";
-import { z } from "zod";
+import { CartUuidSchema } from "@/modules/cart/types";
 import { db } from "@/infrastructure/db/client";
 import { carts } from "@/infrastructure/db/schema";
 import { cartService } from "@/modules/cart/service";
@@ -11,8 +11,6 @@ import type { ApiUser } from "./auth";
 export const CART_COOKIE_NAME = "commerce_guest_session";
 export const CART_ID_HEADER = "x-cart-id";
 
-const CartIdSchema = z.string().uuid();
-
 /**
  * Resolves the cart for an API request:
  *   authenticated user  -> their persistent cart
@@ -20,9 +18,8 @@ const CartIdSchema = z.string().uuid();
  *   guest cart cookie   -> the cookie-backed guest cart
  *   no identifier       -> a fresh anonymous cart id
  *
- * The cart id is always returned to the caller in the response body and in the
- * `X-Cart-Id` response header, so cross-origin SPAs never need third-party
- * cookies.
+ * Successful cart and checkout responses return the `X-Cart-Id` header.
+ * The cart body also includes `data.cartId`; checkout returns an order summary.
  */
 export async function resolveCartId(
   request: NextRequest,
@@ -36,6 +33,7 @@ export async function resolveCartId(
       .select({ id: carts.id })
       .from(carts)
       .where(eq(carts.userId, user.id))
+      .orderBy(carts.id)
       .limit(1);
     if (existing) return existing.id;
     return create ? cartService.getOrCreateUserCart(user.id) : null;
@@ -43,7 +41,7 @@ export async function resolveCartId(
 
   const headerCartId = request.headers.get(CART_ID_HEADER);
   if (headerCartId) {
-    const parsed = CartIdSchema.safeParse(headerCartId.trim());
+    const parsed = CartUuidSchema.safeParse(headerCartId.trim());
     if (!parsed.success) {
       throw new ApiError(400, "invalid_cart_id", "X-Cart-Id must be a UUID");
     }
@@ -67,12 +65,8 @@ export async function resolveCartId(
 
   const cookieSession = request.cookies.get(CART_COOKIE_NAME)?.value;
   if (cookieSession) {
-    const [existing] = await db
-      .select({ id: carts.id })
-      .from(carts)
-      .where(eq(carts.guestSessionId, cookieSession))
-      .limit(1);
-    if (existing) return existing.id;
+    const existing = await cartService.findGuestCartId(cookieSession);
+    if (existing) return existing;
     return create ? cartService.getOrCreateGuestCart(cookieSession) : null;
   }
 
