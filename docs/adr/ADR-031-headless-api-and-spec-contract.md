@@ -48,9 +48,9 @@ Two constraints shape the solution:
 
 - Resolution order: authenticated user cart → `X-Cart-Id` header → guest cookie → new anonymous
   cart.
-- Every cart/checkout response returns the cart id in the body **and** the `X-Cart-Id` response
-  header. Guest cart ids are unguessable UUIDs; possession is the same trust model as the
-  existing cookie.
+- Successful cart responses include `data.cartId` and the `X-Cart-Id` header. Successful
+  checkout returns that header, not a cart field in the order summary. Treat a guest cart
+  id as a bearer credential; it does not grant access to an authenticated user's cart.
 - No third-party-cookie dependency for cross-origin SPAs/SSR apps.
 
 ### 4. Checkout contract
