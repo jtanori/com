@@ -48,7 +48,9 @@ export function generateDailyTimeSlots(params: {
     let currentMinute = rule.startMinutes;
 
     while (currentMinute + durationMinutes <= rule.endMinutes) {
-      const slotStart = new Date(Date.UTC(year, month, day, Math.floor(currentMinute / 60), currentMinute % 60, 0, 0));
+      const slotStart = new Date(
+        Date.UTC(year, month, day, Math.floor(currentMinute / 60), currentMinute % 60, 0, 0),
+      );
       const slotEnd = new Date(slotStart.getTime() + durationMinutes * 60 * 1000);
 
       // Check exceptions
@@ -84,7 +86,9 @@ export function generateDailyTimeSlots(params: {
   return slots;
 }
 
-export function mergeCollaboratorSlots(slots: TimeSlot[]): Array<{ start: Date; end: Date; availableCollaboratorIds: string[] }> {
+export function mergeCollaboratorSlots(
+  slots: TimeSlot[],
+): Array<{ start: Date; end: Date; availableCollaboratorIds: string[] }> {
   const slotMap = new Map<string, { start: Date; end: Date; availableCollaboratorIds: string[] }>();
 
   for (const slot of slots) {

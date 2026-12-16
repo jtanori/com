@@ -19,7 +19,7 @@ four unit files pass **62/62** at `bf97400`; `npm run audit:settings` passes.
 
 1. **A settings read failure usually does not throw.** `getStoredConfiguration()`
    catches DB failures and returns `{}`, so `resolveFromAddress()` normally
-   receives the registry *fallback* (`orders@commerce.local`), not an exception.
+   receives the registry _fallback_ (`orders@commerce.local`), not an exception.
    Policy therefore keys on **provenance** (`stored` / `env` / `fallback`), not
    only on the value.
 2. **A stored local value outranks a configured env sender.** Verified by running

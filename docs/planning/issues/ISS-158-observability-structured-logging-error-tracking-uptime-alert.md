@@ -23,25 +23,30 @@ A customer report today cannot be tied to a request, a deployment, or a log line
 ## Scope
 
 ### Phase A — structured logger
+
 - `src/infrastructure/logging/logger.ts`: `createLogger(scope)` emitting one JSON line (`level`, `time`, `scope`, `msg`, `requestId`, `userId` when permitted, `durationMs`, `err.name/message/stack`).
 - Redaction reused from `scripts/check-security-smoke.ts` patterns (secret-ish keys, `email` hashed or omitted in prod).
 - Replace all 19 `console.*` call sites; keep `console` only in `global-error.tsx` fallback.
 
 ### Phase B — correlation
+
 - `middleware.ts`: read `x-request-id` or generate `crypto.randomUUID()`, set it on the response and into `AsyncLocalStorage`.
 - Propagate through server actions, route handlers, and the job worker (`jobs/service.ts` logs the job id + request id that enqueued it).
 
 ### Phase C — error tracking
+
 - Add `@sentry/nextjs` (or the chosen vendor), `SENTRY_DSN`/`SENTRY_ENV` wired into `instrumentation.ts`.
 - Capture: `global-error.tsx` digest, unhandled server action errors, job failures after `maxAttempts`, payment webhook verification failures.
 - PII scrubbing (`beforeSend`) mirrors the logger's redaction list.
 
 ### Phase D — uptime + alerts
+
 - External pinger on `/api/ready` every minute, alert after 2 consecutive failures to email (Vercel + provider alerts stay as-is).
 - `/api/ready` gains component detail: `{db, storage, mail, llm}` with per-component `ok|fail|not_configured` (storage/mail/llm non-blocking).
 - Public status page (static page + external provider) once alerts are stable.
 
 ### Phase E — documentation
+
 - ADR-022 status → accepted/implemented; update `docs/operations/OPERATIONS.md` with "where to look when X breaks".
 
 ## Acceptance criteria

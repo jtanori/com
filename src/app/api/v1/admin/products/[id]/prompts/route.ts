@@ -13,7 +13,7 @@ const QuerySchema = z.object({
 });
 
 function toPromptInput(
-  product: NonNullable<Awaited<ReturnType<typeof catalogService.getProductById>>>
+  product: NonNullable<Awaited<ReturnType<typeof catalogService.getProductById>>>,
 ): ProductPromptInput {
   return {
     title: product.title,

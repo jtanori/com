@@ -5,7 +5,7 @@
 Every verified issue must produce an evidence record in its pull request
 or completion report:
 
-~~~
+```
 Issue: <ID>
 Criterion: <CRITERION-ID>
 Status: VERIFIED | IMPLEMENTED_UNVERIFIED | FAILED | BLOCKED
@@ -26,7 +26,7 @@ Limitations:
 - <explicit limitations, or "None">
 
 Conclusion: <agent assessment based on evidence>
-~~~
+```
 
 ## 2. Evidence Rules
 

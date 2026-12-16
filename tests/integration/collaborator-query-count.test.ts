@@ -61,11 +61,7 @@ function assignedOrders(
   options: AssignedOrderListOptions = {},
   database: typeof fixture.connection = fixture.connection,
 ) {
-  return collaboratorService.getAssignedOrdersForCollaborator(
-    collaboratorId,
-    options,
-    database,
-  );
+  return collaboratorService.getAssignedOrdersForCollaborator(collaboratorId, options, database);
 }
 
 function collaboratorSessions(
@@ -401,9 +397,12 @@ describe("ISS-302 statement counts", () => {
     );
     expect(after.statements).toHaveLength(before.statements.length);
 
-    await fixture.connection
-      .delete(orders)
-      .where(inArray(orders.id, extra.map((row) => row.id)));
+    await fixture.connection.delete(orders).where(
+      inArray(
+        orders.id,
+        extra.map((row) => row.id),
+      ),
+    );
   });
 
   it("reads detail in three statements and rejects an unassigned row in one", async () => {

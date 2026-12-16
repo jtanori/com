@@ -145,8 +145,7 @@ function emailStatus(probe: HealthProbes["email"]): ComponentStatus {
       name: "email",
       state: "degraded",
       detail:
-        decision.detail ??
-        "This deployment's email configuration cannot deliver customer mail.",
+        decision.detail ?? "This deployment's email configuration cannot deliver customer mail.",
     };
   }
   if (!decision.transport) {
@@ -162,9 +161,7 @@ function emailStatus(probe: HealthProbes["email"]): ComponentStatus {
     return {
       name: "email",
       state: "degraded",
-      detail:
-        decision.detail ??
-        "Mail is captured by Mailpit, not delivered to customers.",
+      detail: decision.detail ?? "Mail is captured by Mailpit, not delivered to customers.",
     };
   }
   return {

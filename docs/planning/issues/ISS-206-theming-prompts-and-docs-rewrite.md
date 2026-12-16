@@ -2,6 +2,7 @@
 
 > **Historical scratch (issue closed; ADR-037).** GitHub is the record. This file
 > is kept for reference only; do not treat it as current status or an instruction set.
+
 - **Epic:** EPIC-014
 - **Source:** DS-L01, DS-L02
 - **GitHub**: #112
@@ -87,17 +88,17 @@ all six prompts, the catalog, the guide, and the audit indexed (AC-05); ADR-016 
 **AC-04 amendment (owner decision, 2026-12-08).** `docs/planning/PROCESS-INTEGRATION.md` does not exist
 in the repository or in its history, and no file of that name is referenced anywhere in the tree. The
 Verification block of this spec was run instead; its outputs are in `reports/ISS-206-LOCAL-EVIDENCE.md`.
-Of the four greps, one is an *expected-empty* check (`four audits`, `exit=1`); the other three match by
+Of the four greps, one is an _expected-empty_ check (`four audits`, `exit=1`); the other three match by
 design — the two prompt searches must find all six files, and the overclaim search necessarily matches
 its own pattern in this spec. AC-04 is amended to this Verification block; the intent — cross-file
 consistency greps — is satisfied.
 
-| Check | Result |
-|---|---|
-| `grep -l "DESIGN-SYSTEM_SPEC" docs/prompts/*.md` | 6/6 files |
-| `grep -l "COMPONENT-CATALOG" docs/prompts/*.md` | 6/6 files |
-| `grep -rn "four audits" docs/planning/AUDIT-PROCEDURE.md` | no hits (exit 1) — the phrase is now "the four behavioural audit documents" |
-| `grep -rn "all ten.*implement\|10/10.*screen" docs README.md` | only this spec's own Verification block |
+| Check                                                         | Result                                                                      |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `grep -l "DESIGN-SYSTEM_SPEC" docs/prompts/*.md`              | 6/6 files                                                                   |
+| `grep -l "COMPONENT-CATALOG" docs/prompts/*.md`               | 6/6 files                                                                   |
+| `grep -rn "four audits" docs/planning/AUDIT-PROCEDURE.md`     | no hits (exit 1) — the phrase is now "the four behavioural audit documents" |
+| `grep -rn "all ten.*implement\|10/10.*screen" docs README.md` | only this spec's own Verification block                                     |
 
 **Dry-run review.** `reports/ISS-206-DRY-RUN-REVIEW.md` (review only; no component built).
 
@@ -109,16 +110,16 @@ skipped stages), one was fixed by making the audit prompt read the next unused s
 
 A second pass raised eight more, all verified against the code and fixed:
 
-| Finding | What the code actually does | Fix |
-|---|---|---|
-| `cyber-modern` light primary wrong | light is `#047857`, dark is `#10b981` | palette corrected |
-| Standalone preset listed only in `BUNDLED_THEME_PRESETS` | `getThemePreset()` reads `THEME_PRESETS` + registered packs only; `tests/unit/theming.test.ts:19` pins the core keys | §4 step 3 added |
-| Screen packs registered in the theme registry | `BUNDLED_THEME_PACKS` and `BUNDLED_SCREEN_PACKS` are separate | runtime section names both |
-| Unknown `activeTheme` "produces a warning" | `getThemePreset()` returns `minimal-mono` first, so the layout logs nothing | docs state the silent fallback |
-| Import "validates component values" | `null` is an object and passes the slot check | §6.3 states the shallow check |
-| Dry-run link `../prompts/…` from `reports/` | resolves under `reports/prompts/` | `../docs/prompts/…` |
-| Dry-run says `border-width-1` | `Separator` emits `border-t-control`/`border-l-control` | `border-width-control` |
-| Dry-run says decorative renders a div with `role` | `!decorative` renders `<hr>`; decorative is `aria-hidden` | wording corrected |
+| Finding                                                  | What the code actually does                                                                                          | Fix                            |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| `cyber-modern` light primary wrong                       | light is `#047857`, dark is `#10b981`                                                                                | palette corrected              |
+| Standalone preset listed only in `BUNDLED_THEME_PRESETS` | `getThemePreset()` reads `THEME_PRESETS` + registered packs only; `tests/unit/theming.test.ts:19` pins the core keys | §4 step 3 added                |
+| Screen packs registered in the theme registry            | `BUNDLED_THEME_PACKS` and `BUNDLED_SCREEN_PACKS` are separate                                                        | runtime section names both     |
+| Unknown `activeTheme` "produces a warning"               | `getThemePreset()` returns `minimal-mono` first, so the layout logs nothing                                          | docs state the silent fallback |
+| Import "validates component values"                      | `null` is an object and passes the slot check                                                                        | §6.3 states the shallow check  |
+| Dry-run link `../prompts/…` from `reports/`              | resolves under `reports/prompts/`                                                                                    | `../docs/prompts/…`            |
+| Dry-run says `border-width-1`                            | `Separator` emits `border-t-control`/`border-l-control`                                                              | `border-width-control`         |
+| Dry-run says decorative renders a div with `role`        | `!decorative` renders `<hr>`; decorative is `aria-hidden`                                                            | wording corrected              |
 
 **Coordination with ISS-210.** `README.md`, `AGENTS.md`, and `docs/guides/DESIGN-SYSTEM-CONTRIBUTING.md`
 are ISS-210-owned surfaces; this change edited all three. The edits are additive and restricted to

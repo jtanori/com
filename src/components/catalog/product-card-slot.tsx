@@ -16,7 +16,8 @@ export function ProductCardSlotFallback(props: ProductCardSlotProps) {
   const locale = (params?.locale as string) || "en";
   const t = useTranslations("Catalog");
   const availableStock = props.availableStock ?? 0;
-  const onSale = Boolean(props.currency) && isOnSale(props.priceInCents, props.compareAtPriceInCents);
+  const onSale =
+    Boolean(props.currency) && isOnSale(props.priceInCents, props.compareAtPriceInCents);
 
   return (
     <Link

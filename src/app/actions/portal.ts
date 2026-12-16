@@ -9,10 +9,7 @@ import { getCurrentSessionToken, getCurrentUser } from "@/modules/auth/service";
 import { revokeSessions } from "@/modules/auth/session-security";
 import { hashPassword } from "@/modules/identity/password";
 import { verifyCurrentCredentials } from "@/modules/identity/reauth";
-import {
-  changePasswordAndRevokeOtherSessions,
-  sessionLookupKey,
-} from "@/modules/identity/service";
+import { changePasswordAndRevokeOtherSessions, sessionLookupKey } from "@/modules/identity/service";
 import {
   beginMfaEnrollment,
   clearPendingMfaEnrollment,
@@ -470,7 +467,10 @@ async function enrollmentContext(): Promise<MfaEnrollmentContext> {
  * The limiter is a security control here, not a spam filter: a missing decision
  * (its store is unavailable) denies rather than permitting unbounded guesses.
  */
-async function securityAllowed(scope: "password_change" | "mfa_setup" | "mfa_verify", userId: string) {
+async function securityAllowed(
+  scope: "password_change" | "mfa_setup" | "mfa_verify",
+  userId: string,
+) {
   const decision = await consumeRateLimit(scope, `user:${userId}`);
   return Boolean(decision?.allowed);
 }
@@ -585,11 +585,7 @@ export async function cancelMfaSetupAction(formData: FormData): Promise<void> {
       ? submitted
       : storedBase32Secret(submitted)
     : null;
-  const cleared = await clearPendingMfaEnrollment(
-    actor.id,
-    await enrollmentContext(),
-    expected,
-  );
+  const cleared = await clearPendingMfaEnrollment(actor.id, await enrollmentContext(), expected);
   if (!cleared) {
     accountSecurityRedirect(locale, { securityError: "expired" });
   }
@@ -617,11 +613,7 @@ export async function disableMfaAction(formData: FormData): Promise<void> {
     accountSecurityRedirect(locale, { securityError: "reauth" });
   }
 
-  const disabled = await disableMfa(
-    actor.id,
-    context,
-    proof.mfaEnabled ? proof.mfaSecret : null,
-  );
+  const disabled = await disableMfa(actor.id, context, proof.mfaEnabled ? proof.mfaSecret : null);
   if (!disabled) {
     // The factor changed between proof and write; the proof no longer names it.
     accountSecurityRedirect(locale, { securityError: "reauth" });

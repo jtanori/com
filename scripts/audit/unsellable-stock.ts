@@ -47,12 +47,7 @@ async function main() {
     .from(inventoryLevels)
     .innerJoin(productVariants, eq(productVariants.id, inventoryLevels.variantId))
     .innerJoin(products, eq(products.id, productVariants.productId))
-    .where(
-      and(
-        gt(inventoryLevels.totalStock, 0),
-        eq(inventoryLevels.availableStock, 0),
-      ),
-    )
+    .where(and(gt(inventoryLevels.totalStock, 0), eq(inventoryLevels.availableStock, 0)))
     .orderBy(products.slug);
 
   const candidates: Candidate[] = rows.map((r) => ({ ...r }));

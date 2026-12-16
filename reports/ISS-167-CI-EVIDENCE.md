@@ -1,7 +1,11 @@
 # command: npx vitest run tests/integration/contact-inbox.test.ts && LD_LIBRARY_PATH=/tmp/libs/lib npx playwright test --config=playwright.local.config.ts tests/e2e/contact-admin.spec.ts
+
 # revision: 5dc98c6 (+4 dirty)
+
 # runner: sandbox
+
 # date: 2026-12-06T20:47:53.980Z
+
 # exit: 0
 
 # ISS-167 — CI-EVIDENCE

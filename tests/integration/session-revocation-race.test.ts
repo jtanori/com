@@ -83,13 +83,16 @@ describe("session revocation containment ordering", () => {
 
     // Containment wins: demote the actor while the action is paused after
     // admission but before it takes the containment lock.
-    await changeUserRole({
-      actorUserId: owner.id,
-      actorRole: "owner",
-      actorToken: ownerToken,
-      targetUserId: admin.id,
-      nextRole: "customer",
-    }, db);
+    await changeUserRole(
+      {
+        actorUserId: owner.id,
+        actorRole: "owner",
+        actorToken: ownerToken,
+        targetUserId: admin.id,
+        nextRole: "customer",
+      },
+      db,
+    );
 
     releaseBarrier();
     await action;
@@ -98,7 +101,12 @@ describe("session revocation containment ordering", () => {
     const audit = await db
       .select()
       .from(adminAuditLog)
-      .where(and(eq(adminAuditLog.actorUserId, admin.id), eq(adminAuditLog.action, "sessions.revoked_all")));
+      .where(
+        and(
+          eq(adminAuditLog.actorUserId, admin.id),
+          eq(adminAuditLog.action, "sessions.revoked_all"),
+        ),
+      );
     expect(audit).toHaveLength(0);
   });
 
@@ -151,7 +159,12 @@ describe("session revocation containment ordering", () => {
     const audit = await db
       .select()
       .from(adminAuditLog)
-      .where(and(eq(adminAuditLog.actorUserId, admin.id), eq(adminAuditLog.action, "sessions.revoked_user")));
+      .where(
+        and(
+          eq(adminAuditLog.actorUserId, admin.id),
+          eq(adminAuditLog.action, "sessions.revoked_user"),
+        ),
+      );
     expect(audit).toHaveLength(0);
   });
 
@@ -188,13 +201,16 @@ describe("session revocation containment ordering", () => {
     await barrierReached;
 
     // The action holds the containment lock. This containment must wait.
-    const containment = changeUserRole({
-      actorUserId: owner.id,
-      actorRole: "owner",
-      actorToken: ownerToken,
-      targetUserId: admin.id,
-      nextRole: "customer",
-    }, db);
+    const containment = changeUserRole(
+      {
+        actorUserId: owner.id,
+        actorRole: "owner",
+        actorToken: ownerToken,
+        targetUserId: admin.id,
+        nextRole: "customer",
+      },
+      db,
+    );
     await waitForAdvisoryWaiter();
 
     releaseBarrier();
@@ -205,11 +221,19 @@ describe("session revocation containment ordering", () => {
     const [audit] = await db
       .select()
       .from(adminAuditLog)
-      .where(and(eq(adminAuditLog.actorUserId, admin.id), eq(adminAuditLog.action, "sessions.revoked_user")));
+      .where(
+        and(
+          eq(adminAuditLog.actorUserId, admin.id),
+          eq(adminAuditLog.action, "sessions.revoked_user"),
+        ),
+      );
     expect(audit?.after).toEqual({ count: 1 });
 
     await containment;
-    const [demoted] = await db.select({ role: users.role }).from(users).where(eq(users.id, admin.id));
+    const [demoted] = await db
+      .select({ role: users.role })
+      .from(users)
+      .where(eq(users.id, admin.id));
     expect(demoted?.role).toBe("customer");
   });
 
@@ -264,7 +288,12 @@ describe("session revocation containment ordering", () => {
     const [audit] = await db
       .select()
       .from(adminAuditLog)
-      .where(and(eq(adminAuditLog.actorUserId, admin.id), eq(adminAuditLog.action, "sessions.revoked_all")));
+      .where(
+        and(
+          eq(adminAuditLog.actorUserId, admin.id),
+          eq(adminAuditLog.action, "sessions.revoked_all"),
+        ),
+      );
     expect(audit?.after).toEqual({ count });
 
     await containment;
@@ -344,6 +373,8 @@ describe("session revocation containment ordering", () => {
     ]);
 
     expect(results.some((result) => result.status === "fulfilled")).toBe(true);
-    expect(results.every((result) => result.status === "fulfilled" || result.status === "rejected")).toBe(true);
+    expect(
+      results.every((result) => result.status === "fulfilled" || result.status === "rejected"),
+    ).toBe(true);
   });
 });

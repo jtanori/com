@@ -1,3 +1,4 @@
+import { localePath } from "@/i18n/paths";
 import React from "react";
 import Link from "next/link";
 import { brandConfig } from "@/config/brand";
@@ -13,7 +14,10 @@ interface BrandLogoProps {
  */
 export function BrandLogo({ locale, className = "" }: BrandLogoProps) {
   return (
-    <Link href={`/${locale}`} className={`inline-flex items-center gap-2.5 group ${className}`}>
+    <Link
+      href={localePath(locale)}
+      className={`inline-flex items-center gap-2.5 group ${className}`}
+    >
       <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-zinc-900 text-sm font-bold text-white shadow-sm transition-transform group-hover:scale-105">
         {brandConfig.name.charAt(0)}
       </span>

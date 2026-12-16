@@ -1,5 +1,10 @@
 import { AiGeneratorAdapter } from "./interface";
-import { AiGenerationRequest, AiGenerationResponse, DeliverableContent, DeliverableContentSchema } from "../types";
+import {
+  AiGenerationRequest,
+  AiGenerationResponse,
+  DeliverableContent,
+  DeliverableContentSchema,
+} from "../types";
 
 /**
  * Deterministic AI Generator Adapter for automated tests, offline development,
@@ -29,31 +34,47 @@ export class DeterministicAiGeneratorAdapter implements AiGeneratorAdapter {
         : `This tailored guide has been crafted to maximize the value of ${input.productTitle}. It outlines proven methodologies, best-practice architectures, and a step-by-step action plan.`,
       sections: [
         {
-          heading: isSpanish ? "1. Fundamentos y Configuración Inicial" : "1. Foundations and Core Setup",
+          heading: isSpanish
+            ? "1. Fundamentos y Configuración Inicial"
+            : "1. Foundations and Core Setup",
           content: isSpanish
             ? "Establezca una línea base sólida asegurando que todos los requisitos previos estén configurados y verificados adecuadamente."
             : "Establish a robust baseline by ensuring all environment prerequisites and dependency contracts are verified.",
           keyTakeaways: [
             isSpanish ? "Alineación de objetivos técnicos" : "Technical objective alignment",
-            isSpanish ? "Verificación de dependencias sin supuestos" : "Zero-assumption dependency verification",
+            isSpanish
+              ? "Verificación de dependencias sin supuestos"
+              : "Zero-assumption dependency verification",
           ],
           actionSteps: [
-            isSpanish ? "Revisar variables de entorno requeridas" : "Audit required environment configurations",
-            isSpanish ? "Ejecutar pruebas de humo de conectividad" : "Execute connectivity smoke tests",
+            isSpanish
+              ? "Revisar variables de entorno requeridas"
+              : "Audit required environment configurations",
+            isSpanish
+              ? "Ejecutar pruebas de humo de conectividad"
+              : "Execute connectivity smoke tests",
           ],
         },
         {
-          heading: isSpanish ? "2. Ejecución y Mejores Prácticas" : "2. Implementation Best Practices",
+          heading: isSpanish
+            ? "2. Ejecución y Mejores Prácticas"
+            : "2. Implementation Best Practices",
           content: isSpanish
             ? "Aplique principios modulares con aislamiento estricto y trazabilidad completa de eventos."
             : "Apply modular architecture with strict boundary isolation and comprehensive event auditability.",
           keyTakeaways: [
             isSpanish ? "Inmutabilidad de datos históricos" : "Historical data immutability",
-            isSpanish ? "Diseño idempotente en todas las capas" : "Idempotent design across all layers",
+            isSpanish
+              ? "Diseño idempotente en todas las capas"
+              : "Idempotent design across all layers",
           ],
           actionSteps: [
-            isSpanish ? "Habilitar bloqueos de concurrencia seguros" : "Enable safe concurrency row locking",
-            isSpanish ? "Monitorear registros de procesamiento" : "Monitor ingestion processing logs",
+            isSpanish
+              ? "Habilitar bloqueos de concurrencia seguros"
+              : "Enable safe concurrency row locking",
+            isSpanish
+              ? "Monitorear registros de procesamiento"
+              : "Monitor ingestion processing logs",
           ],
         },
         {
@@ -63,11 +84,15 @@ export class DeterministicAiGeneratorAdapter implements AiGeneratorAdapter {
             : "Monitor core operational vitals and continuously optimize for reliable, sub-second latency.",
           keyTakeaways: [
             isSpanish ? "Monitoreo continuo de salud" : "Continuous operational health checks",
-            isSpanish ? "Respaldo y recuperación verificable" : "Verifiable backup and disaster recovery",
+            isSpanish
+              ? "Respaldo y recuperación verificable"
+              : "Verifiable backup and disaster recovery",
           ],
           actionSteps: [
             isSpanish ? "Configurar alertas automáticas" : "Configure automated alert thresholds",
-            isSpanish ? "Programar auditorías periódicas" : "Schedule recurring verification drills",
+            isSpanish
+              ? "Programar auditorías periódicas"
+              : "Schedule recurring verification drills",
           ],
         },
       ],

@@ -64,9 +64,7 @@ export function normalizeCspReports(payload: unknown): CspViolation[] {
     const directive = directiveOf(
       body["effective-directive"] ?? body["violated-directive"] ?? body.effectiveDirective,
     );
-    const blockedOrigin = originOf(
-      body["blocked-uri"] ?? body.blockedURL ?? body["blocked-url"],
-    );
+    const blockedOrigin = originOf(body["blocked-uri"] ?? body.blockedURL ?? body["blocked-url"]);
     const documentUri = body["document-uri"] ?? body.documentURL ?? body["document-url"];
     const documentOrigin = originOf(documentUri);
     const line = lineOf(body["line-number"] ?? body.lineNumber);

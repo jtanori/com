@@ -17,30 +17,33 @@
 
 GLOBAL-AUDIT **G-SEC01**: `npm audit --omit=dev` on 2026-12-05 reports 3 high and 2 moderate production advisories:
 
-| Package | Severity | Advisory | Fix |
-| --- | --- | --- | --- |
-| `drizzle-orm` | high | SQL injection via improper escaping | 0.45.4 (semver-major) |
-| `postcss` | high | XSS via unescaped `</style>` | via `next` 16.5.0 (semver-major) |
-| `zod` | high | memory exhaustion on oversized input | 4.6.7 (semver-major) |
-| `next-intl` | moderate | open redirect | 4.16.3 |
-| `next` | moderate | via postcss | 16.5.0 |
+| Package       | Severity | Advisory                             | Fix                              |
+| ------------- | -------- | ------------------------------------ | -------------------------------- |
+| `drizzle-orm` | high     | SQL injection via improper escaping  | 0.45.4 (semver-major)            |
+| `postcss`     | high     | XSS via unescaped `</style>`         | via `next` 16.5.0 (semver-major) |
+| `zod`         | high     | memory exhaustion on oversized input | 4.6.7 (semver-major)             |
+| `next-intl`   | moderate | open redirect                        | 4.16.3                           |
+| `next`        | moderate | via postcss                          | 16.5.0                           |
 
 `BASELINE.md` records the pre-existing 17 advisories (incl. dev) as out of scope for ISS-125; the drizzle-orm SQLi is the material change — combined with the absence of RLS (G-A01), an injection reaches every table.
 
 ## Scope
 
 ### Sequencing (one major per PR, each gated)
+
 1. **zod 4** — highest call-site count. Codemod + `tsc`; watch `.default()` semantics, error shape (`.issues`), and `z.input/z.output`.
 2. **drizzle-orm 0.45.4** (with `drizzle-kit`) — regenerate migrations, confirm zero schema drift, re-run integration suites.
 3. **next 16 + next-intl 16-compatible** — `next lint` is removed in 16 (migrate to the ESLint CLI first), `params`/`searchParams` already awaited, check `next-intl` API changes.
 4. **postcss** — resolved by the Next upgrade; verify no custom PostCSS config regressions.
 
 ### Guardrails
+
 - CI gains `npm audit --omit=dev --audit-level=high` (fix 01) so a regression blocks the PR.
 - Dependabot (fix 01) keeps patch/minor current; majors stay manual.
 - Each PR: `npm run verify` + E2E, no mixed concerns.
 
 ### If a major blocks
+
 - Pin with a documented exception in `BASELINE.md` including the advisory id, exploitability assessment, and a review date; do not silently ignore.
 
 ## Acceptance criteria

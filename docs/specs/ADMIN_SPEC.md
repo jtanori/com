@@ -20,30 +20,30 @@ session redirects to `/[locale]/login`; an authenticated actor without
 **before** `ensureCollaboratorProfile()`, which inserts a profile and seeds five
 availability windows, so a denied request performs no write.
 
-| Surface                                                                    | Capability                                                                                                                  |
-| -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Admin layout / portal                                                      | `portal:access`                                                                                                             |
+| Surface                                                                    | Capability                                                                                                                                 |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Admin layout / portal                                                      | `portal:access`                                                                                                                            |
 | Collaborator dashboard (`/admin`)                                          | collaborator view: `orders:view_assigned`; staff view: `orders:view_all` (the two views are an allow-list, not "not-collaborator ⇒ staff") |
-| My profile (`/admin/my-profile`) + `saveCollaboratorProfileAction`         | `bookings:manage_own_schedule`                                                                                              |
-| My orders (`/admin/my-orders`)                                             | `orders:view_assigned`                                                                                                      |
-| My calendar (`/admin/my-calendar`)                                         | `bookings:manage_own_schedule`                                                                                              |
-| My sessions (`/admin/my-sessions`)                                         | `bookings:conduct_session`                                                                                                  |
-| Legal settings, compliance and every `actions/legal.ts` mutation (ISS-126) | `legal:manage` — owner only; nonowners rejected before legal access, navigation hidden                                      |
-| Inventory page + `adjustInventoryAction`                                   | `inventory:manage`                                                                                                          |
-| Products list + product create, edit, and import pages                     | `catalog:manage`                                                                                                            |
-| `createProductAction`                                                      | `catalog:manage`                                                                                                            |
-| `updateProductAction` / `archiveProductAction` (ISS-117)                   | `catalog:manage` (throws `Forbidden` before any mutation)                                                                   |
-| Orders list + order detail page                                            | `orders:view_all`                                                                                                           |
-| `assignOrderAction`                                                        | `orders:assign`                                                                                                             |
-| `updateOrderStatusAction` (fulfill / cancel)                               | `orders:update_assigned` (admin holds it; collaborators only on assigned orders)                                            |
-| Users page + `updateUserRoleAction`                                        | `users:manage`                                                                                                              |
-| Sessions page + `assignBookingAction` (ISS-117)                            | `bookings:manage_all` (reassign target must be an **active** user with role `collaborator`)                                 |
-| Customers list + detail (ISS-117)                                          | `users:manage`                                                                                                              |
-| Jobs page + `drainJobsAction` + `retryJobAction` (ISS-117)                 | `jobs:manage`                                                                                                               |
-| Deliverables list + presigned link action (ISS-117)                        | `orders:view_all` to view; retry button additionally requires `jobs:manage`                                                 |
-| Newsletter list + CSV export route (ISS-117)                               | `users:manage` (route returns `403`, not a redirect)                                                                        |
-| ARCO inbox + `actions/privacy.ts` mutations (ISS-163)                      | `privacy:manage` (admin + owner); page redirects, actions redirect before mutation, and every transition is audited         |
-| Collaborator views (`my-*` pages, collaborator dashboard branch)           | scoped queries; **no monetary fields** — `OperationalAssignedOrder` excludes totals by construction (ISS-117 DASH-P1-AC-05) |
+| My profile (`/admin/my-profile`) + `saveCollaboratorProfileAction`         | `bookings:manage_own_schedule`                                                                                                             |
+| My orders (`/admin/my-orders`)                                             | `orders:view_assigned`                                                                                                                     |
+| My calendar (`/admin/my-calendar`)                                         | `bookings:manage_own_schedule`                                                                                                             |
+| My sessions (`/admin/my-sessions`)                                         | `bookings:conduct_session`                                                                                                                 |
+| Legal settings, compliance and every `actions/legal.ts` mutation (ISS-126) | `legal:manage` — owner only; nonowners rejected before legal access, navigation hidden                                                     |
+| Inventory page + `adjustInventoryAction`                                   | `inventory:manage`                                                                                                                         |
+| Products list + product create, edit, and import pages                     | `catalog:manage`                                                                                                                           |
+| `createProductAction`                                                      | `catalog:manage`                                                                                                                           |
+| `updateProductAction` / `archiveProductAction` (ISS-117)                   | `catalog:manage` (throws `Forbidden` before any mutation)                                                                                  |
+| Orders list + order detail page                                            | `orders:view_all`                                                                                                                          |
+| `assignOrderAction`                                                        | `orders:assign`                                                                                                                            |
+| `updateOrderStatusAction` (fulfill / cancel)                               | `orders:update_assigned` (admin holds it; collaborators only on assigned orders)                                                           |
+| Users page + `updateUserRoleAction`                                        | `users:manage`                                                                                                                             |
+| Sessions page + `assignBookingAction` (ISS-117)                            | `bookings:manage_all` (reassign target must be an **active** user with role `collaborator`)                                                |
+| Customers list + detail (ISS-117)                                          | `users:manage`                                                                                                                             |
+| Jobs page + `drainJobsAction` + `retryJobAction` (ISS-117)                 | `jobs:manage`                                                                                                                              |
+| Deliverables list + presigned link action (ISS-117)                        | `orders:view_all` to view; retry button additionally requires `jobs:manage`                                                                |
+| Newsletter list + CSV export route (ISS-117)                               | `users:manage` (route returns `403`, not a redirect)                                                                                       |
+| ARCO inbox + `actions/privacy.ts` mutations (ISS-163)                      | `privacy:manage` (admin + owner); page redirects, actions redirect before mutation, and every transition is audited                        |
+| Collaborator views (`my-*` pages, collaborator dashboard branch)           | scoped queries; **no monetary fields** — `OperationalAssignedOrder` excludes totals by construction (ISS-117 DASH-P1-AC-05)                |
 
 Denied behavior: pages `redirect()` to `/${locale}/admin` (or `/login` when
 unauthenticated); server actions throw `Error("Forbidden: …")` before touching the

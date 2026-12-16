@@ -49,10 +49,7 @@ interface NpmAuditVia {
 }
 
 interface NpmAuditReport {
-  vulnerabilities?: Record<
-    string,
-    { severity?: string; via?: (NpmAuditVia | string)[] }
-  >;
+  vulnerabilities?: Record<string, { severity?: string; via?: (NpmAuditVia | string)[] }>;
 }
 
 const BLOCKING = new Set(["high", "critical"]);

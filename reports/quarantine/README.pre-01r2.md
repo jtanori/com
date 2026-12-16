@@ -18,3 +18,4 @@ Prerequisites: Node >= 20, npm, Docker with the compose plugin.
 ```bash
 ./scripts/setup.sh    # idempotent, non-destructive; see below
 npm run dev           # http://localhost:3000
+```

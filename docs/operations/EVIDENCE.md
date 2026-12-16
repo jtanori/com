@@ -26,15 +26,15 @@ bundle trustworthy and safe to publish.
 
 ## What evidence must never contain
 
-| Forbidden | Why | Detection |
-|---|---|---|
-| Raw ANSI escape codes | corrupts rendered markdown/HTML | `scripts/check-evidence-hygiene.ts` |
-| Credential-shaped URLs (`scheme://user:pass@host`) | a local fixture today is a Neon URL tomorrow | same checker |
-| API keys/tokens/bearer strings | permanent in git history | gitleaks (fix 01) |
-| Session cookies, TOTP secrets, password hashes | auth material | gitleaks + review |
-| Customer PII beyond synthetic fixtures | LFPDPPP exposure | review |
-| Verbatim reviewer/collaborator commentary outside a `## Review` section | mixes opinion into evidence, goes stale | review + checker (empty section) |
-| Agent/assistant narration ("I ran…", "as an AI…") | not reproducible | review |
+| Forbidden                                                               | Why                                          | Detection                           |
+| ----------------------------------------------------------------------- | -------------------------------------------- | ----------------------------------- |
+| Raw ANSI escape codes                                                   | corrupts rendered markdown/HTML              | `scripts/check-evidence-hygiene.ts` |
+| Credential-shaped URLs (`scheme://user:pass@host`)                      | a local fixture today is a Neon URL tomorrow | same checker                        |
+| API keys/tokens/bearer strings                                          | permanent in git history                     | gitleaks (fix 01)                   |
+| Session cookies, TOTP secrets, password hashes                          | auth material                                | gitleaks + review                   |
+| Customer PII beyond synthetic fixtures                                  | LFPDPPP exposure                             | review                              |
+| Verbatim reviewer/collaborator commentary outside a `## Review` section | mixes opinion into evidence, goes stale      | review + checker (empty section)    |
+| Agent/assistant narration ("I ran…", "as an AI…")                       | not reproducible                             | review                              |
 
 Synthetic fixtures (`buyer@merchant.test`, `postgres://commerce:commerce@localhost:5433`)
 are fine — they are the repo's own documented local defaults.
@@ -75,7 +75,7 @@ Mailpit-dependent suites; MinIO/Mailpit were not running in this sandbox.
 Scope of this bundle therefore excludes storage and mail delivery.
 ```
 
-Rationale: the audit found the ISS-126 bundle passed manual review *only*
+Rationale: the audit found the ISS-126 bundle passed manual review _only_
 because a human happened to read it. Banning commentary outright pushes it into
 PR threads where it is not archived with the evidence; allowing it everywhere
 mixes opinion into the capture. A dedicated section keeps the capture

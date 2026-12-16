@@ -299,9 +299,7 @@ export function isExternalImageUrl(value: string): boolean {
  * resolve through the stable image route; legacy external URLs pass through.
  */
 export function productImageUrl(productId: string, imageId: string, storedValue: string): string {
-  return isExternalImageUrl(storedValue)
-    ? storedValue
-    : productImagePublicPath(productId, imageId);
+  return isExternalImageUrl(storedValue) ? storedValue : productImagePublicPath(productId, imageId);
 }
 
 const EXTENSION_MIME: Record<string, ProductImageMime> = {

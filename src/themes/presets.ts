@@ -397,7 +397,10 @@ const SHARED_TYPOGRAPHY_TOKENS = {
   tracking: { tight: "-0.025em", normal: "0em", wide: "0.025em", wider: "0.05em" },
   leading: { tight: "1.25", snug: "1.375", normal: "1.5", relaxed: "1.625" },
   proseMaxWidth: "65ch",
-} satisfies Omit<ThemeTypographyTokens, "fontSans" | "fontDisplay" | "fontMono" | "headingTracking" | "headingWeight">;
+} satisfies Omit<
+  ThemeTypographyTokens,
+  "fontSans" | "fontDisplay" | "fontMono" | "headingTracking" | "headingWeight"
+>;
 
 const SHARED_SPACING_TOKENS: ThemeSpacingTokens = {
   primitive: {
@@ -491,7 +494,10 @@ const COMPACT_GEOMETRY: ThemeComponentGeometryTokens = {
 };
 
 function createShapeTokens(
-  radii: Pick<ThemeShapeTokens, "radiusXs" | "radiusSm" | "radiusMd" | "radiusLg" | "radiusXl" | "radius2xl">,
+  radii: Pick<
+    ThemeShapeTokens,
+    "radiusXs" | "radiusSm" | "radiusMd" | "radiusLg" | "radiusXl" | "radius2xl"
+  >,
 ): ThemeShapeTokens {
   return {
     radiusNone: "0px",
@@ -522,7 +528,10 @@ function makePreset(
   light: ThemeColorTokens,
   dark: ThemeColorTokens,
   typography: PresetTypographyBase,
-  shape: Pick<ThemeShapeTokens, "radiusXs" | "radiusSm" | "radiusMd" | "radiusLg" | "radiusXl" | "radius2xl">,
+  shape: Pick<
+    ThemeShapeTokens,
+    "radiusXs" | "radiusSm" | "radiusMd" | "radiusLg" | "radiusXl" | "radius2xl"
+  >,
 ): ThemePreset {
   return {
     id,

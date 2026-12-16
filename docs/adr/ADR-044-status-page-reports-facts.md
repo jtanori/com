@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-09
 - **Issue:** ISS-164 (audit findings G-I01, G-I02; depends on ISS-158, ISS-159)
-- **Related:** ISS-158 (observability — the pager this page is *not*), ISS-159
+- **Related:** ISS-158 (observability — the pager this page is _not_), ISS-159
   (restore/rollback drills — the sibling drill pattern this follows)
 
 ## Context
@@ -20,7 +20,7 @@ not a status page, and the difference is not cosmetic:
 - It is a JSON endpoint. Directing a worried customer at it is not an option.
 
 The obvious design — have the status page call `/api/ready` — is wrong for a
-second reason: the page would then inherit the endpoint's *application* dependency
+second reason: the page would then inherit the endpoint's _application_ dependency
 being the thing it reports on.
 
 ## Decision
@@ -49,7 +49,7 @@ nothing.**
 
 **The pool trade-off, accepted deliberately.** Probing through the shared pool
 costs nothing per load and avoids opening TCP connections during exactly the
-incident being investigated. The cost is that this probe is *more forgiving* than
+incident being investigated. The cost is that this probe is _more forgiving_ than
 readiness: a warm connection can answer `select 1` while new connections are
 refused. The drill hit this directly — freezing only the postmaster left an
 established backend answering, so the page said `operational` while a fresh
@@ -57,7 +57,7 @@ client could not connect.
 
 That is not a bug to hide. The roles are now explicit: **readiness gates
 deploys**, the **status page explains components**. Both are documented, and the
-drill procedure says to freeze *all* postgres PIDs.
+drill procedure says to freeze _all_ postgres PIDs.
 
 **A timeout is a load time.** Measured during the drill: with a frozen database
 the page took the full 5s budget to report `outage`. Five seconds to confirm a
@@ -84,7 +84,7 @@ short timeout, and the coupling above; adds no history.
 
 **A hosted status page (Better Stack, Statuspage).** Deferred, not rejected. It
 is the right answer once there is a pager (ISS-158 Phase D) and real traffic,
-because an external provider is *outside* the infrastructure it reports on. This
+because an external provider is _outside_ the infrastructure it reports on. This
 page is a stopgap that is honest about its own limits, and the runbook says so.
 
 **Derive the verdict from incident records in the database.** Rejected outright: a
@@ -99,7 +99,7 @@ wrong is the reason this section exists.
 
 **What was actually happening.** The locale layout resolves the current user
 (`getCurrentUser()` → a query on `sessions`), the legal identity, and the legal
-bundle — three database reads — for *every* page, including `/status`. With the
+bundle — three database reads — for _every_ page, including `/status`. With the
 database unable to hand out a connection, each read waits out the pool's 10s
 `connect_timeout`, in series. With `.next/cache` cleared and the database frozen
 before the first request, the anonymous page took **10.2s**. The 2.03s was the

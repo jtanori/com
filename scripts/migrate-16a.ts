@@ -18,7 +18,7 @@ async function migrate16a() {
     END$$;
     `,
     [],
-    { prepare: false }
+    { prepare: false },
   );
 
   // 2. Add product_type to products and assigned_to_user_id to orders
@@ -28,7 +28,7 @@ async function migrate16a() {
     ALTER TABLE orders ADD COLUMN IF NOT EXISTS assigned_to_user_id UUID REFERENCES users(id) ON DELETE SET NULL;
     `,
     [],
-    { prepare: false }
+    { prepare: false },
   );
 
   // 3. Create collaborator_profiles, collaborator_availability, availability_exceptions, booking_configs, bookings
@@ -107,7 +107,7 @@ async function migrate16a() {
     );
     `,
     [],
-    { prepare: false }
+    { prepare: false },
   );
 
   console.log("✓ Batch 16a DDL migrations applied successfully.");

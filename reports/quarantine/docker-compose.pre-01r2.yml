@@ -24,8 +24,8 @@ services:
     container_name: commerce-mailpit
     restart: unless-stopped
     ports:
-      - "1025:1025"   # SMTP capture
-      - "8025:8025"   # Web UI
+      - "1025:1025" # SMTP capture
+      - "8025:8025" # Web UI
 
   minio:
     image: minio/minio:latest
@@ -36,8 +36,8 @@ services:
       MINIO_ROOT_USER: commerce
       MINIO_ROOT_PASSWORD: commerce-dev
     ports:
-      - "9000:9000"   # S3 API
-      - "9001:9001"   # Console
+      - "9000:9000" # S3 API
+      - "9001:9001" # Console
     volumes:
       - commerce-minio:/data
 

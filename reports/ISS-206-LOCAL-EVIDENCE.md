@@ -1,7 +1,11 @@
-# command: grep -l 'DESIGN-SYSTEM_SPEC' docs/prompts/*.md && grep -l 'COMPONENT-CATALOG' docs/prompts/*.md && grep -rn 'four audits' docs/planning/AUDIT-PROCEDURE.md; echo exit=$? && grep -rn 'all ten.*implement\|10/10.*screen' docs README.md; echo exit=$?
+# command: grep -l 'DESIGN-SYSTEM_SPEC' docs/prompts/_.md && grep -l 'COMPONENT-CATALOG' docs/prompts/_.md && grep -rn 'four audits' docs/planning/AUDIT-PROCEDURE.md; echo exit=$? && grep -rn 'all ten.*implement\|10/10.*screen' docs README.md; echo exit=$?
+
 # revision: 6af03b5 (+20 dirty)
+
 # runner: sandbox
+
 # date: 2026-12-08T02:15:11.375Z
+
 # exit: 0
 
 # ISS-206 — LOCAL-EVIDENCE

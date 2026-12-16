@@ -90,9 +90,9 @@ describe("Unit: release verification is bounded (ISS-201)", () => {
   it("selects Mailpit only for that verification step", () => {
     const step = stepNamed("Six Verification Gates");
     expect(step.some((line) => line.trim() === "EMAIL_PROVIDER: mailpit")).toBe(true);
-    expect(
-      step.some((line) => line.trim() === 'EMAIL_ALLOW_MAILPIT_IN_PRODUCTION: "true"'),
-    ).toBe(true);
+    expect(step.some((line) => line.trim() === 'EMAIL_ALLOW_MAILPIT_IN_PRODUCTION: "true"')).toBe(
+      true,
+    );
 
     // No job-level override: the job's runtime email must stay unchanged.
     // Comments mentioning EMAIL_PROVIDER are ignored; only active keys count.

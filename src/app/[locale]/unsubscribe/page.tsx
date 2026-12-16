@@ -47,7 +47,7 @@ export default async function UnsubscribePage({ params, searchParams }: Unsubscr
   const t = await getTranslations({ locale, namespace: "Unsubscribe" });
 
   const done = status
-    ? {
+    ? ({
         unsubscribed: { tone: "success" as const, body: t("doneUnsubscribed") },
         already_unsubscribed: { tone: "success" as const, body: t("doneAlready") },
         not_found: { tone: "success" as const, body: t("doneNotOnList") },
@@ -55,7 +55,7 @@ export default async function UnsubscribePage({ params, searchParams }: Unsubscr
         invalid: { tone: "danger" as const, body: t("errorInvalid") },
         unavailable: { tone: "warning" as const, body: t("errorUnavailable") },
         error: { tone: "danger" as const, body: t("errorRetry") },
-      }[status] ?? null
+      }[status] ?? null)
     : null;
 
   const target = done ? null : resolveUnsubscribeTarget(token);
@@ -88,7 +88,11 @@ export default async function UnsubscribePage({ params, searchParams }: Unsubscr
             <p className="text-sm text-fg-default" data-testid="unsubscribe-target">
               {t("confirmBody", { email: target.maskedEmail })}
             </p>
-            <form action={confirmUnsubscribeAction} data-testid="unsubscribe-form" className="space-y-4">
+            <form
+              action={confirmUnsubscribeAction}
+              data-testid="unsubscribe-form"
+              className="space-y-4"
+            >
               <HiddenField name="locale" value={locale} />
               <HiddenField name="token" value={token ?? ""} />
               <Button type="submit" variant="primary" data-testid="unsubscribe-confirm">

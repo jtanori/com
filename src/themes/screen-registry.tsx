@@ -9,13 +9,13 @@ const screenRegistry = new Map<CommerceScreenName, ComponentType<any>>();
 
 export function registerCommerceScreen<K extends CommerceScreenName>(
   screenName: K,
-  component: ComponentType<CommerceScreenPropsMap[K]>
+  component: ComponentType<CommerceScreenPropsMap[K]>,
 ): void {
   screenRegistry.set(screenName, component as ComponentType<any>);
 }
 
 export function getCommerceScreen<K extends CommerceScreenName>(
-  screenName: K
+  screenName: K,
 ): ComponentType<CommerceScreenPropsMap[K]> | undefined {
   return screenRegistry.get(screenName) as ComponentType<CommerceScreenPropsMap[K]> | undefined;
 }
@@ -43,7 +43,11 @@ export function validateCommerceScreensPack(pack: unknown): ScreensPackValidatio
   const warnings: string[] = [];
 
   if (!pack || typeof pack !== "object") {
-    return { valid: false, errors: ["CommerceScreensPack must be a valid non-null object"], warnings: [] };
+    return {
+      valid: false,
+      errors: ["CommerceScreensPack must be a valid non-null object"],
+      warnings: [],
+    };
   }
 
   const p = pack as Partial<CommerceScreensPack>;
@@ -80,7 +84,9 @@ export function validateCommerceScreensPack(pack: unknown): ScreensPackValidatio
 export function registerCommerceScreensPack(pack: CommerceScreensPack): void {
   const val = validateCommerceScreensPack(pack);
   if (!val.valid) {
-    throw new Error(`Invalid CommerceScreensPack '${pack?.name ?? "unknown"}': ${val.errors.join("; ")}`);
+    throw new Error(
+      `Invalid CommerceScreensPack '${pack?.name ?? "unknown"}': ${val.errors.join("; ")}`,
+    );
   }
   for (const [screenName, comp] of Object.entries(pack.screens)) {
     if (comp) {
@@ -89,8 +95,9 @@ export function registerCommerceScreensPack(pack: CommerceScreensPack): void {
   }
 }
 
-export interface CommerceScreenResolverProps<K extends CommerceScreenName>
-  extends CommerceScreenStateProps {
+export interface CommerceScreenResolverProps<
+  K extends CommerceScreenName,
+> extends CommerceScreenStateProps {
   name: K;
   props: CommerceScreenPropsMap[K];
   fallback: ReactNode;

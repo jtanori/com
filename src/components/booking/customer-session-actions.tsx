@@ -10,12 +10,19 @@ interface CustomerSessionActionsProps {
   meetingUrl?: string | null;
 }
 
-export function CustomerSessionActions({ bookingNumber, status, scheduledStartAt, meetingUrl }: CustomerSessionActionsProps) {
+export function CustomerSessionActions({
+  bookingNumber,
+  status,
+  scheduledStartAt,
+  meetingUrl,
+}: CustomerSessionActionsProps) {
   const [cancelling, setCancelling] = useState(false);
   const [done, setDone] = useState(false);
 
   const start = new Date(scheduledStartAt);
-  const canCancel = (status === "confirmed" || status === "pending") && start.getTime() - Date.now() > 24 * 60 * 60 * 1000;
+  const canCancel =
+    (status === "confirmed" || status === "pending") &&
+    start.getTime() - Date.now() > 24 * 60 * 60 * 1000;
 
   const handleCancel = async () => {
     if (!confirm("Are you sure you want to cancel this booking?")) return;

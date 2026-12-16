@@ -197,7 +197,7 @@ Small, and they replace the machinery:
 | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Status drifts once nothing reconciles it     | Accepted explicitly. A human notices, and the alternative was 1,626 lines that also needed watching. The README states the risk rather than hiding it.                |
 | A future agent rebuilds the tracker          | This document + the new ADR state why it was removed. Deletions in phase 2 carry a comment pointing here.                                                             |
-| Design reasoning is lost with the spec       | The owner chose deletion; git history (`2e2cb7a^`) retains every spec. Phase 3 is per-issue closure.                                                                   |
+| Design reasoning is lost with the spec       | The owner chose deletion; git history (`2e2cb7a^`) retains every spec. Phase 3 is per-issue closure.                                                                  |
 | `ISS-214`/`ISS-215` point at deleted code    | They are closed as won't-fix on acceptance, with this document cited — the fix for both is that the scripts are gone.                                                 |
 | Two contradictions are masked by the cleanup | `ISS-157` (#78 closed, spec says `Verification`) and `ISS-170` (AC-05 unmet, no issue). Both are **excluded from the archive** and resolved before phase 3 completes. |
 

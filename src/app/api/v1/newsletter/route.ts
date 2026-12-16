@@ -51,7 +51,11 @@ export const POST = handleApi(async (request) => {
     throw new ApiError(429, "rate_limited", "Too many subscribe attempts", { retryAfterSeconds });
   }
   if (result.status === "error") {
-    throw new ApiError(503, "newsletter_unavailable", "Newsletter signup is temporarily unavailable");
+    throw new ApiError(
+      503,
+      "newsletter_unavailable",
+      "Newsletter signup is temporarily unavailable",
+    );
   }
 
   return json(

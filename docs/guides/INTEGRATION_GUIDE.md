@@ -9,11 +9,11 @@
 
 Commerce Starter is architected as a **modular monolith** with strict boundaries between `src/modules/*` (headless domain logic), `src/themes/*` (design tokens & slot registry), and `src/app/*` (Next.js 16 App Router views). You can integrate it into new or existing systems using one of three patterns:
 
-| Pattern | Best For | Effort | What You Reuse |
-| :--- | :--- | :--- | :--- |
-| **A. White-Label Fork / Template** | New standalone stores, SaaS storefronts, consultancy portals | **15 mins** | 100% of the repo; customize `store.config.ts` and theme preset |
-| **B. Monorepo / Route-Group Mount** | Adding commerce & booking to an existing Next.js 16 app | **1–2 hours** | Copy `src/modules`, `src/infrastructure`, `src/themes`, and mount routes |
-| **C. Headless Domain Modules** | Custom UI (e.g., Mobile app, custom React/Canvas frontend) | **2–4 hours** | Import `src/modules/booking`, `auth`, `pricing`, `collaborators` directly |
+| Pattern                             | Best For                                                     | Effort        | What You Reuse                                                            |
+| :---------------------------------- | :----------------------------------------------------------- | :------------ | :------------------------------------------------------------------------ |
+| **A. White-Label Fork / Template**  | New standalone stores, SaaS storefronts, consultancy portals | **15 mins**   | 100% of the repo; customize `store.config.ts` and theme preset            |
+| **B. Monorepo / Route-Group Mount** | Adding commerce & booking to an existing Next.js 16 app      | **1–2 hours** | Copy `src/modules`, `src/infrastructure`, `src/themes`, and mount routes  |
+| **C. Headless Domain Modules**      | Custom UI (e.g., Mobile app, custom React/Canvas frontend)   | **2–4 hours** | Import `src/modules/booking`, `auth`, `pricing`, `collaborators` directly |
 
 ---
 
@@ -27,6 +27,7 @@ Commerce Starter is architected as a **modular monolith** with strict boundaries
 > [`FORK-TO-PRODUCTION.md`](./FORK-TO-PRODUCTION.md).
 
 ### Step 1: Clone & Configure Environment
+
 1. Clone this repository into your new project directory.
 2. Copy `.env.example` to `.env.local` (never overwrite existing production secrets) and configure:
    - `DATABASE_URL`: PostgreSQL 16 connection string.
@@ -35,33 +36,37 @@ Commerce Starter is architected as a **modular monolith** with strict boundaries
    - `JITSI_BASE_URL`: Defaults to `https://meet.jit.si` (or your self-hosted Jitsi domain).
 
 ### Step 2: Customize Brand, Policy, Features, Navigation & Theme
+
 Edit the focused config modules: `src/config/brand.ts`, `src/config/policy.ts` (free-shipping and
 returns policy), `src/config/features.ts`, `src/config/navigation.ts`, and `src/config/theme.ts`.
 `src/config/store.config.ts` remains a compatibility aggregate for downstream templates.
 
 Set the active theme preset in `src/config/theme.ts`:
-~~~ts
+
+```ts
 export const activeThemeConfig = {
   activeTheme: "warm-editorial", // "minimal-mono" | "warm-editorial" | "cyber-modern"
   /** Bundled packs activated at server start; THEME_PACKS env overrides this for tests. */
   themePacks: [] as string[],
 };
-~~~
+```
+
 The preset must be in the generated bundle and the closed cookie allowlist before it can be selected —
 see [`THEMING_SPEC.md` §4](../specs/THEMING_SPEC.md). There is no runtime-preview flag: previewing a
 theme means selecting an allowlisted ID (the switch is server-rendered, not a dev-mode overlay).
 
 **`atelier-sample` is a pack, not a core preset.** Its preset is registered only when the pack is
-activated, so selecting it as the *default* requires naming it in both fields:
+activated, so selecting it as the _default_ requires naming it in both fields:
 
-~~~ts
+```ts
 export const activeThemeConfig = {
   activeTheme: "atelier-sample",
   themePacks: ["atelier-sample"],
 };
-~~~
+```
+
 With `themePacks: []` the sample preset is never registered and `getActiveThemePreset()` returns
-`minimal-mono`; because it returns a *valid* preset, the layout's invalid-config warning does not fire —
+`minimal-mono`; because it returns a _valid_ preset, the layout's invalid-config warning does not fire —
 the fallback is silent. Select the pack, then confirm the rendered `data-theme` is `atelier-sample`.
 Every other bundled preset is always registered and needs only `activeTheme`.
 To import a pack instead of using a bundled preset, follow
@@ -69,15 +74,17 @@ To import a pack instead of using a bundled preset, follow
 register, so bundling is the reviewed step.
 
 ### Step 3: Replace Brand Logo & Translations
+
 - **Logo:** Customize `src/components/layout/brand-logo.tsx` or register a `BrandLogo` override.
 - **Copy & Translations:** Update `messages/en.json` and `messages/es-MX.json`. Run `npm run test:unit` to verify 100% bilingual key parity via `tests/unit/i18n.test.ts`.
 
 ### Step 4: Provision Database & Seed Initial Accounts
-~~~bash
+
+```bash
 npm run db:seed:clean
 npm run admin:create -- founder@yourcompany.com StrongPass123! admin
 npm run admin:create -- specialist@yourcompany.com CollabPass123! collaborator
-~~~
+```
 
 ---
 
@@ -86,19 +93,24 @@ npm run admin:create -- specialist@yourcompany.com CollabPass123! collaborator
 If you already have an existing Next.js 16 application and want to embed the Commerce & Consultation Booking engine:
 
 ### Step 1: Copy Domain & Infrastructure Layers
+
 Copy the following directories into your host Next.js project:
+
 - `src/infrastructure/db/*` (Drizzle schema and PostgreSQL client)
 - `src/modules/*` (`auth`, `booking`, `collaborators`, `pricing`, `inventory`, `deliverables`)
 - `src/themes/*` (Token presets and slot registry)
 - `src/app/actions/*` (Server Actions for auth, commerce, booking, contact, portal)
 
 ### Step 2: Merge Database Schema
+
 If your host project already uses Drizzle ORM:
+
 1. Re-export the tables from `src/infrastructure/db/schema.ts` in your central schema index:
    - `users`, `products`, `product_variants`, `orders`, `order_items`, `jobs`, `deliverables`, `collaborator_profiles`, `collaborator_availability`, `availability_exceptions`, `booking_configs`, `bookings`.
 2. Run `npx tsx scripts/migrate-16a.ts` (or `drizzle-kit push`) against your target PostgreSQL database.
 
 ### Step 3: Mount Storefront & Portal Routes
+
 Mount the route handlers under your localized App Router tree (`src/app/[locale]/...`) or under a dedicated `/store` prefix. Wrap the mounted layout with `<ThemeProvider>` and `<CartProvider>`.
 
 ---
@@ -108,8 +120,13 @@ Mount the route handlers under your localized App Router tree (`src/app/[locale]
 All core business logic is decoupled from Next.js UI components and can be invoked from custom API routes, tRPC routers, or Server Actions:
 
 ### 4.1 Deterministic Slot Calculation & Atomic Reservation
-~~~ts
-import { getAvailableSlotsForVariant, reserveSlotForCheckout, confirmBookingForOrder } from "@/modules/booking/service";
+
+```ts
+import {
+  getAvailableSlotsForVariant,
+  reserveSlotForCheckout,
+  confirmBookingForOrder,
+} from "@/modules/booking/service";
 
 // 1. Query open slots for a date
 const { slots, config } = await getAvailableSlotsForVariant({
@@ -132,10 +149,11 @@ await confirmBookingForOrder({
   bookingId: reservation.bookingId,
   orderId: "uuid-of-paid-order",
 });
-~~~
+```
 
 ### 4.2 Role-Based Access & Operational Privacy
-~~~ts
+
+```ts
 import { can, assertCan } from "@/modules/auth/permissions";
 import { getAssignedOrdersForCollaborator } from "@/modules/collaborators/service";
 
@@ -144,17 +162,22 @@ assertCan(currentUser.role, "manage_own_sessions");
 
 // Fetch strictly non-financial order items assigned to a collaborator
 const operationalOrders = await getAssignedOrdersForCollaborator(currentUser.userId);
-~~~
+```
 
 ### 4.3 Background Cron / Worker Integration
+
 Schedule the durable booking maintenance jobs in your cron runner (Vercel Cron, GitHub Actions, or BullMQ/pg-boss worker):
-~~~ts
-import { processExpiredPendingBookings, processUpcomingBookingReminders } from "@/modules/booking/jobs";
+
+```ts
+import {
+  processExpiredPendingBookings,
+  processUpcomingBookingReminders,
+} from "@/modules/booking/jobs";
 
 // Run every 5 minutes:
-await processExpiredPendingBookings();   // Releases abandoned 'pending' slots > 15m old
+await processExpiredPendingBookings(); // Releases abandoned 'pending' slots > 15m old
 await processUpcomingBookingReminders(); // Sends -24h and -1h Jitsi reminder emails
-~~~
+```
 
 ---
 
@@ -162,9 +185,9 @@ await processUpcomingBookingReminders(); // Sends -24h and -1h Jitsi reminder em
 
 Before deploying any customized theme or integration to production, run the 6-gate verification suite:
 
-~~~bash
+```bash
 bash scripts/verify.sh
-~~~
+```
 
 1. **Gate 1 (`npm run typecheck`)**: Ensures zero TypeScript strict-mode or `noUncheckedIndexedAccess` violations.
 2. **Gate 2 (`npm run lint`)**: Enforces ESLint rules across all components and server actions.

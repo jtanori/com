@@ -3,11 +3,7 @@
 import { useState, useTransition } from "react";
 import { getDeliverableDownloadUrlAction } from "@/app/actions/deliverables";
 
-export default function DeliverableDownloadButton({
-  deliverableId,
-}: {
-  deliverableId: string;
-}) {
+export default function DeliverableDownloadButton({ deliverableId }: { deliverableId: string }) {
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
 

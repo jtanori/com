@@ -41,7 +41,11 @@ export async function getAvailableBookingSlotsAction(
 export async function reserveBookingSlotAction(formData: FormData) {
   const user = await getCurrentUser();
   if (!user) {
-    return { success: false, error: "Please log in to reserve a booking session." };
+    return {
+      success: false,
+      code: "authentication_required",
+      error: "Please log in to reserve a booking session.",
+    };
   }
 
   const variantId = formData.get("variantId")?.toString();
@@ -64,6 +68,7 @@ export async function reserveBookingSlotAction(formData: FormData) {
   } catch (error: unknown) {
     return {
       success: false,
+      code: error instanceof DomainError ? error.code : "reservation_unknown",
       error: error instanceof DomainError ? error.publicMessage : "Slot reservation failed.",
     };
   }

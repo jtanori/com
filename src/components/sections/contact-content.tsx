@@ -169,7 +169,10 @@ export function ContactContent() {
                   />
                 </div>
                 <div>
-                  <label htmlFor="contact-order" className="block text-xs font-bold text-fg-default">
+                  <label
+                    htmlFor="contact-order"
+                    className="block text-xs font-bold text-fg-default"
+                  >
                     {t("contactOrderNumber")}
                   </label>
                   <input
@@ -180,7 +183,10 @@ export function ContactContent() {
                 </div>
               </div>
               <div>
-                <label htmlFor="contact-message" className="block text-xs font-bold text-fg-default">
+                <label
+                  htmlFor="contact-message"
+                  className="block text-xs font-bold text-fg-default"
+                >
                   {t("contactMessage")}
                 </label>
                 <textarea

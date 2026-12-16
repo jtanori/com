@@ -1,4 +1,3 @@
-
 Contributing
 This repository is built by humans and AI agents under the same standard:
 nothing is done until it is verified, and the evidence is captured.
@@ -15,8 +14,8 @@ criterion is wrong, propose the change transparently.
 Before reporting work complete
 Bash
 
-./scripts/doctor.sh   # environment healthy
-npm run verify        # all gates; evidence written to reports/
+./scripts/doctor.sh # environment healthy
+npm run verify # all gates; evidence written to reports/
 A pull request must state, per acceptance criterion: the verification command,
 its result, and where the evidence lives (see
 docs/agent-workflow/EVIDENCE-STANDARD.md). Issues move to Done only from

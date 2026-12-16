@@ -9,10 +9,7 @@ import { NativeHiddenInput } from "@/components/ui/hidden-input";
 import { updateContactStatusAction } from "@/app/actions/contact";
 import { getCurrentUser } from "@/modules/auth/service";
 import { can } from "@/modules/auth/permissions";
-import {
-  getContactMessageDetail,
-  listAssignableStaff,
-} from "@/modules/contact/service";
+import { getContactMessageDetail, listAssignableStaff } from "@/modules/contact/service";
 import { ContactDeliveryStatus } from "../contact-delivery-status";
 import { ContactRecoveryActions } from "../contact-recovery-actions";
 import {
@@ -92,10 +89,7 @@ export default async function ContactDetailPage({ params, searchParams }: Contac
           <div>
             <dt className="text-xs text-fg-muted">{t("status")}</dt>
             <dd className="mt-1">
-              <AdminStatusBadge
-                status={detail.status}
-                label={statusLabel(detail.status, t)}
-              />
+              <AdminStatusBadge status={detail.status} label={statusLabel(detail.status, t)} />
             </dd>
           </div>
           <div>

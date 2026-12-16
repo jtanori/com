@@ -115,7 +115,9 @@ export function verifyUnsubscribeToken(
   if (!token || typeof token !== "string") return { ok: false, reason: "malformed" };
 
   const secret =
-    options.secret === undefined ? unsubscribeSecret({ requireInProduction: true }) : options.secret;
+    options.secret === undefined
+      ? unsubscribeSecret({ requireInProduction: true })
+      : options.secret;
   if (!secret) return { ok: false, reason: "missing_secret" };
 
   const dot = token.indexOf(".");

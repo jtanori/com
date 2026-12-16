@@ -1,7 +1,11 @@
 # command: npx vitest run tests/unit/email-transport.test.ts tests/unit/release-audit-checks.test.ts tests/unit/push-env.test.ts && npm run audit:settings
+
 # revision: b6cd9cb (+31 dirty)
+
 # runner: sandbox
+
 # date: 2026-12-06T11:49:10.578Z
+
 # exit: 0
 
 # ISS-211 — LOCAL-EVIDENCE
@@ -73,7 +77,7 @@ Settings audit (category 13): passed
 
 - **No real Mailpit.** The sandbox endpoint on :8026 is a minimal
   Mailpit-compatible HTTP stub written for this session. The integration test
-  proves the delivery *contract* (`EmailService` → HTTP POST → message readable
+  proves the delivery _contract_ (`EmailService` → HTTP POST → message readable
   back); it does not prove Mailpit's own behaviour. CI runs the real container.
 - **No SMTP transport exists.** This is deliberate and recorded in ADR-036:
   `EMAIL_PROVIDER=smtp` is a hard error in production, naming Resend as the

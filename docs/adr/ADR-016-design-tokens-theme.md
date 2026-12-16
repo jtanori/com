@@ -1,4 +1,5 @@
 # ADR-016: Design Tokens and Theme Architecture
+
 - **Status:** Accepted. An amendment is **proposed** by [ADR-034](./ADR-034-component-surface-token-architecture.md), which is itself still `Proposed` — the amendment takes effect only when that ADR is accepted. Until then this document's decision stands as written, and the implementation below is the direction of travel, not an accepted supersession.
 - **Context:** UI must be easily brandable without hardcoding decorative hex colors or arbitrary spacing.
 - **Decision (original):** Tailwind CSS configured with semantic CSS variable tokens (`--background`, `--foreground`, `--primary`, etc.).

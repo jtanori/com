@@ -102,7 +102,10 @@ describe("ISS-304 explicit cart DELETE intent", () => {
   ])("rejects %s with 400 and leaves the cart intact", async (_label, body) => {
     const cartId = await freshCart();
 
-    const response = await cartDELETE(cartRequest("DELETE", body, { "x-cart-id": cartId }), context);
+    const response = await cartDELETE(
+      cartRequest("DELETE", body, { "x-cart-id": cartId }),
+      context,
+    );
 
     expect(response.status, await response.clone().text()).toBe(400);
     const payload = (await response.json()) as { error: { code: string } };

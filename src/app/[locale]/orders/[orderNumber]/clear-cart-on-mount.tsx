@@ -8,7 +8,7 @@ export default function ReconcileCartOnMount() {
   const { refreshCart } = useCart();
 
   useEffect(() => {
-    void refreshCart({ broadcast: true });
+    void refreshCart();
   }, [refreshCart]);
 
   return null;

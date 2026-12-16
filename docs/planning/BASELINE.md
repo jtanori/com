@@ -374,10 +374,10 @@ next-intl 4.17.1 fixes the open redirect, and zod/drizzle-orm were already at th
 The findings below are **development-only** and therefore outside the production gate; they are
 recorded here instead of being silently ignored.
 
-| Advisory | Package | Severity | Assessment | Owner | Review by |
-| --- | --- | --- | --- | --- | --- |
+| Advisory                                 | Package               | Severity | Assessment                                                                                                                                                  | Owner                                | Review by  |
+| ---------------------------------------- | --------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ | ---------- |
 | GHSA-5gmw-xhrv-c9v3, GHSA-85c8-ppgw-ccpr | tinypool (via vitest) | critical | Prototype-pollution gadgets in worker options; the test runner executes only first-party test code in CI, not production traffic. Not reachable at runtime. | Vitest 5 upgrade (Dependabot PR #94) | 2026-12-31 |
-| GHSA-82fw-gwwq-j7x9 | vitest | critical | Path traversal / arbitrary file read via a mocked redirect; affects the test runner only. | Vitest 5 upgrade (Dependabot PR #94) | 2026-12-31 |
+| GHSA-82fw-gwwq-j7x9                      | vitest                | critical | Path traversal / arbitrary file read via a mocked redirect; affects the test runner only.                                                                   | Vitest 5 upgrade (Dependabot PR #94) | 2026-12-31 |
 
 The full (including-dev) audit also retains moderate findings in ESLint 8 and the drizzle-kit/esbuild
 toolchain. ESLint 9 with `eslint-config-next` 16 is deliberately deferred because it introduces

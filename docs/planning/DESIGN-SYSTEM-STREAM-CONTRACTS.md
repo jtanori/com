@@ -22,6 +22,7 @@ authorization, commerce behavior, the screen registry's key set, or the ISS-200 
    `stateContent[state]` entry takes precedence even when its value is `null`; only an absent entry
    falls back to `children`. It must not invent an empty or error state that contradicts what the route
    knows. Error regions use `aria-labelledby` to reference the localized heading when rendered.
+
 3. **Density is global.** `data-density="comfortable|compact"` on `<html>` is authoritative. Do not
    add a competing `density` prop to individual shells or templates. Components use existing density
    tokens; they do not branch on density in markup.
@@ -43,7 +44,7 @@ export interface AuthTemplateProps {
   title: string;
   description?: string;
   children: React.ReactNode; // route-owned form and validation UI
-  footer?: React.ReactNode;  // route-owned register/login links or help
+  footer?: React.ReactNode; // route-owned register/login links or help
   state?: SurfaceState;
 }
 ```
@@ -63,10 +64,10 @@ markup only; coordinate with ISS-170 before editing, and never overlap concurren
 
 ```ts
 export interface AdminNavigationItem {
-  href: string;               // already locale-aware
-  label: string;              // already translated by the route/layout
+  href: string; // already locale-aware
+  label: string; // already translated by the route/layout
   current?: boolean;
-  icon?: React.ReactNode;     // decorative; links still have visible text
+  icon?: React.ReactNode; // decorative; links still have visible text
 }
 
 export interface AdminShellProps {
@@ -131,7 +132,9 @@ export interface CheckoutTemplateProps {
   stateContent?: Partial<Record<SurfaceState, React.ReactNode>>;
 }
 
-export interface AuthTemplateProps { /* Stream A contract above */ }
+export interface AuthTemplateProps {
+  /* Stream A contract above */
+}
 
 export interface LegalTemplateProps {
   children: React.ReactNode; // safe legal content, rendered as React text

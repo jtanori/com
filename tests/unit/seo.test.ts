@@ -222,9 +222,7 @@ describe("Unit: page metadata (SEO-AC-03)", () => {
     const noImagesTw = noImages.twitter as { card?: string };
     expect(noImagesOg.type).toBe("website");
     expect(noImagesOg.locale).toBe("es_MX");
-    expect(
-      (noImagesOg as { alternateLocale?: string[] }).alternateLocale,
-    ).toEqual(["en_US"]);
+    expect((noImagesOg as { alternateLocale?: string[] }).alternateLocale).toEqual(["en_US"]);
     expect(noImagesOg.siteName).toBe("Commerce Starter");
     expect(noImagesTw.card).toBe("summary");
 
@@ -238,9 +236,9 @@ describe("Unit: page metadata (SEO-AC-03)", () => {
     expect(withImagesTw.card).toBe("summary_large_image");
     // Region-less "en" must not produce an invalid territory code ("en_EN").
     expect((withImages.openGraph as { locale?: string }).locale).toBe("en_US");
-    expect(
-      (withImages.openGraph as { alternateLocale?: string[] }).alternateLocale,
-    ).toEqual(["es_MX"]);
+    expect((withImages.openGraph as { alternateLocale?: string[] }).alternateLocale).toEqual([
+      "es_MX",
+    ]);
     const ogImages = withImages.openGraph?.images as Array<{ url: string }>;
     expect(ogImages.map((img) => img.url)).toEqual([
       "https://shop.test/images/hoodie.jpg",

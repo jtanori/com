@@ -517,7 +517,8 @@ async function dispatchPayment(
 
   // Webhooks share the persistence lock. A paid order needs no redirect;
   // a cancelled order has released its stock and must keep the cart.
-  if (persistedOrderStatus === "cancelled") throw new CheckoutPaymentError("payment_failed", provider);
+  if (persistedOrderStatus === "cancelled")
+    throw new CheckoutPaymentError("payment_failed", provider);
   if (planCheckoutReplay(persistedOrderStatus) === "settled") return settled(order, provider);
 
   return {

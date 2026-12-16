@@ -130,8 +130,8 @@
   --chart-4-rgb: 180 83 9;
   --chart-5: #be123c;
   --chart-5-rgb: 190 18 60;
-  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Inter', sans-serif;
-  --font-display: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Inter', sans-serif;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+  --font-display: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --heading-tracking: -0.025em;
   --heading-weight: 700;
@@ -256,8 +256,8 @@
 }
 
 :root[data-theme="atelier-sample"] {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Plus Jakarta Sans', sans-serif;
-  --font-display: Georgia, Cambria, 'Playfair Display', 'Times New Roman', Times, serif;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Plus Jakarta Sans", sans-serif;
+  --font-display: Georgia, Cambria, "Playfair Display", "Times New Roman", Times, serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   --heading-tracking: -0.015em;
   --heading-weight: 600;
@@ -667,9 +667,9 @@
 }
 
 :root[data-theme="cyber-modern"] {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Inter', sans-serif;
-  --font-display: ui-monospace, SFMono-Regular, 'JetBrains Mono', Menlo, monospace;
-  --font-mono: ui-monospace, SFMono-Regular, 'JetBrains Mono', Menlo, monospace;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Inter", sans-serif;
+  --font-display: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, monospace;
+  --font-mono: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, monospace;
   --heading-tracking: -0.03em;
   --heading-weight: 700;
   --prose-max-width: 65ch;
@@ -1078,8 +1078,8 @@
 }
 
 :root[data-theme="minimal-mono"] {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Inter', sans-serif;
-  --font-display: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Inter', sans-serif;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+  --font-display: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --heading-tracking: -0.025em;
   --heading-weight: 700;
@@ -1489,8 +1489,8 @@
 }
 
 :root[data-theme="warm-editorial"] {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Plus Jakarta Sans', sans-serif;
-  --font-display: Georgia, Cambria, 'Playfair Display', 'Times New Roman', Times, serif;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Plus Jakarta Sans", sans-serif;
+  --font-display: Georgia, Cambria, "Playfair Display", "Times New Roman", Times, serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   --heading-tracking: -0.015em;
   --heading-weight: 600;

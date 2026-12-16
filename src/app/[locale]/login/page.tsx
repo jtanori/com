@@ -12,9 +12,7 @@ interface LoginPageProps {
   params: Promise<{ locale: string }>;
 }
 
-export async function generateMetadata({
-  params,
-}: LoginPageProps): Promise<Metadata> {
+export async function generateMetadata({ params }: LoginPageProps): Promise<Metadata> {
   const { locale } = await params;
   const t = await getTranslations({ locale, namespace: "Auth" });
   return {

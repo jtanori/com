@@ -2,15 +2,8 @@ import { afterAll, describe, expect, it } from "vitest";
 import { and, eq, like, sql } from "drizzle-orm";
 import { db } from "@/infrastructure/db/client";
 import { rateLimitBuckets } from "@/infrastructure/db/schema";
-import {
-  consumeRateLimit,
-  pruneRateLimitBuckets,
-} from "@/modules/rate-limit/service";
-import {
-  RATE_LIMIT_WINDOWS,
-  rateLimitKey,
-  windowStartFor,
-} from "@/modules/rate-limit/buckets";
+import { consumeRateLimit, pruneRateLimitBuckets } from "@/modules/rate-limit/service";
+import { RATE_LIMIT_WINDOWS, rateLimitKey, windowStartFor } from "@/modules/rate-limit/buckets";
 
 /**
  * ISS-127 AC-12: the limiter's counter lives in PostgreSQL, so every instance
@@ -40,7 +33,9 @@ function keyFor(name: string): string {
 }
 
 afterAll(async () => {
-  await db.delete(rateLimitBuckets).where(like(rateLimitBuckets.key, `contact:${fingerprintPrefix}%`));
+  await db
+    .delete(rateLimitBuckets)
+    .where(like(rateLimitBuckets.key, `contact:${fingerprintPrefix}%`));
 });
 
 describe("Integration: DB-backed fixed-window limiter (ISS-127 AC-12)", () => {
@@ -100,12 +95,14 @@ describe("Integration: DB-backed fixed-window limiter (ISS-127 AC-12)", () => {
     for (let attempt = 0; attempt < window.max; attempt += 1) {
       await consumeRateLimit(scope, `${fingerprintPrefix}-${name}`, at);
     }
-    expect((await consumeRateLimit(scope, `${fingerprintPrefix}-${name}`, at))?.allowed).toBe(false);
+    expect((await consumeRateLimit(scope, `${fingerprintPrefix}-${name}`, at))?.allowed).toBe(
+      false,
+    );
 
     const nextWindowAt = windowStart.getTime() + window.windowMs + 1;
-    expect((await consumeRateLimit(scope, `${fingerprintPrefix}-${name}`, nextWindowAt))?.allowed).toBe(
-      true,
-    );
+    expect(
+      (await consumeRateLimit(scope, `${fingerprintPrefix}-${name}`, nextWindowAt))?.allowed,
+    ).toBe(true);
 
     const rows = await db
       .select()
@@ -138,10 +135,7 @@ describe("Integration: DB-backed fixed-window limiter (ISS-127 AC-12)", () => {
       .select()
       .from(rateLimitBuckets)
       .where(
-        and(
-          eq(rateLimitBuckets.key, keyFor(name)),
-          eq(rateLimitBuckets.windowStart, windowStart),
-        ),
+        and(eq(rateLimitBuckets.key, keyFor(name)), eq(rateLimitBuckets.windowStart, windowStart)),
       );
     expect(rows).toHaveLength(1);
   });
@@ -155,15 +149,15 @@ describe("Integration: DB-backed fixed-window limiter (ISS-127 AC-12)", () => {
     const live = await consumeRateLimit(scope, `${fingerprintPrefix}-${name}-live`, Date.now());
     expect(live?.allowed).toBe(true);
 
-    const removed = await pruneRateLimitBuckets(
-      windowStart.getTime() + window.windowMs + 1,
-    );
+    const removed = await pruneRateLimitBuckets(windowStart.getTime() + window.windowMs + 1);
     expect(removed).toBeGreaterThanOrEqual(1);
 
     const remaining = await db
       .select()
       .from(rateLimitBuckets)
-      .where(and(eq(rateLimitBuckets.key, keyFor(name)), eq(rateLimitBuckets.windowStart, windowStart)));
+      .where(
+        and(eq(rateLimitBuckets.key, keyFor(name)), eq(rateLimitBuckets.windowStart, windowStart)),
+      );
     expect(remaining).toHaveLength(0);
   });
 

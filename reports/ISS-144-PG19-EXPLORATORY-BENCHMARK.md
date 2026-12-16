@@ -34,17 +34,17 @@ All benchmark runs used generated disposable data. No production, shared, or dev
 
 All generated IDs and timestamps are deterministic. There are repeated `created_at` / scheduled-time keys so the route's `id` tie-breakers are exercised. Dates span deterministic two-hour buckets across roughly two years. Every table was analyzed after seeding; no `VACUUM` was needed for the freshly inserted data.
 
-| Table | Rows | Distribution notes |
-|---|---:|---|
-| `products` | 1,000,000 | One category; product type cycles across four values; 5% archived; 1% title/slug contain `needle`. |
-| `product_variants` | 1,000,000 | One per product. |
-| `inventory_levels` | 1,000,000 | One per variant. |
-| `orders` | 1,000,000 | Four statuses evenly distributed; 10% assigned to one hot customer; 1% order numbers contain `needle`; FK to 1,000 synthetic users. |
-| `jobs` | 1,000,000 | Deterministic queue/status mix; 5% failed, about 7,142 in the `deliverables` + `failed` combination. |
-| `deliverables` | 1,000,000 | One per order; 10% assigned to the hot customer. |
-| `bookings` | 100,000 | All assigned to the hot customer and one synthetic collaborator; 2/3 `confirmed`; deterministic scheduled dates. |
-| `users` | 1,000 | 999 customer-role users and one collaborator; all synthetic. |
-| `categories` | 1 | Synthetic category. |
+| Table              |      Rows | Distribution notes                                                                                                                  |
+| ------------------ | --------: | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `products`         | 1,000,000 | One category; product type cycles across four values; 5% archived; 1% title/slug contain `needle`.                                  |
+| `product_variants` | 1,000,000 | One per product.                                                                                                                    |
+| `inventory_levels` | 1,000,000 | One per variant.                                                                                                                    |
+| `orders`           | 1,000,000 | Four statuses evenly distributed; 10% assigned to one hot customer; 1% order numbers contain `needle`; FK to 1,000 synthetic users. |
+| `jobs`             | 1,000,000 | Deterministic queue/status mix; 5% failed, about 7,142 in the `deliverables` + `failed` combination.                                |
+| `deliverables`     | 1,000,000 | One per order; 10% assigned to the hot customer.                                                                                    |
+| `bookings`         |   100,000 | All assigned to the hot customer and one synthetic collaborator; 2/3 `confirmed`; deterministic scheduled dates.                    |
+| `users`            |     1,000 | 999 customer-role users and one collaborator; all synthetic.                                                                        |
+| `categories`       |         1 | Synthetic category.                                                                                                                 |
 
 The large row counts and the hot-customer distribution are **test assumptions**, not a claim about production. Product/order substring search uses the route-shaped `ILIKE '%needle%'` predicate with a deterministic 1% match rate; no `pg_trgm` index was installed. Existing schema indexes only were present.
 
@@ -175,23 +175,23 @@ The tables below report `EXPLAIN ANALYZE` execution-time medians only. SQL plans
 
 Times are medians in milliseconds for page 1 / the page nearest 90% of matching rows / the maximum accepted page 1,000,000 (which returned zero rows). The last column describes the representative maximum-page plan; full plans are in the raw JSON.
 
-| Query shape | Matching rows | Page 1 | 90%-deep | Max accepted page | Maximum-page plan/work shape |
-|---|---:|---:|---:|---:|---|
-| Products, no filter, nested variant + inventory projection | 1,000,000 | 1,360.002 | 24,649.133 | 26,648.396 | Product sequential scan + external merge sort; nested variant/inventory index subqueries ran 1,000,000 times. |
-| Products, `digital` + not archived | 200,000 | 409.098 | 5,101.878 | 5,205.829 | Sequential scan/filter; about 800,001 filtered rows across plan loops; external merge sort and relation lookups for matched products. |
-| Products, 1% substring search | 10,000 | 564.976 | 805.266 | 809.480 | Sequential scan of products; about 990,000 rejected rows across plan loops; in-memory quicksort. |
-| Orders, no filter | 1,000,000 | 381.721 | 1,071.847 | 1,126.170 | Sequential scans of orders/users and external merge sort at deep offsets. |
-| Orders, `paid` | 250,000 | 171.106 | 324.516 | 314.978 | Sequential scan/filter; about 750,000 rejected rows across plan loops; external merge sort. |
-| Orders, 1% substring search | 10,000 | 406.603 | 421.110 | 435.869 | Sequential scans of orders/users, about 990,000 rejected rows across plan loops; in-memory quicksort. |
-| Jobs, recent pager | 1,000,000 | 159.467 | 717.472 | 779.763 | Sequential scan; external merge sort at deep offsets. |
-| Jobs, failed pager | 50,000 | 88.506 | 124.680 | 112.622 | Bitmap scan using `(queue, status)` index; external merge sort at deep offsets. |
-| Generated deliverables + order join | 1,000,000 | 846.404 | 1,783.455 | 1,764.141 | Sequential scans of deliverables/orders and external merge sort. |
-| Failed deliverable-generation jobs | 7,142 | 8.748 | 9.730 | 10.137 | Bitmap scan on `(queue, status)` index; in-memory quicksort. |
-| Sessions, collaborator + `confirmed` filter | 66,667 | 0.105 | 104.744 | 122.993 | Backward scan via `(collaborator_id, scheduled_start_at)` plus incremental sort for the `id` tie-break; about 33,333 rows rejected by status. |
-| Customer order history (hot customer) | 100,000 | 124.678 | 201.323 | 194.211 | Bitmap scan via `orders.user_id`, then external merge sort. |
-| Customer session history (user OR email) | 100,000 | 32.238 | 90.664 | 94.602 | Sequential scan of bookings and external merge sort. |
-| Customer deliverables history (hot customer) | 100,000 | 168.758 | 226.360 | 258.514 | Bitmap scan via `deliverables.user_id`, then external merge sort. |
-| Jobs queue-health grouped summary (not paginated) | 7 groups | — | — | — | Median execution 106.368 ms; index-only scan of `(queue, status)` then aggregate. |
+| Query shape                                                | Matching rows |    Page 1 |   90%-deep | Max accepted page | Maximum-page plan/work shape                                                                                                                  |
+| ---------------------------------------------------------- | ------------: | --------: | ---------: | ----------------: | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Products, no filter, nested variant + inventory projection |     1,000,000 | 1,360.002 | 24,649.133 |        26,648.396 | Product sequential scan + external merge sort; nested variant/inventory index subqueries ran 1,000,000 times.                                 |
+| Products, `digital` + not archived                         |       200,000 |   409.098 |  5,101.878 |         5,205.829 | Sequential scan/filter; about 800,001 filtered rows across plan loops; external merge sort and relation lookups for matched products.         |
+| Products, 1% substring search                              |        10,000 |   564.976 |    805.266 |           809.480 | Sequential scan of products; about 990,000 rejected rows across plan loops; in-memory quicksort.                                              |
+| Orders, no filter                                          |     1,000,000 |   381.721 |  1,071.847 |         1,126.170 | Sequential scans of orders/users and external merge sort at deep offsets.                                                                     |
+| Orders, `paid`                                             |       250,000 |   171.106 |    324.516 |           314.978 | Sequential scan/filter; about 750,000 rejected rows across plan loops; external merge sort.                                                   |
+| Orders, 1% substring search                                |        10,000 |   406.603 |    421.110 |           435.869 | Sequential scans of orders/users, about 990,000 rejected rows across plan loops; in-memory quicksort.                                         |
+| Jobs, recent pager                                         |     1,000,000 |   159.467 |    717.472 |           779.763 | Sequential scan; external merge sort at deep offsets.                                                                                         |
+| Jobs, failed pager                                         |        50,000 |    88.506 |    124.680 |           112.622 | Bitmap scan using `(queue, status)` index; external merge sort at deep offsets.                                                               |
+| Generated deliverables + order join                        |     1,000,000 |   846.404 |  1,783.455 |         1,764.141 | Sequential scans of deliverables/orders and external merge sort.                                                                              |
+| Failed deliverable-generation jobs                         |         7,142 |     8.748 |      9.730 |            10.137 | Bitmap scan on `(queue, status)` index; in-memory quicksort.                                                                                  |
+| Sessions, collaborator + `confirmed` filter                |        66,667 |     0.105 |    104.744 |           122.993 | Backward scan via `(collaborator_id, scheduled_start_at)` plus incremental sort for the `id` tie-break; about 33,333 rows rejected by status. |
+| Customer order history (hot customer)                      |       100,000 |   124.678 |    201.323 |           194.211 | Bitmap scan via `orders.user_id`, then external merge sort.                                                                                   |
+| Customer session history (user OR email)                   |       100,000 |    32.238 |     90.664 |            94.602 | Sequential scan of bookings and external merge sort.                                                                                          |
+| Customer deliverables history (hot customer)               |       100,000 |   168.758 |    226.360 |           258.514 | Bitmap scan via `deliverables.user_id`, then external merge sort.                                                                             |
+| Jobs queue-health grouped summary (not paginated)          |      7 groups |         — |          — |                 — | Median execution 106.368 ms; index-only scan of `(queue, status)` then aggregate.                                                             |
 
 ### Main observations (not policy decisions)
 
@@ -208,17 +208,17 @@ The owner expanded #144 beyond the pinned plan's initial UI-route sample. This f
 
 One warm-up and three recorded serial runs were measured per query window using `EXPLAIN (ANALYZE, BUFFERS, SETTINGS, FORMAT JSON)`. Windows include first, page-100-equivalent, page-1,000-equivalent, 90%-deep, last, beyond-last, the UI's maximum-offset equivalent (24,999,975), and `Number.MAX_SAFE_INTEGER`. Matching-row counts were gathered to place windows, but count-query work was not timed or included. Values below are medians in milliseconds of PostgreSQL execution only, not endpoint/HTTP latency or p95. In the final column the Number.MAX_SAFE_INTEGER offset returned zero rows.
 
-| API SQL shape | Matching rows | First (ms) | 90%-deep (ms) | Last (ms) | `Number.MAX_SAFE_INTEGER` offset (ms) |
-|---|---:|---:|---:|---:|---:|
-| Products, default active list with category + active variants/inventory + ordered images | 950,000 | 3.529 | 12,400.396 | 13,562.547 | 13,941.725 |
-| Products, `productType=digital`, default excludes archived | 200,000 | 4.477 | 3,145.233 | 3,608.296 | 3,557.373 |
-| Products, `search=needle&includeArchived=true` (1% match) | 10,000 | 28.760 | 1,109.691 | 1,179.971 | 1,189.415 |
-| Orders, staff branch, no filter | 1,000,000 | 322.257 | 930.423 | 940.064 | 942.639 |
-| Orders, staff branch, `status=paid` | 250,000 | 174.178 | 296.429 | 291.794 | 277.751 |
-| Orders, staff branch, `search=needle` (order number / guest email, 1% match) | 10,000 | 240.074 | 262.737 | 249.544 | 243.581 |
-| Sessions, admin API, no filters (the API has no `when` parameter; all dates/statuses) | 100,000 | 30.871 | 86.642 | 89.568 | 90.735 |
-| Sessions, admin branch, collaborator + `confirmed` | 66,667 | 0.341 | 47.259 | 56.915 | 52.315 |
-| Sessions, admin branch, date range | 12,463 | 9.222 | 11.711 | 12.038 | 11.478 |
+| API SQL shape                                                                            | Matching rows | First (ms) | 90%-deep (ms) |  Last (ms) | `Number.MAX_SAFE_INTEGER` offset (ms) |
+| ---------------------------------------------------------------------------------------- | ------------: | ---------: | ------------: | ---------: | ------------------------------------: |
+| Products, default active list with category + active variants/inventory + ordered images |       950,000 |      3.529 |    12,400.396 | 13,562.547 |                            13,941.725 |
+| Products, `productType=digital`, default excludes archived                               |       200,000 |      4.477 |     3,145.233 |  3,608.296 |                             3,557.373 |
+| Products, `search=needle&includeArchived=true` (1% match)                                |        10,000 |     28.760 |     1,109.691 |  1,179.971 |                             1,189.415 |
+| Orders, staff branch, no filter                                                          |     1,000,000 |    322.257 |       930.423 |    940.064 |                               942.639 |
+| Orders, staff branch, `status=paid`                                                      |       250,000 |    174.178 |       296.429 |    291.794 |                               277.751 |
+| Orders, staff branch, `search=needle` (order number / guest email, 1% match)             |        10,000 |    240.074 |       262.737 |    249.544 |                               243.581 |
+| Sessions, admin API, no filters (the API has no `when` parameter; all dates/statuses)    |       100,000 |     30.871 |        86.642 |     89.568 |                                90.735 |
+| Sessions, admin branch, collaborator + `confirmed`                                       |        66,667 |      0.341 |        47.259 |     56.915 |                                52.315 |
+| Sessions, admin branch, date range                                                       |        12,463 |      9.222 |        11.711 |     12.038 |                                11.478 |
 
 The collaborator branches use different work from the staff/admin pagers. Their separately measured base SQL loads all assigned orders or sessions before JavaScript filtering/slicing. At 100,000 rows, `api.orders.collaborator.base_load` measured **211.825 ms** and `api.sessions.collaborator.base_load` **104.348 ms**. These are not full collaborator endpoint timings: `getAssignedOrdersForCollaborator` then issues per-order item and address queries sequentially, and the disposable extension has **zero** `order_items` and **zero** `order_addresses`; HTTP, response projection and JavaScript work were not measured. The sessions route similarly filters status in JavaScript and ignores its query's limit/offset on the collaborator branch.
 

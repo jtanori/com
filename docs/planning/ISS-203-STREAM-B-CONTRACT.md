@@ -177,12 +177,12 @@ translatable at the call site.
 
 ## 5. Tests
 
-| Test                                                 | Covers                                                                                                                                                                                                  |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tests/unit/surfaces/admin-contract.test.tsx`        | fixture-props render of shell, template (all five states), data table (empty + footer), form section slots, tab nav (links + tabs), status badge, stat card, account surface (each tab + slot override) |
-| `tests/unit/surfaces/palette-gate.test.ts`           | AC-06 for every file this stream owns; AC-07 (250-line ceiling); e2e selector contract (every `getByTestId` target still rendered); surface `data-testid`/`data-source` passthrough; label text         |
+| Test                                                     | Covers                                                                                                                                                                                                  |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tests/unit/surfaces/admin-contract.test.tsx`            | fixture-props render of shell, template (all five states), data table (empty + footer), form section slots, tab nav (links + tabs), status badge, stat card, account surface (each tab + slot override) |
+| `tests/unit/surfaces/palette-gate.test.ts`               | AC-06 for every file this stream owns; AC-07 (250-line ceiling); e2e selector contract (every `getByTestId` target still rendered); surface `data-testid`/`data-source` passthrough; label text         |
 | `tests/unit/components/atom-contract.test.ts` (existing) | atom import boundary (AC-04)                                                                                                                                                                            |
-| `tests/unit/i18n.test.ts` (existing)                 | parity + static key resolution for all new `Admin.*`, `Collaborator.*`, `Account.*` keys                                                                                                                |
+| `tests/unit/i18n.test.ts` (existing)                     | parity + static key resolution for all new `Admin.*`, `Collaborator.*`, `Account.*` keys                                                                                                                |
 
 Latest run (branch `arena/16aaee3d-com`, 2026-12-06):
 

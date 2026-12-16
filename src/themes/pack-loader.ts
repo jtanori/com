@@ -74,7 +74,9 @@ export function validateThemePack(pack: unknown): PackValidationResult {
 export function registerThemePack(pack: ThemePack): void {
   const validation = validateThemePack(pack);
   if (!validation.valid) {
-    throw new Error(`Invalid ThemePack '${pack?.name ?? "unknown"}': ${validation.errors.join("; ")}`);
+    throw new Error(
+      `Invalid ThemePack '${pack?.name ?? "unknown"}': ${validation.errors.join("; ")}`,
+    );
   }
 
   if (pack.preset) {

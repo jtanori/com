@@ -3,7 +3,10 @@ export type ThemeMode = "light" | "dark" | "system";
 export type ThemeDensity = "comfortable" | "compact";
 
 export const THEME_MODES = ["light", "dark", "system"] as const satisfies readonly ThemeMode[];
-export const THEME_DENSITIES = ["comfortable", "compact"] as const satisfies readonly ThemeDensity[];
+export const THEME_DENSITIES = [
+  "comfortable",
+  "compact",
+] as const satisfies readonly ThemeDensity[];
 
 export interface ThemeOption {
   id: ThemeId;
@@ -22,7 +25,9 @@ export const BUNDLED_THEME_OPTIONS = [
 ] as const satisfies readonly ThemeOption[];
 
 export type BundledThemeId = (typeof BUNDLED_THEME_OPTIONS)[number]["id"];
-export const BUNDLED_THEME_IDS = BUNDLED_THEME_OPTIONS.map(({ id }) => id) as readonly BundledThemeId[];
+export const BUNDLED_THEME_IDS = BUNDLED_THEME_OPTIONS.map(
+  ({ id }) => id,
+) as readonly BundledThemeId[];
 export const DEFAULT_THEME_ID: BundledThemeId = "minimal-mono";
 
 export type ThemeHexColor = `#${string}`;
@@ -187,7 +192,9 @@ export interface ThemeSemanticTokens {
 }
 
 export type ThemePrimitiveTokenName = `ref-${string}`;
-export type ThemePrimitiveTokens = Readonly<Partial<Record<ThemePrimitiveTokenName, ThemeHexColor>>>;
+export type ThemePrimitiveTokens = Readonly<
+  Partial<Record<ThemePrimitiveTokenName, ThemeHexColor>>
+>;
 
 type Digit = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9";
 type KebabCase<S extends string> = S extends `${infer Head}${infer Tail}`
@@ -217,7 +224,18 @@ export interface ThemeTokenTiers {
 }
 
 export const THEME_FONT_SIZE_STEPS = [
-  "3xs", "2xs", "xs", "sm", "base", "lg", "xl", "2xl", "3xl", "4xl", "5xl", "6xl",
+  "3xs",
+  "2xs",
+  "xs",
+  "sm",
+  "base",
+  "lg",
+  "xl",
+  "2xl",
+  "3xl",
+  "4xl",
+  "5xl",
+  "6xl",
 ] as const;
 export type ThemeFontSizeStep = (typeof THEME_FONT_SIZE_STEPS)[number];
 export type ThemeFontScale = Readonly<Record<ThemeFontSizeStep, string>>;
@@ -240,7 +258,21 @@ export interface ThemeTypographyTokens {
   proseMaxWidth: string;
 }
 
-export const THEME_SPACE_STEPS = ["0", "1", "2", "3", "4", "5", "6", "8", "10", "12", "16", "20", "24"] as const;
+export const THEME_SPACE_STEPS = [
+  "0",
+  "1",
+  "2",
+  "3",
+  "4",
+  "5",
+  "6",
+  "8",
+  "10",
+  "12",
+  "16",
+  "20",
+  "24",
+] as const;
 export type ThemeSpaceStep = (typeof THEME_SPACE_STEPS)[number];
 
 export interface ThemeSpacingTokens {
@@ -258,7 +290,16 @@ export interface ThemeSpacingTokens {
 }
 
 export const REQUIRED_THEME_SPACING_TOKENS = [
-  "pageX", "pageY", "section", "stack", "inline", "card", "field", "controlX", "tableX", "tableY",
+  "pageX",
+  "pageY",
+  "section",
+  "stack",
+  "inline",
+  "card",
+  "field",
+  "controlX",
+  "tableX",
+  "tableY",
 ] as const satisfies readonly (keyof Omit<ThemeSpacingTokens, "primitive">)[];
 
 export interface ThemeShapeTokens {
@@ -283,9 +324,24 @@ export interface ThemeShapeTokens {
 }
 
 export const REQUIRED_THEME_SHAPE_TOKENS = [
-  "radiusNone", "radiusXs", "radiusSm", "radiusMd", "radiusLg", "radiusXl", "radius2xl", "radiusFull",
-  "radiusControl", "radiusCard", "radiusOverlay", "radiusPill", "borderWidth0", "borderWidth1",
-  "borderWidth2", "borderWidthControl", "ringWidth", "ringOffset",
+  "radiusNone",
+  "radiusXs",
+  "radiusSm",
+  "radiusMd",
+  "radiusLg",
+  "radiusXl",
+  "radius2xl",
+  "radiusFull",
+  "radiusControl",
+  "radiusCard",
+  "radiusOverlay",
+  "radiusPill",
+  "borderWidth0",
+  "borderWidth1",
+  "borderWidth2",
+  "borderWidthControl",
+  "ringWidth",
+  "ringOffset",
 ] as const satisfies readonly (keyof ThemeShapeTokens)[];
 
 export interface ThemeElevationTokens {
@@ -298,7 +354,12 @@ export interface ThemeElevationTokens {
 }
 
 export const REQUIRED_THEME_ELEVATION_TOKENS = [
-  "shadowXs", "shadowSm", "shadowMd", "shadowLg", "shadowXl", "shadowOverlay",
+  "shadowXs",
+  "shadowSm",
+  "shadowMd",
+  "shadowLg",
+  "shadowXl",
+  "shadowOverlay",
 ] as const satisfies readonly (keyof ThemeElevationTokens)[];
 
 export interface ThemeMotionTokens {
@@ -312,8 +373,13 @@ export interface ThemeMotionTokens {
 }
 
 export const REQUIRED_THEME_MOTION_TOKENS = [
-  "durationInstant", "durationFast", "durationBase", "durationSlow",
-  "easeStandard", "easeEmphasized", "easeExit",
+  "durationInstant",
+  "durationFast",
+  "durationBase",
+  "durationSlow",
+  "easeStandard",
+  "easeEmphasized",
+  "easeExit",
 ] as const satisfies readonly (keyof ThemeMotionTokens)[];
 
 export interface ThemeLayoutTokens {
@@ -330,9 +396,19 @@ export interface ThemeLayoutTokens {
 }
 
 export const REQUIRED_THEME_LAYOUT_LENGTH_TOKENS = [
-  "containerNarrow", "containerDefault", "containerWide", "containerFull", "gutterX", "headerHeight",
+  "containerNarrow",
+  "containerDefault",
+  "containerWide",
+  "containerFull",
+  "gutterX",
+  "headerHeight",
 ] as const satisfies readonly (keyof ThemeLayoutTokens)[];
-export const REQUIRED_THEME_Z_INDEX_TOKENS = ["zSticky", "zOverlay", "zModal", "zToast"] as const satisfies readonly (keyof ThemeLayoutTokens)[];
+export const REQUIRED_THEME_Z_INDEX_TOKENS = [
+  "zSticky",
+  "zOverlay",
+  "zModal",
+  "zToast",
+] as const satisfies readonly (keyof ThemeLayoutTokens)[];
 
 export interface ThemeComponentGeometryTokens {
   controlHeightSm: string;
@@ -355,9 +431,23 @@ export interface ThemeComponentGeometryTokens {
 }
 
 export const REQUIRED_THEME_GEOMETRY_TOKENS = [
-  "controlHeightSm", "controlHeightMd", "controlHeightLg", "controlPaddingX", "cardPadding",
-  "tableRowHeight", "badgeHeight", "dialogWidthSm", "dialogWidthMd", "dialogWidthLg", "iconSm",
-  "iconMd", "iconLg", "avatarSm", "avatarMd", "avatarLg", "skeletonRadius",
+  "controlHeightSm",
+  "controlHeightMd",
+  "controlHeightLg",
+  "controlPaddingX",
+  "cardPadding",
+  "tableRowHeight",
+  "badgeHeight",
+  "dialogWidthSm",
+  "dialogWidthMd",
+  "dialogWidthLg",
+  "iconSm",
+  "iconMd",
+  "iconLg",
+  "avatarSm",
+  "avatarMd",
+  "avatarLg",
+  "skeletonRadius",
 ] as const satisfies readonly (keyof ThemeComponentGeometryTokens)[];
 
 export interface ThemeDensityTokens {
@@ -396,7 +486,18 @@ export type StorefrontSlotName =
   | "CartDrawer";
 
 export const STOREFRONT_SLOT_NAMES = [
-  "PromoBar", "Header", "Footer", "HeroSection", "FeaturedGrid", "FeaturedCategories",
-  "TrustStrip", "BrandStory", "FaqPreview", "NewsletterSection", "ProductCard",
-  "PdpMediaGallery", "BookingSlotPicker", "CartDrawer",
+  "PromoBar",
+  "Header",
+  "Footer",
+  "HeroSection",
+  "FeaturedGrid",
+  "FeaturedCategories",
+  "TrustStrip",
+  "BrandStory",
+  "FaqPreview",
+  "NewsletterSection",
+  "ProductCard",
+  "PdpMediaGallery",
+  "BookingSlotPicker",
+  "CartDrawer",
 ] as const satisfies readonly StorefrontSlotName[];

@@ -1,7 +1,11 @@
 # command: npx tsx scripts/check-evidence-hygiene.ts && npx vitest run tests/unit/evidence-hygiene.test.ts tests/unit/sync-issue-state.test.ts
+
 # revision: 5dc98c6 (+3 dirty)
+
 # runner: sandbox
+
 # date: 2026-12-06T20:47:49.067Z
+
 # exit: 0
 
 # ISS-165 — CI-EVIDENCE

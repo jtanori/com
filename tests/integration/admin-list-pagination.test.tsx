@@ -437,34 +437,46 @@ describe("AC-02 actual route pagination on PostgreSQL", () => {
       expect(row).not.toHaveProperty("subtotalInCents");
     }
     const html = renderToStaticMarkup(
-      await resolveRoute(MyOrders as never, {
-        params,
-        searchParams: Promise.resolve({ page: "2" }),
-      } as never),
+      await resolveRoute(
+        MyOrders as never,
+        {
+          params,
+          searchParams: Promise.resolve({ page: "2" }),
+        } as never,
+      ),
     );
     expect(new Set(visibleLabels(html, "order")).size).toBe(2);
     expect(html).not.toContain("123456");
     const sessions = renderToStaticMarkup(
-      await resolveRoute(MySessions as never, {
-        params,
-        searchParams: Promise.resolve({ page: "2" }),
-      } as never),
+      await resolveRoute(
+        MySessions as never,
+        {
+          params,
+          searchParams: Promise.resolve({ page: "2" }),
+        } as never,
+      ),
     );
     expect(new Set(visibleLabels(sessions, "session")).size).toBe(2);
   });
 
   it("calendar exception history pages without truncating the weekly editor", async () => {
     const first = renderToStaticMarkup(
-      await resolveRoute(MyCalendar as never, {
-        params,
-        searchParams: Promise.resolve({ page: "1" }),
-      } as never),
+      await resolveRoute(
+        MyCalendar as never,
+        {
+          params,
+          searchParams: Promise.resolve({ page: "1" }),
+        } as never,
+      ),
     );
     const second = renderToStaticMarkup(
-      await resolveRoute(MyCalendar as never, {
-        params,
-        searchParams: Promise.resolve({ page: "2" }),
-      } as never),
+      await resolveRoute(
+        MyCalendar as never,
+        {
+          params,
+          searchParams: Promise.resolve({ page: "2" }),
+        } as never,
+      ),
     );
     expect(new Set(visibleLabels(first, "exception")).size).toBe(25);
     expect(new Set(visibleLabels(second, "exception")).size).toBe(2);

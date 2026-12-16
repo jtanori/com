@@ -35,10 +35,7 @@ export const storePolicy: StorePolicy = {
 };
 
 /** The one shipping calculation used by checkout and order totals. */
-export function shippingForSubtotal(
-  subtotalInCents: number,
-  policy: ShippingPolicy,
-): number {
+export function shippingForSubtotal(subtotalInCents: number, policy: ShippingPolicy): number {
   const subtotal = Number.isFinite(subtotalInCents) ? Math.max(0, Math.trunc(subtotalInCents)) : 0;
   if (subtotal >= policy.freeThresholdInCents) return 0;
   return policy.standardInCents;
@@ -57,7 +54,8 @@ export function freeShippingProgress(
   // a threshold expressed in another denomination.
   if (!policy) return null;
   const threshold = policy.freeThresholdInCents;
-  if (threshold <= 0) {
+  // A nonzero threshold is immaterial when the standard fee is zero.
+  if (shippingForSubtotal(0, policy) === 0) {
     return { thresholdInCents: 0, amountLeftInCents: 0, percent: 100 };
   }
   const subtotal = Number.isFinite(subtotalInCents) ? Math.max(0, subtotalInCents) : 0;

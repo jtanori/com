@@ -1,15 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { cartService, ProvisionalBookingCartAddFailure } from "@/modules/cart/service";
-import { AddToCartSchema } from "@/modules/cart/types";
-import { compensateProvisionalBookingCartAddFailure } from "@/modules/booking/service";
+import { AddToCartSchema, CartUuidSchema } from "@/modules/cart/types";
+import { InvalidOptionSelectionError } from "@/modules/catalog/customizations";
 import { toCartResponse } from "@/modules/api/projections";
 import { ApiError, handleApi, json, parseJsonBody } from "../_lib/http";
 import { CART_COOKIE_NAME, CART_ID_HEADER, resolveCartId, cartResponseHeaders } from "../_lib/cart";
 import { resolveApiUser } from "../_lib/auth";
 
 const UpdateItemSchema = z.object({
-  itemId: z.string().uuid(),
+  itemId: CartUuidSchema,
   quantity: z.number().int().min(0),
 });
 
@@ -85,15 +85,15 @@ export const POST = handleApi(async (request) => {
     );
   } catch (error) {
     if (error instanceof ProvisionalBookingCartAddFailure && bookingReservation) {
-      await compensateProvisionalBookingCartAddFailure({
-        ...bookingReservation,
-        variantId: input.variantId,
-      });
       throw new ApiError(
         409,
         "booking_cart_add_failed",
         "The reserved booking could not be added to the cart.",
+        { holdReleased: error.holdReleased },
       );
+    }
+    if (error instanceof InvalidOptionSelectionError) {
+      throw new ApiError(400, "validation_error", "Invalid customization selection.");
     }
     throw error;
   }
@@ -133,6 +133,7 @@ export const DELETE = handleApi(async (request) => {
     if (!removed) {
       throw new ApiError(404, "cart_item_not_found", "Cart item not found");
     }
+    return json({ data: toCartResponse(removed) }, { headers: cartResponseHeaders(cartId) });
   }
 
   const cart = await loadCart(cartId);

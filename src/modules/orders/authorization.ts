@@ -31,8 +31,7 @@ export interface AuthorizableOrder {
 }
 
 export type OrderAccess =
-  | { allowed: true; reason: "staff" | "owner" | "guest_proof" }
-  | { allowed: false };
+  { allowed: true; reason: "staff" | "owner" | "guest_proof" } | { allowed: false };
 
 /** Minimal caller shape; avoids coupling this module to the full session type. */
 export interface OrderCaller {

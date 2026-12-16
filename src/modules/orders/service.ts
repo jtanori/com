@@ -539,14 +539,8 @@ export class OrderService {
    * holding a cart or booking lock (checkout inserts a new order instead), so
    * the two sequences cannot deadlock.
    */
-  async cancelPendingOrderAndReleaseStock(
-    orderId: string,
-    dispatchId?: string,
-  ): Promise<boolean>;
-  async cancelPendingOrderAndReleaseStock(
-    orderId: string,
-    existingTx: DrizzleTx,
-  ): Promise<boolean>;
+  async cancelPendingOrderAndReleaseStock(orderId: string, dispatchId?: string): Promise<boolean>;
+  async cancelPendingOrderAndReleaseStock(orderId: string, existingTx: DrizzleTx): Promise<boolean>;
   async cancelPendingOrderAndReleaseStock(
     orderId: string,
     dispatchIdOrTx?: string | DrizzleTx,

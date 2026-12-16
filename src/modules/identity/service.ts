@@ -70,7 +70,7 @@ export async function registerUser(input: RegisterInput): Promise<UserDTO> {
 
 export async function authenticateUser(
   email: string,
-  plainPass: string
+  plainPass: string,
 ): Promise<{ user: UserDTO; sessionToken: string }> {
   const user = await db.query.users.findFirst({
     where: eq(users.email, email.toLowerCase().trim()),
@@ -128,7 +128,10 @@ export class InactiveAccountError extends Error {
  * therefore cannot be overtaken by a concurrent login, and an inactive account
  * never gets a row at all. No transaction and no second read are needed.
  */
-export async function createSessionToken(userId: string, database: typeof db = db): Promise<string> {
+export async function createSessionToken(
+  userId: string,
+  database: typeof db = db,
+): Promise<string> {
   const sid = randomBytes(32).toString("hex");
   const token = signSessionToken(sid);
 

@@ -42,7 +42,13 @@ export function ProductCard({ product }: ProductCardProps) {
           <p className="mt-1 text-sm text-zinc-500">{product.description}</p>
         </div>
         <p className="text-sm font-medium text-zinc-900">
-          {defaultVariant ? formatMoney(defaultVariant.priceInCents, defaultVariant.currency as CurrencyCode, locale) : ""}
+          {defaultVariant
+            ? formatMoney(
+                defaultVariant.priceInCents,
+                defaultVariant.currency as CurrencyCode,
+                locale,
+              )
+            : ""}
         </p>
       </div>
       <div className="mt-2">

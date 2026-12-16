@@ -18,10 +18,7 @@ import {
  */
 
 export type InvalidOptionSelectionCode =
-  | "UNKNOWN_OPTION"
-  | "INVALID_VALUE"
-  | "MISSING_REQUIRED"
-  | "INVALID_TEXT";
+  "UNKNOWN_OPTION" | "INVALID_VALUE" | "MISSING_REQUIRED" | "INVALID_TEXT";
 
 export class InvalidOptionSelectionError extends Error {
   readonly code: InvalidOptionSelectionCode;
@@ -46,7 +43,7 @@ export class InvalidOptionSelectionError extends Error {
  */
 export function normalizeSelections(
   definitions: OptionDefinition[],
-  selections: SelectedOptionsInput
+  selections: SelectedOptionsInput,
 ): SelectedOptionsInput {
   const byId = new Map(definitions.map((def) => [def.id, def]));
   const normalized: SelectedOptionsInput = {};
@@ -56,7 +53,7 @@ export function normalizeSelections(
     if (!definition) {
       throw new InvalidOptionSelectionError(
         "UNKNOWN_OPTION",
-        `Option ${optionId} does not belong to this product`
+        `Option ${optionId} does not belong to this product`,
       );
     }
 
@@ -64,14 +61,14 @@ export function normalizeSelections(
       if (definition.type !== "text") {
         throw new InvalidOptionSelectionError(
           "INVALID_VALUE",
-          `Option "${definition.name}" does not accept free text`
+          `Option "${definition.name}" does not accept free text`,
         );
       }
       const text = selection.text.trim();
       if (text.length === 0 || text.length > OPTION_TEXT_MAX_LENGTH) {
         throw new InvalidOptionSelectionError(
           "INVALID_TEXT",
-          `Custom text for option "${definition.name}" must be 1-${OPTION_TEXT_MAX_LENGTH} characters`
+          `Custom text for option "${definition.name}" must be 1-${OPTION_TEXT_MAX_LENGTH} characters`,
         );
       }
       normalized[optionId] = { text };
@@ -82,14 +79,14 @@ export function normalizeSelections(
       if (definition.type === "text") {
         throw new InvalidOptionSelectionError(
           "INVALID_VALUE",
-          `Option "${definition.name}" does not accept value selections`
+          `Option "${definition.name}" does not accept value selections`,
         );
       }
       const value = definition.values.find((v) => v.id === selection.valueId);
       if (!value) {
         throw new InvalidOptionSelectionError(
           "INVALID_VALUE",
-          `Value ${selection.valueId} does not belong to option "${definition.name}"`
+          `Value ${selection.valueId} does not belong to option "${definition.name}"`,
         );
       }
       normalized[optionId] = { valueId: value.id };
@@ -98,7 +95,7 @@ export function normalizeSelections(
 
     throw new InvalidOptionSelectionError(
       "INVALID_VALUE",
-      `Selection for option "${definition.name}" is missing a value or text`
+      `Selection for option "${definition.name}" is missing a value or text`,
     );
   }
 
@@ -106,7 +103,7 @@ export function normalizeSelections(
     if (definition.required && !normalized[definition.id]) {
       throw new InvalidOptionSelectionError(
         "MISSING_REQUIRED",
-        `Option "${definition.name}" is required`
+        `Option "${definition.name}" is required`,
       );
     }
   }
@@ -122,7 +119,7 @@ export function normalizeSelections(
  */
 export function resolveSelections(
   definitions: OptionDefinition[],
-  selections: SelectedOptionsInput
+  selections: SelectedOptionsInput,
 ): ResolvedSelectedOption[] {
   const resolved: ResolvedSelectedOption[] = [];
 
@@ -158,9 +155,7 @@ export function resolveSelections(
 }
 
 /** Sum of per-unit price deltas from resolved selections (server-computed). */
-export function computeOptionsDeltaInCents(
-  resolved: ResolvedSelectedOption[]
-): number {
+export function computeOptionsDeltaInCents(resolved: ResolvedSelectedOption[]): number {
   return resolved.reduce((sum, option) => sum + option.priceDeltaInCents, 0);
 }
 
@@ -174,9 +169,7 @@ export function stableSelectionsKey(selections: SelectedOptionsInput): string {
     Object.entries(selections)
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
       .map(([key, selection]) =>
-        "text" in selection
-          ? [key, "text", selection.text]
-          : [key, "valueId", selection.valueId]
-      )
+        "text" in selection ? [key, "text", selection.text] : [key, "valueId", selection.valueId],
+      ),
   );
 }

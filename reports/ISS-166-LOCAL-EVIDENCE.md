@@ -1,7 +1,11 @@
 # command: npm run typecheck && npm run lint && npm run test:unit && npm run catalog:check && npm run audit:settings && npm run evidence:check && npx tsx scripts/sync-issue-state.ts
+
 # revision: 3fd9963 (+28 dirty)
+
 # runner: sandbox
+
 # date: 2026-12-06T22:38:42.540Z
+
 # exit: 0
 
 # ISS-166 — LOCAL-EVIDENCE

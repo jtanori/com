@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { useTranslations } from "next-intl";
 import { useCart } from "@/providers/cart-provider";
 import type { SelectedOptionsInput } from "@/modules/catalog/types";
+import type { ShoppingInfo } from "@/themes/slot-contracts";
 import { PdpBooking } from "./pdp-booking";
 import { PdpBuyBox } from "./pdp-buy-box";
 import { PdpDetails } from "./pdp-details";
@@ -19,15 +20,17 @@ interface ProductDetailClientProps {
     title: string;
     slug: string;
     description: string;
+    productType?: string;
     /** Public, filterable product specs. */
     attributes?: Record<string, string>;
   };
+  shoppingInfo?: ShoppingInfo;
   variants: PdpVariant[];
   customOptions?: PdpCustomOption[];
   /** Server-rendered theme slot; keeps the stock badge in the client surface. */
   mediaGallery?: React.ReactNode;
-  /** Server-rendered booking slot. */
-  bookingPicker?: React.ReactNode;
+  /** Server-rendered slots by active booking variant. */
+  bookingPickers?: Readonly<Record<string, React.ReactNode>>;
 }
 
 /**
@@ -39,20 +42,28 @@ export function ProductDetailClient({
   locale,
   product,
   variants,
+  shoppingInfo,
   customOptions,
   mediaGallery,
-  bookingPicker,
+  bookingPickers,
 }: ProductDetailClientProps) {
   const tCatalog = useTranslations("Catalog");
-  const { addItem, isUpdating } = useCart();
+  const { addItem, isUpdating, needsRefresh } = useCart();
   const [selectedVariantId, setSelectedVariantId] = useState<string>(variants[0]?.id ?? "");
   const [quantity, setQuantity] = useState(1);
-  const [selections, setSelections] = useState<Record<string, { valueId?: string; text?: string }>>({});
+  const [selections, setSelections] = useState<Record<string, { valueId?: string; text?: string }>>(
+    {},
+  );
 
-  const selectedVariant = variants.find((variant) => variant.id === selectedVariantId) ?? variants[0];
-  const availableStock = selectedVariant?.availableStock ?? 0;
+  // A refresh may remove or retire the shopper's choice. Never submit a
+  // replacement just because it is now first in the server's list.
+  const selectedVariant = variants.find((variant) => variant.id === selectedVariantId);
+  const availableStock = selectedVariant?.isActive ? selectedVariant.availableStock : 0;
 
-  const setSelection = (optionId: string, selection: { valueId?: string; text?: string } | null) => {
+  const setSelection = (
+    optionId: string,
+    selection: { valueId?: string; text?: string } | null,
+  ) => {
     setSelections((previous) => {
       const next = { ...previous };
       if (selection === null) delete next[optionId];
@@ -64,51 +75,39 @@ export function ProductDetailClient({
   const isValidSelection = (option: PdpCustomOption): boolean => {
     const selection = selections[option.id];
     if (!selection) return false;
-    if (option.type === "text") return typeof selection.text === "string" && selection.text.trim().length > 0;
-    return typeof selection.valueId === "string" &&
+    if (option.type === "text")
+      return typeof selection.text === "string" && selection.text.trim().length > 0;
+    return (
+      typeof selection.valueId === "string" &&
       selection.valueId.length > 0 &&
-      option.values.some((value) => value.id === selection.valueId);
+      option.values.some((value) => value.id === selection.valueId)
+    );
   };
+
+  const canAdd =
+    selectedVariant?.isActive &&
+    availableStock > 0 &&
+    !(customOptions ?? []).some((option) => option.required && !isValidSelection(option));
+  // Submit only option references or text. The server revalidates and reprices
+  // every option against product_option_values.
+  const selectedOptions: SelectedOptionsInput = {};
+  for (const option of customOptions ?? []) {
+    const selection = selections[option.id];
+    if (!selection || !isValidSelection(option)) continue;
+    if (option.type === "text" && selection.text) {
+      const text = selection.text.trim();
+      selectedOptions[option.id] = { text };
+      continue;
+    }
+    const value = option.values.find((candidate) => candidate.id === selection.valueId);
+    if (!value) continue;
+    selectedOptions[option.id] = { valueId: value.id };
+  }
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!selectedVariant || availableStock <= 0) return;
-    if ((customOptions ?? []).some((option) => option.required && !isValidSelection(option))) return;
-
-    // Submit only option references or text. The server revalidates and reprices
-    // every option against product_option_values.
-    const selectedOptions: SelectedOptionsInput = {};
-    const optionSummaries: Array<{ name: string; label: string; priceDeltaInCents: number }> = [];
-    let optionsDeltaInCents = 0;
-
-    for (const option of customOptions ?? []) {
-      const selection = selections[option.id];
-      if (!selection || !isValidSelection(option)) continue;
-      if (option.type === "text" && selection.text) {
-        const text = selection.text.trim();
-        selectedOptions[option.id] = { text };
-        optionSummaries.push({ name: option.name, label: text, priceDeltaInCents: 0 });
-        continue;
-      }
-      const value = option.values.find((candidate) => candidate.id === selection.valueId);
-      if (!value) continue;
-      selectedOptions[option.id] = { valueId: value.id };
-      optionSummaries.push({ name: option.name, label: value.value, priceDeltaInCents: value.priceDeltaInCents });
-      optionsDeltaInCents += value.priceDeltaInCents;
-    }
-
-    await addItem({
-      variantId: selectedVariant.id,
-      title: product.title,
-      variantName: selectedVariant.name,
-      sku: selectedVariant.sku,
-      unitPriceInCents: selectedVariant.priceInCents,
-      quantity,
-      currency: selectedVariant.currency,
-      selectedOptions,
-      optionSummaries,
-      optionsDeltaInCents,
-    });
+    if (product.productType === "booking" || !canAdd || isUpdating || needsRefresh) return;
+    await addItem({ variantId: selectedVariant.id, quantity, selectedOptions });
   };
 
   return (
@@ -117,7 +116,7 @@ export function ProductDetailClient({
         title={product.title}
         availableStock={availableStock}
         inStockLabel={tCatalog("inStock", { count: availableStock })}
-        outOfStockLabel={tCatalog("outOfStock")}
+        outOfStockLabel={tCatalog(selectedVariant?.isActive ? "outOfStock" : "unavailable")}
         mediaLabel={tCatalog("mediaGalleryLabel")}
       >
         {mediaGallery}
@@ -126,7 +125,7 @@ export function ProductDetailClient({
         locale={locale}
         product={product}
         variants={variants}
-        selectedVariantId={selectedVariant?.id ?? selectedVariantId}
+        selectedVariantId={selectedVariantId}
         selectedVariant={selectedVariant}
         availableStock={availableStock}
         quantity={quantity}
@@ -138,9 +137,20 @@ export function ProductDetailClient({
         isValidSelection={isValidSelection}
         onSubmit={handleSubmit}
         isUpdating={isUpdating}
+        needsRefresh={needsRefresh}
         specifications={<PdpDetails product={product} region="specifications" />}
-        booking={<PdpBooking>{bookingPicker}</PdpBooking>}
-        details={<PdpDetails product={product} region="supplemental" />}
+        booking={
+          <PdpBooking key={selectedVariantId} selectedOptions={canAdd ? selectedOptions : null}>
+            {selectedVariant?.isActive ? bookingPickers?.[selectedVariantId] : null}
+          </PdpBooking>
+        }
+        details={
+          <PdpDetails
+            product={product}
+            region="supplemental"
+            shoppingInfo={selectedVariant?.isActive ? shoppingInfo : undefined}
+          />
+        }
       />
     </div>
   );

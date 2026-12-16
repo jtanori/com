@@ -1,10 +1,6 @@
 import { brandConfig, type BrandConfig } from "./brand";
 import { featureFlags, type FeatureFlags } from "./features";
-import {
-  navigationConfig,
-  type FooterNavigationLink,
-  type NavigationConfig,
-} from "./navigation";
+import { navigationConfig, type FooterNavigationLink, type NavigationConfig } from "./navigation";
 import { storePolicy } from "./policy";
 import { activeThemeConfig } from "./theme";
 

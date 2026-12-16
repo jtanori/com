@@ -39,9 +39,11 @@ export function resetUnstableCacheStore(): void {
   store().clear();
 }
 
-export function unstableCache<
-  T extends (...args: never[]) => Promise<unknown>,
->(fn: T, keys: string[] = [], options?: { tags?: string[] }): T {
+export function unstableCache<T extends (...args: never[]) => Promise<unknown>>(
+  fn: T,
+  keys: string[] = [],
+  options?: { tags?: string[] },
+): T {
   const id = keys.join("|");
 
   return (async (...args: never[]) => {

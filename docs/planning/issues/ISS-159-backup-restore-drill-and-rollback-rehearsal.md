@@ -90,7 +90,7 @@ and Prettier on the changed files.
 > every `main` push again (`5dc98c6` and later). The local gates were therefore
 > run directly instead of delegated — typecheck 0, lint 0 warnings, unit 903,
 > integration 210/213 (the 3 are the known `dashboard-sprint0` in-suite ordering
-> artefact), Gate 6 47 passed / 1 skipped. That closes the *verification*
+> artefact), Gate 6 47 passed / 1 skipped. That closes the _verification_
 > question, **not the issue**: the one open acceptance criterion needs a preview
 > environment and an N-1 release tag that this sandbox does not have.
 

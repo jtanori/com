@@ -49,9 +49,7 @@ function secret(): string {
   const value = process.env.ORDER_PROOF_SECRET ?? process.env.BETTER_AUTH_SECRET;
   if (value && value.length > 0) return value;
   if (process.env.NODE_ENV === "production") {
-    throw new Error(
-      "ORDER_PROOF_SECRET (or BETTER_AUTH_SECRET) must be set to sign order proofs.",
-    );
+    throw new Error("ORDER_PROOF_SECRET (or BETTER_AUTH_SECRET) must be set to sign order proofs.");
   }
   // Development/test only. Deterministic so a dev can reload the page.
   return "development-order-proof-secret";
@@ -141,10 +139,7 @@ export function parseProofCookie(raw: string | null | undefined): string[] {
     .slice(-MAX_PROOFS);
 }
 
-export function appendProofCookie(
-  existing: string | null | undefined,
-  proof: string,
-): string {
+export function appendProofCookie(existing: string | null | undefined, proof: string): string {
   const proofs = parseProofCookie(existing);
   if (proofs.includes(proof)) return proofs.join(",");
   // Keep only the most recent: an old proof also expires, and a small cookie

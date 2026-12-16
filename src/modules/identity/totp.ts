@@ -32,7 +32,10 @@ export function generateBase32Secret(bytes = 20): string {
 }
 
 function decodeBase32(input: string): Buffer | null {
-  const compact = input.replace(/=+$/u, "").replace(/[\s-]+/gu, "").toUpperCase();
+  const compact = input
+    .replace(/=+$/u, "")
+    .replace(/[\s-]+/gu, "")
+    .toUpperCase();
   if (!compact || !/^[A-Z2-7]+$/u.test(compact)) return null;
   let bits = 0;
   let value = 0;

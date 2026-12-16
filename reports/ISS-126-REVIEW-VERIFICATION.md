@@ -47,20 +47,20 @@ runtime changes are part of the guard-planning commit.
 
 ## 1. Review disposition and concrete proof
 
-| Review finding | Correction | Evidence |
-|---|---|---|
-| 1 — pre-0007 bootstrap blocks before backup | Preflight alone defers an entirely absent legal schema only after a direct read verifies the applied journal count, each timestamp/hash and committed prefix, with 0007 expand pending. All other legal checks remain strict; no out-of-band manual provisioning path. | `legal-bootstrap.test.ts` applies the actual 0000–0006 SQL/journal to a test-owned DB, runs complete preflight, then applies actual 0007/0008. It asserts preflight made no schema/data writes. Workflow-order unit check retains backup before expand/seed and the mandatory legal gate before deploy. |
-| 1 — fail-closed negative cases / post-migration authority | No exception in standalone checker/audit/post-migration gate. | Real outage, partial schema, missing/mismatched journal/count, missing settings after migration, broken already-migrated schema (including missing history with zero documents) and live drafts BLOCK. Seeded known demo WARN/exit 0; the same live drafts BLOCK/exit 1; reviewed live fixture PASS. CLI is a real child process. |
-| 2 — archive cannot recover | Owner **Restore to draft** action, server RBAC, CAS, incremented version, cleared review, transactional `legal.restore` audit. Existing history status records immutable withdrawal boundaries; restoring never revives a withdrawn publication. | Real-session action matrix includes restore; canonical migrated-table test covers restore/stale rejection/republish, immutable boundary and a pre-revision archive. Concurrent restores produce exactly one winner and one audit. Browser withdraws/restores and requires new reviewed publication. |
-| 3 — public published row lacks immutable proof | Live selection verifies content/version/reviewer/date. Mismatch selects a valid immutable snapshot or marked draft, warns outside overrides, and still blocks readiness/new checkout. | Unit tamper matrix (copy/reviewer/date/missing proof), SSR warning assertion, real-PG direct-row tamper. Existing rendering fixtures now include genuine matching reviewed snapshots rather than trusting a status flag. |
-| 4 — settled replay rejected by later legal unreadiness | Acceptance remains first; order-input validation is preserved. Existing settled/pending orders reuse original consent; only new orders resolve current readiness/versions. | Both actual web action and API return `already_settled` after legal switches to live-unready; stored consent remains identical. Missing acceptance still fails, invalid replay input rejects, cancelled retry/changed cart requiring a new order get `legal_unavailable`/503 and no new row. |
-| 5 — MX statutory block disappears during outage | Unknown settings are not treated as MX disabled. Layout retains a conspicuous unavailable-identity region with pending fields, including cold starts, without inventing identity or adding a second env authority. | Real refused-connection reader/SSR test plus isolated cold-start browser app whose MX-configured settings table is unavailable; both locales retain visible statutory/pending disclosure. Known base without MX still omits the MX block normally. |
-| 6 — optional legal smoke | All six public routes in both locales are unconditional; workflow no longer passes `LEGAL_ROUTES_ENABLED`. | Unit asserts all 12 paths and absence of flag dependency. Full browser covers six routes × both locales. Production smoke itself was not dispatched. |
-| 7 — standalone report directory missing | `finishChecker` creates parent directories before append. | Real CLI invoked with a nonexistent nested report directory; demo/live exit codes and appended report contents asserted. |
-| 8 — shared E2E legal mutations/history accumulation | Dedicated local DB with actual migrations/triggers, separate app process and `.next` cache. Shared settings/documents/history/audit are asserted unchanged; teardown drops only generated fixture DB. | Owner and keyboard-consent journeys repeated twice: 10/10 pass. Full browser also passes. Read-only cleanup query: zero remaining review fixture databases; historical shared history intentionally retained. No trigger disabling or shared version-increment “restoration.” |
-| 9 — links inside checkbox labels | Separate `label`/`htmlFor`, link IDs and `aria-describedby`; translated “Read…” link labels. | SSR structure assertions; browser keyboard opens each link in a new tab without toggling either checkbox, then toggles the checkbox via Space; native validation bypass still fails server acceptance. |
-| 10 — per-request outage warning flood | One generic warning per continuous outage in each server process, reset only after a complete successful bundle read. No URL/SQL/content logging. | Three real refused reads produce one warning; successful read followed by another outage produces the second, not one per request. |
-| 11 — production demo-consent policy | **Decision remains open**, not silently changed. Known-demo remains WARN/exit 0 and `demo:` acceptance, including production runtime. | Guide/ADR/operations explicitly distinguish current behavior from permission for commercial go-live. No automatic production-only prohibition or approval is claimed. |
+| Review finding                                            | Correction                                                                                                                                                                                                                                                             | Evidence                                                                                                                                                                                                                                                                                                                          |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1 — pre-0007 bootstrap blocks before backup               | Preflight alone defers an entirely absent legal schema only after a direct read verifies the applied journal count, each timestamp/hash and committed prefix, with 0007 expand pending. All other legal checks remain strict; no out-of-band manual provisioning path. | `legal-bootstrap.test.ts` applies the actual 0000–0006 SQL/journal to a test-owned DB, runs complete preflight, then applies actual 0007/0008. It asserts preflight made no schema/data writes. Workflow-order unit check retains backup before expand/seed and the mandatory legal gate before deploy.                           |
+| 1 — fail-closed negative cases / post-migration authority | No exception in standalone checker/audit/post-migration gate.                                                                                                                                                                                                          | Real outage, partial schema, missing/mismatched journal/count, missing settings after migration, broken already-migrated schema (including missing history with zero documents) and live drafts BLOCK. Seeded known demo WARN/exit 0; the same live drafts BLOCK/exit 1; reviewed live fixture PASS. CLI is a real child process. |
+| 2 — archive cannot recover                                | Owner **Restore to draft** action, server RBAC, CAS, incremented version, cleared review, transactional `legal.restore` audit. Existing history status records immutable withdrawal boundaries; restoring never revives a withdrawn publication.                       | Real-session action matrix includes restore; canonical migrated-table test covers restore/stale rejection/republish, immutable boundary and a pre-revision archive. Concurrent restores produce exactly one winner and one audit. Browser withdraws/restores and requires new reviewed publication.                               |
+| 3 — public published row lacks immutable proof            | Live selection verifies content/version/reviewer/date. Mismatch selects a valid immutable snapshot or marked draft, warns outside overrides, and still blocks readiness/new checkout.                                                                                  | Unit tamper matrix (copy/reviewer/date/missing proof), SSR warning assertion, real-PG direct-row tamper. Existing rendering fixtures now include genuine matching reviewed snapshots rather than trusting a status flag.                                                                                                          |
+| 4 — settled replay rejected by later legal unreadiness    | Acceptance remains first; order-input validation is preserved. Existing settled/pending orders reuse original consent; only new orders resolve current readiness/versions.                                                                                             | Both actual web action and API return `already_settled` after legal switches to live-unready; stored consent remains identical. Missing acceptance still fails, invalid replay input rejects, cancelled retry/changed cart requiring a new order get `legal_unavailable`/503 and no new row.                                      |
+| 5 — MX statutory block disappears during outage           | Unknown settings are not treated as MX disabled. Layout retains a conspicuous unavailable-identity region with pending fields, including cold starts, without inventing identity or adding a second env authority.                                                     | Real refused-connection reader/SSR test plus isolated cold-start browser app whose MX-configured settings table is unavailable; both locales retain visible statutory/pending disclosure. Known base without MX still omits the MX block normally.                                                                                |
+| 6 — optional legal smoke                                  | All six public routes in both locales are unconditional; workflow no longer passes `LEGAL_ROUTES_ENABLED`.                                                                                                                                                             | Unit asserts all 12 paths and absence of flag dependency. Full browser covers six routes × both locales. Production smoke itself was not dispatched.                                                                                                                                                                              |
+| 7 — standalone report directory missing                   | `finishChecker` creates parent directories before append.                                                                                                                                                                                                              | Real CLI invoked with a nonexistent nested report directory; demo/live exit codes and appended report contents asserted.                                                                                                                                                                                                          |
+| 8 — shared E2E legal mutations/history accumulation       | Dedicated local DB with actual migrations/triggers, separate app process and `.next` cache. Shared settings/documents/history/audit are asserted unchanged; teardown drops only generated fixture DB.                                                                  | Owner and keyboard-consent journeys repeated twice: 10/10 pass. Full browser also passes. Read-only cleanup query: zero remaining review fixture databases; historical shared history intentionally retained. No trigger disabling or shared version-increment “restoration.”                                                     |
+| 9 — links inside checkbox labels                          | Separate `label`/`htmlFor`, link IDs and `aria-describedby`; translated “Read…” link labels.                                                                                                                                                                           | SSR structure assertions; browser keyboard opens each link in a new tab without toggling either checkbox, then toggles the checkbox via Space; native validation bypass still fails server acceptance.                                                                                                                            |
+| 10 — per-request outage warning flood                     | One generic warning per continuous outage in each server process, reset only after a complete successful bundle read. No URL/SQL/content logging.                                                                                                                      | Three real refused reads produce one warning; successful read followed by another outage produces the second, not one per request.                                                                                                                                                                                                |
+| 11 — production demo-consent policy                       | **Decision remains open**, not silently changed. Known-demo remains WARN/exit 0 and `demo:` acceptance, including production runtime.                                                                                                                                  | Guide/ADR/operations explicitly distinguish current behavior from permission for commercial go-live. No automatic production-only prohibition or approval is claimed.                                                                                                                                                             |
 
 The documented production starting point (`0000–0006`, 7/7) is documentary context,
 **not** a production DB query made here. An authorized release operator must confirm
@@ -81,20 +81,20 @@ change; `.env.example`/doctor updates are guidance only. No RTK executable was
 available, so captured output is unfiltered. Original output/hashes are preserved
 in [review local evidence](ISS-126-REVIEW-LOCAL-EVIDENCE.md).
 
-| Execution | Result |
-|---|---|
-| Refreshed setup / doctor baseline | Both exit 1; Docker missing; doctor has six infrastructure/configuration failures, host PG reachable. |
-| Refreshed baseline `npm run verify` | Typecheck/lint pass; 371 unit pass; 150 integration pass / eight infrastructure failures. |
-| Final `npm run verify` | Exit 1; typecheck/lint pass; **380 unit / 51 files pass**; **157 integration pass / 8 fail**, 7 failed / 33 passed files. Build/browser not reached by this command. |
-| Final focused domain suite | Exit 0; **102 tests / 9 files pass**. |
-| Separate production build | Exit 0. |
-| Repeated owner + consent browser journeys | Exit 0; **10 pass**, two repetitions, no retries. Shared legal-state assertion runs at fixture teardown. |
-| Cold-start outage browser | Exit 0; **1 pass**. |
-| Full browser suite | Exit 0; **34 pass / 1 expected theme skip** (35 total). |
-| Separate themed browser | Exit 0; **1 pass** (the otherwise skipped test). |
-| Migration safety | Exit 0; nine committed/journaled/applied migrations pass. |
-| Drift generation | Exit 0; no schema changes; all Drizzle files byte-identical before/after. No new migration for recovery boundaries. |
-| Fixture cleanup read | Zero `iss126_test_*` databases remain; shared historical legal history not deleted. |
+| Execution                                 | Result                                                                                                                                                               |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Refreshed setup / doctor baseline         | Both exit 1; Docker missing; doctor has six infrastructure/configuration failures, host PG reachable.                                                                |
+| Refreshed baseline `npm run verify`       | Typecheck/lint pass; 371 unit pass; 150 integration pass / eight infrastructure failures.                                                                            |
+| Final `npm run verify`                    | Exit 1; typecheck/lint pass; **380 unit / 51 files pass**; **157 integration pass / 8 fail**, 7 failed / 33 passed files. Build/browser not reached by this command. |
+| Final focused domain suite                | Exit 0; **102 tests / 9 files pass**.                                                                                                                                |
+| Separate production build                 | Exit 0.                                                                                                                                                              |
+| Repeated owner + consent browser journeys | Exit 0; **10 pass**, two repetitions, no retries. Shared legal-state assertion runs at fixture teardown.                                                             |
+| Cold-start outage browser                 | Exit 0; **1 pass**.                                                                                                                                                  |
+| Full browser suite                        | Exit 0; **34 pass / 1 expected theme skip** (35 total).                                                                                                              |
+| Separate themed browser                   | Exit 0; **1 pass** (the otherwise skipped test).                                                                                                                     |
+| Migration safety                          | Exit 0; nine committed/journaled/applied migrations pass.                                                                                                            |
+| Drift generation                          | Exit 0; no schema changes; all Drizzle files byte-identical before/after. No new migration for recovery boundaries.                                                  |
+| Fixture cleanup read                      | Zero `iss126_test_*` databases remain; shared historical legal history not deleted.                                                                                  |
 
 Unchanged local failures: `ai-deliverables`, `deliverables`, `storage`,
 `worker-route` (MinIO); `booking-email` (two), `booking-reminders`, `email`
@@ -146,12 +146,12 @@ Each temporary mutation was restored in a `finally` block; no probe remains in
 source. Full outputs, command/exit metadata and the restored 102-pass run are
 captured in the appendix.
 
-| Deliberate regression | Observed failure |
-|---|---|
-| Replace preflight helper with unconditional strict checker | Real 0006 fixture fails preflight: absent legal tables block before backup (exit 1). |
-| Set publication mismatch guard false | Four failures: missing proof/changed copy/reviewer/date expose or trust the wrong published row (exit 1). |
-| Ignore immutable archive boundary | Restored draft wrongly serves withdrawn publication; expected fallback, got database (exit 1). |
-| Resolve legal consent before replay lookup again | Paid replay throws `Reviewed legal documents are unavailable` instead of `already_settled` (exit 1). |
+| Deliberate regression                                      | Observed failure                                                                                          |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Replace preflight helper with unconditional strict checker | Real 0006 fixture fails preflight: absent legal tables block before backup (exit 1).                      |
+| Set publication mismatch guard false                       | Four failures: missing proof/changed copy/reviewer/date expose or trust the wrong published row (exit 1). |
+| Ignore immutable archive boundary                          | Restored draft wrongly serves withdrawn publication; expected fallback, got database (exit 1).            |
+| Resolve legal consent before replay lookup again           | Paid replay throws `Reviewed legal documents are unavailable` instead of `already_settled` (exit 1).      |
 
 During initial verification, two older unit fixtures also exposed assumptions:
 a snapshot object carried an extraneous draft review field, and a rendering test
@@ -175,18 +175,18 @@ completed **SUCCESS**. Full-system job
 [145562957703](https://github.com/jtanori/com/actions/runs/47484519834/job/145562957703)
 took **3m38s**. API evidence confirms each gate, not just the workflow badge:
 
-| Check | Actual result |
-|---|---|
-| Gate 1 — strict TypeScript | SUCCESS |
-| Gate 2 — lint | SUCCESS |
-| Gate 3 — unit/i18n | SUCCESS |
-| Gate 4 — live PostgreSQL/MinIO/Mailpit integration | SUCCESS |
-| Gate 5 — production build | SUCCESS |
-| Gate 6 — canonical Playwright | SUCCESS |
-| Gate 6b — themed E2E | SUCCESS |
-| Schema drift, migration phase, migration rehearsal | All SUCCESS |
-| GitGuardian | SUCCESS |
-| Preview deployment and preview-comment checks | SUCCESS (not production) |
+| Check                                              | Actual result            |
+| -------------------------------------------------- | ------------------------ |
+| Gate 1 — strict TypeScript                         | SUCCESS                  |
+| Gate 2 — lint                                      | SUCCESS                  |
+| Gate 3 — unit/i18n                                 | SUCCESS                  |
+| Gate 4 — live PostgreSQL/MinIO/Mailpit integration | SUCCESS                  |
+| Gate 5 — production build                          | SUCCESS                  |
+| Gate 6 — canonical Playwright                      | SUCCESS                  |
+| Gate 6b — themed E2E                               | SUCCESS                  |
+| Schema drift, migration phase, migration rehearsal | All SUCCESS              |
+| GitGuardian                                        | SUCCESS                  |
+| Preview deployment and preview-comment checks      | SUCCESS (not production) |
 
 The PR was OPEN/MERGEABLE with all seven check contexts green. Durable API
 run/jobs/steps/rollup data and query commands are in

@@ -31,7 +31,9 @@ async function main() {
     result.warnings.forEach((warn, i) => console.warn(`  ${i + 1}. ${warn}`));
   }
 
-  console.log(`[Theme Pack Importer] Theme Pack '${pack.name}' (v${pack.version}) is VALID and ready for registry!`);
+  console.log(
+    `[Theme Pack Importer] Theme Pack '${pack.name}' (v${pack.version}) is VALID and ready for registry!`,
+  );
   if (pack.preset) {
     console.log(`  - Presets declared: ${pack.preset.id} (${pack.preset.name})`);
   }

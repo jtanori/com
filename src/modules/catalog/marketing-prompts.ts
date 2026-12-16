@@ -128,9 +128,7 @@ function buildContext(input: ProductPromptInput, locale: PromptLocale): PromptCo
   // "from" price = lowest variant price; sale = any variant discounted.
   let fromPrice: string | null = null;
   if (variants.length > 0) {
-    const cheapest = variants.reduce((min, v) =>
-      v.priceInCents < min.priceInCents ? v : min,
-    );
+    const cheapest = variants.reduce((min, v) => (v.priceInCents < min.priceInCents ? v : min));
     fromPrice = formatPrice(cheapest.priceInCents, cheapest.currency);
   }
   const saleVariant = variants.find(
@@ -153,8 +151,7 @@ function buildContext(input: ProductPromptInput, locale: PromptLocale): PromptCo
     .sort((a, b) => a.localeCompare(b));
   const hasPersonalization = personalizationNames.length > 0;
 
-  const productTypeLabel =
-    input.productType?.trim() || t("product", "producto");
+  const productTypeLabel = input.productType?.trim() || t("product", "producto");
 
   return {
     title,
@@ -238,15 +235,15 @@ const EN_TEMPLATES: Templates = {
   long: (c) =>
     [
       `Rewrite this product description as an engaging, benefit-led marketplace listing for "${c.title}".`,
-      c.hasDescription ? `Original description: ${c.description}` : "No original description is available — infer benefits from the specs below.",
+      c.hasDescription
+        ? `Original description: ${c.description}`
+        : "No original description is available — infer benefits from the specs below.",
       c.hasAttributes ? `Incorporate these specs naturally: ${c.attributesPhrase}.` : null,
       c.hasVariants ? `Available options: ${joinList(c.variantNames, "en")}.` : null,
       c.hasPersonalization
         ? `Highlight that buyers can personalize it with ${joinList(c.personalizationNames, "en")}.`
         : null,
-      c.onSale
-        ? `Mention the current sale (${c.salePrice}, originally ${c.comparePrice}).`
-        : null,
+      c.onSale ? `Mention the current sale (${c.salePrice}, originally ${c.comparePrice}).` : null,
       c.fromPrice ? `Prices start at ${c.fromPrice}.` : null,
       "Write 2-3 short paragraphs in clear, persuasive prose. No bullet lists, no markdown headings.",
     ]
@@ -331,8 +328,12 @@ const ES_TEMPLATES: Templates = {
   long: (c) =>
     [
       `Reescribe esta descripción como un listing de marketplace atractivo y enfocado en beneficios para "${c.title}".`,
-      c.hasDescription ? `Descripción original: ${c.description}` : "No hay descripción original — infiere los beneficios a partir de las especificaciones.",
-      c.hasAttributes ? `Integra estas especificaciones de forma natural: ${c.attributesPhrase}.` : null,
+      c.hasDescription
+        ? `Descripción original: ${c.description}`
+        : "No hay descripción original — infiere los beneficios a partir de las especificaciones.",
+      c.hasAttributes
+        ? `Integra estas especificaciones de forma natural: ${c.attributesPhrase}.`
+        : null,
       c.hasVariants ? `Opciones disponibles: ${joinList(c.variantNames, "es-MX")}.` : null,
       c.hasPersonalization
         ? `Destaca que puede personalizarse con ${joinList(c.personalizationNames, "es-MX")}.`
@@ -366,7 +367,9 @@ const ES_TEMPLATES: Templates = {
       c.hasAttributes
         ? `Convierte estas especificaciones en bullets para el cliente: ${c.attributesPhrase}.`
         : "No hay especificaciones — deriva bullets breves y beneficiosos del nombre y tipo de producto.",
-      c.hasVariants ? `Menciona las opciones disponibles: ${joinList(c.variantNames, "es-MX")}.` : null,
+      c.hasVariants
+        ? `Menciona las opciones disponibles: ${joinList(c.variantNames, "es-MX")}.`
+        : null,
       c.hasPersonalization
         ? `Agrega un bullet sobre la personalización (${joinList(c.personalizationNames, "es-MX")}).`
         : null,

@@ -1,7 +1,11 @@
 # command: npm run typecheck && npm run lint && npm run catalog:check && npm run test -- tests/unit/components && npm run test:unit
+
 # revision: 783366e (+40 dirty)
+
 # runner: sandbox
+
 # date: 2026-12-06T18:35:35.247Z
+
 # exit: 0
 
 # ISS-201 — LOCAL-EVIDENCE

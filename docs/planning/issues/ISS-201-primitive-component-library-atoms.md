@@ -2,6 +2,7 @@
 
 > **Historical scratch (issue closed; ADR-037).** GitHub is the record. This file
 > is kept for reference only; do not treat it as current status or an instruction set.
+
 - **Epic:** EPIC-014
 - **Source:** DS-M01, DS-M05
 - **GitHub**: #107
@@ -87,15 +88,15 @@ Acceptance criteria are implemented and covered by `tests/unit/components/` (165
 the spec left a gap are recorded in `DESIGN-SYSTEM_SPEC.md` §4.2 ("Implemented inventory") and in the
 `DESIGN-SYSTEM-AUDIT.md` §13 addendum.
 
-| AC | Evidence |
-|---|---|
-| AC-01 prop contract, variants, `cn()`, rest, `data-slot`/`data-state`, focus ring | Per-atom tests; `data-slot` asserted for all 22 files |
-| AC-02 `type="button"`, `aria-busy`, activation blocked without losing focus | `button.test.tsx`; loading never sets native `disabled` |
-| AC-03 `Field` owns id/`htmlFor`/`aria-describedby`, error is `role="alert"` | `form-controls.test.tsx` (nine Field cases) |
-| AC-04 no app/modules/infrastructure/server-only/env/DB import | `atom-contract.test.ts` scans import specifiers |
-| AC-05 no palette class, hex, `dark:`, themeable inline style | `atom-contract.test.ts` (comment-stripped) |
-| AC-06 manifest entry for every `ui/*.tsx`; catalog current | `atom-contract.test.ts` + `npm run catalog:check` |
-| AC-07 variants, disabled/loading, className merge, ref/rest, ARIA | Per-atom tests |
+| AC                                                                                | Evidence                                                |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| AC-01 prop contract, variants, `cn()`, rest, `data-slot`/`data-state`, focus ring | Per-atom tests; `data-slot` asserted for all 22 files   |
+| AC-02 `type="button"`, `aria-busy`, activation blocked without losing focus       | `button.test.tsx`; loading never sets native `disabled` |
+| AC-03 `Field` owns id/`htmlFor`/`aria-describedby`, error is `role="alert"`       | `form-controls.test.tsx` (nine Field cases)             |
+| AC-04 no app/modules/infrastructure/server-only/env/DB import                     | `atom-contract.test.ts` scans import specifiers         |
+| AC-05 no palette class, hex, `dark:`, themeable inline style                      | `atom-contract.test.ts` (comment-stripped)              |
+| AC-06 manifest entry for every `ui/*.tsx`; catalog current                        | `atom-contract.test.ts` + `npm run catalog:check`       |
+| AC-07 variants, disabled/loading, className merge, ref/rest, ARIA                 | Per-atom tests                                          |
 
 Local gates: `npm run typecheck` PASS, `npm run lint` PASS (0 warnings), `npm run catalog:check` PASS,
 `npm run test:unit` PASS, `npm run audit:settings` PASS. CI on PR #123 passes every check, including

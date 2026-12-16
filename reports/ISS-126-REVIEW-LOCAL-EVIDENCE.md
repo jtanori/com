@@ -16,13 +16,13 @@ The four deliberate source mutations were restored before final verification.
 - Exit code: **1**
 - Original SHA256: `5bc8f36a8ded72b1f017065fd791c82c5c13c0b5d706f143958e9c658ee85ddd`
 
-````text
+```text
 Command/context: bash scripts/setup.sh
-````
+```
 
-````text
+```text
 [setup] docker not found
-````
+```
 
 ## 2. Baseline doctor
 
@@ -30,11 +30,11 @@ Command/context: bash scripts/setup.sh
 - Exit code: **1**
 - Original SHA256: `d2de4f553d17b8d5c6b6239b3998526b688ef8df4084bd37ae9054c1e3873709`
 
-````text
+```text
 Command/context: npm run doctor
-````
+```
 
-````text
+```text
 
 > commerce-starter@0.1.0 doctor
 > bash scripts/doctor.sh
@@ -59,7 +59,7 @@ Command/context: npm run doctor
   SKIP app not running (start with: npm run dev)
 
 doctor: 6 failure(s)
-````
+```
 
 ## 3. Baseline verification
 
@@ -67,11 +67,11 @@ doctor: 6 failure(s)
 - Exit code: **1**
 - Original SHA256: `eef80289e4c7bc2b56d4feda97aa4c01ca15cb44927baa6e125b9421ba18c2ae`
 
-````text
+```text
 Command/context: npm run verify
-````
+```
 
-````text
+```text
 
 > commerce-starter@0.1.0 verify
 > bash scripts/verify.sh
@@ -648,7 +648,7 @@ AssertionError: expected +0 to be 1 // Object.is equality
    Duration  16.56s (transform 991ms, setup 0ms, collect 1.93s, tests 14.06s, environment 1ms, prepare 91ms)
 
     ❌ Integration Tests Failed
-````
+```
 
 ## 4. First focused run — snapshot comparison fixture failure, subsequently corrected
 
@@ -656,11 +656,11 @@ AssertionError: expected +0 to be 1 // Object.is equality
 - Exit code: **1**
 - Original SHA256: `f693d671c5a4b432292d39d60f19d2bc2068c597d27fbdb50b431c2d49040b51`
 
-````text
+```text
 Command/context: Focused review suite (eight files; command in review verification, excluding compliance-rendering.test.tsx)
-````
+```
 
-````text
+```text
 
  RUN  v3.2.7 /home/user/com
 
@@ -727,7 +727,7 @@ AssertionError: expected true to be false // Object.is equality
       Tests  1 failed | 94 passed (95)
    Start at  05:06:34
    Duration  12.95s (transform 580ms, setup 0ms, collect 970ms, tests 11.57s, environment 0ms, prepare 151ms)
-````
+```
 
 ## 5. First universal verification — obsolete bare-published rendering fixture, subsequently corrected
 
@@ -735,11 +735,11 @@ AssertionError: expected true to be false // Object.is equality
 - Exit code: **1**
 - Original SHA256: `1483a5f8e2303eded6ff6d92f8730e181998d174f94dd9994da0e59806a010ad`
 
-````text
+```text
 Command/context: npm run verify
-````
+```
 
-````text
+```text
 
 > commerce-starter@0.1.0 verify
 > bash scripts/verify.sh
@@ -857,7 +857,7 @@ Received: "<div data-testid="legal-document" data-legal-key="privacy" data-legal
    Duration  2.68s (transform 854ms, setup 0ms, collect 1.75s, tests 294ms, environment 1ms, prepare 94ms)
 
     ❌ Unit Tests Failed
-````
+```
 
 ## 6. Bootstrap regression deliberately reintroduced
 
@@ -865,11 +865,11 @@ Received: "<div data-testid="legal-document" data-legal-key="privacy" data-legal
 - Exit code: **1**
 - Original SHA256: `c3ba2fb1e03ccc8361132eb7da0b995fa683651235643a95f89a51280963f00f`
 
-````text
+```text
 Command/context: npx vitest run tests/integration/legal-bootstrap.test.ts -t 'passes complete preflight'
-````
+```
 
-````text
+```text
 
  RUN  v3.2.7 /home/user/com
 
@@ -1281,7 +1281,7 @@ AssertionError: [{"name":"env-contract","severity":"block","status":"pass","deta
       Tests  1 failed | 2 skipped (3)
    Start at  05:18:19
    Duration  2.07s (transform 283ms, setup 0ms, collect 738ms, tests 970ms, environment 0ms, prepare 138ms)
-````
+```
 
 ## 7. Public proof regression deliberately reintroduced
 
@@ -1289,11 +1289,11 @@ AssertionError: [{"name":"env-contract","severity":"block","status":"pass","deta
 - Exit code: **1**
 - Original SHA256: `3292f623a42233019021151d76e30fbc5206f848da713b02e324a578e9b862e7`
 
-````text
+```text
 Command/context: npx vitest run tests/unit/legal-review.test.tsx -t 'PR72 live publication integrity'
-````
+```
 
-````text
+```text
 
  RUN  v3.2.7 /home/user/com
 
@@ -1401,7 +1401,7 @@ AssertionError: expected { title: 'Reviewed policy', …(14) } to match object {
       Tests  4 failed | 2 passed | 3 skipped (9)
    Start at  05:18:22
    Duration  735ms (transform 228ms, setup 0ms, collect 347ms, tests 23ms, environment 0ms, prepare 72ms)
-````
+```
 
 ## 8. Archive-boundary regression deliberately reintroduced
 
@@ -1409,11 +1409,11 @@ AssertionError: expected { title: 'Reviewed policy', …(14) } to match object {
 - Exit code: **1**
 - Original SHA256: `ace489bf62fe5f0ad126f0639334a4189ce40dc31eefb10851c3f50fc003f5f4`
 
-````text
+```text
 Command/context: npx vitest run tests/unit/legal-review.test.tsx -t 'keeps archive boundaries'
-````
+```
 
-````text
+```text
 
  RUN  v3.2.7 /home/user/com
 
@@ -1452,7 +1452,7 @@ Received: "database"
       Tests  1 failed | 8 skipped (9)
    Start at  05:18:24
    Duration  776ms (transform 263ms, setup 0ms, collect 403ms, tests 12ms, environment 0ms, prepare 158ms)
-````
+```
 
 ## 9. Settled replay regression deliberately reintroduced
 
@@ -1460,11 +1460,11 @@ Received: "database"
 - Exit code: **1**
 - Original SHA256: `60005ff14795f80219a773ada57a2ccceafbad243c02b1d8f3d418be002d1494`
 
-````text
+```text
 Command/context: npx vitest run tests/integration/checkout-consent.test.ts -t 'handles paid replay'
-````
+```
 
-````text
+```text
 
  RUN  v3.2.7 /home/user/com
 
@@ -1510,7 +1510,7 @@ LegalConsentError: Reviewed legal documents are unavailable
       Tests  1 failed | 16 skipped (17)
    Start at  05:18:25
    Duration  1.43s (transform 407ms, setup 0ms, collect 640ms, tests 443ms, environment 0ms, prepare 158ms)
-````
+```
 
 ## 10. Mutation command and exit metadata
 
@@ -1518,11 +1518,11 @@ LegalConsentError: Reviewed legal documents are unavailable
 - Exit code: **0**
 - Original SHA256: `d1e285089ba7b7e9ce70ce23e1c4ce02a0539b33ec032e02d8cd61c443172563`
 
-````text
+```text
 Command/context: Temporary mutations applied/restored in finally; this metadata records the actual subprocess results
-````
+```
 
-````text
+```text
 [
   {
     "probe": "bootstrap",
@@ -1553,7 +1553,7 @@ Command/context: Temporary mutations applied/restored in finally; this metadata 
     "restored": true
   }
 ]
-````
+```
 
 ## 11. Empty-document schema regression written before hardening
 
@@ -1561,11 +1561,11 @@ Command/context: Temporary mutations applied/restored in finally; this metadata 
 - Exit code: **1**
 - Original SHA256: `9e05cce8b5f4caddf4263970f78d415beaa20bd83855f1d1449e7791d4aa269f`
 
-````text
+```text
 Command/context: npx vitest run tests/integration/legal-bootstrap.test.ts -t 'makes the mandatory post-migration gate decisive'
-````
+```
 
-````text
+```text
 
  RUN  v3.2.7 /home/user/com
 
@@ -1601,7 +1601,7 @@ AssertionError: expected false to be true // Object.is equality
       Tests  1 failed | 2 skipped (3)
    Start at  05:29:14
    Duration  1.36s (transform 267ms, setup 0ms, collect 703ms, tests 286ms, environment 0ms, prepare 81ms)
-````
+```
 
 ## 12. Restored final focused suite
 
@@ -1609,11 +1609,11 @@ AssertionError: expected false to be true // Object.is equality
 - Exit code: **0**
 - Original SHA256: `3e317ac2a8f6eee5f77c056d741e8eb8c401a39239baaab3f88f5cf612a82f5e`
 
-````text
+```text
 Command/context: npx vitest run tests/unit/legal-review.test.tsx tests/unit/legal-compliance.test.tsx tests/unit/compliance-registry.test.ts tests/unit/compliance-rendering.test.tsx tests/integration/legal-bootstrap.test.ts tests/integration/legal-admin.test.ts tests/integration/legal-documents.test.ts tests/integration/checkout-consent.test.ts tests/integration/legal-release.test.ts
-````
+```
 
-````text
+```text
 
  RUN  v3.2.7 /home/user/com
 
@@ -1653,7 +1653,7 @@ stderr | tests/integration/legal-documents.test.ts > Integration: legal document
       Tests  102 passed (102)
    Start at  05:29:23
    Duration  12.44s (transform 556ms, setup 0ms, collect 988ms, tests 11.08s, environment 0ms, prepare 89ms)
-````
+```
 
 ## 13. Final universal verification — unchanged eight infrastructure failures
 
@@ -1661,11 +1661,11 @@ stderr | tests/integration/legal-documents.test.ts > Integration: legal document
 - Exit code: **1**
 - Original SHA256: `5a5e0780c6c8666800ea4eb2dabd4a3bce29c03e35b5a1d3d2711b143aeb292e`
 
-````text
+```text
 Command/context: npm run verify
-````
+```
 
-````text
+```text
 
 > commerce-starter@0.1.0 verify
 > bash scripts/verify.sh
@@ -2258,7 +2258,7 @@ AssertionError: expected +0 to be 1 // Object.is equality
    Duration  20.35s (transform 1.02s, setup 0ms, collect 2.11s, tests 17.64s, environment 1ms, prepare 88ms)
 
     ❌ Integration Tests Failed
-````
+```
 
 ## 14. Generated final verification report — captured before restoring tracked baseline
 
@@ -2266,11 +2266,11 @@ AssertionError: expected +0 to be 1 // Object.is equality
 - Exit code: **1**
 - Original SHA256: `6cfe387accb04c02c3072205ae1b019824b24f4f15bc30add854f373141c8468`
 
-````text
+```text
 Command/context: Generated by the preceding npm run verify, not a second execution
-````
+```
 
-````text
+```text
 # Milestone Release & Verification Report
 
 ~~~
@@ -2285,7 +2285,7 @@ Status: see gate results below
 | 1. Static Typing | Static | `npm run typecheck` | PASS (0 errors) |
 | 2. Code Quality | Static | `npm run lint` | PASS (0 warnings, 0 errors) |
 | 3. Unit Tests | Unit | `npm run test:unit` | PASS |
-````
+```
 
 ## 15. Final separate production build
 
@@ -2293,11 +2293,11 @@ Status: see gate results below
 - Exit code: **0**
 - Original SHA256: `f8aad46fa09e6b071ffd5aeccbebaa019ec200a1d14d7ec77c3fdedeba9042bc`
 
-````text
+```text
 Command/context: npm run build
-````
+```
 
-````text
+```text
 
 > commerce-starter@0.1.0 build
 > next build
@@ -2407,7 +2407,7 @@ Route (app)                                                 Size  First Load JS
 
 ○  (Static)   prerendered as static content
 ƒ  (Dynamic)  server-rendered on demand
-````
+```
 
 ## 16. Repeatability and keyboard consent browser journeys
 
@@ -2415,11 +2415,11 @@ Route (app)                                                 Size  First Load JS
 - Exit code: **0**
 - Original SHA256: `8edd2502b0097bb47a2b6a03ec835a7399a98241b97d05e22b745595029b9346`
 
-````text
+```text
 Command/context: LD_LIBRARY_PATH="$PWD/.cache/iss-126/browser/runtime/lib" npx playwright test --config .cache/iss-126/playwright.config.mjs tests/e2e/legal-owner.spec.ts tests/e2e/checkout-consent.spec.ts --repeat-each=2
-````
+```
 
-````text
+```text
 
 Running 10 tests using 1 worker
 
@@ -2435,7 +2435,7 @@ Running 10 tests using 1 worker
   ✓  10 [chromium] › tests/e2e/legal-owner.spec.ts:175:3 › collaborator session cannot read either owner page or see owner navigation (582ms)
 
   10 passed (24.4s)
-````
+```
 
 ## 17. Cold-start unavailable statutory disclosure
 
@@ -2443,18 +2443,18 @@ Running 10 tests using 1 worker
 - Exit code: **0**
 - Original SHA256: `6bf2d743c85c6fbdd5877e9bab5eda4afad16debf0e98bd33551e07e76046403`
 
-````text
+```text
 Command/context: LD_LIBRARY_PATH="$PWD/.cache/iss-126/browser/runtime/lib" npx playwright test --config .cache/iss-126/playwright.config.mjs tests/e2e/legal-outage.spec.ts
-````
+```
 
-````text
+```text
 
 Running 1 test using 1 worker
 
   ✓  1 [chromium] › tests/e2e/legal-outage.spec.ts:7:1 › cold-start legal settings failure keeps statutory disclosure visible instead of assuming MX is off (1.2s)
 
   1 passed (3.5s)
-````
+```
 
 ## 18. Full browser suite
 
@@ -2462,11 +2462,11 @@ Running 1 test using 1 worker
 - Exit code: **0**
 - Original SHA256: `fb4edc65d1bedf1c0cd17de21c406d548bb48d18d6e6af25a1d093439686c4e8`
 
-````text
+```text
 Command/context: LD_LIBRARY_PATH="$PWD/.cache/iss-126/browser/runtime/lib" npx playwright test --config .cache/iss-126/playwright.config.mjs
-````
+```
 
-````text
+```text
 
 Running 35 tests using 1 worker
 
@@ -2508,7 +2508,7 @@ Running 35 tests using 1 worker
 
   1 skipped
   34 passed (39.5s)
-````
+```
 
 ## 19. Separate theme browser
 
@@ -2516,18 +2516,18 @@ Running 35 tests using 1 worker
 - Exit code: **0**
 - Original SHA256: `525c3c38d46c7b8a9515928fea556ca2c4faf932940d6b8c4b807fe98c899c66`
 
-````text
+```text
 Command/context: LD_LIBRARY_PATH="$PWD/.cache/iss-126/browser/runtime/lib" THEME_PACKS=atelier-sample npx playwright test --config .cache/iss-126/playwright.config.mjs tests/e2e/theme-override.spec.ts
-````
+```
 
-````text
+```text
 
 Running 1 test using 1 worker
 
   ✓  1 [chromium] › tests/e2e/theme-override.spec.ts:6:3 › Theming override (THEME_PACKS active) › renders the registered hero slot override (534ms)
 
   1 passed (1.2s)
-````
+```
 
 ## 20. Migration safety — direct local URL
 
@@ -2535,18 +2535,18 @@ Running 1 test using 1 worker
 - Exit code: **0**
 - Original SHA256: `231f24f85e618b81a92e5aa1c39d1eca460430ec50ecdd8083dc3e6920fb4872`
 
-````text
+```text
 Command/context: npx tsx scripts/check-migration-safety.ts (DATABASE_URL_UNPOOLED resolved with migrationDatabaseUrl, guarded localhost-only)
-````
+```
 
-````text
+```text
 [PASS] migration-journal (block): 9 journal entries match their SQL + snapshot files
 [PASS] migration-phase (block): Every non-legacy migration declares expand or contract
 [PASS] migration-destructive-ops (block): No unphased destructive/blocking statements
 [PASS] migration-url (warn): Migration URL uses a direct endpoint (localhost/commerce)
 [PASS] migration-applied (block): All 9 journaled migrations are applied
 Migration safety: passed
-````
+```
 
 ## 21. Schema drift and byte equality
 
@@ -2554,11 +2554,11 @@ Migration safety: passed
 - Exit code: **0**
 - Original SHA256: `788b6fbf84478dd921673c872e5231f20a64450711fba7e6516bc6ca792c5c51`
 
-````text
+```text
 Command/context: npm run db:generate -- --name ci-drift-check; compare every Drizzle file SHA256 before/after
-````
+```
 
-````text
+```text
 
 > commerce-starter@0.1.0 db:generate
 > drizzle-kit generate --name ci-drift-check
@@ -2599,7 +2599,7 @@ users 9 columns 0 indexes 0 fks
 No schema changes, nothing to migrate 😴
 
 Drizzle files byte-identical before/after: True
-````
+```
 
 ## 22. Drizzle before/after SHA256 projections
 
@@ -2607,11 +2607,11 @@ Drizzle files byte-identical before/after: True
 - Exit code: **0**
 - Original SHA256: `9ee11d3976f552544e9218762d732f98dfe8783550dd58f1028673d7b896c185`
 
-````text
+```text
 Command/context: Read-only file hash capture surrounding the preceding generation command
-````
+```
 
-````text
+```text
 {
   "before": {
     "drizzle/0000_nervous_sally_floyd.sql": "dd6a6f3c291c1c645a8ad1a0c8e138d82fb09b420953ce21ef4c338a0aec29ea",
@@ -2656,7 +2656,7 @@ Command/context: Read-only file hash capture surrounding the preceding generatio
     "drizzle/meta/_journal.json": "1225c8d1900dc1ef97d66cf09f15a55c7910acaf4b7ac908c53f9092d244e990"
   }
 }
-````
+```
 
 ## 23. Read-only fixture cleanup projection
 
@@ -2664,11 +2664,11 @@ Command/context: Read-only file hash capture surrounding the preceding generatio
 - Exit code: **0**
 - Original SHA256: `517daf2a85a0a500b86b89bdc43a1c05db94e91870243b02e31c74677dc62146`
 
-````text
+```text
 Command/context: Read-only local SQL: pg_database iss126_test_* count and shared legal table counts; see review verification for scope
-````
+```
 
-````text
+```text
 {
   "remaining_review_fixture_databases": 0,
   "shared_settings_rows": 1,
@@ -2676,25 +2676,33 @@ Command/context: Read-only local SQL: pg_database iss126_test_* count and shared
   "shared_immutable_history_rows": 4,
   "note": "Historical shared fixture history remains untouched; isolated browser fixtures assert these shared settings/content/history/audits unchanged during each run."
 }
-````
+```
 
 ## Temporary local browser configuration
 
 Canonical tracked Playwright configuration is unchanged. Chromium 158 is a local
 workaround; canonical CI uses its own Playwright-installed browser.
 
-````javascript
-import { defineConfig, devices } from '@playwright/test';
-import chromium from './browser/node_modules/@sparticuz/chromium/build/index.js';
+```javascript
+import { defineConfig, devices } from "@playwright/test";
+import chromium from "./browser/node_modules/@sparticuz/chromium/build/index.js";
 export default defineConfig({
-  testDir: '../../tests/e2e',
-  outputDir: './browser-results',
+  testDir: "../../tests/e2e",
+  outputDir: "./browser-results",
   timeout: 60000,
   workers: 1,
   fullyParallel: false,
   retries: 0,
-  reporter: [['list']],
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
-  use: { baseURL: 'http://localhost:3000', screenshot: 'only-on-failure', video: 'off', launchOptions: { executablePath: await chromium.executablePath(), args: ["--no-sandbox", "--no-zygote", "--disable-dev-shm-usage"] } },
+  reporter: [["list"]],
+  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  use: {
+    baseURL: "http://localhost:3000",
+    screenshot: "only-on-failure",
+    video: "off",
+    launchOptions: {
+      executablePath: await chromium.executablePath(),
+      args: ["--no-sandbox", "--no-zygote", "--disable-dev-shm-usage"],
+    },
+  },
 });
-````
+```

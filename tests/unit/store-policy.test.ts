@@ -8,11 +8,16 @@ describe("currency-specific store shipping policy", () => {
   it.each([
     ["USD", usdPolicy],
     ["MXN", mxnPolicy],
-  ] as const)("charges the configured %s policy without converting its amounts", (_currency, policy) => {
-    expect(shippingForSubtotal(policy.freeThresholdInCents - 1, policy)).toBe(policy.standardInCents);
-    expect(shippingForSubtotal(policy.freeThresholdInCents, policy)).toBe(0);
-    expect(shippingForSubtotal(policy.freeThresholdInCents + 1, policy)).toBe(0);
-  });
+  ] as const)(
+    "charges the configured %s policy without converting its amounts",
+    (_currency, policy) => {
+      expect(shippingForSubtotal(policy.freeThresholdInCents - 1, policy)).toBe(
+        policy.standardInCents,
+      );
+      expect(shippingForSubtotal(policy.freeThresholdInCents, policy)).toBe(0);
+      expect(shippingForSubtotal(policy.freeThresholdInCents + 1, policy)).toBe(0);
+    },
+  );
 
   it("does not let negative or non-finite input produce a negative charge", () => {
     expect(shippingForSubtotal(-1, usdPolicy)).toBe(usdPolicy.standardInCents);

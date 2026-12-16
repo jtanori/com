@@ -1,11 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import {
-  finishChecker,
-  hasFlag,
-  rootFromArgv,
-  type AuditCheck,
-} from "./release-audit/types";
+import { finishChecker, hasFlag, rootFromArgv, type AuditCheck } from "./release-audit/types";
 
 const DEBT_FILE = "docs/planning/VERIFICATION-DEBT.md";
 
@@ -70,7 +65,7 @@ export function checkVerificationDebt(markdown: string): AuditCheck {
     "fail",
     `${rows.length} open verification-debt row(s): ${names.join("; ")}${
       rows.length > names.length ? "; …" : ""
-    }`
+    }`,
   );
 }
 

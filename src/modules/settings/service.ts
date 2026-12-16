@@ -12,7 +12,12 @@ import {
   SETTINGS_CACHE_TAG,
   type AdminSettingDefinition,
 } from "./registry";
-import { coerceSetting, resolveAdminSettings, type RawSettingState, type ResolvedSetting } from "./values";
+import {
+  coerceSetting,
+  resolveAdminSettings,
+  type RawSettingState,
+  type ResolvedSetting,
+} from "./values";
 
 /**
  * ISS-182: read/write the admin-editable configuration.

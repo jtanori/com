@@ -94,7 +94,11 @@ async function AdminContactPage({ params, searchParams }: AdminContactPageProps)
   const errorMessage = contactErrorMessage(error, t);
   const exportParams = new URLSearchParams();
   for (const [name, value] of Object.entries({ ...query, status: filter })) {
-    if (typeof value === "string" && value && !["updated", "error", "retried", "deleted"].includes(name)) {
+    if (
+      typeof value === "string" &&
+      value &&
+      !["updated", "error", "retried", "deleted"].includes(name)
+    ) {
       exportParams.set(name, value);
     }
   }

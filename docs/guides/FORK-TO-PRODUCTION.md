@@ -841,21 +841,21 @@ bash scripts/verify.sh
 
 ## Appendix B — Troubleshooting
 
-| Symptom                                                 | Likely cause / fix                                                                                                           |
-| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Release workflow does not start                         | `RELEASE_GATE_ENABLED` is not `true`, or the release is not published / the tag is not `v*`.                                 |
+| Symptom                                                 | Likely cause / fix                                                                                                                   |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Release workflow does not start                         | `RELEASE_GATE_ENABLED` is not `true`, or the release is not published / the tag is not `v*`.                                         |
 | Exact-SHA CI fails with `missing`                       | That commit never ran **Full System Verification**. Push it to `main`/a `v*` tag and wait for the run; do not bypass `ci-assert.ts`. |
-| `production environment is missing`                     | Create it with the `gh api` command in §1.3.                                                                                 |
-| Vercel `403` during env push                            | Token is not project-scoped, or `VERCEL_ORG_ID` does not match the team.                                                     |
-| Vercel `404` on env push                                | Wrong `VERCEL_PROJECT_ID`, or the token cannot see the project.                                                              |
-| `system-managed Vercel variable`                        | The key is injected by a Vercel integration; change it at the integration.                                                   |
-| Release preflight blocks on the database                | Read the preflight output; do not bypass it. Confirm the production URL is the direct/migration URL where required.          |
-| Domain shows `Invalid Configuration`                    | DNS records are missing or proxied incorrectly; recheck the exact records Vercel shows.                                      |
-| Emails do not send                                      | `EMAIL_PROVIDER` is not `resend`, sender domain is unverified, or `EMAIL_FROM` is not on that domain.                        |
-| Owner setup still works after claim                     | `OWNER_SETUP_TOKEN` is still in Vercel; remove it and run a new release.                                                     |
-| Theme does not change                                   | Pack is not in all three registries, or `themePacks` does not include the pack id, or CSS was not regenerated (`theme:css`). |
-| Upgrade merge conflicts in `drizzle/meta/_journal.json` | Expected. Follow §11.4; do not renumber upstream entries.                                                                    |
-| Preview has production data                             | Move the value to Production scope, rotate it, and recreate the preview.                                                     |
+| `production environment is missing`                     | Create it with the `gh api` command in §1.3.                                                                                         |
+| Vercel `403` during env push                            | Token is not project-scoped, or `VERCEL_ORG_ID` does not match the team.                                                             |
+| Vercel `404` on env push                                | Wrong `VERCEL_PROJECT_ID`, or the token cannot see the project.                                                                      |
+| `system-managed Vercel variable`                        | The key is injected by a Vercel integration; change it at the integration.                                                           |
+| Release preflight blocks on the database                | Read the preflight output; do not bypass it. Confirm the production URL is the direct/migration URL where required.                  |
+| Domain shows `Invalid Configuration`                    | DNS records are missing or proxied incorrectly; recheck the exact records Vercel shows.                                              |
+| Emails do not send                                      | `EMAIL_PROVIDER` is not `resend`, sender domain is unverified, or `EMAIL_FROM` is not on that domain.                                |
+| Owner setup still works after claim                     | `OWNER_SETUP_TOKEN` is still in Vercel; remove it and run a new release.                                                             |
+| Theme does not change                                   | Pack is not in all three registries, or `themePacks` does not include the pack id, or CSS was not regenerated (`theme:css`).         |
+| Upgrade merge conflicts in `drizzle/meta/_journal.json` | Expected. Follow §11.4; do not renumber upstream entries.                                                                            |
+| Preview has production data                             | Move the value to Production scope, rotate it, and recreate the preview.                                                             |
 
 ## Appendix C — Reference links
 
