@@ -56,8 +56,6 @@ export const ENV_MANIFEST: readonly EnvEntry[] = [
   },
   { source: "APP_URL", targets: "both", required: true },
   { source: "NEXT_PUBLIC_APP_URL", targets: "both", required: true },
-  { source: "NEXT_PUBLIC_STOREFRONT_LOCALES", targets: "both" },
-  { source: "NEXT_PUBLIC_LOCALE_PREFIX", targets: "both" },
   { source: "CRON_SECRET", targets: "both", required: true, secret: true },
   { source: "S3_ENDPOINT", targets: "both", required: true },
   { source: "S3_ACCESS_KEY_ID", targets: "both", required: true, secret: true },
@@ -194,7 +192,7 @@ export const ENV_MANIFEST: readonly EnvEntry[] = [
     targets: "github",
     githubNames: ["LEGAL_ROUTES_ENABLED"],
     secret: false,
-    note: "Legacy repository variable; no effect on mandatory post-deployment checks",
+    note: "Repository variable; true makes post-deploy smoke exercise /privacy and /terms",
   },
 
   // --- Explicitly never pushed by this tool ------------------------------

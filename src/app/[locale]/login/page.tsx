@@ -1,4 +1,3 @@
-import { localePath } from "@/i18n/paths";
 import React from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -37,7 +36,7 @@ export default async function LoginPage({ params }: LoginPageProps) {
         <p className="text-center text-sm text-fg-muted">
           {t("noAccount")}{" "}
           <Link
-            href={localePath(locale, "/register")}
+            href={`/${locale}/register`}
             className="font-semibold text-fg-link hover:text-fg-link-hover"
           >
             {t("createAccountLink")}

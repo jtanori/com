@@ -1,26 +1,24 @@
 "use client";
 
-import { localePath } from "@/i18n/paths";
 import Link from "next/link";
-import { useLocale, useTranslations } from "next-intl";
-import { catalogCategoryHref } from "@/modules/catalog/browse-filters";
-import type { FooterSlotProps } from "@/themes/slot-contracts";
+import { useTranslations } from "next-intl";
+import { useParams } from "next/navigation";
 import type { LegalIdentity } from "@/modules/compliance/types";
 import { brandConfig } from "@/config/brand";
 import { navigationConfig } from "@/config/navigation";
+import { storePolicy } from "@/config/policy";
 import { useCookieConsent } from "@/providers/cookie-consent-provider";
 
-export function Footer({
-  legalIdentity,
-  categories = [],
-  checkoutProvider,
-}: { legalIdentity: LegalIdentity } & Pick<FooterSlotProps, "categories" | "checkoutProvider">) {
+export function Footer({ legalIdentity }: { legalIdentity: LegalIdentity }) {
   const t = useTranslations("Navigation");
-  const locale = useLocale();
+  const params = useParams();
+  const locale = (params?.locale as string) || "en";
   const { openPreferences } = useCookieConsent();
   // Literal keys keep the i18n scanner exhaustive (no dynamic key lookups).
   const footerLinkLabels: Record<string, string> = {
     "footerLinks.allProducts": t("footerLinks.allProducts"),
+    "footerLinks.apparel": t("footerLinks.apparel"),
+    "footerLinks.digitalGoods": t("footerLinks.digitalGoods"),
     "footerLinks.myAccount": t("footerLinks.myAccount"),
     "footerLinks.shoppingCart": t("footerLinks.shoppingCart"),
     "footerLinks.aboutUs": t("footerLinks.aboutUs"),
@@ -64,21 +62,8 @@ export function Footer({
             <ul className="mt-4 space-y-3">
               {navigationConfig.footerShopLinks.map((link) => (
                 <li key={link.href}>
-                  <Link
-                    href={localePath(locale, link.href)}
-                    className="text-sm text-fg-muted hover:text-fg-default"
-                  >
+                  <Link href={`/${locale}${link.href}`} className="text-sm text-fg-muted hover:text-fg-default">
                     {footerLinkLabels[link.labelKey] ?? link.label}
-                  </Link>
-                </li>
-              ))}
-              {categories.slice(0, 2).map((category) => (
-                <li key={category.id}>
-                  <Link
-                    href={catalogCategoryHref(locale, category.slug)}
-                    className="break-words text-sm text-fg-muted hover:text-fg-default"
-                  >
-                    {category.name}
                   </Link>
                 </li>
               ))}
@@ -91,10 +76,7 @@ export function Footer({
             <ul className="mt-4 space-y-3">
               {navigationConfig.footerCompanyLinks.map((link) => (
                 <li key={link.href}>
-                  <Link
-                    href={localePath(locale, link.href)}
-                    className="text-sm text-fg-muted hover:text-fg-default"
-                  >
+                  <Link href={`/${locale}${link.href}`} className="text-sm text-fg-muted hover:text-fg-default">
                     {footerLinkLabels[link.labelKey] ?? link.label}
                   </Link>
                 </li>
@@ -108,10 +90,7 @@ export function Footer({
             <ul className="mt-4 space-y-3">
               {navigationConfig.footerLegalLinks.map((link) => (
                 <li key={link.href}>
-                  <Link
-                    href={localePath(locale, link.href)}
-                    className="text-sm text-fg-muted hover:text-fg-default"
-                  >
+                  <Link href={`/${locale}${link.href}`} className="text-sm text-fg-muted hover:text-fg-default">
                     {footerLinkLabels[link.labelKey] ?? link.label}
                   </Link>
                 </li>
@@ -136,11 +115,13 @@ export function Footer({
               brand: brandConfig.name,
             })}
           </p>
-          {checkoutProvider && (
-            <span className="mt-4 text-xs font-medium text-fg-muted sm:mt-0" data-testid="checkout-provider">
-              {t("checkoutProvider", { provider: checkoutProvider })}
-            </span>
-          )}
+          <div className="mt-4 flex space-x-4 sm:mt-0">
+            {storePolicy.payments.supportedBadges.map((badge) => (
+              <span key={badge} className="text-xs font-medium text-fg-subtle">
+                {badge}
+              </span>
+            ))}
+          </div>
         </div>
       </div>
     </footer>

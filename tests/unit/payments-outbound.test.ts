@@ -79,27 +79,29 @@ describe("Outbound payment session creation", () => {
     vi.unstubAllEnvs();
   });
 
-  it.each([null, false, 0, "OK", []].map((body) => ({ body })))(
-    "classifies non-object JSON $body in a 2xx response as ambiguous for both providers",
-    async ({ body }) => {
-      vi.stubEnv("STRIPE_SECRET_KEY", "fixture-only");
-      vi.stubEnv("CONEKTA_PRIVATE_KEY", "fixture-only");
-      fetchMock.mockImplementation(async () => jsonResponse(body));
-      for (const [adapter, order] of [
-        [stripe, stripeOrder],
-        [conekta, conektaOrder],
-      ] as const) {
-        await expect(
-          adapter.createPaymentSession(order, "idem_unreadable_response"),
-        ).rejects.toMatchObject({
-          provider: adapter.name,
-          code: "invalid_response",
-          retryable: true,
-        });
-      }
-      expect(fetchMock).toHaveBeenCalledTimes(2);
-    },
-  );
+  it.each([
+    { label: "null", body: null },
+    { label: "array", body: [] },
+    { label: "string", body: "accepted" },
+    { label: "number", body: 42 },
+    { label: "boolean", body: true },
+  ])("keeps a successful JSON $label reply ambiguous for both providers", async ({ body }) => {
+    vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_shape");
+    vi.stubEnv("CONEKTA_PRIVATE_KEY", "test_shape");
+    fetchMock.mockImplementation(async () => jsonResponse(body));
+    for (const [provider, order] of [
+      ["stripe", stripeOrder],
+      ["conekta", conektaOrder],
+    ] as const) {
+      await expect(
+        paymentService.createPaymentSession(provider, order, "same-key"),
+      ).rejects.toMatchObject({
+        name: "PaymentProviderError",
+        code: "invalid_response",
+        retryable: true,
+      });
+    }
+  });
 
   it.each([-1, 5900.5, Number.MAX_SAFE_INTEGER + 1, 5901])(
     "rejects invalid outbound total %s before sending to either provider",

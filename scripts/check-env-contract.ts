@@ -1,5 +1,4 @@
 import { isIP } from "node:net";
-import { readPageProfile } from "../src/i18n/profile";
 import {
   explicitDirectDatabaseUrl,
   explicitRuntimeDatabaseUrl,
@@ -121,14 +120,6 @@ export function checkDatabaseSecurityContract(env: EnvMap): AuditCheck[] {
  */
 export function checkEnvContract(env: EnvMap = process.env): AuditCheck[] {
   const checks: AuditCheck[] = [];
-
-  try {
-    readPageProfile(env);
-    checks.push(check("storefront-locales", "block", "pass", "Valid build-time locale profile"));
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Invalid storefront locale profile";
-    checks.push(check("storefront-locales", "block", "fail", message));
-  }
 
   // --- Database -----------------------------------------------------------
   const databaseUrl = value(env, "DATABASE_URL");

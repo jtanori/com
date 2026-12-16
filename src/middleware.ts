@@ -1,8 +1,6 @@
 import createMiddleware from "next-intl/middleware";
 import { NextRequest, NextResponse } from "next/server";
 import { routing } from "./i18n/routing";
-import { SUPPORTED_LOCALES } from "./i18n/profile";
-import { localePath } from "./i18n/paths";
 import {
   corsPreflightHeaders,
   corsResponseHeaders,
@@ -157,43 +155,6 @@ function handleApiCors(
   return withSecurityHeaders(response, requestId, security);
 }
 
-/** next-intl knows only enabled languages. Do not let it treat a disabled
- * language as an ordinary page name or redirect a legacy URL through a second
- * locale. API/spec routes and assets are never locale aliases. */
-function singleLanguagePage(request: NextRequest): NextResponse | null {
-  if (routing.locales.length !== 1) return null;
-  const { pathname } = request.nextUrl;
-  const first = pathname.split("/", 2)[1] ?? "";
-  const rest = pathname.slice(first.length + 1) || "/";
-  let segment: string;
-  let target: string;
-  try {
-    segment = decodeURIComponent(first).toLowerCase();
-    target = decodeURIComponent(rest.split("/", 2)[1] ?? "").toLowerCase();
-  } catch {
-    return new NextResponse("Bad Request", { status: 400 });
-  }
-  const locale = SUPPORTED_LOCALES.find((value) => value.toLowerCase() === segment);
-  if (!locale) {
-    if (pathname === "/" || !pathname.endsWith("/")) return null;
-  } else if (
-    locale !== routing.defaultLocale ||
-    rest.startsWith("//") ||
-    /[\\/]/.test(target) ||
-    SUPPORTED_LOCALES.some((value) => value.toLowerCase() === target) ||
-    ["api", "spec", "_next", "_vercel"].includes(target)
-  ) {
-    return new NextResponse("Not Found", { status: 404 });
-  }
-  if (routing.localePrefix !== "never") return null;
-
-  // Assign only the pathname. Never resolve an untrusted suffix as a URL or
-  // copy an origin from headers. Retain duplicate and encoded query values.
-  const url = new URL(request.url);
-  url.pathname = localePath(routing.defaultLocale, locale ? rest : pathname);
-  return NextResponse.redirect(url, 308);
-}
-
 export default function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const requestId = requestIdFor(request);
@@ -229,9 +190,6 @@ export default function middleware(request: NextRequest) {
   if (isHeadlessStorefrontOnly() && isStorefrontPath(pathname)) {
     return withSecurityHeaders(new NextResponse("Not Found", { status: 404 }), requestId, security);
   }
-
-  const pageResponse = singleLanguagePage(request);
-  if (pageResponse) return withSecurityHeaders(pageResponse, requestId, security);
 
   // Pages: next-intl runs on a request whose headers carry the nonce/CSP so the
   // rendered document (including rewrites) can stamp inline scripts.

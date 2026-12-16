@@ -20,45 +20,16 @@ export const cardVariants = cva("rounded-card border-control border-border-subtl
       default: "bg-surface-card text-fg-default",
       muted: "bg-surface-muted text-fg-default",
       sunken: "bg-surface-sunken text-fg-default",
-      inverse: [
-        "bg-surface-inverse text-fg-inverse border-border-inverse",
-        "[&_[data-slot=card-description]]:text-fg-inverse [&_:focus-visible]:outline-fg-inverse",
-      ],
+      inverse: "bg-surface-inverse text-fg-inverse border-border-inverse",
     },
     padding: { none: "p-0", sm: "p-2", md: "p-card", lg: "p-6" },
     elevation: { none: "shadow-none", xs: "shadow-xs", sm: "shadow-sm", md: "shadow-md" },
     interactive: {
-      true: "transition-colors duration-fast ease-standard",
+      true: "transition-colors duration-fast ease-standard hover:border-border-interactive hover:bg-surface-hover focus-within:border-border-interactive",
       false: "",
     },
-    selected: { true: "", false: "" },
+    selected: { true: "border-border-interactive bg-surface-selected", false: "" },
   },
-  // Hover and selected tokens are ordinary surfaces, not inverse surfaces.
-  // On inverse cards, communicate those states with the border and inset ring.
-  compoundVariants: [
-    {
-      tone: ["default", "muted", "sunken"],
-      interactive: true,
-      class:
-        "border-border-default hover:border-border-interactive hover:bg-surface-hover focus-within:border-border-interactive",
-    },
-    {
-      tone: "inverse",
-      interactive: true,
-      class: "hover:border-fg-inverse focus-within:border-fg-inverse",
-    },
-    {
-      tone: ["default", "muted", "sunken"],
-      selected: true,
-      class:
-        "border-border-interactive bg-surface-selected [&_[data-slot=card-description]]:text-fg-default [&_:focus-visible]:outline-fg-default",
-    },
-    {
-      tone: "inverse",
-      selected: true,
-      class: "border-fg-inverse ring-2 ring-inset ring-fg-inverse",
-    },
-  ],
   defaultVariants: {
     tone: "default",
     padding: "md",
@@ -139,7 +110,7 @@ export const CardTitle = React.forwardRef<
       {...rest}
       ref={ref}
       data-slot="card-title"
-      className={cn("text-lg font-semibold", className)}
+      className={cn("text-lg font-semibold text-fg-default", className)}
     />
   );
 });

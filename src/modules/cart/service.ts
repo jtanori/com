@@ -1,5 +1,5 @@
 import { DomainError } from "@/infrastructure/errors/domain-error";
-import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, type Database, type DrizzleTx } from "../../infrastructure/db/client";
 import {
   bookings,
@@ -10,11 +10,10 @@ import {
   products,
 } from "../../infrastructure/db/schema";
 import { lockStoreCurrencyForCheckout } from "@/modules/store-currency/service";
-import { compensateProvisionalBookingCartAddFailure } from "@/modules/booking/service";
 import { BOOKING_PROVISIONAL_HOLD_TTL_MS } from "@/modules/booking/constants";
 import { StoreCurrencySchema, type StoreCurrency } from "@/modules/store-currency/types";
 import { inventoryService } from "../inventory/service";
-import { InactiveVariantError, InsufficientStockError } from "../inventory/types";
+import { InsufficientStockError } from "../inventory/types";
 import { catalogService } from "../catalog/service";
 import {
   computeOptionsDeltaInCents,
@@ -23,22 +22,13 @@ import {
   stableSelectionsKey,
 } from "../catalog/customizations";
 import type { OptionDefinition, ProductOptionType, SelectedOptionsInput } from "../catalog/types";
-import {
-  AddToCartInput,
-  AddToCartSchema,
-  CartSummary,
-  CartUuidSchema,
-  ParsedAddToCartInput,
-} from "./types";
+import { AddToCartInput, AddToCartSchema, CartSummary, ParsedAddToCartInput } from "./types";
 
 type CartDatabase = Database | DrizzleTx;
 
 /** A booking cart transaction failed after a valid provisional hold was locked. */
 export class ProvisionalBookingCartAddFailure extends Error {
-  holdReleased = false;
-
   constructor(
-    readonly bookingId: string,
     readonly bookingNumber: string,
     cause: unknown,
   ) {
@@ -52,7 +42,6 @@ async function loadCart(database: CartDatabase, cartId: string) {
     where: (row, { eq }) => eq(row.id, cartId),
     with: {
       items: {
-        orderBy: (line, { asc }) => [asc(line.createdAt), asc(line.id)],
         with: {
           variant: {
             with: {
@@ -147,9 +136,7 @@ function findCartLine(cart: LoadedCart, itemId: string, fallback?: CartLineFallb
   // Only browser-storage composite IDs from the pre-persisted-line format may
   // recover by variant/options. A missing UUID is stale and must never mutate
   // a different persisted line that happens to have the same contents.
-  if (itemId !== `${fallback.variantId}::${stableSelectionsKey(fallback.selectedOptions)}`) {
-    return undefined;
-  }
+  if (!itemId.includes("::")) return undefined;
   const candidates = cart.items.filter(
     (item) =>
       item.variantId === canonicalUuid(fallback.variantId) &&
@@ -164,8 +151,22 @@ function currencyMismatch(message: string): DomainError {
   return new DomainError("currency_mismatch", message);
 }
 
-function validateCartCurrency(cart: LoadedCart, storeCurrency: StoreCurrency | null) {
-  if (!cart.items.length) return;
+function summarizeCart(cart: LoadedCart, storeCurrency: StoreCurrency | null): CartSummary {
+  // An empty cart has no money to total. Showing the configured store currency
+  // is safe, but a legacy cart label is never used to infer currency.
+  if (cart.items.length === 0) {
+    return {
+      id: cart.id,
+      userId: cart.userId,
+      guestSessionId: cart.guestSessionId,
+      revision: cart.revision,
+      items: [],
+      itemCount: 0,
+      subtotalInCents: 0,
+      currency: storeCurrency,
+    };
+  }
+
   if (!storeCurrency) {
     throw new DomainError(
       "currency_unconfigured",
@@ -186,25 +187,7 @@ function validateCartCurrency(cart: LoadedCart, storeCurrency: StoreCurrency | n
       throw currencyMismatch("A cart line uses a currency that does not match the store currency.");
     }
   }
-}
 
-function summarizeCart(cart: LoadedCart, storeCurrency: StoreCurrency | null): CartSummary {
-  // An empty cart has no money to total. Showing the configured store currency
-  // is safe, but a legacy cart label is never used to infer currency.
-  if (cart.items.length === 0) {
-    return {
-      id: cart.id,
-      userId: cart.userId,
-      guestSessionId: cart.guestSessionId,
-      revision: cart.revision,
-      items: [],
-      itemCount: 0,
-      subtotalInCents: 0,
-      currency: storeCurrency,
-    };
-  }
-
-  validateCartCurrency(cart, storeCurrency);
   let subtotalInCents = 0;
   let itemCount = 0;
   const items = cart.items.map((item) => {
@@ -235,9 +218,7 @@ function summarizeCart(cart: LoadedCart, storeCurrency: StoreCurrency | null): C
     return {
       id: item.id,
       variantId: item.variantId,
-      ...(item.checkoutOrderId ? { checkoutOrderId: item.checkoutOrderId } : {}),
       productType: item.variant.product.productType,
-      isActive: item.variant.isActive,
       ...(item.booking
         ? { bookingId: item.booking.id, bookingNumber: item.booking.bookingNumber }
         : {}),
@@ -250,7 +231,7 @@ function summarizeCart(cart: LoadedCart, storeCurrency: StoreCurrency | null): C
       selectedOptions,
       selectedOptionRefs,
       optionsDeltaInCents,
-      currency: item.variant.currency,
+      currency: storeCurrency,
       availableStock,
     };
   });
@@ -303,17 +284,13 @@ function persistedEmptyCartCurrency(storeCurrency: StoreCurrency | null): string
   return storeCurrency ?? EMPTY_CART_COMPATIBILITY_CURRENCY;
 }
 
-async function optionalStoreProfile(tx: DrizzleTx) {
+async function optionalStoreCurrency(tx: DrizzleTx): Promise<StoreCurrency | null> {
   try {
-    return await lockStoreCurrencyForCheckout(tx);
+    return (await lockStoreCurrencyForCheckout(tx)).currency;
   } catch (error) {
     if (error instanceof DomainError && error.code === "currency_unconfigured") return null;
     throw error;
   }
-}
-
-async function optionalStoreCurrency(tx: DrizzleTx): Promise<StoreCurrency | null> {
-  return (await optionalStoreProfile(tx))?.currency ?? null;
 }
 
 async function syncEmptyCartCurrency(tx: DrizzleTx, cartId: string, currency: string) {
@@ -335,35 +312,7 @@ async function syncEmptyCartCurrency(tx: DrizzleTx, cartId: string, currency: st
     .where(eq(carts.id, cartId));
 }
 
-function guestCartCondition(guestSessionId: string) {
-  return and(isNull(carts.userId), eq(carts.guestSessionId, guestSessionId));
-}
-
 export class CartService {
-  /** A display read or stale line edit must never bootstrap a different cart. */
-  async findGuestCartId(guestSessionId: string): Promise<string | null> {
-    const [existing] = await db
-      .select({ id: carts.id })
-      .from(carts)
-      .where(guestCartCondition(guestSessionId))
-      .orderBy(carts.id)
-      .limit(1);
-    return existing?.id ?? null;
-  }
-
-  async readGuestCart(guestSessionId: string) {
-    const id = await this.findGuestCartId(guestSessionId);
-    if (!id) return null;
-    return db.transaction(async (tx) => {
-      // A still-open tab must not pair today's receipt with yesterday's
-      // threshold. Read both under the same profile lock as checkout.
-      const profile = await optionalStoreProfile(tx);
-      const cart = await this.getCartInTransaction(tx, id, profile?.currency ?? null);
-      if (!cart) return null;
-      return { ...cart, shippingPolicy: profile?.shippingPolicies[profile.currency] ?? null };
-    });
-  }
-
   async getOrCreateGuestCart(guestSessionId: string): Promise<string> {
     return db.transaction(async (tx) => {
       const emptyCurrency = persistedEmptyCartCurrency(await optionalStoreCurrency(tx));
@@ -371,8 +320,7 @@ export class CartService {
       const [existing] = await tx
         .select({ id: carts.id })
         .from(carts)
-        .where(guestCartCondition(guestSessionId))
-        .orderBy(carts.id)
+        .where(eq(carts.guestSessionId, guestSessionId))
         .limit(1);
       if (existing) {
         await syncEmptyCartCurrency(tx, existing.id, emptyCurrency);
@@ -388,8 +336,7 @@ export class CartService {
     });
   }
 
-  async getOrCreateUserCart(rawUserId: string): Promise<string> {
-    const userId = CartUuidSchema.parse(rawUserId);
+  async getOrCreateUserCart(userId: string): Promise<string> {
     return db.transaction(async (tx) => {
       const emptyCurrency = persistedEmptyCartCurrency(await optionalStoreCurrency(tx));
       await lockCartIdentity(tx, { userId });
@@ -397,7 +344,6 @@ export class CartService {
         .select({ id: carts.id })
         .from(carts)
         .where(eq(carts.userId, userId))
-        .orderBy(carts.id)
         .limit(1);
       if (existing) {
         await syncEmptyCartCurrency(tx, existing.id, emptyCurrency);
@@ -431,26 +377,6 @@ export class CartService {
     if (!(await lockCartRow(tx, cartId))) return null;
     const cart = await loadCart(tx, cartId);
     return cart ? summarizeCart(cart, currency) : null;
-  }
-
-  private async lockActiveVariants(tx: DrizzleTx, ids: string[], currency: StoreCurrency | null) {
-    if (!ids.length) return;
-    const variants = await tx
-      .select({
-        id: productVariants.id,
-        active: productVariants.isActive,
-        sku: productVariants.sku,
-        currency: productVariants.currency,
-      })
-      .from(productVariants)
-      .where(inArray(productVariants.id, ids))
-      .orderBy(productVariants.id)
-      .for("share");
-    if (variants.length !== ids.length) throw new DomainError("not_found", "Variant not found");
-    for (const variant of variants) {
-      if (!variant.active) throw new InactiveVariantError(variant.id, variant.sku);
-      if (variant.currency !== currency) throw currencyMismatch("Variant currency changed.");
-    }
   }
 
   private async requireCompatibleVariant(
@@ -516,9 +442,14 @@ export class CartService {
     cartId: string,
     input: ParsedAddToCartInput,
     storeCurrency: StoreCurrency,
-    variant: { productId: string; productType: string },
+    knownVariant?: { productId: string; productType: string },
     provisionalBooking?: typeof bookings.$inferSelect,
   ) {
+    const cartRow = await lockCartRow(tx, cartId);
+    if (!cartRow) throw new DomainError("not_found", "Cart not found");
+
+    const variant =
+      knownVariant ?? (await this.requireCompatibleVariant(tx, input.variantId, storeCurrency));
     const productId = variant.productId;
     if (variant.productType === "booking" && !provisionalBooking) {
       throw new DomainError(
@@ -535,14 +466,14 @@ export class CartService {
     const currentCart = await loadCart(tx, cartId);
     if (!currentCart) throw new DomainError("not_found", "Cart not found");
     // Existing lines must be wholly valid before any update or insert occurs.
-    validateCartCurrency(currentCart, storeCurrency);
+    summarizeCart(currentCart, storeCurrency);
 
     const definitions = await catalogService.loadOptionDefinitions(productId, tx);
     const selectedOptions = normalizeSelections(definitions, input.selectedOptions);
 
     // Stock is checked against all customization lines for this variant,
     // while the cart-row lock serializes simultaneous mutations of this cart.
-    const [stock] = await inventoryService.lockStockRows([input.variantId], tx, "share");
+    const stock = await inventoryService.getStock(input.variantId, tx);
     const available = stock?.availableStock ?? 0;
     const variantLines = currentCart.items.filter((item) => item.variantId === input.variantId);
     const variantTotal = variantLines.reduce((sum, line) => sum + line.quantity, 0);
@@ -576,10 +507,6 @@ export class CartService {
       cartItemId = createdItem.id;
 
       if (provisionalBooking) {
-        // Waiting for a concurrent editor may have exhausted this slot's TTL.
-        if (provisionalBooking.createdAt.getTime() < Date.now() - BOOKING_PROVISIONAL_HOLD_TTL_MS) {
-          throw new DomainError("booking_conflict", "The reservation expired before attachment.");
-        }
         const [linkedBooking] = await tx
           .update(bookings)
           .set({ cartItemId: createdItem.id, updatedAt: new Date() })
@@ -614,102 +541,43 @@ export class CartService {
     return { cart, cartItemId };
   }
 
-  /**
-   * All add paths take the same order as checkout: profile, identity (if
-   * creating), existing cart, owned provisional hold, variant. A new cart is
-   * private until commit and is not inserted until the price check passes.
-   */
-  private async addToCart(
-    target: CartIdentity | { cartId: string },
-    rawInput: AddToCartInput,
-    rawReservation?: BookingCartReservation,
-  ) {
-    const input = AddToCartSchema.parse(rawInput);
-    const reservation = rawReservation && {
-      bookingNumber: rawReservation.bookingNumber,
-      userId: CartUuidSchema.parse(rawReservation.userId),
-    };
-    try {
-      return await db.transaction(async (tx) => {
-        const currency = await optionalStoreCurrency(tx);
-        let cartRow: typeof carts.$inferSelect | undefined;
-        if ("cartId" in target) {
-          cartRow = (await lockCartRow(tx, target.cartId)) ?? undefined;
-          if (!cartRow) throw new DomainError("not_found", "Cart not found");
-        } else {
-          await lockCartIdentity(tx, target);
-          [cartRow] = await tx
-            .select()
-            .from(carts)
-            .where(
-              target.userId
-                ? eq(carts.userId, target.userId)
-                : guestCartCondition(target.guestSessionId!),
-            )
-            .orderBy(carts.id)
-            .for("update")
-            .limit(1);
-        }
-        if (reservation && cartRow?.userId && cartRow.userId !== reservation.userId) {
-          throw new DomainError("not_found", "Cart not found");
-        }
-        // Validate the exact reference *before* retirement/stock can reject
-        // attachment. Ownership failures and already linked holds never qualify.
-        const hold = reservation
-          ? await this.lockProvisionalBookingForCartAdd(tx, {
-              ...reservation,
-              variantId: input.variantId,
-            })
-          : undefined;
-        try {
-          if (!currency) throw new DomainError("currency_unconfigured", "Store currency required.");
-          const variant = await this.requireCompatibleVariant(tx, input.variantId, currency);
-          if (!cartRow && !("cartId" in target)) {
-            [cartRow] = await tx
-              .insert(carts)
-              .values({ ...target, currency })
-              .returning();
-          }
-          if (!cartRow) throw new Error("Failed to create cart");
-          const added = await this.addItemInTransaction(
-            tx,
-            cartRow.id,
-            input,
-            currency,
-            variant,
-            hold,
-          );
-          return { cartId: cartRow.id, ...added };
-        } catch (error) {
-          if (hold) throw new ProvisionalBookingCartAddFailure(hold.id, hold.bookingNumber, error);
-          throw error;
-        }
-      });
-    } catch (error) {
-      // Only a tagged callback failure proves rollback. A lost COMMIT reply
-      // never enters compensation. Re-lock and compare the very same hold in
-      // a separate transaction; a racing attachment or expiry wins safely.
-      if (error instanceof ProvisionalBookingCartAddFailure && reservation) {
-        error.holdReleased = await compensateProvisionalBookingCartAddFailure({
-          ...reservation,
-          bookingId: error.bookingId,
-          variantId: input.variantId,
-        }).then(
-          () => true,
-          () => false,
-        );
-      }
-      throw error;
-    }
-  }
-
   async addItemWithResult(
     cartId: string,
     rawInput: AddToCartInput,
     bookingReservation?: BookingCartReservation,
   ): Promise<{ cart: CartSummary; cartItemId: string }> {
-    const { cart, cartItemId } = await this.addToCart({ cartId }, rawInput, bookingReservation);
-    return { cart, cartItemId };
+    const input = AddToCartSchema.parse(rawInput);
+
+    return db.transaction(async (tx) => {
+      const { currency: storeCurrency } = await lockStoreCurrencyForCheckout(tx);
+      if (!(await lockCartRow(tx, cartId))) throw new DomainError("not_found", "Cart not found");
+      const variant = await this.requireCompatibleVariant(tx, input.variantId, storeCurrency);
+      const provisionalBooking = bookingReservation
+        ? await this.lockProvisionalBookingForCartAdd(tx, {
+            ...bookingReservation,
+            variantId: input.variantId,
+          })
+        : undefined;
+
+      try {
+        return await this.addItemInTransaction(
+          tx,
+          cartId,
+          input,
+          storeCurrency,
+          variant,
+          provisionalBooking,
+        );
+      } catch (error) {
+        // This wrapper is thrown only from inside the transaction callback,
+        // after the hold is validated. A commit/network error after the callback
+        // remains unwrapped and must never trigger compensation.
+        if (provisionalBooking) {
+          throw new ProvisionalBookingCartAddFailure(provisionalBooking.bookingNumber, error);
+        }
+        throw error;
+      }
+    });
   }
 
   async addItem(
@@ -721,20 +589,91 @@ export class CartService {
     return result.cart;
   }
 
+  private async addItemForIdentity(
+    identity: CartIdentity,
+    rawInput: AddToCartInput,
+    bookingReservation?: BookingCartReservation,
+    authenticatedUserId?: string,
+  ): Promise<{ cartId: string; cart: CartSummary; cartItemId: string }> {
+    const input = AddToCartSchema.parse(rawInput);
+    if (!identity.userId && !identity.guestSessionId) {
+      throw new Error("A user id or guest session id is required to create a cart.");
+    }
+    if (bookingReservation && bookingReservation.userId !== authenticatedUserId) {
+      throw new DomainError("forbidden", "Booking reservations require their authenticated owner.");
+    }
+
+    return db.transaction(async (tx) => {
+      const { currency: storeCurrency } = await lockStoreCurrencyForCheckout(tx);
+      // The schema intentionally permits legacy duplicate carts, so serialize
+      // only the first-cart creation path by identity before looking for one.
+      await lockCartIdentity(tx, identity);
+      // Check the priced variant before creating a cart row. The same lock is
+      // held through the item write, so a concurrent currency change cannot
+      // turn this preflight into a successful mismatched cart mutation.
+      const variant = await this.requireCompatibleVariant(tx, input.variantId, storeCurrency);
+      const [existingCart] = await tx
+        .select()
+        .from(carts)
+        .where(
+          identity.userId
+            ? eq(carts.userId, identity.userId)
+            : eq(carts.guestSessionId, identity.guestSessionId!),
+        )
+        .for("update")
+        .limit(1);
+      const cartRow =
+        existingCart ??
+        (
+          await tx
+            .insert(carts)
+            .values({ ...identity, currency: storeCurrency })
+            .returning()
+        )[0];
+      if (!cartRow) throw new Error("Failed to create cart");
+
+      // Keep the same cart → booking lock order as regular cart adds, checkout,
+      // and the expiry worker, including on the first cart creation path.
+      await lockCartRow(tx, cartRow.id);
+      const provisionalBooking = bookingReservation
+        ? await this.lockProvisionalBookingForCartAdd(tx, {
+            ...bookingReservation,
+            variantId: input.variantId,
+          })
+        : undefined;
+      try {
+        const added = await this.addItemInTransaction(
+          tx,
+          cartRow.id,
+          input,
+          storeCurrency,
+          variant,
+          provisionalBooking,
+        );
+        return { cartId: cartRow.id, cart: added.cart, cartItemId: added.cartItemId };
+      } catch (error) {
+        // As with addItem(), only a failure inside the transaction callback is
+        // marked as a verified provisional-cart rollback. Commit errors remain
+        // ambiguous and leave the booking hold untouched.
+        if (provisionalBooking) {
+          throw new ProvisionalBookingCartAddFailure(provisionalBooking.bookingNumber, error);
+        }
+        throw error;
+      }
+    });
+  }
+
   async addItemForGuestSession(
     guestSessionId: string,
     rawInput: AddToCartInput,
     bookingContext?: GuestSessionBookingContext,
   ): Promise<{ cartId: string; cart: CartSummary; cartItemId: string }> {
-    if (!guestSessionId) throw new Error("A guest session id is required to create a cart.");
-    if (
-      bookingContext &&
-      CartUuidSchema.parse(bookingContext.bookingReservation.userId) !==
-        CartUuidSchema.parse(bookingContext.authenticatedUserId)
-    ) {
-      throw new DomainError("forbidden", "Booking reservations require their authenticated owner.");
-    }
-    return this.addToCart({ guestSessionId }, rawInput, bookingContext?.bookingReservation);
+    return this.addItemForIdentity(
+      { guestSessionId },
+      rawInput,
+      bookingContext?.bookingReservation,
+      bookingContext?.authenticatedUserId,
+    );
   }
 
   async addItemForUser(
@@ -742,11 +681,7 @@ export class CartService {
     rawInput: AddToCartInput,
     bookingReservation?: BookingCartReservation,
   ): Promise<{ cartId: string; cart: CartSummary; cartItemId: string }> {
-    const id = CartUuidSchema.parse(userId);
-    if (bookingReservation && CartUuidSchema.parse(bookingReservation.userId) !== id) {
-      throw new DomainError("forbidden", "Booking reservations require their authenticated owner.");
-    }
-    return this.addToCart({ userId: id }, rawInput, bookingReservation);
+    return this.addItemForIdentity({ userId }, rawInput, bookingReservation, userId);
   }
 
   async updateItemQuantity(
@@ -762,7 +697,7 @@ export class CartService {
       if (!(await lockCartRow(tx, cartId))) return null;
       const cart = await loadCart(tx, cartId);
       if (!cart) return null;
-      validateCartCurrency(cart, storeCurrency);
+      summarizeCart(cart, storeCurrency);
 
       const item = findCartLine(cart, itemId, fallback);
       if (!item) return null;
@@ -773,10 +708,7 @@ export class CartService {
         );
       }
 
-      if (quantity > item.quantity) {
-        await this.lockActiveVariants(tx, [item.variantId], storeCurrency);
-      }
-      const [stock] = await inventoryService.lockStockRows([item.variantId], tx, "share");
+      const stock = await inventoryService.getStock(item.variantId, tx);
       const available = stock?.availableStock ?? 0;
       const variantQuantity = cart.items
         .filter((row) => row.variantId === item.variantId)
@@ -807,7 +739,7 @@ export class CartService {
       // A line can only be removed through this normal path after the remaining
       // cart has been validated; clearCart is the explicit recovery path for a
       // legacy/mixed cart that cannot safely be totaled.
-      validateCartCurrency(cart, storeCurrency);
+      summarizeCart(cart, storeCurrency);
       const item = findCartLine(cart, itemId, fallback);
       if (!item) return null;
       await tx
@@ -839,111 +771,36 @@ export class CartService {
     });
   }
 
-  /** Only look up orders referenced by this cart, by primary key. An
-   * increased or decreased quantity does not change the claimed UUID. */
-  async hasUnconsumedCheckoutLines(
-    items: ReadonlyArray<{ checkoutOrderId?: string | null }>,
-    database: CartDatabase = db,
-  ) {
-    const ids = [
-      ...new Set(items.flatMap((line) => (line.checkoutOrderId ? [line.checkoutOrderId] : []))),
-    ];
-    if (!ids.length) return false;
-    const [active] = await database
-      .select({ id: orders.id })
-      .from(orders)
-      .where(and(inArray(orders.id, ids), ne(orders.status, "cancelled")))
-      .limit(1);
-    return Boolean(active);
-  }
-
-  /** New orders already hold the profile/cart locks. A matching pre-0034
-   * replay can adopt its original UUIDs, never replacements or a newer
-   * order's claim. The caller has checked both the attempt key and buyer. */
-  async claimCheckoutLines(
-    cartId: string,
-    snapshot: ReadonlyArray<{ id: string }>,
-    orderId: string,
-    tx?: DrizzleTx,
-  ): Promise<void> {
-    if (!tx) {
-      return db.transaction(async (recovery) => {
-        const currency = await optionalStoreCurrency(recovery);
-        const cart = await this.getCartInTransaction(recovery, cartId, currency);
-        if (!cart) return;
-        const original = new Set(snapshot.map((item) => item.id));
-        const others = cart.items.filter(
-          (item) => original.has(item.id) && item.checkoutOrderId !== orderId,
-        );
-        if (await this.hasUnconsumedCheckoutLines(others, recovery)) {
-          throw new DomainError("checkout_reconciliation_required", "Conflicting checkout claim.");
-        }
-        if (others.length) await this.claimCheckoutLines(cartId, others, orderId, recovery);
-      });
-    }
-    await tx
-      .update(cartItems)
-      .set({ checkoutOrderId: orderId })
-      .where(
-        and(
-          eq(cartItems.cartId, cartId),
-          inArray(
-            cartItems.id,
-            snapshot.map((item) => item.id),
-          ),
-        ),
-      );
-  }
-
   /**
-   * Consume at most the purchased units, only from this cart's original UUIDs.
-   * An increment is a new line: keeping the old UUID could consume it again
-   * on cleanup replay, or resume the old order for an identical quantity.
+   * Removes only unchanged cart lines captured by a completed checkout. Lines
+   * added or edited while the provider request was in flight stay available;
+   * linked booking holds remain owned by their order.
    */
   async clearCheckoutSnapshot(
     cartId: string,
     snapshot: ReadonlyArray<{ id: string; quantity: number }>,
-    orderId?: string,
-    existingTx?: DrizzleTx,
   ) {
     if (snapshot.length === 0) return;
-    const consume = async (tx: DrizzleTx) => {
+    await db.transaction(async (tx) => {
       const storeCurrency = await optionalStoreCurrency(tx);
       const cartRow = await lockCartRow(tx, cartId);
       if (!cartRow) return;
 
-      const purchased = new Map(snapshot.map(({ id, quantity }) => [id.toLowerCase(), quantity]));
-      // DELETE ... RETURNING gives us exactly the rows this transaction won.
-      // A replacement or a previously consumed line cannot match. Bookings
-      // are distinct quantity-one lines; their order links survive deletion.
-      const removed = await tx
-        .delete(cartItems)
+      const expectedQuantity = new Map(snapshot.map((line) => [line.id, line.quantity]));
+      const currentLines = await tx
+        .select({ id: cartItems.id, quantity: cartItems.quantity })
+        .from(cartItems)
         .where(
-          and(
-            eq(cartItems.cartId, cartId),
-            inArray(cartItems.id, [...purchased.keys()]),
-            // A legacy/internal unclaimed cleanup cannot remove a live claim.
-            orderId ? eq(cartItems.checkoutOrderId, orderId) : isNull(cartItems.checkoutOrderId),
-          ),
+          and(eq(cartItems.cartId, cartId), inArray(cartItems.id, [...expectedQuantity.keys()])),
         )
-        .returning();
-      if (!removed.length) return;
-
-      const remainders = removed.flatMap(
-        ({ id, variantId, quantity, selectedOptions, createdAt }) => {
-          const bought = purchased.get(id);
-          if (bought === undefined || !Number.isSafeInteger(bought) || bought <= 0) {
-            throw new DomainError("cart_changed", "Invalid checkout snapshot quantity.");
-          }
-          return quantity > bought
-            ? [{ cartId, variantId, quantity: quantity - bought, selectedOptions, createdAt }]
-            : [];
-        },
-      );
-      if (remainders.length) {
-        await tx.insert(cartItems).values(remainders);
-        return;
-      }
+        .for("update");
+      const unchangedIds = currentLines
+        .filter((line) => expectedQuantity.get(line.id) === line.quantity)
+        .map((line) => line.id);
+      if (unchangedIds.length === 0) return;
+      await tx
+        .delete(cartItems)
+        .where(and(eq(cartItems.cartId, cartId), inArray(cartItems.id, unchangedIds)));
 
       const [remaining] = await tx
         .select({ id: cartItems.id })
@@ -958,8 +815,7 @@ export class CartService {
           updatedAt: new Date(),
         })
         .where(eq(carts.id, cartId));
-    };
-    await (existingTx ? consume(existingTx) : db.transaction(consume));
+    });
   }
 
   /** Clear the cart in the caller's transaction without opening a nested transaction. */
@@ -980,8 +836,7 @@ export class CartService {
    * Merges guest and authenticated carts atomically. A currency mismatch aborts
    * the transaction before either source cart is changed or deleted.
    */
-  async mergeGuestCart(guestSessionId: string, rawUserId: string) {
-    const userId = CartUuidSchema.parse(rawUserId);
+  async mergeGuestCart(guestSessionId: string, userId: string) {
     return db.transaction(async (tx) => {
       const storeCurrency = await optionalStoreCurrency(tx);
       const emptyCurrency = persistedEmptyCartCurrency(storeCurrency);
@@ -997,15 +852,13 @@ export class CartService {
       const [guestCartRow] = await tx
         .select()
         .from(carts)
-        .where(guestCartCondition(guestSessionId))
-        .orderBy(carts.id)
+        .where(eq(carts.guestSessionId, guestSessionId))
         .limit(1);
       if (!guestCartRow) {
         const [existingUserCart] = await tx
           .select({ id: carts.id })
           .from(carts)
           .where(eq(carts.userId, userId))
-          .orderBy(carts.id)
           .limit(1);
         if (existingUserCart) {
           await syncEmptyCartCurrency(tx, existingUserCart.id, emptyCurrency);
@@ -1019,12 +872,7 @@ export class CartService {
         return createdUserCart.id;
       }
 
-      const [userCartRow] = await tx
-        .select()
-        .from(carts)
-        .where(eq(carts.userId, userId))
-        .orderBy(carts.id)
-        .limit(1);
+      const [userCartRow] = await tx.select().from(carts).where(eq(carts.userId, userId)).limit(1);
       let userCartId = userCartRow?.id;
       if (!userCartId) {
         const [created] = await tx
@@ -1041,35 +889,18 @@ export class CartService {
       const guestCart = await loadCart(tx, guestCartRow.id);
       const userCart = await loadCart(tx, userCartId);
       if (!guestCart || !userCart) throw new DomainError("not_found", "Cart not found");
-      validateCartCurrency(guestCart, storeCurrency);
-      validateCartCurrency(userCart, storeCurrency);
-      // A merge can replace a guest line with a new account UUID. Do not
-      // strand a live checkout's claim on the deleted source cart.
-      if (await this.hasUnconsumedCheckoutLines(guestCart.items, tx)) {
-        throw new DomainError(
-          "checkout_reconciliation_required",
-          "Cannot move an active checkout.",
+      summarizeCart(guestCart, storeCurrency);
+      summarizeCart(userCart, storeCurrency);
+
+      if (
+        guestCart.items.length > 0 &&
+        userCart.items.length > 0 &&
+        guestCart.currency !== userCart.currency
+      ) {
+        throw currencyMismatch(
+          "Guest and authenticated carts use different currencies and were not merged.",
         );
       }
-
-      // Lock existing holds before variants, never one booking/variant pair at
-      // a time. Check both sides before transferring any line or deleting the source.
-      const bookingIds = guestCart.items.flatMap((line) => (line.booking ? [line.booking.id] : []));
-      const lockedHolds = bookingIds.length
-        ? await tx
-            .select()
-            .from(bookings)
-            .where(inArray(bookings.id, bookingIds))
-            .orderBy(bookings.id)
-            .for("update")
-        : [];
-      const byBooking = new Map(lockedHolds.map((hold) => [hold.id, hold]));
-      const variants = [
-        ...new Set([...guestCart.items, ...userCart.items].map((line) => line.variantId)),
-      ];
-      await this.lockActiveVariants(tx, variants, storeCurrency);
-      const stockRows = await inventoryService.lockStockRows(variants, tx, "share");
-      const availableById = new Map(stockRows.map((row) => [row.variantId, row.availableStock]));
 
       const userLines = [...userCart.items];
       const variantTotals = new Map<string, number>();
@@ -1078,11 +909,16 @@ export class CartService {
       }
 
       for (const guestItem of guestCart.items) {
-        const available = availableById.get(guestItem.variantId) ?? 0;
-        const currentTotal = variantTotals.get(guestItem.variantId) ?? 0;
         if (guestItem.variant.product.productType === "booking") {
           const bookingId = guestItem.booking?.id;
-          const booking = bookingId ? byBooking.get(bookingId) : undefined;
+          const [booking] = bookingId
+            ? await tx
+                .select()
+                .from(bookings)
+                .where(eq(bookings.id, bookingId))
+                .for("update")
+                .limit(1)
+            : [];
           if (
             !booking ||
             booking.cartItemId !== guestItem.id ||
@@ -1113,6 +949,9 @@ export class CartService {
           if (guestItem.quantity !== 1) {
             throw new DomainError("booking_conflict", "Booking cart lines must have quantity one.");
           }
+          const stock = await inventoryService.getStock(guestItem.variantId, tx);
+          const available = stock?.availableStock ?? 0;
+          const currentTotal = variantTotals.get(guestItem.variantId) ?? 0;
           if (currentTotal + 1 > available) {
             throw new InsufficientStockError(guestItem.variantId, currentTotal + 1, available);
           }
@@ -1125,6 +964,9 @@ export class CartService {
           continue;
         }
 
+        const stock = await inventoryService.getStock(guestItem.variantId, tx);
+        const available = stock?.availableStock ?? 0;
+        const currentTotal = variantTotals.get(guestItem.variantId) ?? 0;
         const addQuantity = Math.max(
           0,
           Math.min(available, currentTotal + guestItem.quantity) - currentTotal,

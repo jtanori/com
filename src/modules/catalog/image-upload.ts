@@ -215,9 +215,7 @@ export function productImageStorageKey(
     .replace(/^-+|-+$/g, "")
     .slice(0, 60);
   const safeBase = base.length > 0 ? base : "image";
-  // The upload route validates the UUID before reading the body. Only new
-  // keys are canonicalized; persisted keys are case sensitive.
-  return `products/${productId.toLowerCase()}/${now}-${uniqueId}-${safeBase}.${PRODUCT_IMAGE_TYPES[mime].extension}`;
+  return `products/${productId}/${now}-${uniqueId}-${safeBase}.${PRODUCT_IMAGE_TYPES[mime].extension}`;
 }
 
 /**
@@ -288,7 +286,7 @@ export async function readBoundedRequestBytes(
 
 /** Stable public path for an image; the bucket key is never exposed to readers. */
 export function productImagePublicPath(productId: string, imageId: string): string {
-  return `/api/v1/products/${productId.toLowerCase()}/images/${imageId.toLowerCase()}`;
+  return `/api/v1/products/${productId}/images/${imageId}`;
 }
 
 /** Legacy create-form rows can contain external URLs; keep them working. */
@@ -301,7 +299,9 @@ export function isExternalImageUrl(value: string): boolean {
  * resolve through the stable image route; legacy external URLs pass through.
  */
 export function productImageUrl(productId: string, imageId: string, storedValue: string): string {
-  return isExternalImageUrl(storedValue) ? storedValue : productImagePublicPath(productId, imageId);
+  return isExternalImageUrl(storedValue)
+    ? storedValue
+    : productImagePublicPath(productId, imageId);
 }
 
 const EXTENSION_MIME: Record<string, ProductImageMime> = {

@@ -30,35 +30,27 @@ const ThemeContext = createContext<ThemeContextValue | undefined>(undefined);
 
 export function ThemeProvider({
   defaultThemeId = DEFAULT_THEME_ID,
-  themeLocked = false,
   defaultMode = "light",
   defaultDensity = "comfortable",
   availableThemes = BUNDLED_THEME_OPTIONS,
   children,
 }: {
   defaultThemeId?: ThemeId;
-  /** A bundled slot pack owns the preset. Mode and density remain editable. */
-  themeLocked?: boolean;
   defaultMode?: ThemeMode;
   defaultDensity?: ThemeDensity;
   availableThemes?: readonly ThemeOption[];
   children: React.ReactNode;
 }) {
-  const [preference, setThemeIdState] = useState<ThemeId>(defaultThemeId);
-  const themeId = themeLocked ? defaultThemeId : preference;
+  const [themeId, setThemeIdState] = useState<ThemeId>(defaultThemeId);
   const [mode, setModeState] = useState<ThemeMode>(defaultMode);
   const [density, setDensityState] = useState<ThemeDensity>(defaultDensity);
 
-  const setThemeId = useCallback(
-    (id: ThemeId) => {
-      if (themeLocked || !isBundledThemeId(id) || !availableThemes.some((theme) => theme.id === id))
-        return;
-      document.documentElement.setAttribute("data-theme", id);
-      persistThemeSetting("theme", id);
-      setThemeIdState(id);
-    },
-    [availableThemes, themeLocked],
-  );
+  const setThemeId = useCallback((id: ThemeId) => {
+    if (!isBundledThemeId(id) || !availableThemes.some((theme) => theme.id === id)) return;
+    document.documentElement.setAttribute("data-theme", id);
+    persistThemeSetting("theme", id);
+    setThemeIdState(id);
+  }, [availableThemes]);
 
   const setMode = useCallback((nextMode: ThemeMode) => {
     if (!isThemeMode(nextMode)) return;
@@ -83,9 +75,7 @@ export function ThemeProvider({
         setThemeId,
         setMode,
         setDensity,
-        availableThemes: themeLocked
-          ? availableThemes.filter((theme) => theme.id === themeId)
-          : availableThemes,
+        availableThemes,
       }}
     >
       {children}

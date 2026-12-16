@@ -1,6 +1,6 @@
-import { localePath } from "@/i18n/paths";
 import Link from "next/link";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
+import { useParams } from "next/navigation";
 import { formatMoney } from "@/modules/pricing/calculator";
 import { CurrencyCode } from "@/modules/pricing/types";
 
@@ -21,7 +21,8 @@ interface ProductCardProps {
 
 export function ProductCard({ product }: ProductCardProps) {
   const t = useTranslations("Catalog");
-  const locale = useLocale();
+  const params = useParams();
+  const locale = (params?.locale as string) || "en";
   const defaultVariant = product.variants[0];
   const availableStock = defaultVariant?.inventory[0]?.availableStock || 0;
 
@@ -33,7 +34,7 @@ export function ProductCard({ product }: ProductCardProps) {
       <div className="mt-4 flex justify-between">
         <div>
           <h3 className="text-sm text-zinc-700">
-            <Link href={localePath(locale, `/products/${product.slug}`)}>
+            <Link href={`/${locale}/products/${product.slug}`}>
               <span aria-hidden="true" className="absolute inset-0" />
               {product.title}
             </Link>

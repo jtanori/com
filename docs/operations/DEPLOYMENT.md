@@ -11,11 +11,10 @@ guide covers the setup that happens **before** a release.
 
 ### Release verification fixtures
 
-The **Verification gates** step runs `scripts/verify.sh`, including the production
-build, Playwright suite and both themed packs, against the ephemeral stack.
-It intentionally uses CI-only `BETTER_AUTH_SECRET`, `ORDER_PROOF_SECRET`,
-`EMAIL_PROVIDER=mailpit`, and `EMAIL_ALLOW_MAILPIT_IN_PRODUCTION=true`.
-These are not production values and
+The **Six Verification Gates** step runs the production build and the full
+Playwright suite against the ephemeral stack. It intentionally defines CI-only
+`BETTER_AUTH_SECRET`, `ORDER_PROOF_SECRET`, `EMAIL_PROVIDER=mailpit`, and
+`EMAIL_ALLOW_MAILPIT_IN_PRODUCTION=true`. These are not production values and
 must not be confused with the `PROD_*` release contract; removing them makes
 session/order-proof issuance and the Mailpit E2E fail closed. The step has a
 20-minute bound, and the whole `release` job has a 60-minute bound, so a wedged
@@ -169,8 +168,6 @@ personal all-projects token.
 | `DATABASE_URL_UNPOOLED`                                                                                                                                  | —      | R      | Written to `PROD_DATABASE_URL_UNPOOLED`                                                                                |
 | `APP_URL`                                                                                                                                                | R      | R      | Canonical HTTPS origin; written to `PROD_APP_URL`                                                                      |
 | `NEXT_PUBLIC_APP_URL`                                                                                                                                    | R      | R      | Public HTTPS origin; written to `PROD_NEXT_PUBLIC_APP_URL`                                                             |
-| `NEXT_PUBLIC_STOREFRONT_LOCALES`                                                                                                                         | O      | O      | Page languages; mirrored as PROD_NEXT_PUBLIC_STOREFRONT_LOCALES. See rollout below.                                    |
-| `NEXT_PUBLIC_LOCALE_PREFIX`                                                                                                                              | O      | O      | Page prefix policy; mirrored as PROD_NEXT_PUBLIC_LOCALE_PREFIX. See rollout below.                                     |
 | `CRON_SECRET`                                                                                                                                            | R      | R      | Worker fail-closed secret; written to `PROD_CRON_SECRET`                                                               |
 | `S3_ENDPOINT`                                                                                                                                            | R      | R      | Managed S3-compatible endpoint, not MinIO                                                                              |
 | `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY`                                                                                                              | R      | R      | Never `commerce` / `commerce-dev`                                                                                      |
@@ -193,7 +190,7 @@ personal all-projects token.
 | `NEON_API_KEY`, `NEON_PROJECT_ID`                                                                                                                        | —      | R      | Backup API                                                                                                             |
 | `BACKUP_PASSPHRASE`                                                                                                                                      | —      | R      | Dump fallback encryption                                                                                               |
 | `RELEASE_GATE_ENABLED`                                                                                                                                   | —      | O      | Repository variable; keep `false` until setup is complete                                                              |
-| `LEGAL_ROUTES_ENABLED`                                                                                                                                   | —      | O      | Legacy repository variable; no effect on mandatory smoke checks                                                       |
+| `LEGAL_ROUTES_ENABLED`                                                                                                                                   | —      | O      | Repository variable; `true` makes smoke exercise `/privacy` and `/terms`                                               |
 
 `EMAIL_PROVIDER`, `EMAIL_FROM`, `EMAIL_REPLY_TO`, `RESEND_API_KEY`, `CONTACT_EMAIL`, `UNSUBSCRIBE_SECRET` and the optional Mailpit override are also pushed to GitHub as `PROD_*` audit copies.
 
@@ -201,143 +198,6 @@ The local `scripts/check-env-contract.ts` severity matrix remains authoritative:
 missing database/public URL/cron/storage values block, and so does a production
 email configuration that cannot deliver (ISS-211); missing optional
 LLM/monitoring values warn.
-
-### Storefront language rollout (#275)
-
-**Decision: profile-aware release and rollback smoke approved for #275.**
-This authorizes the check design, not a release, a production setting change,
-acceptance of demo orders or an exception to legal review. Both uncached
-compliance evaluations still cover all seven governed documents. The short
-privacy notice has no separate page. No setting can disable a public-page check.
-
-| Deployed pages | Required outside maintenance |
-| --- | --- |
-| Starter | `/en` and `/es-MX`, plus privacy, terms, cookies, shipping, refunds and accessibility under **each** prefix (12 legal URLs). |
-| One language with `always` | Its prefixed home and all six prefixed legal URLs. Bare counterparts must redirect once (307). |
-| One language with `never` | `/` and all six bare legal URLs. Old enabled-prefix counterparts must redirect once (308). |
-
-- With one language, verify the same rules on catalog with an interleaved,
-  encoded query and on the admin alias. In `never` mode, an enabled prefix
-  and a trailing slash on a page are removed in the **same** hop. Check GET
-  and HEAD and keep the raw query (including `+`, escapes and blank values).
-  The disabled prefix must return 404
-  without a redirect on home, legal, catalog and admin paths. A locale redirect
-  itself is **not** evidence that admin access is protected.
-- Request the canonical admin path signed out (`/en/admin` on the starter).
-  Require a 307 directly to the matching login path and check the page for
-  enabled email and password fields in the same form. Check pages without
-  following redirects: canonical 200, HTML, correct language and no loopback
-  URLs. Resolve each `Location` against the request and require the exact
-  path and query on the same verified HTTPS origin. Other verified aliases
-  are not interchangeable here.
-- On each legal URL check the [HTML tree](../adr/ADR-048-non-executing-release-html-checks.md):
-  one `legal-document`, the matching key, a `legal-version` of the form
-  `pack/key/locale@number`, a heading and a section with text inside that
-  document. Login HTML, comments, templates and embedded data are not evidence
-  of a legal page. This identifies the document, **not** its approval status.
-
-**Bind checks to the build.** Use the [five supported profiles](../../README.md#storefront-language-and-page-urls).
-With no locale settings the default is `en,es-MX` / `always`. Migrate legacy
-`LOCALES` to the public pair; when the public list is absent, a supported
-legacy subset still applies. A non-first bilingual `DEFAULT_LOCALE` changes
-the build marker to `en,es-MX:always:es-MX`. The two legacy inputs are not
-copied by the protected workflow. Remove overrides on the build project or
-match the expected profile explicitly before release; a marker mismatch blocks
-promotion. Blank promotion-template entries
-are skipped, not removed remotely. An explicit blank at build time is invalid.
-Rebuild on changes. Keep `NEXT_PUBLIC_STOREFRONT_LOCALES` and
-`NEXT_PUBLIC_LOCALE_PREFIX` in sync with their protected `PROD_` copies;
-preflight validates the supplied pair, **not** the remote project settings.
-`npm run test:e2e:locales` also starts each build under a different valid
-language count. Keep raw URL handling independent of runtime settings in
-`next.config.ts`: a correct compiled header alone cannot detect regrouped
-query keys. Check the `Location` without following it, including GET and HEAD
-with interleaved keys and, for bare pages, the old prefix with a final slash.
-
-1. Release and contract workflows reject tags without the corresponding v2
-   verification tools **before backup/migration**. This is a guard on the
-   tools, not a ban on old rollback destinations. For the protected contract
-   window, compare `/api/health` to the configured profile before migration and
-   again at smoke. Storefront pages, paused aliases and disabled routes return
-   503 instead of the normal documents. Enabled admin/login still work.
-2. The exact-SHA request records `meta.commerceStorefront` (e.g. `es-MX:never`).
-   **Stage the individual candidate**, equivalent to the CLI's
-   [`--prod --skip-domain`](https://github.com/vercel/vercel/blob/155eacfa16840e68ae54bc50ee72fc8e16733857/packages/cli/src/commands/deploy/index.ts#L1797-L1826).
-   Its [request body](https://github.com/vercel/vercel/blob/155eacfa16840e68ae54bc50ee72fc8e16733857/packages/cli/src/util/index.ts#L148-L162)
-   uses `autoAssignCustomDomains: false` for creation only. **Do not disable
-   the project setting.** Project `autoAssignCustomDomains=true` and
-   `gitProviderOptions.createDeployments="disabled"` remain required. Require
-   the same ID, URL, project, SHA, production target, READY with `readySubstate`
-   **STAGED**, and the expected marker. Missing staging proof or a build that
-   already started serving requires manual reconciliation; do not promote or
-   compensate blindly.
-3. Before explicit promotion or rollback, probe the verified destination's
-   generated `https://<label>.vercel.app/api/health` directly, never a movable
-   alias. Require 200 `commerce-starter` liveness JSON and the matching
-   `x-commerce-storefront` **compiled** profile header. No redirects, cookies,
-   control-plane credentials or protection bypass. Allow 30 seconds total.
-   Re-read both project settings and the current target after the check,
-   before requesting a promotion or rollback.
-   A protected, unreachable or custom-suffix origin fails closed. Verify access
-   to these URLs and staging support in an authorized rehearsal before release;
-   do not weaken access controls. A marker alone is not proof of the build.
-4. Automatic/manual rollback uses the **destination's** profile, not the failed
-   candidate's, even at the same SHA. An unmarked deployment may lack the
-   header only if the full bilingual behavior passes: probe both homes, all
-   12 documents and admin/login **before** moving the pointer and again on the
-   serving site. Never infer a smaller checklist from HTTP. A marked destination
-   with no matching header fails, as does malformed metadata.
-5. On release and rollback smoke, verify ID, project, SHA, READY, active pointer,
-   assigned hosts and marker before and after probing. Compare the recorded
-   profile only for that exact deployment ID. Inspect `storefront-profile` and
-   `compiled-storefront` in `smoke.json`. An unexpected build on a 200 health
-   response requires target reconciliation, not automatic rollback. An interrupted
-   smoke without an explicit `target_verification_failed=false` result is also
-   ineligible for automatic rollback. The drill
-   rehearses the previous deployment's URL profile on its verified preview.
-   No changes to migration counts, readiness, worker protection, security
-   headers, legal reviews or delivery claims. Verify normal public behavior
-   after maintenance; use the deployed pair for incident and booking checks.
-
-Before switching, inventory outstanding confirmation, verification and opt-out
-links: a **disabled** language is not an alias. Plan renewal or continued
-bilingual service where needed. Account for cached permanent redirects before
-reversing a rollout. Rehearse the previous build: a loopback URL, even in
-serialized translations, fails smoke. Plain prose mentioning localhost does not.
-
-### Rollback with private images
-
-An older deployment can pass storefront smoke but never drain `product-images`.
-Use the guarded workflow from a revision with this check. Before changing
-versions, also follow the separate [checkout cutover](../guides/DATABASE-MIGRATIONS.md#checkout-line-claims-0034)
-and booking requirements. If the target predates two-step MFA, follow the
-[pending enrollment gate](../guides/DATABASE-MIGRATIONS.md#pending-mfa-enrollment-rollback-gate-00300032) too.
-
-1. Stop new gallery edits. Keep a build with `delete-detached-image` and
-   access to the original private bucket running. On that build let the
-   [registered worker](../guides/BACKGROUND-JOBS.md#detached-product-images)
-   finish. A `202` is already detached; do not repeat DELETE. The normal
-   worker route pauses during maintenance. Check scheduled time, retries,
-   storage credentials and permissions; escalate invalid tasks instead of
-   repointing them or marking them complete.
-2. Require **zero rows** here, not just a worker response with no ready jobs:
-
-   ```sql
-   select status, count(*) from jobs
-   where queue = 'product-images' and status <> 'completed'
-   group by status;
-   ```
-
-   Manual, automatic and dry-run rollback check this on the verified database
-   under the exclusive promotion lock. Pending (including delayed), processing,
-   failed and unknown states block rollback before promotion. Leave the
-   compatible worker in place and fix forward if they cannot be resolved.
-3. A real rollback also sets the existing durable [delivery freeze](OPERATIONS.md#rollback-and-the-delivery-freeze).
-   A waiting private detach on this build returns `503 image_cleanup_frozen`
-   without changing the gallery or bytes. A successful or uncertain promotion
-   keeps the freeze. Check the live target and restore a build supporting both
-   contact claims and image cleanup before the generation-checked thaw. The
-   older application itself does not implement the new guard.
 
 ### Object storage CORS, lifecycle, and CSP (ADR-045)
 

@@ -1,4 +1,3 @@
-import { localePath, storefrontLocale } from "@/i18n/paths";
 import type { Metadata } from "next";
 import { routing } from "@/i18n/routing";
 import { brandConfig } from "@/config/brand";
@@ -13,7 +12,8 @@ import { absoluteUrl, siteUrl } from "./site-url";
  * `Metadata` type), so it is unit-testable in isolation.
  *
  * `path` is the locale-less, root-relative path (e.g. `/`, `/catalog`,
- * `/products/foo`); the deployment profile decides whether to add a prefix.
+ * `/products/foo`); the locale segment is prepended here because routing uses
+ * `localePrefix: "always"`.
  */
 export interface PageMetadataInput {
   /** Routed locale, e.g. "en" or "es-MX". */
@@ -29,8 +29,17 @@ export interface PageMetadataInput {
   type?: "website" | "article";
 }
 
-// Preserve the existing export for metadata callers; all links now use it.
-export { localePath };
+/** Strip the leading `/locale` segment if present, normalizing to `/…`. */
+function normalizePath(path: string): string {
+  const withLeadingSlash = path.startsWith("/") ? path : `/${path}`;
+  return withLeadingSlash.replace(/\/+$/, "") || "/";
+}
+
+/** Build the locale-prefixed absolute path for a given locale + locale-less path. */
+export function localePath(locale: string, path: string): string {
+  const normalized = normalizePath(path);
+  return normalized === "/" ? `/${locale}` : `/${locale}${normalized}`;
+}
 
 /**
  * "es-MX" -> "es_MX" (og:locale uses underscores). A locale without a region
@@ -45,8 +54,7 @@ function toOgLocale(locale: string): string {
 }
 
 export function buildPageMetadata(input: PageMetadataInput): Metadata {
-  const locale = storefrontLocale(input.locale);
-  const alternates = routing.locales.filter((l) => l !== locale).map(toOgLocale);
+  const locale = input.locale;
   const canonical = absoluteUrl(localePath(locale, input.path));
 
   // hreflang alternates: one entry per routed locale + x-default.
@@ -73,7 +81,16 @@ export function buildPageMetadata(input: PageMetadataInput): Metadata {
       title: input.title,
       ...(description ? { description } : {}),
       locale: toOgLocale(locale),
-      ...(alternates.length ? { alternateLocale: alternates } : {}),
+      // Advisory alternate-locale hints for OG consumers. Derived from routing
+      // so adding a locale updates this automatically; single-locale stores
+      // emit no field.
+      ...(routing.locales.some((other) => other !== locale)
+        ? {
+            alternateLocale: routing.locales
+              .filter((other) => other !== locale)
+              .map(toOgLocale),
+          }
+        : {}),
       ...(ogImages.length > 0
         ? {
             images: ogImages.map((url) => ({

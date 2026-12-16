@@ -51,22 +51,18 @@ export interface CartItem {
 export interface AddCartItemInput {
   variantId: string;
   /** Retained for existing PDP callers; display fields are never used to price the cart. */
-  title?: string;
-  variantName?: string;
-  sku?: string;
-  unitPriceInCents?: number;
+  title: string;
+  variantName: string;
+  sku: string;
+  unitPriceInCents: number;
   quantity: number;
-  currency?: string;
+  currency: string;
   selectedOptions?: SelectedOptionsInput;
   optionSummaries?: CartItemOptionSummary[];
   optionsDeltaInCents?: number;
   /** Present only when the add is tied to a server-created booking hold. */
   bookingNumber?: string;
 }
-
-export type AddCartItemOutcome =
-  | { ok: true }
-  | { ok: false; code: string; holdReleased?: boolean };
 
 interface CartContextType {
   items: CartItem[];
@@ -80,9 +76,6 @@ interface CartContextType {
   isCartDrawerOpen: boolean;
   isUpdating: boolean;
   isSynchronized: boolean;
-  /** Compatibility alias for unsynchronized cart feedback. */
-  needsRefresh: boolean;
-  notifyCartChanged: () => void;
   canMutate: boolean;
   drawerReturnFocusRef: React.MutableRefObject<HTMLElement | null>;
   openCartDrawer: () => void;
@@ -90,7 +83,6 @@ interface CartContextType {
   refreshCart: (options?: { refreshRoute?: boolean; broadcast?: boolean }) => Promise<boolean>;
   acceptCartSnapshot: (snapshot: CartResponseSnapshot | null) => void;
   addItem: (input: AddCartItemInput) => Promise<boolean>;
-  addItemDetailed: (input: AddCartItemInput) => Promise<AddCartItemOutcome>;
   updateItem: (cartItemId: string, quantity: number) => Promise<void>;
   removeItem: (cartItemId: string) => Promise<void>;
 }
@@ -460,15 +452,14 @@ export function CartProvider({
 
   const closeCartDrawer = useCallback(() => setIsCartDrawerOpen(false), []);
 
-  const addItemDetailed = useCallback(
-    async (input: AddCartItemInput): Promise<AddCartItemOutcome> => {
+  const addItem = useCallback(
+    async (input: AddCartItemInput): Promise<boolean> => {
       captureDrawerReturnFocus();
       if (!(await ensureCartReady())) {
         setIsCartDrawerOpen(true);
-        return { ok: false, code: "cart_not_ready" };
+        return false;
       }
 
-      let rejected: { code: string; holdReleased?: boolean } | null = null;
       const outcome = await queueMutation(async () => {
         const formData = new FormData();
         formData.append("variantId", input.variantId);
@@ -477,12 +468,7 @@ export function CartProvider({
         if (input.bookingNumber) formData.append("bookingNumber", input.bookingNumber);
 
         const result = await addToCartAction(formData);
-        if (!result.ok) {
-          const holdReleased =
-            "holdReleased" in result ? (result.holdReleased as boolean | undefined) : undefined;
-          rejected = { code: result.code, ...(holdReleased !== undefined ? { holdReleased } : {}) };
-          return { kind: "rejected", code: result.code };
-        }
+        if (!result.ok) return { kind: "rejected", code: result.code };
         if (!result.cart) return { kind: "uncertain" };
         return { kind: "accepted", cart: result.cart };
       });
@@ -490,22 +476,9 @@ export function CartProvider({
 
       // An ambiguous response must retain a provisional booking hold. Releasing
       // it could invalidate an add that committed before the reply was lost.
-      if (outcome.kind === "rejected" && rejected !== null) {
-        const failure: { code: string; holdReleased?: boolean } = rejected;
-        return {
-          ok: false,
-          code: failure.code,
-          ...(failure.holdReleased !== undefined ? { holdReleased: failure.holdReleased } : {}),
-        };
-      }
-      return { ok: true };
+      return outcome.kind !== "rejected";
     },
     [captureDrawerReturnFocus, ensureCartReady, queueMutation],
-  );
-
-  const addItem = useCallback(
-    async (input: AddCartItemInput): Promise<boolean> => (await addItemDetailed(input)).ok,
-    [addItemDetailed],
   );
 
   const removeItem = useCallback(
@@ -676,8 +649,6 @@ export function CartProvider({
         isCartDrawerOpen,
         isUpdating,
         isSynchronized,
-        needsRefresh: !isSynchronized,
-        notifyCartChanged: broadcastCartChange,
         canMutate,
         drawerReturnFocusRef,
         openCartDrawer,
@@ -685,7 +656,6 @@ export function CartProvider({
         refreshCart,
         acceptCartSnapshot,
         addItem,
-        addItemDetailed,
         updateItem,
         removeItem,
       }}

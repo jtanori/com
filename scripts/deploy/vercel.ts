@@ -8,19 +8,11 @@
  */
 import fs from "node:fs";
 import { isIP } from "node:net";
-import { readLocaleProfile, type LocaleProfile } from "../../src/i18n/profile";
-import {
-  configuredStorefrontProfile,
-  profileKey,
-  targetStorefrontProfile,
-} from "./storefront-profile";
-import { deploymentBuildOrigin, verifyStorefrontBuild } from "./storefront-smoke";
 import { evaluateProductionSettings } from "./production-settings";
 import { readState, updateState } from "./state";
 
 /** Workflow guard: older release checkouts must not bypass ISS-269 promotion verification. */
 export const ISS_269_PROMOTION_VERIFICATION_VERSION = 1;
-export const GH_275_DEPLOYMENT_PROFILE_VERSION = 2;
 
 export interface VercelProductionTarget {
   id?: string;
@@ -40,7 +32,6 @@ export interface VercelDeployment {
   id: string;
   url: string;
   readyState: string;
-  readySubstate?: string;
   target?: string | null;
   projectId?: string;
   ref?: string;
@@ -55,7 +46,6 @@ export interface CreateDeploymentRequest {
 }
 
 export interface VercelApiClient {
-  verifyStorefrontBuild: typeof verifyStorefrontBuild;
   getProject(signal?: AbortSignal): Promise<VercelProject>;
   createDeployment(request: CreateDeploymentRequest): Promise<VercelDeployment>;
   getDeployment(id: string, signal?: AbortSignal): Promise<VercelDeployment>;
@@ -86,7 +76,6 @@ export function buildCreateDeploymentRequest(
   project: VercelProject,
   sha: string,
   teamId: string,
-  profile: LocaleProfile = readLocaleProfile(),
 ): CreateDeploymentRequest {
   if (!project.link?.repoId) {
     throw new Error("Vercel project has no linked Git repository ID");
@@ -98,11 +87,6 @@ export function buildCreateDeploymentRequest(
       name: project.name,
       project: project.id,
       target: "production",
-      // Stage only this deployment (CLI --prod --skip-domain). The project
-      // setting must remain true for the later explicit promote and rollback.
-      autoAssignCustomDomains: false,
-      // A rollback must probe the previous build, not today's project settings.
-      meta: { commerceStorefront: profileKey(profile) },
       gitSource: {
         type: "github",
         repoId: project.link.repoId,
@@ -193,7 +177,7 @@ export function expectedProductionHosts(...values: Array<string | undefined>): s
     try {
       parsed = new URL(candidate);
     } catch {
-      throw new Error("Invalid configured production URL");
+      throw new Error(`Invalid configured production URL: ${value}`);
     }
     const hostname = parsed.hostname.toLowerCase().replace(/\.$/, "");
     if (
@@ -202,12 +186,11 @@ export function expectedProductionHosts(...values: Array<string | undefined>): s
       !isPublicDnsHostname(hostname) ||
       parsed.username ||
       parsed.password ||
-      parsed.port ||
       (parsed.pathname !== "/" && parsed.pathname !== "") ||
       parsed.search ||
       parsed.hash
     ) {
-      throw new Error("Configured production URL must be a public HTTPS origin");
+      throw new Error(`Configured production URL must be a public HTTPS origin: ${value}`);
     }
     return [hostname];
   });
@@ -320,12 +303,9 @@ export async function verifySmokeDeploymentTarget(options: {
   deploymentId: string;
   sha: string;
   expectedHosts: string[];
-}): Promise<ProductionTargetVerification & { storefrontProfile: unknown }> {
+}): Promise<ProductionTargetVerification> {
   const { client, projectId, deploymentId, sha, expectedHosts } = options;
   const deployment = await client.getDeployment(deploymentId);
-  if (deployment.id !== deploymentId) {
-    throw new Error("Smoke target differs from the requested deployment ID");
-  }
   assertDeploymentIdentity(deployment, projectId, sha);
   if (deployment.readyState !== "READY") {
     throw new Error(`Smoke deployment ${deploymentId} is ${deployment.readyState}, not READY`);
@@ -342,7 +322,6 @@ export async function verifySmokeDeploymentTarget(options: {
   const target = activeProductionTarget(project);
   return {
     deploymentId,
-    storefrontProfile: deployment.meta?.commerceStorefront,
     aliases: target?.alias ?? [],
     autoAssignCustomDomains: project.autoAssignCustomDomains,
   };
@@ -414,10 +393,6 @@ export async function promoteAndVerifyProductionTarget(
   if (project.id !== projectId) {
     throw new Error(`Vercel returned project ${project.id}, expected ${projectId}`);
   }
-  // The build and its profile check can take minutes. A pre-build snapshot
-  // is not evidence that the project's promotion settings are still safe.
-  const settings = evaluateProductionSettings(project);
-  if (!settings.ok) throw new Error(`Unsafe promotion settings: ${settings.failures.join("; ")}`);
   let target = activeProductionTarget(project);
   if (productionTargetMatches(project, candidateId, requiredHosts)) {
     return {
@@ -607,14 +582,9 @@ export async function rollbackAndVerifyProductionTarget(
     const commitSha = deploymentCommitSha(targetDeployment);
     if (!commitSha) throw new Error(`Rollback target ${targetId} does not expose its Git SHA`);
     assertDeploymentIdentity(targetDeployment, projectId, commitSha);
-    // Refuse malformed profiles before changing the production pointer. A
-    // deployment predating the marker still gets the full starter checks.
-    const marker = targetDeployment.meta?.commerceStorefront;
-    const profile = targetStorefrontProfile(marker);
     sha = commitSha;
     hosts = expectedHosts.map(normalizeHost).filter(Boolean);
     if (!hosts.length) throw new Error("At least one production hostname is required for rollback");
-    await client.verifyStorefrontBuild(targetDeployment.url, profile, marker === undefined);
 
     project = await client.getProject();
     if (project.id !== projectId) {
@@ -631,8 +601,6 @@ export async function rollbackAndVerifyProductionTarget(
         )} and autoAssignCustomDomains=false; no rollback request was sent`,
       );
     }
-    const settings = evaluateProductionSettings(project);
-    if (!settings.ok) throw new Error(`Unsafe rollback settings: ${settings.failures.join("; ")}`);
     activeId = activeProductionTarget(project)?.id ?? null;
     if (activeId === targetId && activeId !== expectedCurrentId) {
       throw new VercelRollbackNotAppliedError(
@@ -766,7 +734,6 @@ export function createVercelApiClient(
 ): VercelApiClient {
   const scope = teamId ? `?teamId=${encodeURIComponent(teamId)}` : "";
   return {
-    verifyStorefrontBuild,
     getProject: (signal) =>
       vercel<VercelProject>(`/v9/projects/${encodeURIComponent(projectId)}${scope}`, token, {
         signal,
@@ -909,8 +876,7 @@ export async function main(): Promise<void> {
       createDeployments: settings.createDeployments,
     },
   };
-  const profile = configuredStorefrontProfile();
-  const request = buildCreateDeploymentRequest(project, sha, teamId, profile);
+  const request = buildCreateDeploymentRequest(project, sha, teamId);
 
   if (process.argv.includes("--dry-run")) {
     console.log(
@@ -964,40 +930,26 @@ export async function main(): Promise<void> {
     deployment: {
       ...deploymentBase,
       id: deployment.id,
-      url: deploymentBuildOrigin(deployment.url),
+      url: deployment.url,
       status: "building",
     },
   });
 
   const ready = await waitUntilReady(client, deployment, projectId, sha);
-  // Missing/mismatched metadata on a *new* build is not a legacy target.
-  // Don't promote a deployment that cannot be verified after rollback.
-  if (ready.id !== deployment.id) throw new Error("Ready deployment ID differs from candidate");
-  const readyUrl = deploymentBuildOrigin(ready.url);
+  const readyUrl = ready.url.startsWith("http") ? ready.url : `https://${ready.url}`;
+  const aliasProblem = promotionAliasProblem(project, ready.alias, expectedHosts);
+  if (aliasProblem) throw new Error(aliasProblem);
+  updateState(tag, sha, {
+    deployment: {
+      ...deploymentBase,
+      id: ready.id,
+      url: readyUrl,
+      status: "promoting",
+    },
+  });
+
   let verified: ProductionTargetVerification;
   try {
-    if (ready.readySubstate !== "STAGED") {
-      throw new Error(
-        "Candidate is not confirmed STAGED; reconcile the target and aliases before retrying",
-      );
-    }
-    targetStorefrontProfile(ready.meta?.commerceStorefront, profileKey(profile));
-    if (!readyUrl || readyUrl !== deploymentBuildOrigin(deployment.url)) {
-      throw new Error("Cannot verify build profile on an invalid or changed deployment origin");
-    }
-    await client.verifyStorefrontBuild(readyUrl, profile, false);
-    const aliasProblem = promotionAliasProblem(project, ready.alias, expectedHosts);
-    if (aliasProblem) throw new Error(aliasProblem);
-    updateState(tag, sha, {
-      deployment: {
-        ...deploymentBase,
-        id: ready.id,
-        url: readyUrl,
-        status: "promoting",
-        storefrontProfile: profileKey(profile),
-      },
-    });
-
     verified = await promoteAndVerifyProductionTarget({
       client,
       projectId,
@@ -1030,7 +982,6 @@ export async function main(): Promise<void> {
       id: ready.id,
       url: readyUrl,
       status: "verified",
-      storefrontProfile: profileKey(profile),
       activeTargetId: verified.deploymentId,
       verifiedAliases: verified.aliases,
       autoAssignCustomDomainsAfter: verified.autoAssignCustomDomains,

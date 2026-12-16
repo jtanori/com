@@ -7,25 +7,13 @@ import fs from "node:fs";
 import path from "node:path";
 import postgres from "postgres";
 import { postgresJsConnectionString } from "../../src/infrastructure/db/urls";
-import type { LocaleProfile } from "../../src/i18n/profile";
+import { LEGAL_LOCALES } from "../../src/modules/compliance/types";
 import { readMigrationPlan, type MigrationPlan } from "../migrations/plan";
-import { readState, releaseDir, updateState, type SmokeCheckResult } from "./state";
-import {
-  configuredStorefrontProfile,
-  profileKey,
-  targetStorefrontProfile,
-} from "./storefront-profile";
-import {
-  compiledProfileMatches,
-  probeStorefront,
-  responseUsesConfiguredHost,
-  storefrontOrigin,
-} from "./storefront-smoke";
+import { releaseDir, updateState, type SmokeCheckResult } from "./state";
 import { createVercelApiClient, verifySmokeDeploymentTarget } from "./vercel";
 
 /** Workflow guard paired with the deployment-tool version marker. */
 export const ISS_269_SMOKE_VERIFICATION_VERSION = 1;
-export const GH_275_STOREFRONT_SMOKE_VERSION = 2;
 
 /** The only contract this repository defers to the app-first contract workflow. */
 export const DEFERRED_BOOKING_CONTRACT = "0021_booking_valid_time_range";
@@ -87,12 +75,12 @@ export function evaluateSmokeMigrationCount(
   };
 }
 
-export {
-  findLocalhostLeak,
-  LEGAL_SMOKE_PATHS,
-  responseUsesConfiguredHost,
-  redirectLocationUsesConfiguredHost,
-} from "./storefront-smoke";
+/** Public legal routes are part of the release contract, not a repo-variable opt-in. */
+export const LEGAL_SMOKE_PATHS = LEGAL_LOCALES.flatMap((locale) =>
+  ["privacy", "terms", "cookies", "shipping", "refunds", "accessibility"].map(
+    (key) => `/${locale}/${key}`,
+  ),
+);
 
 function argValue(name: string): string | undefined {
   const index = process.argv.indexOf(name);
@@ -107,27 +95,100 @@ function check(name: string, ok: boolean, detail: string): SmokeCheckResult {
   return { name, ok, detail };
 }
 
-export async function main(): Promise<void> {
+/**
+ * Detect a localhost *URL*, not the word in operator copy. The old check
+ * matched bare `localhost` anywhere in the HTML, so help text such as
+ * "localhost endpoints are exempt" failed every page.
+ */
+export function findLocalhostLeak(html: string): string | null {
+  const patterns = [
+    /https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?/i,
+    /\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?/i,
+    /(?:^|[\s"'(=])(?:localhost|127\.0\.0\.1):\d+/i,
+  ];
+  for (const pattern of patterns) {
+    const match = html.match(pattern);
+    if (match) return match[0];
+  }
+  return null;
+}
+
+/** A followed redirect is acceptable only if its final host is an assigned host. */
+export function responseUsesConfiguredHost(responseUrl: string, allowedHosts: string[]): boolean {
+  try {
+    const host = new URL(responseUrl).host.toLowerCase();
+    return allowedHosts.some((allowed) => {
+      try {
+        const expected = new URL(
+          allowed.includes("://") ? allowed : `https://${allowed}`,
+        ).host.toLowerCase();
+        return host === expected;
+      } catch {
+        return false;
+      }
+    });
+  } catch {
+    return false;
+  }
+}
+
+/** Validate a manually handled redirect destination, not the original response URL. */
+export function redirectLocationUsesConfiguredHost(
+  requestUrl: string,
+  location: string | null,
+  allowedHosts: string[],
+): boolean {
+  if (!location?.trim()) return false;
+  try {
+    const destination = new URL(location, requestUrl);
+    if (
+      destination.protocol !== "https:" ||
+      destination.username ||
+      destination.password ||
+      destination.port
+    ) {
+      return false;
+    }
+    const hostname = destination.hostname.toLowerCase().replace(/\.$/, "");
+    return allowedHosts.some((allowed) => {
+      try {
+        const expected = new URL(allowed.includes("://") ? allowed : `https://${allowed}`);
+        return (
+          expected.protocol === "https:" &&
+          !expected.username &&
+          !expected.password &&
+          !expected.port &&
+          expected.hostname.toLowerCase().replace(/\.$/, "") === hostname
+        );
+      } catch {
+        return false;
+      }
+    });
+  } catch {
+    return false;
+  }
+}
+
+async function main(): Promise<void> {
   const tag = argValue("--tag") ?? process.env.RELEASE_TAG;
   const sha = argValue("--sha") ?? process.env.RELEASE_SHA ?? process.env.GITHUB_SHA ?? "unknown";
   const mode = resolveSmokeMode(process.argv);
   // Contract migrations run while MAINTENANCE_MODE is active, so storefront
   // pages are expected to answer 503 rather than 200.
   const contractMode = mode === "contract";
-  const base = (
+  const baseUrl = (
     argValue("--base-url") ??
     process.env.APP_URL ??
     process.env.NEXT_PUBLIC_APP_URL ??
     ""
   ).replace(/\/+$/, "");
 
-  if (!tag || !base) {
+  if (!tag || !baseUrl) {
     console.error("[release:smoke] --tag and --base-url (or APP_URL) are required");
     process.exit(1);
   }
 
-  const baseUrl = storefrontOrigin(base);
-  const baseHost = new URL(baseUrl).host;
+  const baseHost = new URL(baseUrl).host.toLowerCase();
   const configuredHosts = (argValue("--allowed-hosts") ?? baseHost)
     .split(",")
     .map((host) => {
@@ -148,9 +209,6 @@ export async function main(): Promise<void> {
   if (!testedDeploymentId && mode !== "contract" && !previewSmoke) {
     throw new Error("--deployment-id is required for release and rollback smoke");
   }
-  if (testedDeploymentId && (!argValue("--tested-sha") || !argValue("--allowed-hosts"))) {
-    throw new Error("--tested-sha and --allowed-hosts are required to verify the smoke target");
-  }
   const vercelToken = process.env.VERCEL_TOKEN;
   const vercelProjectId = process.env.VERCEL_PROJECT_ID;
   if (testedDeploymentId && (!vercelToken || !vercelProjectId)) {
@@ -159,38 +217,28 @@ export async function main(): Promise<void> {
   const vercelClient = testedDeploymentId
     ? createVercelApiClient(vercelProjectId!, process.env.VERCEL_ORG_ID ?? "", vercelToken!)
     : undefined;
-  const responseHost = (response: Pick<Response, "url">): string => {
+  const responseHost = (response: Response): string => {
     try {
       return new URL(response.url).host.toLowerCase();
     } catch {
       return "unknown";
     }
   };
-  const sameHost = (response: Pick<Response, "url">): boolean =>
+  const sameHost = (response: Response): boolean =>
     responseUsesConfiguredHost(response.url, [...allowedHosts]);
-  const hostDetail = (response: Pick<Response, "url">): string =>
+  const hostDetail = (response: Response): string =>
     `final host ${responseHost(response)}${sameHost(response) ? "" : ` (expected one of ${[...allowedHosts].join(", ")})`}`;
 
   const checks: SmokeCheckResult[] = [];
-  let profile: LocaleProfile;
-  let deploymentMarker: unknown;
   if (testedDeploymentId && vercelClient) {
     try {
-      const target = await verifySmokeDeploymentTarget({
+      await verifySmokeDeploymentTarget({
         client: vercelClient,
         projectId: vercelProjectId!,
         deploymentId: testedDeploymentId,
         sha: testedSha,
         expectedHosts: [...allowedHosts],
       });
-      // The failed candidate's state is retained during rollback. Its profile
-      // belongs to its ID only, even when both deployments share a Git SHA.
-      const record = readState(tag)?.deployment;
-      deploymentMarker = target.storefrontProfile;
-      profile = targetStorefrontProfile(
-        deploymentMarker,
-        record?.id === testedDeploymentId ? record.storefrontProfile : undefined,
-      );
       checks.push(
         check(
           "deployment-target-before-smoke",
@@ -242,29 +290,9 @@ export async function main(): Promise<void> {
       );
       process.exit(1);
     }
-  } else {
-    // Preview drills and the protected contract window have no deployment ID.
-    profile = configuredStorefrontProfile();
   }
-  const source = !testedDeploymentId
-    ? "configured"
-    : deploymentMarker === undefined
-      ? "legacy bilingual"
-      : "verified deployment";
-  checks.push(check("storefront-profile", true, `${profileKey(profile)} (${source})`));
 
-  const health = await fetchWithTimeout(`${baseUrl}/api/health`, {
-    redirect: "manual",
-    cache: "no-store",
-  });
-  const allowLegacy = !contractMode && deploymentMarker === undefined;
-  checks.push(
-    check(
-      "compiled-storefront",
-      await compiledProfileMatches(health, baseUrl, profile, allowLegacy),
-      `expected ${profileKey(profile)}${allowLegacy && profile.locales.length === 2 ? " (legacy header optional)" : ""}`,
-    ),
-  );
+  const health = await fetchWithTimeout(`${baseUrl}/api/health`);
   checks.push(
     check(
       "health",
@@ -288,14 +316,36 @@ export async function main(): Promise<void> {
     ),
   );
 
-  const { checks: pages, home } = await probeStorefront({
-    baseUrl,
-    allowedHosts: [...allowedHosts],
-    profile,
-    maintenance: contractMode,
-    request: fetchWithTimeout,
-  });
-  checks.push(...pages);
+  for (const pathname of ["/en", "/es-MX", ...LEGAL_SMOKE_PATHS]) {
+    const response = await fetchWithTimeout(`${baseUrl}${pathname}`);
+    const html = await response.text();
+    const localhostLeak = findLocalhostLeak(html);
+    const expectedStatus = contractMode ? 503 : 200;
+    checks.push(
+      check(
+        `page:${pathname}`,
+        response.status === expectedStatus && !localhostLeak && sameHost(response),
+        `status ${response.status} (expected ${expectedStatus}); ${hostDetail(response)}${
+          localhostLeak ? `, localhost URL in HTML (${localhostLeak.trim()})` : ""
+        }`,
+      ),
+    );
+  }
+
+  const adminUrl = `${baseUrl}/en/admin`;
+  const admin = await fetchWithTimeout(adminUrl, { redirect: "manual" });
+  const adminRedirectHostOk = redirectLocationUsesConfiguredHost(
+    adminUrl,
+    admin.headers.get("location"),
+    [...allowedHosts],
+  );
+  checks.push(
+    check(
+      "admin-redirect",
+      admin.status >= 300 && admin.status < 400 && adminRedirectHostOk,
+      `status ${admin.status}; redirect destination ${adminRedirectHostOk ? "matches a verified HTTPS host" : "missing, malformed, or not an approved HTTPS host"}`,
+    ),
+  );
 
   for (const method of ["GET", "POST"] as const) {
     const response = await fetchWithTimeout(`${baseUrl}/api/jobs/process`, { method });
@@ -308,6 +358,7 @@ export async function main(): Promise<void> {
     );
   }
 
+  const home = await fetchWithTimeout(`${baseUrl}/en`);
   checks.push(check("production-host", sameHost(home), hostDetail(home)));
   const headers = home.headers;
   for (const header of [
@@ -316,8 +367,7 @@ export async function main(): Promise<void> {
     "referrer-policy",
     "content-security-policy",
   ]) {
-    const present = Boolean(headers.get(header));
-    checks.push(check(`header:${header}`, present, present ? "present" : "missing"));
+    checks.push(check(`header:${header}`, Boolean(headers.get(header)), "present"));
   }
 
   const directUrl = process.env.DATABASE_URL_UNPOOLED ?? process.env.PROD_DATABASE_URL_UNPOOLED;
@@ -344,16 +394,13 @@ export async function main(): Promise<void> {
 
   if (testedDeploymentId && vercelClient) {
     try {
-      const target = await verifySmokeDeploymentTarget({
+      await verifySmokeDeploymentTarget({
         client: vercelClient,
         projectId: vercelProjectId!,
         deploymentId: testedDeploymentId,
         sha: testedSha,
         expectedHosts: [...allowedHosts],
       });
-      if (target.storefrontProfile !== deploymentMarker) {
-        throw new Error("Storefront profile changed during smoke");
-      }
       checks.push(
         check(
           "deployment-target-after-smoke",
@@ -373,14 +420,11 @@ export async function main(): Promise<void> {
   }
 
   const passed = checks.every((entry) => entry.ok);
-  // A healthy origin advertising a different build is a target mismatch,
-  // not an ordinary page failure eligible for blind automatic rollback.
-  const verificationFailed = checks.some(
-    (entry) =>
-      !entry.ok &&
-      (entry.name === "deployment-target-before-smoke" ||
-        entry.name === "deployment-target-after-smoke" ||
-        (testedDeploymentId && health.status === 200 && entry.name === "compiled-storefront")),
+  const verificationFailed = checks.some((entry) =>
+    entry.name === "deployment-target-before-smoke" ||
+    entry.name === "deployment-target-after-smoke"
+      ? !entry.ok
+      : false,
   );
   fs.mkdirSync(releaseDir(tag), { recursive: true });
   fs.writeFileSync(
@@ -402,14 +446,8 @@ export async function main(): Promise<void> {
       allowedHosts: [...allowedHosts],
     },
   });
-  // Only a completed proof can explicitly clear the automatic rollback
-  // interlock. An interrupted HTTP probe or an artifact write error cannot.
-  if (testedDeploymentId && process.env.GITHUB_OUTPUT) {
-    fs.appendFileSync(
-      process.env.GITHUB_OUTPUT,
-      `target_verification_failed=${verificationFailed}\n`,
-      "utf8",
-    );
+  if (verificationFailed && process.env.GITHUB_OUTPUT) {
+    fs.appendFileSync(process.env.GITHUB_OUTPUT, "target_verification_failed=true\n", "utf8");
   }
 
   for (const entry of checks) {

@@ -51,7 +51,6 @@ All foundational technical choices are recorded here. Status values: `Proposed`,
 | [ADR-045](./ADR-045-presigned-catalog-import-uploads.md)                  | Presigned catalog import uploads                                      | Accepted                                                                                                                                                                |
 | [ADR-046](./ADR-046-localized-api-errors.md)                              | Localized API errors keyed by stable machine codes                    | Proposed — implemented and CI-verified; owner acceptance pending                                                                                                        |
 | [ADR-047](./ADR-047-ambiguous-payment-and-booking-custody.md)             | Ambiguous payment attempts and booking-line custody                   | Proposed — implemented and CI-verified; owner acceptance pending                                                                                                        |
-| [ADR-048](./ADR-048-non-executing-release-html-checks.md)                 | Non-executing storefront release HTML checks                          | Proposed — #275 release tooling only                                                                                                                                    |
 
 ## Design-system documents
 

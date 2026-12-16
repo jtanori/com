@@ -4,7 +4,7 @@ import { ZodError, type ZodTypeAny, type z } from "zod";
 import { CheckoutPaymentError } from "@/modules/payments/checkout";
 import { PaymentProviderError } from "@/modules/payments/types";
 import { LegalConsentError } from "@/modules/compliance/consent";
-import { InactiveVariantError, InsufficientStockError } from "@/modules/inventory/types";
+import { InsufficientStockError } from "@/modules/inventory/types";
 import { runWithRequestContext } from "@/infrastructure/logging/logger";
 import {
   LOCALE_COOKIE_NAME,
@@ -149,9 +149,6 @@ function describeError(error: unknown): ErrorDescriptor {
   }
   if (error instanceof PaymentProviderError) {
     return { status: 502, code: "payment_provider_error" };
-  }
-  if (error instanceof InactiveVariantError) {
-    return { status: 409, code: error.code, details: { variantId: error.variantId } };
   }
   if (error instanceof InsufficientStockError) {
     return {

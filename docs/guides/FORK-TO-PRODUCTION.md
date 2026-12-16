@@ -286,12 +286,6 @@ GitHub `PROD_*` audit copies.
 
 ## 5. Fill `.env.production` and push the secrets
 
-Leave both locale variables unset for the bilingual starter. For a single
-language, review [the rollout and rollback rules](../operations/DEPLOYMENT.md#storefront-language-rollout-275),
-including outstanding signed links, then keep the build values and protected
-`PROD_*` copies in sync. Review both legal catalogs regardless of the choice.
-Skipping blank template entries does not clear settings from a previous build.
-
 ### 5.1 Fill the file
 
 ```bash
@@ -668,7 +662,7 @@ new release, and update provider webhook endpoints. Do not leave the GitHub
       deploy, smoke, evidence.
 - [ ] Owner claimed; `OWNER_SETUP_TOKEN` removed; setup route returns 404.
 - [ ] Legal documents reviewed and published; compliance mode is `live` when ready.
-- [ ] Theme is visible on the real domain; every enabled locale and both modes checked.
+- [ ] Theme is visible on the real domain; both locales and modes checked.
 - [ ] Health, readiness, catalog, PDP, cart, checkout entry, contact, newsletter,
       and status page smoke-tested.
 

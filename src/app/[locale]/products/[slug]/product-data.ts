@@ -1,7 +1,6 @@
-import { and, eq } from "drizzle-orm";
-import { db as defaultDb, type Database } from "@/infrastructure/db/client";
-import { displayVariantOrder } from "@/modules/catalog/browse";
-import { products } from "@/infrastructure/db/schema";
+import { and, asc, desc, eq } from "drizzle-orm";
+import { db } from "@/infrastructure/db/client";
+import { products, productVariants } from "@/infrastructure/db/schema";
 
 /**
  * Route-owned PDP reads (ISS-190 / #176).
@@ -11,10 +10,11 @@ import { products } from "@/infrastructure/db/schema";
  * with values all come back in a constant number of statements, however many
  * variants the product has.
  *
- * Keep retired choices for read-only display. The first row is always the
- * display variant, not necessarily a purchasable variant.
+ * Every variant is returned, inactive ones included: the PDP must still render
+ * them, and inactive-variant correctness (price ranges, badges, disabling a
+ * purchase) belongs to ISS-192, not here.
  */
-export async function loadProductPageData(slug: string, db: Database = defaultDb) {
+export async function loadProductPageData(slug: string) {
   // Archived products are invisible here (`notFound()`), so the visibility
   // predicate belongs in the statement: a request for a previously public slug
   // is rejected before PostgreSQL loads variants, inventory, images, and
@@ -23,10 +23,10 @@ export async function loadProductPageData(slug: string, db: Database = defaultDb
     where: and(eq(products.slug, slug), eq(products.isArchived, false)),
     with: {
       variants: {
-        orderBy: displayVariantOrder,
+        orderBy: [asc(productVariants.createdAt), asc(productVariants.id)],
         with: { inventoryLevel: true },
       },
-      images: { orderBy: (images, { asc }) => [asc(images.sortOrder), asc(images.id)] },
+      images: { orderBy: (images, { asc }) => [asc(images.sortOrder)] },
       options: {
         orderBy: (options, { asc }) => [asc(options.sortOrder)],
         with: { values: { orderBy: (values, { asc }) => [asc(values.sortOrder)] } },
@@ -39,7 +39,6 @@ export async function loadProductPageData(slug: string, db: Database = defaultDb
     id: variant.id,
     name: variant.name,
     sku: variant.sku,
-    isActive: variant.isActive,
     priceInCents: variant.priceInCents,
     // ISS-113: display-only sale price; checkout always charges priceInCents.
     compareAtPriceInCents: variant.compareAtPriceInCents ?? null,
@@ -69,7 +68,7 @@ export async function loadProductPageData(slug: string, db: Database = defaultDb
  * Cheap pre-stream existence check. The full relational read stays inside the
  * page's Suspense boundary so the 404 status can be committed before streaming.
  */
-export async function loadProductExists(slug: string, db: Database = defaultDb): Promise<boolean> {
+export async function loadProductExists(slug: string): Promise<boolean> {
   const [row] = await db
     .select({ id: products.id })
     .from(products)

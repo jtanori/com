@@ -1,6 +1,5 @@
 "use server";
 
-import { localePath, storefrontLocale } from "@/i18n/paths";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
@@ -21,15 +20,15 @@ const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export async function loginAction(formData: FormData): Promise<void> {
   const email = String(formData.get("email") || "").trim();
   const password = String(formData.get("password") || "");
-  const locale = storefrontLocale(formData.get("locale"));
+  const locale = String(formData.get("locale") || "en");
 
   if (!email || !password) {
-    redirect(localePath(locale, "/login?error=missing_fields"));
+    redirect(`/${locale}/login?error=missing_fields`);
   }
 
   const user = await authenticateUserCredentials(email, password);
   if (!user) {
-    redirect(localePath(locale, "/login?error=invalid_credentials"));
+    redirect(`/${locale}/login?error=invalid_credentials`);
   }
 
   // Enforce TOTP when the account has MFA enabled.
@@ -42,7 +41,7 @@ export async function loginAction(formData: FormData): Promise<void> {
   if (mfaRecord?.mfaEnabled) {
     const totpCode = String(formData.get("totp") || "").trim();
     if (!mfaRecord.mfaSecret || !verifyTOTPCode(mfaRecord.mfaSecret, totpCode)) {
-      redirect(localePath(locale, "/login?error=invalid_totp"));
+      redirect(`/${locale}/login?error=invalid_totp`);
     }
   }
 
@@ -68,25 +67,25 @@ export async function loginAction(formData: FormData): Promise<void> {
   });
 
   if (isStaff(user.role)) {
-    redirect(localePath(locale, "/admin"));
+    redirect(`/${locale}/admin`);
   }
-  redirect(localePath(locale));
+  redirect(`/${locale}`);
 }
 
 export async function registerAction(formData: FormData): Promise<void> {
   const email = String(formData.get("email") || "").trim();
   const password = String(formData.get("password") || "");
-  const locale = storefrontLocale(formData.get("locale"));
+  const locale = String(formData.get("locale") || "en");
 
   if (!email || password.length < 8) {
-    redirect(localePath(locale, "/register?error=invalid_input"));
+    redirect(`/${locale}/register?error=invalid_input`);
   }
 
   let user: { id: string; email: string; role: string };
   try {
     user = await registerCustomerAccount(email, password);
   } catch {
-    redirect(localePath(locale, "/register?error=email_taken"));
+    redirect(`/${locale}/register?error=email_taken`);
   }
 
   const sessionToken = await createSessionToken(user.id);
@@ -99,16 +98,16 @@ export async function registerAction(formData: FormData): Promise<void> {
     secure: process.env.NODE_ENV === "production",
   });
 
-  redirect(localePath(locale));
+  redirect(`/${locale}`);
 }
 
 export async function logoutAction(formData: FormData): Promise<void> {
-  const locale = storefrontLocale(formData.get("locale"));
+  const locale = String(formData.get("locale") || "en");
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   if (token) {
     await invalidateSession(token);
   }
   cookieStore.delete(SESSION_COOKIE_NAME);
-  redirect(localePath(locale));
+  redirect(`/${locale}`);
 }

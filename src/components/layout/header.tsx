@@ -1,10 +1,9 @@
 "use client";
 
-import { localePath, storefront } from "@/i18n/paths";
 import React, { useState } from "react";
 import Link from "next/link";
-import { useLocale, useTranslations } from "next-intl";
-import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
+import { useParams, useRouter } from "next/navigation";
 import { useCart } from "@/providers/cart-provider";
 import { featureFlags } from "@/config/features";
 import { navigationConfig } from "@/config/navigation";
@@ -14,16 +13,10 @@ import { BrandLogo } from "./brand-logo";
 
 export function Header({ user }: { user: HeaderUser | null }) {
   const t = useTranslations("Navigation");
+  const params = useParams();
   const router = useRouter();
-  const locale = useLocale();
-  const otherLocale = storefront.locales.find((value) => value !== locale);
-  const mobileLabels: Record<string, string> = {
-    "/": t("home"),
-    "/catalog": t("catalog"),
-    "/about": t("about"),
-    "/faq": t("faq"),
-    "/contact": t("contact"),
-  };
+  const locale = (params?.locale as string) || "en";
+  const otherLocale = locale === "en" ? "es-MX" : "en";
   const { itemCount, openCartDrawer } = useCart();
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -33,7 +26,7 @@ export function Header({ user }: { user: HeaderUser | null }) {
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setIsSearchOpen(false);
-    router.push(localePath(locale, `/catalog?q=${encodeURIComponent(searchQuery.trim())}`));
+    router.push(`/${locale}/catalog?q=${encodeURIComponent(searchQuery.trim())}`);
   };
 
   return (
@@ -47,38 +40,38 @@ export function Header({ user }: { user: HeaderUser | null }) {
         {/* Center: [menu] */}
         <nav className="hidden md:flex md:items-center md:gap-8">
           <Link
-            href={localePath(locale)}
+            href={`/${locale}`}
             className="text-sm font-medium text-fg-muted transition-colors hover:text-fg-default"
           >
             {t("store")}
           </Link>
           <Link
-            href={localePath(locale, "/catalog")}
+            href={`/${locale}/catalog`}
             className="text-sm font-medium text-fg-muted transition-colors hover:text-fg-default"
           >
             {t("catalog")}
           </Link>
           <Link
-            href={localePath(locale, "/about")}
+            href={`/${locale}/about`}
             className="text-sm font-medium text-fg-muted transition-colors hover:text-fg-default"
           >
             {t("about")}
           </Link>
           <Link
-            href={localePath(locale, "/faq")}
+            href={`/${locale}/faq`}
             className="text-sm font-medium text-fg-muted transition-colors hover:text-fg-default"
           >
             {t("faq")}
           </Link>
           <Link
-            href={localePath(locale, "/contact")}
+            href={`/${locale}/contact`}
             className="text-sm font-medium text-fg-muted transition-colors hover:text-fg-default"
           >
             {t("contact")}
           </Link>
           {can(user?.role, "portal:access") && (
             <Link
-              href={localePath(locale, "/admin")}
+              href={`/${locale}/admin`}
               className="text-sm font-semibold text-status-success transition-colors hover:text-status-success"
             >
               {t("admin")}
@@ -102,16 +95,13 @@ export function Header({ user }: { user: HeaderUser | null }) {
             </button>
           )}
 
-          {otherLocale && (
-            <Link
-              href={localePath(otherLocale)}
-              hrefLang={otherLocale}
-              aria-label={t("switchLocale")}
-              className="rounded-control border border-border-subtle px-2.5 py-1 text-xs font-semibold text-fg-default hover:bg-surface-hover"
-            >
-              {otherLocale.toUpperCase()}
-            </Link>
-          )}
+          <Link
+            href={`/${otherLocale}`}
+            aria-label={t("switchLocale")}
+            className="rounded-control border border-border-subtle px-2.5 py-1 text-xs font-semibold text-fg-default hover:bg-surface-hover"
+          >
+            {otherLocale === "en" ? "EN" : "ES-MX"}
+          </Link>
 
           {featureFlags.enableCartDrawer ? (
             <button
@@ -133,7 +123,7 @@ export function Header({ user }: { user: HeaderUser | null }) {
             </button>
           ) : (
             <Link
-              href={localePath(locale, "/cart")}
+              href={`/${locale}/cart`}
               className="rounded-control bg-brand-primary px-3 py-1.5 text-xs font-semibold text-fg-on-brand hover:bg-brand-primary-hover"
             >
               {t("cart")}
@@ -143,10 +133,7 @@ export function Header({ user }: { user: HeaderUser | null }) {
           {featureFlags.enableAccountPopover ? (
             <AccountPopover user={user} locale={locale} />
           ) : (
-            <Link
-              href={localePath(locale, "/login")}
-              className="text-sm font-medium text-fg-muted hover:text-fg-default"
-            >
+            <Link href={`/${locale}/login`} className="text-sm font-medium text-fg-muted hover:text-fg-default">
               {t("login")}
             </Link>
           )}
@@ -156,8 +143,7 @@ export function Header({ user }: { user: HeaderUser | null }) {
             type="button"
             onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
             className="rounded-control p-2 text-fg-muted hover:bg-surface-hover hover:text-fg-default md:hidden"
-            aria-label={t("toggleMenu")}
-            aria-expanded={isMobileMenuOpen}
+            aria-label="Toggle Menu"
           >
             <svg className="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
@@ -196,11 +182,11 @@ export function Header({ user }: { user: HeaderUser | null }) {
             {navigationConfig.headerLinks.map((link) => (
               <Link
                 key={link.href}
-                href={localePath(locale, link.href)}
+                href={`/${locale}${link.href === "/" ? "" : link.href}`}
                 className="text-sm font-medium text-fg-default hover:text-fg-default"
                 onClick={() => setIsMobileMenuOpen(false)}
               >
-                {mobileLabels[link.href] ?? link.label}
+                {link.label}
               </Link>
             ))}
           </nav>

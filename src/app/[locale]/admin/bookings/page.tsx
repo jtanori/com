@@ -1,4 +1,3 @@
-import { localePath } from "@/i18n/paths";
 import { redirect } from "next/navigation";
 
 interface AdminBookingsRedirectProps {
@@ -12,5 +11,5 @@ interface AdminBookingsRedirectProps {
  */
 export default async function AdminBookingsRedirect({ params }: AdminBookingsRedirectProps) {
   const { locale } = await params;
-  redirect(localePath(locale, "/admin/sessions"));
+  redirect(`/${locale}/admin/sessions`);
 }

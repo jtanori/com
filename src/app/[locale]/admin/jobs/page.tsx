@@ -1,4 +1,3 @@
-import { localePath } from "@/i18n/paths";
 import { withListBoundary } from "../_list-boundary";
 import { QueueHealth, type QueueSummary } from "./queue-health";
 import { PAGE_SIZE, pageNumber, paginationFooter, type ListQuery } from "../_pagination";
@@ -68,7 +67,7 @@ async function AdminJobsPage({ params, searchParams }: AdminJobsPageProps) {
   const recentJobs = recentResult.slice(0, PAGE_SIZE);
   const footer = await paginationFooter(
     locale,
-    localePath(locale, "/admin/jobs"),
+    `/${locale}/admin/jobs`,
     query,
     page,
     recentResult.length > PAGE_SIZE,
@@ -77,7 +76,7 @@ async function AdminJobsPage({ params, searchParams }: AdminJobsPageProps) {
   );
   const failedFooter = await paginationFooter(
     locale,
-    localePath(locale, "/admin/jobs"),
+    `/${locale}/admin/jobs`,
     query,
     failedPage,
     failedResult.length > PAGE_SIZE,
@@ -206,6 +205,6 @@ const AuthorizedList = withListBoundary(AdminJobsPage);
 export default async function AuthorizedAdminJobsPage(props: Parameters<typeof AdminJobsPage>[0]) {
   const { locale } = await props.params;
   const actor = await getCurrentUser();
-  if (!actor || !can(actor.role, "jobs:manage")) redirect(localePath(locale, "/admin"));
+  if (!actor || !can(actor.role, "jobs:manage")) redirect(`/${locale}/admin`);
   return <AuthorizedList {...props} />;
 }

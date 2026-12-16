@@ -271,10 +271,7 @@ and still blocks readiness. The latest archive boundary prevents restored drafts
 from silently reviving withdrawn copy. On unknown settings/outages the statutory
 identity region stays visible with explicit pending/unavailable information even
 on a cold start, without a second environment authority. Consent policy links
-are outside checkbox labels. Legal smoke routes are unconditional in both locales
-on the bilingual starter. Under the [#275 single-language decision](../operations/DEPLOYMENT.md#storefront-language-rollout-275),
-all six public pages in the enabled language remain mandatory and the disabled
-prefix must return 404 outside maintenance. Both data evaluations still run.
+are outside checkbox labels. Legal smoke routes are unconditional in both locales.
 
 **Open product/legal decision:** production runtime alone does not reject known-
 demo consent. The specified demo WARN/exit-0 behavior and `demo:` order identifiers

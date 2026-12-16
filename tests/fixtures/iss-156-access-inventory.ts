@@ -19,12 +19,6 @@ export interface Iss156QueryInventoryEntry {
 
 export const iss156QueryInventory = [
   {
-    file: "src/modules/checkout/service.ts",
-    entrypoint: "finish",
-    access: ["U", "G"],
-    tables: ["orders"],
-  },
-  {
     file: "src/app/[locale]/account/page.tsx",
     entrypoint: "AccountPage",
     access: ["U"],
@@ -100,7 +94,7 @@ export const iss156QueryInventory = [
     file: "src/app/api/v1/_lib/cart.ts",
     entrypoint: "resolveCartId",
     access: ["U", "G"],
-    tables: ["carts", "carts"],
+    tables: ["carts", "carts", "carts"],
   },
   {
     file: "src/app/api/v1/account/bookings/[bookingNumber]/cancel/route.ts",
@@ -320,12 +314,6 @@ export const iss156QueryInventory = [
   },
   {
     file: "src/modules/cart/service.ts",
-    entrypoint: "CartService.findGuestCartId",
-    access: ["G"],
-    tables: ["carts"],
-  },
-  {
-    file: "src/modules/cart/service.ts",
     entrypoint: "CartService.getOrCreateGuestCart",
     access: ["G"],
     tables: ["carts", "carts"],
@@ -350,7 +338,7 @@ export const iss156QueryInventory = [
   },
   {
     file: "src/modules/cart/service.ts",
-    entrypoint: "CartService.addToCart",
+    entrypoint: "CartService.addItemForIdentity",
     access: ["U", "G"],
     tables: ["carts", "carts"],
   },
@@ -380,19 +368,7 @@ export const iss156QueryInventory = [
   },
   {
     file: "src/modules/cart/service.ts",
-    entrypoint: "CartService.hasUnconsumedCheckoutLines",
-    access: ["U", "G"],
-    tables: ["orders"],
-  },
-  {
-    file: "src/modules/cart/service.ts",
-    entrypoint: "CartService.claimCheckoutLines",
-    access: ["U", "G"],
-    tables: ["cart_items"],
-  },
-  {
-    file: "src/modules/cart/service.ts",
-    entrypoint: "consume",
+    entrypoint: "CartService.clearCheckoutSnapshot",
     access: ["U", "G", "S"],
     tables: ["cart_items", "cart_items", "cart_items", "carts"],
   },
@@ -533,19 +509,7 @@ export const iss156QueryInventory = [
     file: "src/modules/orders/service.ts",
     entrypoint: "OrderService.checkout",
     access: ["U", "G"],
-    tables: ["bookings", "bookings", "orders", "orders", "orders", "orders", "order_items"],
-  },
-  {
-    file: "src/modules/orders/service.ts",
-    entrypoint: "OrderService.claimCheckoutDispatch",
-    access: ["S"],
-    tables: ["orders"],
-  },
-  {
-    file: "src/modules/orders/service.ts",
-    entrypoint: "OrderService.releaseCheckoutDispatch",
-    access: ["S"],
-    tables: ["orders"],
+    tables: ["bookings", "bookings", "orders", "orders", "orders", "order_items"],
   },
   {
     file: "src/modules/orders/service.ts",
@@ -617,7 +581,7 @@ export const iss156QueryInventory = [
     file: "src/modules/payments/attempts.ts",
     entrypoint: "markPaymentSessionCreated",
     access: ["S"],
-    tables: ["orders"],
+    tables: ["orders", "orders"],
   },
   {
     file: "src/modules/payments/attempts.ts",

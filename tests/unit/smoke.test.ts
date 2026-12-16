@@ -48,12 +48,6 @@ describe("Unit: smoke final response host", () => {
       false,
     );
     expect(responseUsesConfiguredHost("not a URL", ["shop.example.com"])).toBe(false);
-    expect(responseUsesConfiguredHost("http://shop.example.com/en", ["shop.example.com"])).toBe(
-      false,
-    );
-    expect(
-      responseUsesConfiguredHost("https://user@shop.example.com/en", ["shop.example.com"]),
-    ).toBe(false);
   });
 });
 

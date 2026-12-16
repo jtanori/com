@@ -1,6 +1,5 @@
 "use server";
 
-import { localePath, storefrontLocale } from "@/i18n/paths";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/modules/auth/service";
@@ -52,7 +51,7 @@ function categoryInputFromForm(formData: FormData) {
 
 export async function createCategoryAction(locale: string, formData: FormData): Promise<void> {
   const user = await requireCatalogManager();
-  const back = localePath(locale, "/admin/categories/new");
+  const back = `/${locale}/admin/categories/new`;
   const parsed = categoryInputFromForm(formData);
   if (!parsed.success) redirect(`${back}?error=invalid_input`);
 
@@ -70,7 +69,7 @@ export async function createCategoryAction(locale: string, formData: FormData): 
   revalidatePath("/[locale]/admin/categories", "page");
   revalidatePath("/[locale]/admin/products", "page");
   revalidatePath("/[locale]", "layout");
-  redirect(localePath(locale, `/admin/categories/${id}/edit?success=created`));
+  redirect(`/${locale}/admin/categories/${id}/edit?success=created`);
 }
 
 export async function updateCategoryAction(
@@ -79,9 +78,8 @@ export async function updateCategoryAction(
   formData: FormData,
 ): Promise<void> {
   const user = await requireCatalogManager();
-  if (!categoryId) redirect(localePath(locale, "/admin/categories?error=invalid_input"));
-  const editPath = `/admin/categories/${categoryId}/edit`;
-  const back = localePath(locale, editPath);
+  const back = `/${locale}/admin/categories/${categoryId}/edit`;
+  if (!categoryId) redirect(`/${locale}/admin/categories?error=invalid_input`);
 
   const parsed = categoryInputFromForm(formData);
   if (!parsed.success) redirect(`${back}?error=invalid_input`);
@@ -97,7 +95,7 @@ export async function updateCategoryAction(
   }
 
   revalidatePath("/[locale]/admin/categories", "page");
-  revalidatePath(`/${storefrontLocale(locale)}${editPath}`);
+  revalidatePath(back);
   revalidatePath("/[locale]/admin/products", "page");
   revalidatePath("/[locale]", "layout");
   redirect(`${back}?success=saved`);
@@ -110,23 +108,22 @@ export async function setCategoryActiveAction(
   _formData: FormData,
 ): Promise<void> {
   const user = await requireCatalogManager();
-  const back = localePath(locale, "/admin/categories");
-  if (!categoryId) redirect(`${back}?error=invalid_input`);
+  if (!categoryId) redirect(`/${locale}/admin/categories?error=invalid_input`);
 
   try {
     await setCategoryActive(categoryId, isActive, user.id);
   } catch (error) {
     if (error instanceof CategoryNotFoundError) {
-      redirect(`${back}?error=not_found`);
+      redirect(`/${locale}/admin/categories?error=not_found`);
     }
     if (error instanceof CategoryInUseError) {
-      redirect(`${back}?error=category_in_use`);
+      redirect(`/${locale}/admin/categories?error=category_in_use`);
     }
-    redirect(`${back}?error=save_failed`);
+    redirect(`/${locale}/admin/categories?error=save_failed`);
   }
 
   revalidatePath("/[locale]/admin/categories", "page");
   revalidatePath("/[locale]/admin/products", "page");
   revalidatePath("/[locale]", "layout");
-  redirect(`${back}?success=${isActive ? "activated" : "deactivated"}`);
+  redirect(`/${locale}/admin/categories?success=${isActive ? "activated" : "deactivated"}`);
 }

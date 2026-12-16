@@ -1,4 +1,3 @@
-import { localePath } from "@/i18n/paths";
 import { withListBoundary } from "../_list-boundary";
 import { PAGE_SIZE, pageNumber, paginationFooter, searchPattern } from "../_pagination";
 import { redirect } from "next/navigation";
@@ -60,7 +59,7 @@ async function AdminCustomersPage({ params, searchParams }: AdminCustomersPagePr
   const customers = result.slice(0, PAGE_SIZE);
   const footer = await paginationFooter(
     locale,
-    localePath(locale, "/admin/customers"),
+    `/${locale}/admin/customers`,
     query,
     page,
     result.length > PAGE_SIZE,
@@ -118,7 +117,7 @@ async function AdminCustomersPage({ params, searchParams }: AdminCustomersPagePr
             <TableCell className="text-end">
               <Button asChild size="sm" variant="outline">
                 <Link
-                  href={localePath(locale, `/admin/customers/${customer.id}`)}
+                  href={`/${locale}/admin/customers/${customer.id}`}
                   data-testid="customer-detail-link"
                 >
                   {t("view")}
@@ -139,6 +138,6 @@ export default async function AuthorizedAdminCustomersPage(
 ) {
   const { locale } = await props.params;
   const actor = await getCurrentUser();
-  if (!actor || !can(actor.role, "users:manage")) redirect(localePath(locale, "/admin"));
+  if (!actor || !can(actor.role, "users:manage")) redirect(`/${locale}/admin`);
   return <AuthorizedList {...props} />;
 }

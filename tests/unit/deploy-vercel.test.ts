@@ -33,8 +33,6 @@ describe("Unit: Vercel exact-SHA deploy requests (REL2-AC-07)", () => {
       name: "commerce",
       project: "prj_123",
       target: "production",
-      // Stage this candidate only. Do not toggle the production project settings.
-      autoAssignCustomDomains: false,
       gitSource: { type: "github", repoId: 456, ref: "abc123" },
     });
   });
@@ -49,9 +47,8 @@ describe("Unit: Vercel exact-SHA deploy requests (REL2-AC-07)", () => {
     expect(() => expectedProductionHosts("http://shop.example.com")).toThrow(/public HTTPS origin/);
   });
 
-  it("rejects custom ports, IP literals, single-label names, and special-use/reserved DNS names", () => {
+  it("rejects IP literals, single-label names, and special-use/reserved DNS names", () => {
     for (const origin of [
-      "https://shop.example.com:4312",
       "https://192.168.1.10",
       "https://8.8.8.8",
       "https://[2001:db8::1]",
@@ -149,7 +146,6 @@ const previousProject: VercelProject = {
   id: "prj_123",
   name: "commerce",
   autoAssignCustomDomains: true,
-  gitProviderOptions: { createDeployments: "disabled" },
   targets: { production: { id: "dpl_previous", alias: ["old.example.com"] } },
 };
 const candidateProject: VercelProject = {
@@ -159,7 +155,6 @@ const candidateProject: VercelProject = {
 
 function apiClient(overrides: Partial<VercelApiClient> = {}): VercelApiClient {
   return {
-    verifyStorefrontBuild: vi.fn(async () => {}),
     getProject: vi.fn(async () => previousProject),
     createDeployment: vi.fn(),
     getDeployment: vi.fn(),

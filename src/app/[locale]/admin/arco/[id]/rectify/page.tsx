@@ -1,4 +1,3 @@
-import { localePath } from "@/i18n/paths";
 import { notFound, redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { getTranslations } from "next-intl/server";
@@ -30,7 +29,7 @@ export default async function AdminRectifyPage({ params, searchParams }: Rectify
   const { locale, id } = await params;
   const { error } = await searchParams;
   const actor = await getCurrentUser();
-  if (!actor || !can(actor.role, "privacy:manage")) redirect(localePath(locale, "/admin"));
+  if (!actor || !can(actor.role, "privacy:manage")) redirect(`/${locale}/admin`);
 
   const [request] = await db
     .select()
@@ -39,7 +38,7 @@ export default async function AdminRectifyPage({ params, searchParams }: Rectify
     .limit(1);
   if (!request) notFound();
   if (request.type !== "rectification" || !isActivePrivacyRequestStatus(request.status)) {
-    redirect(localePath(locale, "/admin/arco"));
+    redirect(`/${locale}/admin/arco`);
   }
 
   const t = await getTranslations({ locale, namespace: "Admin" });
@@ -51,7 +50,7 @@ export default async function AdminRectifyPage({ params, searchParams }: Rectify
       description={t("privacyRectifySubtitle")}
       data-testid="admin-arco-rectify"
       breadcrumbs={[
-        { label: t("privacy"), href: localePath(locale, "/admin/arco") },
+        { label: t("privacy"), href: `/${locale}/admin/arco` },
         { label: t("privacyRectifyTitle") },
       ]}
     >

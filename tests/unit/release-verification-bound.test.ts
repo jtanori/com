@@ -4,14 +4,14 @@ import { describe, expect, it } from "vitest";
 /**
  * The release workflow's verification bound (ISS-201).
  *
- * The verification step runs the build and browser suites. Before the bound,
+ * Gate 6 runs the production build and the full E2E suite. Before the bound,
  * a missing fixture or a wedged Playwright run left the release "in progress"
  * until an operator cancelled it. This file pins the two properties that make
  * the bound trustworthy instead of incidental:
  *
  *  - the verification step and the whole job each have a timeout;
- *  - the Mailpit override stays step-local and CI signing fixtures stay out of
- *    the production preflight, which still reads the real `PROD_*` secrets.
+ *  - the Mailpit/signing fixtures used by Gate 6 stay local to that step, while
+ *    the production preflight still reads the real `PROD_*` secrets.
  *
  * It reads the workflow as text rather than parsing YAML: the repository ships
  * no YAML parser, and the assertions are about indentation-scoped lines.
@@ -81,14 +81,14 @@ describe("Unit: release verification is bounded (ISS-201)", () => {
     expect(timeoutAtIndent(["    timeout-minutes: 60"], 4)).toBe(60);
   });
 
-  it("keeps the tighter step-level bound on the verification gates", () => {
-    const step = stepNamed("Verification gates");
+  it("keeps the tighter step-level bound on the six verification gates", () => {
+    const step = stepNamed("Six Verification Gates");
     expect(timeoutAtIndent(step, 8)).toBe(20);
     expect(step.some((line) => line.trim() === "run: bash scripts/verify.sh")).toBe(true);
   });
 
   it("selects Mailpit only for that verification step", () => {
-    const step = stepNamed("Verification gates");
+    const step = stepNamed("Six Verification Gates");
     expect(step.some((line) => line.trim() === "EMAIL_PROVIDER: mailpit")).toBe(true);
     expect(
       step.some((line) => line.trim() === 'EMAIL_ALLOW_MAILPIT_IN_PRODUCTION: "true"'),

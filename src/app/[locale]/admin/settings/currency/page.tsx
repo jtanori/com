@@ -1,4 +1,3 @@
-import { localePath } from "@/i18n/paths";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { Alert } from "@/components/ui/alert";
@@ -31,7 +30,7 @@ export default async function StoreCurrencySettingsPage({
   const { locale } = await params;
   const { success, error } = await searchParams;
   const actor = await getCurrentUser();
-  if (!actor || !can(actor.role, "legal:manage")) redirect(localePath(locale, "/admin"));
+  if (!actor || !can(actor.role, "legal:manage")) redirect(`/${locale}/admin`);
 
   const [t, profile] = await Promise.all([
     getTranslations({ locale, namespace: "Admin" }),

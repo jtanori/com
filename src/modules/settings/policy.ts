@@ -1,5 +1,5 @@
 import "server-only";
-import { getEffectiveLlmConfig, type getGenerationRuntime } from "@/modules/settings/runtime";
+import { getEffectiveLlmConfig } from "@/modules/settings/runtime";
 import { getSettingValues } from "./service";
 
 /**
@@ -10,8 +10,8 @@ import { getSettingValues } from "./service";
  * code read it: the module was effectively gated on "is an LLM key present".
  * That made "enable selling this product" a redeploy, and made the flag a lie.
  *
- * The switch is resolved for each enqueue and execution. Presentation may
- * lag until tag refresh. Its default is off and nothing seeds it on:
+ * The switch is now a resolved admin setting, so it takes effect on the next
+ * request. Its default is off and nothing seeds it on:
  *
  *  - the environment only supplies the *default* (`MODULE_GENERATED_DELIVERABLES`),
  *  - a stored admin value always wins,
@@ -31,13 +31,9 @@ export interface ModulePolicy {
  * `missing_provider_key` rather than enabled: the deterministic fallback exists
  * for tests, not for silently selling a product that produces no real output.
  */
-export async function resolveModulePolicy(
-  runtime?: Awaited<ReturnType<typeof getGenerationRuntime>>,
-): Promise<ModulePolicy> {
-  // Enqueue and execution supply one authoritative snapshot. Presentation
-  // may still use the short-lived, tagged cache.
-  const enabled =
-    runtime?.enabled ?? (await getSettingValues())["module.generatedDeliverables"] === true;
+export async function resolveModulePolicy(): Promise<ModulePolicy> {
+  const settings = await getSettingValues();
+  const enabled = settings["module.generatedDeliverables"] === true;
   if (!enabled) return { enabled: false, reason: "disabled" };
 
   // ISS-229: this function no longer decides what "configured" means. It used to
@@ -51,7 +47,7 @@ export async function resolveModulePolicy(
   //
   // Ordering is deliberate and preserved: `disabled` wins over
   // `missing_provider_key`. A module that is off is not misconfigured.
-  const config = runtime?.config ?? (await getEffectiveLlmConfig());
+  const config = await getEffectiveLlmConfig();
   if (!config.isConfigured) return { enabled: false, reason: "missing_provider_key" };
 
   return { enabled: true, reason: "enabled" };

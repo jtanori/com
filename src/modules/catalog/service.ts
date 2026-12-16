@@ -3,6 +3,11 @@ import { eq, and, inArray, ilike, or, sql, type SQL } from "drizzle-orm";
 import { db } from "../../infrastructure/db/client";
 import { lockStoreCurrencyForProductWrite } from "@/modules/store-currency/service";
 import {
+  assertAssignableCategory,
+  CategoryInactiveError,
+  CategoryNotFoundError,
+} from "./categories";
+import {
   categories,
   products,
   productVariants,
@@ -19,12 +24,6 @@ import {
   type OptionDefinition,
   type ProductOptionType,
 } from "./types";
-import { productGalleryLock } from "./gallery";
-import {
-  assertAssignableCategory,
-  CategoryInactiveError,
-  CategoryNotFoundError,
-} from "./categories";
 import { isVariantCurrencyWriteAllowed } from "./variant-currency";
 
 type CatalogTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -88,7 +87,7 @@ export class CatalogService {
           with: { inventoryLevel: true },
         },
         images: {
-          orderBy: (img, { asc }) => [asc(img.sortOrder), asc(img.id)],
+          orderBy: (img, { asc }) => [asc(img.sortOrder)],
         },
       },
       limit: options?.limit ?? 50,
@@ -106,7 +105,7 @@ export class CatalogService {
           with: { inventoryLevel: true },
         },
         images: {
-          orderBy: (img, { asc }) => [asc(img.sortOrder), asc(img.id)],
+          orderBy: (img, { asc }) => [asc(img.sortOrder)],
         },
         options: {
           orderBy: (o, { asc }) => [asc(o.sortOrder)],
@@ -130,7 +129,7 @@ export class CatalogService {
         variants: {
           with: { inventoryLevel: true },
         },
-        images: { orderBy: (img, { asc }) => [asc(img.sortOrder), asc(img.id)] },
+        images: true,
         options: {
           orderBy: (o, { asc }) => [asc(o.sortOrder)],
           with: {
@@ -306,7 +305,7 @@ export class CatalogService {
 
       // Gallery upload/delete use the same per-product advisory lock. Take it
       // before the product row lock so all image writers share one lock order.
-      await tx.execute(productGalleryLock(id));
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${id}, 0))`);
 
       const [existing] = await tx
         .select()
@@ -325,9 +324,7 @@ export class CatalogService {
         throw error;
       }
 
-      // Validate denominations and find omitted variants in one locked snapshot.
-      // Take every variant lock in checkout's UUID order before any form-order writes.
-      const existingRows = await tx
+      const storedVariantCurrencies = await tx
         .select({
           id: productVariants.id,
           currency: productVariants.currency,
@@ -335,10 +332,11 @@ export class CatalogService {
           isActive: productVariants.isActive,
         })
         .from(productVariants)
-        .where(eq(productVariants.productId, id))
-        .orderBy(productVariants.id)
-        .for("update");
-      const variantById = new Map(existingRows.map((variant) => [variant.id, variant]));
+        .where(eq(productVariants.productId, id));
+      const variantById = new Map(storedVariantCurrencies.map((variant) => [variant.id, variant]));
+      const currencyByVariantId = new Map(
+        storedVariantCurrencies.map((variant) => [variant.id, variant.currency]),
+      );
       for (const variant of input.variants) {
         const storedVariant = variant.id ? variantById.get(variant.id) : undefined;
         const targetCurrency = variant.currency ?? storedVariant?.currency ?? storeCurrency;
@@ -389,6 +387,7 @@ export class CatalogService {
       const existingVariantIds = new Set<string>();
       for (const variantInput of input.variants) {
         if (variantInput.id) {
+          existingVariantIds.add(variantInput.id);
           const updated = await tx
             .update(productVariants)
             .set({
@@ -396,9 +395,7 @@ export class CatalogService {
               sku: variantInput.sku,
               priceInCents: variantInput.priceInCents,
               currency:
-                variantInput.currency ??
-                variantById.get(variantInput.id)?.currency ??
-                storeCurrency,
+                variantInput.currency ?? currencyByVariantId.get(variantInput.id) ?? storeCurrency,
               ...(variantInput.options !== undefined ? { options: variantInput.options } : {}),
               compareAtPriceInCents: variantInput.compareAtPriceInCents ?? null,
               weightGrams: variantInput.weightGrams ?? null,
@@ -411,7 +408,6 @@ export class CatalogService {
           if (updated.length === 0) {
             throw new DomainError("not_found", "Variant not found on this product");
           }
-          existingVariantIds.add(updated[0]!.id);
         } else {
           const [variant] = await tx
             .insert(productVariants)
@@ -429,6 +425,8 @@ export class CatalogService {
             })
             .returning();
           if (variant) {
+            // The omission pass must not deactivate the variant we just added.
+            existingVariantIds.add(variant.id);
             await tx.insert(inventoryLevels).values({
               variantId: variant.id,
               totalStock: variantInput.initialStock,
@@ -443,6 +441,10 @@ export class CatalogService {
       // Variants referenced by order_items / cart_items / bookings must stay
       // addressable, so an admin removing a variant row from the edit form
       // deactivates it instead of deleting it.
+      const existingRows = await tx
+        .select({ id: productVariants.id, isActive: productVariants.isActive })
+        .from(productVariants)
+        .where(eq(productVariants.productId, id));
       const omittedVariantIds = existingRows
         .filter((row) => row.isActive && !existingVariantIds.has(row.id))
         .map((row) => row.id);

@@ -1,6 +1,5 @@
 "use server";
 
-import { localePath, storefrontLocale } from "@/i18n/paths";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/modules/auth/service";
@@ -47,13 +46,13 @@ function parseOptionalCreateJson(raw: FormDataEntryValue | null): unknown {
 }
 
 export async function createProductAction(formData: FormData): Promise<void> {
-  const locale = storefrontLocale(formData.get("locale"));
+  const locale = String(formData.get("locale") || "en");
   const user = await getCurrentUser();
   if (!user || !can(user.role, "catalog:manage")) {
-    redirect(localePath(locale, "/login"));
+    redirect(`/${locale}/login`);
   }
 
-  const back = (code: string) => localePath(locale, `/admin/products/new?error=${code}`);
+  const back = (code: string) => `/${locale}/admin/products/new?error=${code}`;
 
   // Everything below goes through catalogService.createProduct, which is the
   // only write path that validates with CreateProductSchema and runs in a
@@ -110,7 +109,7 @@ export async function createProductAction(formData: FormData): Promise<void> {
     // Land on the product, not back on the empty create form. Landing on the
     // form is part of why the zero-stock bug went unnoticed: the operator never
     // saw the result they had just created.
-    redirect(localePath(locale, `/admin/products/${product.id}/edit?success=created`));
+    redirect(`/${locale}/admin/products/${product.id}/edit?success=created`);
   } catch (error) {
     // Postgres unique violation (slug or SKU). The old code let this escape as
     // a 500; updateProductAction already mapped it to a friendly redirect.
@@ -140,10 +139,10 @@ export async function updateProductAction(formData: FormData): Promise<void> {
   }
 
   const productId = String(formData.get("productId") || "");
-  const locale = storefrontLocale(formData.get("locale"));
-  const back = localePath(locale, `/admin/products/${productId}/edit`);
+  const locale = String(formData.get("locale") || "en");
+  const back = `/${locale}/admin/products/${productId}/edit`;
   if (!productId) {
-    redirect(localePath(locale, "/admin/products?error=invalid_input"));
+    redirect(`/${locale}/admin/products?error=invalid_input`);
   }
 
   const variants = parseJsonArray<NonNullable<UpdateProductInput["variants"]>[number]>(
@@ -192,7 +191,7 @@ export async function updateProductAction(formData: FormData): Promise<void> {
   }
 
   revalidatePath(`/${locale}/admin/products`);
-  revalidatePath(`/${locale}/admin/products/${productId}/edit`);
+  revalidatePath(back);
   revalidatePath(`/${locale}/admin`);
   redirect(`${back}?success=saved`);
 }
@@ -204,12 +203,12 @@ export async function archiveProductAction(formData: FormData): Promise<void> {
     throw new Error("Forbidden: catalog:manage required");
   }
   const productId = String(formData.get("productId") || "");
-  const locale = storefrontLocale(formData.get("locale"));
+  const locale = String(formData.get("locale") || "en");
   if (!productId) {
-    redirect(localePath(locale, "/admin/products?error=invalid_input"));
+    redirect(`/${locale}/admin/products?error=invalid_input`);
   }
   await catalogService.archiveProduct(productId);
   revalidatePath(`/${locale}/admin/products`);
   revalidatePath(`/${locale}/admin`);
-  redirect(localePath(locale, "/admin/products?success=archived"));
+  redirect(`/${locale}/admin/products?success=archived`);
 }

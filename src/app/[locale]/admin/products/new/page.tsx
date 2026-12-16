@@ -1,4 +1,3 @@
-import { localePath } from "@/i18n/paths";
 import React from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -26,7 +25,7 @@ export default async function NewProductPage({ params, searchParams }: NewProduc
   const { locale } = await params;
   const { error, success } = await searchParams;
   const user = await getCurrentUser();
-  if (!user || !can(user.role, "catalog:manage")) redirect(localePath(locale, "/login"));
+  if (!user || !can(user.role, "catalog:manage")) redirect(`/${locale}/login`);
   const [{ assignable: categoryRows, hasAny }, currencyProfile] = await Promise.all([
     listCategoryChoices(),
     getStoreCurrencyProfile(),
@@ -49,7 +48,7 @@ export default async function NewProductPage({ params, searchParams }: NewProduc
             {can(user.role, "legal:manage") ? (
               <a
                 className="mt-2 inline-block font-semibold underline"
-                href={localePath(locale, "/admin/settings/currency")}
+                href={`/${locale}/admin/settings/currency`}
               >
                 {t("openCurrencySettings")}
               </a>
@@ -93,7 +92,7 @@ export default async function NewProductPage({ params, searchParams }: NewProduc
           {can(user.role, "legal:manage") ? (
             <a
               className="mt-2 inline-block font-semibold underline"
-              href={localePath(locale, "/admin/settings/currency")}
+              href={`/${locale}/admin/settings/currency`}
             >
               {t("openCurrencySettings")}
             </a>

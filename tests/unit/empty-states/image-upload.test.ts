@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { isProductImageReference } from "@/modules/catalog/gallery";
 import {
   PRODUCT_IMAGE_MAX_BYTES,
   PRODUCT_IMAGE_MAX_COUNT,
@@ -194,36 +193,6 @@ describe("drop zone: storage key", () => {
     expect(key).toBe(
       "products/550e8400-e29b-41d4-a716-446655440000/1700000000000-abc123-my-hoodie-front.jpg",
     );
-  });
-
-  it("canonicalizes the new key prefix and reader path, not a stored filename", () => {
-    const id = "550e8400-e29b-41d4-a716-446655440000";
-    const upper = id.toUpperCase();
-    expect(productImageStorageKey(upper, "Cover.PNG", "image/png", 1, "AbC")).toBe(
-      `products/${id}/1-AbC-cover.png`,
-    );
-    const legacy = `products/${upper}/CoverPhoto.PNG`;
-    expect(isProductImageReference(id, legacy)).toBe(true);
-    expect(productImageUrl(upper, upper, legacy)).toBe(`/api/v1/products/${id}/images/${id}`);
-    const external = "https://cdn.example.test/CoverPhoto.PNG";
-    expect(isProductImageReference(id, external)).toBe(true);
-    expect(productImageUrl(upper, upper, external)).toBe(external);
-  });
-
-  it("requires the products scope, the complete owner UUID and a single object name", () => {
-    const id = "550e8400-e29b-41d4-a716-446655440000";
-    for (const key of [
-      `orders/${id}/cover.png`,
-      `products/${id}-other/cover.png`,
-      `products/${id}/`,
-      `products/${id}/.`,
-      `products/${id}/..`,
-      `products/${id}/../cover.png`,
-      `products/${id}/folder\\cover.png`,
-      "cover.png",
-    ]) {
-      expect(isProductImageReference(id, key)).toBe(false);
-    }
   });
 
   it("never produces an empty basename", () => {

@@ -1,6 +1,5 @@
 "use client";
 
-import { localePath } from "@/i18n/paths";
 import React, { useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
@@ -39,7 +38,7 @@ export function AccountPopover({ user, locale }: AccountPopoverProps) {
   if (!user) {
     return (
       <Button asChild variant="primary" size="sm">
-        <Link href={localePath(locale, "/login")}>{t("signInButton")}</Link>
+        <Link href={`/${locale}/login`}>{t("signInButton")}</Link>
       </Button>
     );
   }
@@ -77,7 +76,7 @@ export function AccountPopover({ user, locale }: AccountPopoverProps) {
           </div>
           <div className="flex flex-col py-1">
             <Link
-              href={localePath(locale, "/account")}
+              href={`/${locale}/account`}
               className="block px-page-x py-2 text-sm text-fg-default hover:bg-surface-hover"
               onClick={() => setIsOpen(false)}
             >
@@ -85,7 +84,7 @@ export function AccountPopover({ user, locale }: AccountPopoverProps) {
             </Link>
             {can(user.role, "portal:access") && (
               <Link
-                href={localePath(locale, "/admin")}
+                href={`/${locale}/admin`}
                 className="block px-page-x py-2 text-sm font-medium text-fg-link hover:bg-surface-hover"
                 onClick={() => setIsOpen(false)}
               >
@@ -93,7 +92,7 @@ export function AccountPopover({ user, locale }: AccountPopoverProps) {
               </Link>
             )}
             <Link
-              href={localePath(locale, "/contact")}
+              href={`/${locale}/contact`}
               className="block px-page-x py-2 text-sm text-fg-default hover:bg-surface-hover"
               onClick={() => setIsOpen(false)}
             >

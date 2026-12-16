@@ -156,49 +156,7 @@ DO NOT
 - Do not claim success without pasting the command results.
 ```
 
-## Catalog navigation
-
-Treat example categories as visual references, not merchant data. Map them to `FeaturedCategories`
-and the typed footer categories; omit unavailable targets rather than inventing products.
-
-Treat a stock badge in a reference as a layout example only. Specify separate states for
-active, sold-out and display-only products; never infer stock from a price.
-
-Catalog example badges, delivery claims and hours as visual references only. Specify how
-these regions collapse without approved facts; do not treat screenshots as policy.
-
-## Storefront component checks
-
-Record media crops separately from image sourcing. Compare the default 4:3
-frame with each reference. Capture actual inverse Card hover and focused-link
-colors; a token-pair table cannot prove rendered contrast. Distinguish a policy
-link from its neighboring checkbox label.
-
-## Checkout recovery
-
-Map address examples to hints, never submitted defaults. Preserve `CheckoutForm`'s
-localized field errors, visible labels and focus rather than baking in a country.
-Preserve the checkout recovery state for a retired SKU. Extract presentation,
-not a rule to auto-select or delete a line.
-
 ## Admin feature components
-
-Treat locale prefixes and language controls as deployment behavior, not brand assets. Record both language states without hardcoding a locale into a token or URL.
-
-Reuse `SettingsForm` for admin configuration. Preserve changed-field submission,
-explicit resets and conflict feedback. Reload to check an unconfirmed save;
-retry only refresh after a confirmed commit. In the `ImageDropzone` gallery,
-announce queued cleanup without inviting another removal. These are admin
-behaviors, not theme overrides.
-
-Extract the drawer's visual tokens, not its example amounts or shipping
-promises. Preserve the visible focus ring on the close button and the returning
-opener. Distinguish a pending control, an unavailable option, an unknown write
-and a confirmed slot release. Record which regions disappear when there is
-no reviewed provider name or no fresh shipping quote. A hidden offer and
-an offer with a zero fee are different states. Distinguish the order-status
-warning on a changed basket from the unchanged checkout retry; do not copy
-a reference's active checkout button into that warning state.
 
 Admin-only components such as `CatalogImportWizard` (ISS-213) follow the same
 manifest, semantic-token, and catalog rules. Reuse the registered component

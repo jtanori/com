@@ -1,4 +1,3 @@
-import { localePath } from "@/i18n/paths";
 import Link from "next/link";
 import { AdminDataTable } from "@/components/surfaces/admin/admin-data-table";
 import { AdminStatusBadge } from "@/components/surfaces/admin/admin-status-badge";
@@ -137,7 +136,7 @@ export function DashboardRecentOrdersTable({
         <TableRow>
           <TableCell className="font-mono font-medium">
             <Link
-              href={localePath(locale, `/admin/orders/${order.orderNumber}`)}
+              href={`/${locale}/admin/orders/${order.orderNumber}`}
               className="text-fg-link underline-offset-2 hover:text-fg-link-hover hover:underline"
             >
               {order.orderNumber}

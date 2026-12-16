@@ -302,7 +302,7 @@ describe("Integration: Cart Management and Merging", () => {
     }
   });
 
-  it("consumes only the purchased units and keeps an increment under a fresh line id", async () => {
+  it("leaves an edited cart line intact when clearing a completed checkout snapshot", async () => {
     const cartId = await cartService.getOrCreateGuestCart(`checkout-line-edit-${Date.now()}`);
     const original = await cartService.addItem(cartId, { variantId, quantity: 1 });
     const originalLine = original.items[0];
@@ -313,9 +313,9 @@ describe("Integration: Cart Management and Merging", () => {
       { id: originalLine.id, quantity: originalLine.quantity },
     ]);
 
-    const remaining = await cartService.getCart(cartId);
-    expect(remaining).toMatchObject({ items: [{ quantity: 1 }] });
-    expect(remaining?.items[0]?.id).not.toBe(originalLine.id);
+    expect(await cartService.getCart(cartId)).toMatchObject({
+      items: [{ id: originalLine.id, quantity: 2 }],
+    });
     await cartService.clearCart(cartId);
   });
 

@@ -9,7 +9,7 @@ Sources: `modules/booking/{slots,service,state-machine,jobs,email,jitsi}.ts`, `a
   `availability_exceptions(starts_at, ends_at, type, reason)`
 - `booking_configs(variant_id unique, duration_minutes, buffer_minutes, assignee_mode, collaborator_id,
 max_advance_days, min_lead_hours, reschedule_cutoff_hours)`
-- `bookings(booking_number unique, cart_item_id nullable unique, order_id, order_item_id, variant_id, user_id, customer_email/name,
+- `bookings(booking_number unique, order_id, order_item_id, variant_id, user_id, customer_email/name,
 collaborator_id, scheduled_start_at, scheduled_end_at, duration_minutes, status, meeting_provider,
 meeting_room_name, meeting_url, voice_only_url, notes, reminder_24h_sent_at, reminder_1h_sent_at)`
 
@@ -51,45 +51,6 @@ so an inactive-only schedule contributes no slots and cannot create a hold (ISS-
   pending, and restoring the new build repairs that state only if the refund event is redelivered.
   Keeping the refund-aware webhook active during rollback (or pausing and later replaying refund
   events) is therefore required; restoring the new build alone is not a repair path.
-- Slot lookup requires an active variant. Before inserting a `pending` hold,
-  `reserveSlotForCheckout` locks the currency profile, then the variant `FOR SHARE`,
-  and checks activity, denomination and slot availability again. If retirement wins,
-  reject the request; a previously displayed slot is not authorization. A provisional
-  appointment is **not** a stock reservation or a guarantee of a successful add.
-- The PDP picker passes `bookingNumber` to `addToCartAction`. `cartService` verifies the
-  authenticated owner, matching variant and unlinked pending hold within 15 minutes. Each
-  booking gets a distinct quantity-one line. Deleting the line clears `cart_item_id`, not the
-  booking. The [cart transaction](catalog-inventory.md#cart-writes-before-reservation)
-  locks the hold before the variant so retirement between reserve and attach cannot
-  strand a verified hold merely by failing the variant lookup first.
-- Only a tagged failure inside that transaction **after** ownership and hold validation
-  starts compensation. The service re-locks the exact ID and number in a separate
-  transaction. It cancels only an unexpired, pending match for the same customer and
-  variant with no cart line, order or order item (`cart_add_failed`). Both transports
-  report `booking_cart_add_failed`; only `holdReleased: true` confirms release.
-  A racing link, expiry or recovery error cannot be treated as a successful release.
-  For a lost reply, including uncertain COMMIT, re-read the cart and check the exact
-  booking. Never compensate a possible success or automatically book again.
-- If another web cart write starts while the picker awaits a reservation, the
-  confirmed `bookingNumber` waits for that write to finish. Attempt **attachment**
-  once, not reservation again. The wait does not extend the hold or waive validation.
-- For a new order, `orderService.checkout` locks the cart before the booking and rechecks
-  ownership, age, state and line linkage. A hold on another order is ineligible unless that
-  order was cancelled. The order and order-item links commit with the new order.
-- [Deferred checkout cleanup](payments.md#consuming-a-checkout-snapshot-290)
-  matches the original cart and line UUID, not the variant. A purchased hold
-  loses only its cart link (`ON DELETE SET NULL`). A later hold keeps its own
-  quantity-one line, customer and pending state, even on repeated cleanup.
-  Do not cancel it or attach it to the earlier order.
-- A session or browser return is not confirmation. On payment settlement,
-  `confirmPendingBookingsForOrder` confirms linked pending bookings and saves meeting links
-  in the settlement transaction. Confirmation notices are best-effort after commit.
-- `processExpiredPendingBookings` cancels pending holds older than 15 minutes only when
-  unlinked from an order or linked to a cancelled one. It selects a bounded batch, takes the
-  cart → booking lock order, and rechecks status, order link and age inside the transaction, so a
-  confirmation that lands between selection and write survives and a hold linked to a
-  `pending_payment` order is not released (ISS-301). The [sweep](../guides/BACKGROUND-JOBS.md)
-  removes any linked line in the same transaction. It does not resolve unpaid orders.
 - **Rollback gate:** the pre-ISS-280 expiry worker updated by id alone and could release an aged hold
   linked to a payable order, including a hold created after any one-time drain. No fence that the
   legacy build respects exists (the per-collaborator preference is user-editable), so that build is
@@ -97,6 +58,7 @@ so an inactive-only schedule contributes no slots and cannot create a hold (ISS-
   an emergency rollback is unavoidable, booking maintenance must stay disabled and the release is
   recorded as booking-degraded until the order-aware worker is restored; a released hold is not
   recovered by redeploying the safe worker. See `docs/guides/BACKGROUND-JOBS.md`.
+
 - Reminders: `processUpcomingBookingReminders` sweeps confirmed bookings entering the 24h and 1h windows,
   stamped via `reminder_24h_sent_at` / `reminder_1h_sent_at` (idempotent). Bookings created inside the 1h
   window receive only the 1h reminder.
@@ -212,10 +174,10 @@ booking preference; it defaults to true and is not a global store switch.
 
 ## Headless API (ADR-031)
 
-`GET /api/v1/booking/slots` is public. `POST /api/v1/booking/reserve` requires a Bearer or
-cookie session. Attach the number using `POST /api/v1/cart`, then check out as the same
-customer. See the [API example](../guides/HEADLESS-API.md#booking-slots--hold--checkout).
-Account cancellation/reschedule routes verify booking ownership before calling the state machine.
+`GET /api/v1/booking/slots` and `POST /api/v1/booking/reserve` expose the same slot engine and
+15-minute pending hold. Reservation requires a Bearer/cookie session and uses the existing
+`reserveSlotForCheckout`; account cancellation/reschedule routes verify booking ownership before
+calling the state machine. No new booking tables or lifecycle rules were added.
 
 ## Scheduling requirement
 
@@ -235,11 +197,6 @@ the linked line, and reserve-then-add),
 `tests/integration/booking-expiry.test.ts` (1), `tests/integration/booking-reminders.test.ts` (1),
 `tests/integration/booking-email.test.ts` (2 — Mailpit delivery for confirm/reschedule/cancel +
 recipient precedence, ISS-103).
-See `tests/unit/{booking-slots,booking-state-machine,jitsi}.test.ts` and
-`tests/integration/{booking-engine,booking-expiry,booking-reminders,booking-email,headless-api}.test.ts`.
-The [transport tests](../../tests/integration/cart-transports.test.ts) also cover a
-blocked reservation, competing attachments, expiry, failed release and lost COMMIT
-acknowledgements. The settlement fixtures exercise local application behavior, not a live payment provider.
 
 ## Query windows and counts (ISS-203, ISS-302)
 
@@ -259,11 +216,3 @@ This is not a new scheduling or lifecycle rule. Weekly availability is a complet
 seven-day editor, not a paginated browse list; never page away editable weekdays.
 
 Booking actions return fixed messages for unexpected errors and typed public messages for expected failures; provider/database exception text is not returned.
-
-### Terminal cancellation lock ordering
-
-Checkout compensation and definitive-failure webhooks cancel pending booking
-holds and detach their cart lines before releasing inventory reservations, within
-the same transaction. Their relevant lock order is order → cart → booking →
-stock, avoiding inversion with cart edits that lock cart before stock. A stock
-release error rolls back the booking/cart changes and order cancellation too.

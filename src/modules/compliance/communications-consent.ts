@@ -1,4 +1,3 @@
-import { localePath } from "@/i18n/paths";
 import "server-only";
 import { readLegalBundle } from "./repository";
 import { getCurrentLegalVersions } from "./versions";
@@ -61,14 +60,15 @@ export async function resolveCommunicationsConsent(locale: string): Promise<Comm
 }
 
 /**
- * Absolute privacy-notice path for the visitor-facing consents. The active page
- * language still determines the version when no prefix is displayed.
+ * Absolute privacy-notice path for the visitor-facing consents. The locale is
+ * part of the route, so the link always lands on the document the version was
+ * recorded from.
  */
 export function privacyNoticePath(locale: string): string {
-  return localePath(locale, "/privacy");
+  return `/${locale}/privacy`;
 }
 
 /** Terms path, for the contact/newsletter consent copy that mentions both. */
 export function termsPath(locale: string): string {
-  return localePath(locale, "/terms");
+  return `/${locale}/terms`;
 }

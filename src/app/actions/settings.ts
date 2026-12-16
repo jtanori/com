@@ -2,60 +2,54 @@
 
 import { revalidatePath, revalidateTag } from "next/cache";
 import { redirect } from "next/navigation";
-import { localePath, storefrontLocale } from "@/i18n/paths";
-import { z } from "zod";
-import { can } from "@/modules/auth/permissions";
+import { ZodError } from "zod";
 import { getCurrentUser } from "@/modules/auth/service";
 import { SETTINGS_CACHE_TAG } from "@/modules/settings/registry";
-import {
-  SettingsUpdateError,
-  updateSettings,
-  type SettingsUpdateErrorCode,
-} from "@/modules/settings/service";
+import { SettingsUpdateError, updateSettings } from "@/modules/settings/service";
 import { DomainError } from "@/infrastructure/errors/domain-error";
 import { updateStoreCurrencyProfile } from "@/modules/store-currency/service";
 
-const patchSchema = z.strictObject({
-  changes: z.record(z.string(), z.string().nullable()),
-  expected: z.record(z.string(), z.string()),
-});
+/**
+ * ISS-182: server action for the admin configuration screen and the setup
+ * wizard. The actor is resolved from the session before any input is read, and
+ * the capability check lives in `updateSettings` so every entry point shares
+ * one authorization decision.
+ */
 
-export type SettingsPatch = z.infer<typeof patchSchema>;
-export type SettingsSaveResult =
-  | { status: "error"; code: SettingsUpdateErrorCode; fields?: string[] }
-  | { status: "committed"; changed: string[] };
-
-function invalidateSettings() {
-  revalidateTag(SETTINGS_CACHE_TAG, { expire: 0 });
-  revalidatePath("/[locale]/admin/settings", "page");
-  revalidatePath("/[locale]/admin/settings/configuration", "page");
-  revalidatePath("/[locale]/admin/llm-costs", "page");
-  revalidatePath("/[locale]/admin/setup", "page");
+export interface SettingsActionState {
+  status: "idle" | "success" | "error";
+  code?: "saved" | "invalid" | "forbidden" | "unknown_setting" | "unavailable";
+  fields?: string[];
+  changed?: string[];
 }
 
-/** Initial refresh and retries have no write payload and re-check the session. */
-export async function refreshSettingsAction() {
-  try {
-    const actor = await getCurrentUser();
-    if (!actor || !can(actor.role, "settings:manage")) return "forbidden";
-    invalidateSettings();
-    return "refreshed";
-  } catch {
-    return "unavailable";
+export async function saveSettingsAction(
+  _previous: SettingsActionState,
+  form: FormData,
+): Promise<SettingsActionState> {
+  const actor = await getCurrentUser();
+
+  // Form fields arrive flat. Two filters matter:
+  //  - Next.js injects its own `$ACTION_*` fields into every action submission;
+  //    treating one as a setting key would fail the whole save as "unknown".
+  //  - Empty strings are omitted so "leave blank" never overwrites a stored
+  //    value with an empty one.
+  const changes: Record<string, string> = {};
+  for (const [key, value] of form.entries()) {
+    if (typeof value !== "string") continue;
+    if (key.startsWith("$ACTION")) continue;
+    if (value.trim().length === 0) continue;
+    changes[key] = value;
   }
-}
 
-/** Next flushes queued invalidations *after* an action returns. A rejected
- * flush must never replace a successful commit response with HTTP 500. */
-export async function saveSettingsAction(patch: SettingsPatch): Promise<SettingsSaveResult> {
   try {
-    const actor = await getCurrentUser();
-    if (!actor || !can(actor.role, "settings:manage"))
-      return { status: "error", code: "forbidden" };
-    const parsed = patchSchema.safeParse(patch);
-    if (!parsed.success) return { status: "error", code: "invalid" };
-    const applied = await updateSettings({ actor, ...parsed.data });
-    return { status: "committed", changed: applied.map((entry) => entry.key) };
+    const applied = await updateSettings({ actor, changes });
+    revalidateTag(SETTINGS_CACHE_TAG, { expire: 0 });
+    revalidatePath("/[locale]/admin/settings", "page");
+    revalidatePath("/[locale]/admin/settings/configuration", "page");
+    revalidatePath("/[locale]/admin/llm-costs", "page");
+    revalidatePath("/[locale]/admin/setup", "page");
+    return { status: "success", code: "saved", changed: applied.map((entry) => entry.key) };
   } catch (error) {
     if (error instanceof SettingsUpdateError) {
       return { status: "error", code: error.code, fields: error.fields };
@@ -67,9 +61,9 @@ export async function saveSettingsAction(patch: SettingsPatch): Promise<Settings
 
 /** Owner-only, explicit store-currency and per-currency shipping policy save. */
 export async function saveStoreCurrencyProfileAction(form: FormData): Promise<void> {
-  const locale = storefrontLocale(form.get("locale"));
+  const locale = String(form.get("locale") || "en");
   const actor = await getCurrentUser();
-  if (!actor) redirect(localePath(locale, "/login"));
+  if (!actor) redirect(`/${locale}/login`);
 
   const currencyValue = String(form.get("currency") ?? "").trim();
   const expectedRevision = Number(String(form.get("expectedRevision") ?? ""));
@@ -106,7 +100,7 @@ export async function saveStoreCurrencyProfileAction(form: FormData): Promise<vo
       },
     });
   } catch (error) {
-    if (error instanceof z.ZodError) errorCode = "invalid";
+    if (error instanceof ZodError) errorCode = "invalid";
     else if (error instanceof DomainError) {
       errorCode =
         error.code === "currency_locked"
@@ -122,12 +116,13 @@ export async function saveStoreCurrencyProfileAction(form: FormData): Promise<vo
   }
 
   if (errorCode) {
-    redirect(localePath(locale, `/admin/settings/currency?error=${errorCode}`));
+    if (errorCode === "forbidden") redirect(`/${locale}/admin/settings/currency?error=forbidden`);
+    redirect(`/${locale}/admin/settings/currency?error=${errorCode}`);
   }
 
   revalidatePath(`/${locale}/admin/settings/currency`);
   revalidatePath(`/${locale}/admin/products`);
   revalidatePath(`/${locale}/admin/products/new`);
   revalidatePath(`/${locale}/admin/setup`);
-  redirect(localePath(locale, "/admin/settings/currency?success=saved"));
+  redirect(`/${locale}/admin/settings/currency?success=saved`);
 }

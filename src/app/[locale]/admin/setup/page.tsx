@@ -1,4 +1,3 @@
-import { localePath } from "@/i18n/paths";
 import React from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -55,7 +54,7 @@ export default async function SetupPage({
           <p>{t("currencyPrerequisite")}</p>
           <Link
             className="mt-2 inline-block font-semibold underline"
-            href={localePath(locale, "/admin/settings/currency")}
+            href={`/${locale}/admin/settings/currency`}
           >
             {t("openCurrencySettings")}
           </Link>
@@ -100,7 +99,7 @@ export default async function SetupPage({
             {/* Ownership stays in owner-setup so its allowlist and zero-owner lock remain single-sourced. */}
             {stepState.id === "ownership" && !stepState.complete && (
               <Link
-                href={localePath(locale, "/owner-setup")}
+                href={`/${locale}/owner-setup`}
                 className="mt-4 inline-flex rounded-md bg-brand-primary px-4 py-2 text-sm font-medium text-fg-on-brand"
                 data-testid="setup-claim-owner"
               >
@@ -133,7 +132,7 @@ export default async function SetupPage({
             {stepState.id === "legal" && (
               <div className="mt-4 flex flex-wrap gap-2">
                 <Link
-                  href={localePath(locale, "/admin/settings/legal")}
+                  href={`/${locale}/admin/settings/legal`}
                   className="rounded-md border border-border-default px-4 py-2 text-sm font-medium text-fg-default"
                   data-testid="setup-open-legal"
                 >
@@ -171,7 +170,7 @@ export default async function SetupPage({
                 )}
                 <div className="flex flex-wrap gap-2">
                   <Link
-                    href={localePath(locale, "/admin/settings/configuration")}
+                    href={`/${locale}/admin/settings/configuration`}
                     className="rounded-md border border-border-default px-4 py-2 text-sm font-medium text-fg-default"
                     data-testid="setup-open-configuration"
                   >
@@ -197,7 +196,7 @@ export default async function SetupPage({
                     <p>{t("currencyPrerequisite")}</p>
                     <Link
                       className="mt-2 inline-block font-semibold underline"
-                      href={localePath(locale, "/admin/settings/currency")}
+                      href={`/${locale}/admin/settings/currency`}
                     >
                       {t("openCurrencySettings")}
                     </Link>

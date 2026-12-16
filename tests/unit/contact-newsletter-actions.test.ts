@@ -1,17 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-
-// These cases assert both languages in the prefixed starter. Pin it before
-// importing the profile singleton and release it for the next suite.
-vi.hoisted(() => {
-  vi.resetModules();
-  vi.stubEnv("NEXT_PUBLIC_STOREFRONT_LOCALES", "en,es-MX");
-  vi.stubEnv("NEXT_PUBLIC_LOCALE_PREFIX", "always");
-  vi.stubEnv("DEFAULT_LOCALE", "en");
-});
-afterAll(() => {
-  vi.unstubAllEnvs();
-  vi.resetModules();
-});
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   user: vi.fn(),
@@ -37,7 +24,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/modules/auth/service", () => ({ getCurrentUser: mocks.user }));
 vi.mock("@/modules/compliance/communications-consent", () => ({
-  resolveCommunicationsConsent: async (locale: string) => ({ version: "v1", locale }),
+  resolveCommunicationsConsent: async () => ({ version: "v1" }),
 }));
 vi.mock("@/modules/contact/service", () => ({
   CONTACT_HONEYPOT_FIELD: "website",
@@ -84,17 +71,13 @@ describe("communication server action boundaries", () => {
     form.set("email", "person@example.test");
     form.set("consent", "on");
     await submitContactFormAction(form);
-    await subscribeNewsletterAction(form, "es-MX");
+    await subscribeNewsletterAction(form);
     expect(mocks.contact).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ ip: "203.0.113.7" }),
     );
     expect(mocks.newsletter).toHaveBeenCalledWith(
-      expect.objectContaining({
-        fingerprint: "203.0.113.7",
-        locale: "es-MX",
-        consentVersion: "v1",
-      }),
+      expect.objectContaining({ fingerprint: "203.0.113.7" }),
     );
   });
   for (const role of ["customer", "collaborator"]) {

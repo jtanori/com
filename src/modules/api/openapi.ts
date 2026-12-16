@@ -43,16 +43,16 @@ const cartHeader = {
   in: "header",
   required: false,
   description:
-    "Authenticated users always use their own cart. Anonymous clients can send this guest cart UUID in preference to a guest cookie. Keep it private; do not send a session ID.",
+    "Cart UUID returned by any cart response. Required for cross-origin clients that cannot use cookies.",
   schema: { type: "string", format: "uuid" },
 };
 
-const pathParam = (name: string, description: string, format?: "uuid"): JsonObject => ({
+const pathParam = (name: string, description: string): JsonObject => ({
   name,
   in: "path",
   required: true,
   description,
-  schema: { type: "string", ...(format ? { format } : {}) },
+  schema: { type: "string" },
 });
 
 /**
@@ -136,24 +136,15 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
       "/api/v1/cart": {
         get: {
           tags: ["Cart"],
-          summary: "Read or create the current cart",
-          description:
-            "Establish possession before an anonymous add. Re-read after any uncertain change before deciding whether to repeat it.",
-          security: [...cookieOrBearerSecurity, {}],
+          summary: "Read the current cart",
+          security: cookieOrBearerSecurity,
           parameters: [cartHeader],
-          responses: {
-            200: jsonResponse("CartEnvelope"),
-            ...errorResponses(
-              ["400", "invalid_cart_id"],
-              ["404", "cart_not_found"],
-              ["409", "currency_unconfigured or currency_mismatch; no partial totals"],
-            ),
-          },
+          responses: { 200: jsonResponse("CartEnvelope") },
         },
         post: {
           tags: ["Cart"],
           summary: "Add an item",
-          security: [...cookieOrBearerSecurity, {}],
+          security: cookieOrBearerSecurity,
           parameters: [cartHeader],
           requestBody: { required: true, content: jsonSchema("AddCartItem") },
           responses: {
@@ -161,31 +152,19 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             ...errorResponses(
               ["400", "Validation error"],
               ["401", "Authentication required for booking reservations"],
-              ["404", "Cart, active variant or owned reservation not found"],
-              [
-                "409",
-                "insufficient_stock, currency_mismatch, currency_unconfigured, booking_conflict or booking_cart_add_failed (only error.details.holdReleased=true confirms release)",
-              ],
-              ["500", "Unconfirmed outcome; re-read this cart and any reservation before retrying"],
+              ["409", "Insufficient stock"],
             ),
           },
         },
         patch: {
           tags: ["Cart"],
           summary: "Update an item quantity",
-          security: [...cookieOrBearerSecurity, {}],
+          security: cookieOrBearerSecurity,
           parameters: [cartHeader],
           requestBody: { required: true, content: jsonSchema("UpdateCartItem") },
           responses: {
             200: jsonResponse("CartEnvelope"),
-            ...errorResponses(
-              ["400", "Validation error"],
-              ["404", "Cart or cart item not found"],
-              [
-                "409",
-                "currency_mismatch, currency_unconfigured, insufficient_stock, booking_conflict or variant_inactive (error.details.variantId)",
-              ],
-            ),
+            ...errorResponses(["400", "Validation error"], ["404", "Cart or cart item not found"]),
           },
         },
         delete: {
@@ -198,11 +177,7 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
           requestBody: { required: true, content: jsonSchema("RemoveCartItem") },
           responses: {
             200: jsonResponse("CartEnvelope"),
-            ...errorResponses(
-              ["400", "Validation error"],
-              ["404", "Cart or cart item not found"],
-              ["409", "currency_unconfigured or currency_mismatch on line removal"],
-            ),
+            ...errorResponses(["400", "Validation error"], ["404", "Cart or cart item not found"]),
           },
         },
       },
@@ -232,26 +207,16 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             },
             { name: "collaboratorId", in: "query", schema: { type: "string", format: "uuid" } },
           ],
-          responses: {
-            200: jsonResponse("SlotList"),
-            ...errorResponses(["404", "Booking configuration absent or variant retired"]),
-          },
+          responses: { 200: jsonResponse("SlotList") },
         },
       },
       "/api/v1/booking/reserve": {
         post: {
           tags: ["Booking"],
           summary: "Reserve a 15-minute pending slot hold",
-          security: cookieOrBearerSecurity,
+          security: bearerSecurity,
           requestBody: { required: true, content: jsonSchema("ReserveSlot") },
-          responses: {
-            201: jsonResponse("BookingEnvelope"),
-            ...errorResponses(
-              ["401", "Authentication required"],
-              ["404", "Booking variant or collaborator unavailable"],
-              ["409", "booking_conflict, currency_mismatch or currency_unconfigured"],
-            ),
-          },
+          responses: { 201: jsonResponse("BookingEnvelope"), ...authResponses },
         },
       },
       "/api/v1/checkout": {
@@ -259,14 +224,7 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
           tags: ["Checkout"],
           summary: "Create an order and a provider session",
           description:
-            "A new attempt without a configured provider returns 402 payment_not_configured before creating an order or reserving inventory. " +
-            "If configured providers cannot process the store currency, it returns 422 provider_currency_unsupported. " +
-            "Successful responses use paymentStatus=session_created, already_settled, or refunded (a terminal full refund; never reopened). A session is not proof of payment. " +
-            "After session persistence or settled recovery checkout consumes at most the purchased quantities once, by original line ID. " +
-            "Later increments have a new line ID. Refetch the cart before editing it; do not clear it on return. " +
-            "For 409 checkout_reconciliation_required stop: this changed basket overlaps an earlier order. Check that order before continuing. " +
-            "Ambiguous provider replies, including malformed JSON, JSON null, invalid shapes, missing fields or amount/currency mismatches in a 2xx response, return 409 payment_pending: keep the same buyer and cart unchanged and retain the cart, order, reservation and original provider key. " +
-            "Reconcile before retrying; the same attempt reuses the bound provider and key.",
+            "If no provider is configured, checkout returns 402 payment_not_configured before creating an order or reserving inventory; the cart is retained. If configured providers cannot process the store currency, it returns 422 provider_currency_unsupported. Successful responses use paymentStatus=session_created, already_settled, or refunded (a terminal full refund of the order; never reopened). Ambiguous provider replies, including malformed JSON, JSON null, invalid shapes, missing fields or amount/currency mismatches in a 2xx response, return 409 payment_pending: retain the cart, order, reservation and original provider key for retry. No unverified payment or redirect is returned. Definitive rejection returns 402 payment_failed and releases the pending reservation.",
           security: cookieOrBearerSecurity,
           parameters: [cartHeader],
           requestBody: { required: true, content: jsonSchema("CheckoutRequest") },
@@ -279,19 +237,9 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             },
             503: { description: "Legal state unknown or live policies not reviewed" },
             ...errorResponses(
-              ["400", "Missing cart/email or validation_error (including invalid address country)"],
-              [
-                "402",
-                "No configured provider (payment_not_configured; existing reservation retained) or definitive payment_failed (reservation released)",
-              ],
-              ["404", "Cart empty or not found on the initial read"],
-              [
-                "409",
-                "Cart changed or buyer mismatch (cart_changed; review before retrying), currency_unconfigured, currency_mismatch, shipping_unconfigured, " +
-                  "checkout_reconciliation_required (changed basket overlaps an unconsumed order), " +
-                  "payment_pending (in-flight request, ambiguous provider response including 2xx JSON null or amount/currency mismatch, or unconfirmed persistence or cleanup), " +
-                  "payment_snapshot_conflict, insufficient_stock, booking_conflict or variant_inactive (error.details.variantId; remove affected lines before retrying)",
-              ],
+              ["400", "Missing cart/email"],
+              ["402", "No configured provider or definitive payment failure"],
+              ["409", "Cart changed, payment pending, stock conflict, or booking conflict"],
             ),
           },
         },
@@ -1019,14 +967,7 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
           summary: "Create a product",
           security: bearerSecurity,
           requestBody: { required: true, content: jsonSchema("CreateProductRequest") },
-          responses: {
-            201: jsonResponse("ProductEnvelope"),
-            ...authResponses,
-            ...errorResponses(
-              ["400", "Invalid product input"],
-              ["422", "invalid_category: category does not exist or is inactive"],
-            ),
-          },
+          responses: { 201: jsonResponse("ProductEnvelope"), ...authResponses },
         },
       },
       "/api/v1/admin/products/import": {
@@ -1137,16 +1078,12 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
           tags: ["Admin"],
           summary: "Update product fields/variants",
           security: bearerSecurity,
-          parameters: [pathParam("id", "Product id", "uuid")],
+          parameters: [pathParam("id", "Product id")],
           requestBody: { required: true, content: jsonSchema("UpdateProductRequest") },
           responses: {
             200: jsonResponse("ProductDetailEnvelope"),
             ...authResponses,
-            ...errorResponses(
-              ["400", "Invalid UUID or product input"],
-              ["404", "Product not found"],
-              ["422", "invalid_category: category does not exist or is inactive"],
-            ),
+            ...errorResponses(["404", "Product not found"]),
           },
         },
         delete: {
@@ -1187,12 +1124,12 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
         get: {
           tags: ["Admin"],
           summary: "List a product's gallery images",
-          security: cookieOrBearerSecurity,
-          parameters: [pathParam("id", "Product id", "uuid")],
+          security: bearerSecurity,
+          parameters: [pathParam("id", "Product id")],
           responses: {
             200: jsonResponse("ProductImageList"),
             ...authResponses,
-            ...errorResponses(["400", "Invalid product UUID"], ["404", "Product not found"]),
+            ...errorResponses(["404", "Product not found"]),
           },
         },
         post: {
@@ -1201,10 +1138,9 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
           description:
             "Accepts multipart/form-data (`file`, optional `altText`) or a raw image body with a `Content-Type` header. " +
             "The server re-validates the declared type against the file's magic number, enforces the size and per-product " +
-            "count limits, and returns `503 storage_not_configured` when object storage is unavailable. " +
-            "UUID casing does not change the gallery, its ten-image limit or the returned public path.",
-          security: cookieOrBearerSecurity,
-          parameters: [pathParam("id", "Product id", "uuid")],
+            "count limits, and returns `503 storage_not_configured` when object storage is unavailable rather than a generic 500.",
+          security: bearerSecurity,
+          parameters: [pathParam("id", "Product id")],
           requestBody: {
             required: true,
             content: {
@@ -1228,7 +1164,6 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             201: jsonResponse("ProductImageEnvelope", "Created"),
             ...authResponses,
             ...errorResponses(
-              ["400", "Invalid product UUID, file or request body"],
               ["404", "Product not found"],
               ["413", "Image exceeds the 5 MB limit"],
               ["422", "Unsupported media type, content-type mismatch, or image limit reached"],
@@ -1242,30 +1177,13 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
           tags: ["Admin"],
           summary: "Detach a product image",
           description:
-            "Requires `catalog:manage`. Verifies the product/image pair and private object ownership " +
-            "before deleting the exact stored object. Detaches legacy HTTP(S) references without accessing storage. " +
-            "Compacts positions under the same per-product lock as upload, replacement and import. " +
-            "A 503 before detach keeps the row. A 202 means the row is detached; do not submit again.",
-          security: cookieOrBearerSecurity,
-          parameters: [
-            pathParam("id", "Product id", "uuid"),
-            pathParam("imageId", "Image id", "uuid"),
-          ],
+            "Requires `catalog:manage`. Deletes the stored object, removes the row, and compacts the remaining sort order under the same per-product lock as upload.",
+          security: bearerSecurity,
+          parameters: [pathParam("id", "Product id"), pathParam("imageId", "Image id")],
           responses: {
-            202: jsonResponse(
-              "ImageCleanupPending",
-              "Image detached; private object cleanup queued",
-            ),
             204: { description: "Image detached" },
             ...authResponses,
-            ...errorResponses(
-              ["400", "Invalid product or image UUID"],
-              ["404", "Image not found or not owned by this product"],
-              [
-                "503",
-                "Object storage unavailable or image_cleanup_frozen during rollback; image retained",
-              ],
-            ),
+            ...errorResponses(["404", "Image not found"], ["503", "Object storage unavailable"]),
           },
         },
       },
@@ -1274,23 +1192,14 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
           tags: ["Storefront"],
           summary: "Read a product image",
           description:
-            "Reads a non-archived product's image after verifying row and private object ownership. " +
-            "The public path contains lowercase UUIDs, never a bucket key. Legacy HTTP(S) references redirect.",
-          parameters: [
-            pathParam("id", "Product id", "uuid"),
-            pathParam("imageId", "Image id", "uuid"),
-          ],
+            "Stable public image path. Streams the private storage object; the bucket key is never exposed.",
+          parameters: [pathParam("id", "Product id"), pathParam("imageId", "Image id")],
           responses: {
             200: {
               description: "Image bytes",
               content: { "image/*": { schema: { type: "string", format: "binary" } } },
             },
-            302: { description: "Legacy external image" },
-            ...errorResponses(
-              ["400", "Invalid product or image UUID"],
-              ["404", "Image not found or not owned by this product"],
-              ["503", "Object storage unavailable"],
-            ),
+            ...errorResponses(["404", "Image not found"], ["503", "Object storage unavailable"]),
           },
         },
       },
@@ -1571,12 +1480,8 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             description: { type: ["string", "null"] },
             productType: { type: "string" },
             attributes: { type: "object", additionalProperties: { type: "string" } },
-            category: {
-              type: ["object", "null"],
-              description:
-                "Inactive category assignments are null on public routes and visible to authorized admins.",
-            },
-            images: { type: "array", items: { $ref: "#/components/schemas/ProductImage" } },
+            category: { type: ["object", "null"] },
+            images: { type: "array", items: { type: "object" } },
             variants: { type: "array", items: { $ref: "#/components/schemas/ProductVariant" } },
           },
         },
@@ -1715,31 +1620,10 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
         },
         CartItem: {
           type: "object",
-          required: [
-            "id",
-            "variantId",
-            "productType",
-            "isActive",
-            "quantity",
-            "productTitle",
-            "variantName",
-            "sku",
-            "unitPriceInCents",
-            "optionsDeltaInCents",
-            "totalPriceInCents",
-            "currency",
-            "availableStock",
-            "selectedOptions",
-          ],
           properties: {
             id: { type: "string", format: "uuid" },
             variantId: { type: "string", format: "uuid" },
             productType: { type: "string", enum: ["physical", "digital", "booking", "service"] },
-            isActive: {
-              type: "boolean",
-              description:
-                "Retired lines remain removable by id. Do not offer a new purchase or increase.",
-            },
             bookingNumber: {
               type: "string",
               description: "Present for a linked booking cart line.",
@@ -1750,28 +1634,10 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             sku: { type: "string" },
             unitPriceInCents: { type: "integer" },
             optionsDeltaInCents: { type: "integer" },
-            totalPriceInCents: {
-              type: "integer",
-              description: "(unitPriceInCents + optionsDeltaInCents) × quantity",
-            },
+            totalPriceInCents: { type: "integer" },
             currency: { type: "string" },
             availableStock: { type: "integer" },
-            selectedOptions: {
-              type: "array",
-              items: {
-                type: "object",
-                required: ["optionId", "optionName", "valueType", "priceDeltaInCents"],
-                properties: {
-                  optionId: { type: "string", format: "uuid" },
-                  optionName: { type: "string" },
-                  valueType: { type: "string", enum: ["select", "checkbox", "text"] },
-                  valueId: { type: "string", format: "uuid" },
-                  valueLabel: { type: "string" },
-                  text: { type: "string" },
-                  priceDeltaInCents: { type: "integer" },
-                },
-              },
-            },
+            selectedOptions: { type: "array", items: { type: "object" } },
             selectedOptionRefs: {
               $ref: "#/components/schemas/SelectedOptions",
               description:
@@ -1781,7 +1647,7 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
         },
         Cart: {
           type: "object",
-          required: ["cartId", "revision", "currency", "itemCount", "subtotalInCents", "items"],
+          required: ["cartId", "revision", "itemCount", "subtotalInCents", "items"],
           properties: {
             cartId: { type: "string", format: "uuid" },
             userId: { type: ["string", "null"], format: "uuid" },
@@ -1811,13 +1677,7 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             city: { type: "string" },
             state: { type: "string" },
             postalCode: { type: "string" },
-            country: {
-              type: "string",
-              pattern: "^\\s*[A-Za-z]{2}\\s*$",
-              description:
-                "Assigned ISO 3166-1 alpha-2 code. Trimmed and uppercased; not inferred from locale or currency. Unknown codes fail validation.",
-              examples: ["MX", "us"],
-            },
+            country: { type: "string", minLength: 2, maxLength: 2 },
           },
         },
         CheckoutRequest: {
@@ -1842,11 +1702,7 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
               description: "Required when unauthenticated",
             },
             shippingAddress: { $ref: "#/components/schemas/Address" },
-            billingAddress: {
-              $ref: "#/components/schemas/Address",
-              description:
-                "Only an omitted billing address inherits the validated shipping address.",
-            },
+            billingAddress: { $ref: "#/components/schemas/Address" },
             paymentProvider: { type: "string", enum: ["stripe", "conekta"] },
             locale: {
               type: "string",
@@ -2129,67 +1985,32 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             },
           },
         },
-        ImageCleanupPending: {
-          type: "object",
-          required: ["data"],
-          properties: {
-            data: {
-              type: "object",
-              required: ["status"],
-              properties: { status: { type: "string", const: "cleanup_pending" } },
-            },
-          },
-        },
-        ProductImageInputs: {
-          type: "array",
-          maxItems: 10,
-          description:
-            "HTTP(S) URLs only. On update, omit to preserve; supply an array to replace, including [] to clear. Private keys are not accepted. " +
-            "Sort by sortOrder (default 0), breaking ties by input order. Stored positions are consecutive from zero.",
-          items: {
-            type: "object",
-            required: ["url"],
-            properties: {
-              url: { type: "string", format: "uri" },
-              altText: { type: "string", maxLength: 255 },
-              sortOrder: { type: "integer" },
-            },
-          },
-        },
-        ProductTitleInput: {
-          type: "string",
-          pattern: "\\S",
-          description:
-            "Leading and trailing whitespace is trimmed before the 1–255 length check. Internal spacing is preserved.",
-        },
         CreateProductRequest: {
           type: "object",
-          required: ["title", "slug", "categoryId", "variants"],
+          required: ["title", "slug", "variants"],
           properties: {
-            title: { $ref: "#/components/schemas/ProductTitleInput" },
+            title: { type: "string" },
             slug: { type: "string" },
             description: { type: "string" },
             categoryId: { type: "string", format: "uuid" },
             productType: { type: "string", enum: ["physical", "digital", "booking"] },
             attributes: { type: "object", additionalProperties: { type: "string" } },
             variants: { type: "array", items: { type: "object" } },
-            images: { $ref: "#/components/schemas/ProductImageInputs" },
+            images: { type: "array", items: { type: "object" } },
             options: { type: "array", items: { type: "object" } },
             metadata: { type: "object" },
           },
         },
         UpdateProductRequest: {
           type: "object",
-          required: ["title", "slug", "categoryId", "variants"],
           properties: {
-            title: { $ref: "#/components/schemas/ProductTitleInput" },
+            title: { type: "string" },
             slug: { type: "string" },
             description: { type: ["string", "null"] },
-            categoryId: { type: "string", format: "uuid" },
+            categoryId: { type: ["string", "null"], format: "uuid" },
             productType: { type: "string", enum: ["physical", "digital", "booking"] },
             attributes: { type: "object", additionalProperties: { type: "string" } },
             isArchived: { type: "boolean" },
-            images: { $ref: "#/components/schemas/ProductImageInputs" },
             variants: { type: "array", items: { type: "object" } },
           },
         },
@@ -2230,8 +2051,7 @@ export function buildOpenApiDocument(baseUrl: string): JsonObject {
             id: { type: "string", format: "uuid" },
             url: {
               type: "string",
-              description:
-                "Stable public image path or legacy HTTP(S) URL; the storage key is private",
+              description: "Stable public image path; the storage key is private",
             },
             name: { type: "string", description: "Display filename derived from the storage key" },
             altText: { type: ["string", "null"] },

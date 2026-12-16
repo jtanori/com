@@ -1,4 +1,3 @@
-import { localePath } from "@/i18n/paths";
 import Link from "next/link";
 import type { getTranslations } from "next-intl/server";
 import { AdminFormSection } from "@/components/surfaces/admin/admin-form-section";
@@ -42,7 +41,7 @@ export function ContactInboxList({
                 <div>
                 <p className="text-sm font-semibold text-fg-default">
                   <Link
-                    href={localePath(locale, `/admin/contact/${message.id}`)}
+                    href={`/${locale}/admin/contact/${message.id}`}
                     className="underline-offset-2 hover:underline"
                   >
                     {message.subject || t("contactDetail")}

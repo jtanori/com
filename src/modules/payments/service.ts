@@ -9,7 +9,7 @@ import {
 } from "../../infrastructure/db/schema";
 import { inventoryService } from "../inventory/service";
 import { emailService } from "../email/service";
-import { isRetryableStripeDecline, stripeAdapter } from "./stripe";
+import { stripeAdapter } from "./stripe";
 import { conektaAdapter } from "./conekta";
 import {
   PaymentOrderInput,
@@ -20,7 +20,6 @@ import {
   PaymentSessionCreated,
   PaymentSessionResult,
   ParsedWebhookEvent,
-  isSecureProviderUrl,
   providerSupportsCurrency,
   validatePaymentOrder,
 } from "./types";
@@ -91,6 +90,15 @@ export function nextPaymentStatus(existingStatus: string | null, incomingStatus:
 export function reconcileLinkedPaymentStatus(statuses: ReadonlyArray<string>): string | null {
   if (statuses.length === 0) return null;
   return statuses.reduce((reconciled, status) => nextPaymentStatus(reconciled, status));
+}
+
+function isSecureProviderUrl(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  try {
+    return new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
 }
 
 function addIdentifier(ids: Set<string>, value: unknown): void {
@@ -313,16 +321,6 @@ function mergeSessionPayload(
   };
 }
 
-// Recover the signed cause even for a session persisted before we started
-// retaining it separately. A delayed pending event can replace the raw latest
-// event, but nextPaymentStatus keeps the existing failure.
-function failureType(payment: PaymentRow): unknown {
-  if (payment.status !== "failed") return undefined;
-  const { lastFailureType, latestWebhookEvent: event } = payment.payload;
-  if (lastFailureType !== undefined) return lastFailureType;
-  return event && typeof event === "object" && "type" in event ? event.type : undefined;
-}
-
 function mergeEventPayload(
   payment: PaymentRow,
   event: ParsedWebhookEvent,
@@ -333,10 +331,8 @@ function mergeEventPayload(
     payload.providerEventIds.forEach((id) => addIdentifier(providerEventIds, id));
   }
   addIdentifier(providerEventIds, event.eventId);
-  const lastFailureType = event.status === "failed" ? event.eventType : failureType(payment);
   return {
     ...payload,
-    ...(lastFailureType ? { lastFailureType } : {}),
     latestWebhookEvent: event.rawPayload,
     providerEventIds: [...providerEventIds],
     externalPaymentAliases: mergeProviderIdentifiers(payment, eventPaymentIdentifiers(event)),
@@ -388,8 +384,9 @@ export function createDrizzlePaymentStore(client: Database | DrizzleTx): Payment
 }
 
 /**
- * Store-level upsert by external_id. Hosted checkout and webhooks use the
- * locked, alias-aware persistence paths in PaymentService below.
+ * Update-or-insert by external_id. This is the only write path for payment rows:
+ * checkout stores the created session, and webhooks update the same row rather
+ * than inserting a duplicate (external_id is UNIQUE).
  */
 export async function upsertPaymentRecord(
   input: PaymentRecordValues & { externalId: string },
@@ -463,38 +460,6 @@ export class PaymentService {
     return session;
   }
 
-  /** A previous call may have committed the session but lost the cleanup
-   * acknowledgement. Only a single, explicitly persisted hosted session is
-   * replayable. Binding has already checked provider, amount and currency.
-   * A webhook-only row is not a hosted session. */
-  savedCheckoutRedirect(rows: PaymentRow[], provider: PaymentProviderName): string | null {
-    let saved: { id: string; url: string } | undefined;
-    for (const row of rows) {
-      const { providerSessionExternalId: id, redirectUrl } = row.payload;
-      if (id === undefined) continue;
-      // A declined Stripe attempt can share an alias with the open Checkout
-      // Session. The order is still pending; retain the failed event for audit.
-      const retryableDecline = provider === "stripe" && isRetryableStripeDecline(failureType(row));
-      if (
-        typeof id !== "string" ||
-        !id.trim() ||
-        !isSecureProviderUrl(redirectUrl) ||
-        row.provider !== provider ||
-        (row.status !== "pending" && !retryableDecline) ||
-        (saved && (saved.id !== id || saved.url !== redirectUrl))
-      ) {
-        throw new PaymentProviderError({
-          provider,
-          code: "payment_snapshot_conflict",
-          message: "A stored checkout session needs reconciliation",
-          retryable: true,
-        });
-      }
-      saved = { id, url: redirectUrl };
-    }
-    return saved?.url ?? null;
-  }
-
   /**
    * Persists the created session in payments.payload, keyed by external_id.
    * clientSecret/redirectUrl live only in payload; no schema columns are added.
@@ -511,7 +476,6 @@ export class PaymentService {
      * recovery outcome" commit or roll back together.
      */
     tx?: DrizzleTx;
-    dispatchId?: string;
   }): Promise<{ orderStatus: string }> {
     const { orderId, provider, session } = params;
     if (
@@ -550,7 +514,6 @@ export class PaymentService {
           status: orders.status,
           totalInCents: orders.totalInCents,
           currency: orders.currency,
-          dispatchId: sql<string | null>`${orders.metadata} #>> '{checkoutDispatch,id}'`,
           paymentProvider: orders.paymentProvider,
         })
         .from(orders)
@@ -559,14 +522,6 @@ export class PaymentService {
         .limit(1);
       if (!order) throw new DomainError("not_found", "Order not found for payment session.");
 
-      if (params.dispatchId !== undefined && params.dispatchId !== order.dispatchId) {
-        throw new PaymentProviderError({
-          provider,
-          code: "stale_dispatch",
-          message: "Checkout request no longer owns this order",
-          retryable: true,
-        });
-      }
       if (order.paymentProvider !== provider) {
         throw new PaymentProviderError({
           provider,
@@ -588,9 +543,6 @@ export class PaymentService {
           retryable: true,
         });
       }
-
-      // A signed expiry may have released stock while HTTP was in flight.
-      if (order.status === "cancelled") return { orderStatus: order.status };
 
       // Check every explicit provider ID globally before linking any rows. A
       // session ID or alias already assigned to another order — as a primary
@@ -974,11 +926,10 @@ export class PaymentService {
             .update(orders)
             .set({ status: "cancelled", updatedAt: new Date() })
             .where(and(eq(orders.id, order.id), eq(orders.status, "pending_payment")));
-          // Take cart/booking locks before stock, matching cart edits.
+          await inventoryService.releaseReservation(stockItems, tx);
           // #296 AC-03 — a definitive failure resolves the holds too, instead of
           // leaving the appointment slot reserved until the 15-minute sweep.
           await cancelPendingBookingHoldsForOrder(order.id, tx);
-          await inventoryService.releaseReservation(stockItems, tx);
           await markPaymentAttemptTerminal({ orderId: order.id, status: "no_payment", tx });
         }
       }

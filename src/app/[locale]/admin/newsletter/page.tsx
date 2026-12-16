@@ -1,4 +1,3 @@
-import { localePath } from "@/i18n/paths";
 import { withListBoundary } from "../_list-boundary";
 import { PAGE_SIZE, pageNumber, paginationFooter, type ListQuery } from "../_pagination";
 import { redirect } from "next/navigation";
@@ -67,14 +66,14 @@ async function AdminNewsletterPage({ params, searchParams }: AdminNewsletterPage
   const subscribers = rows.slice(0, PAGE_SIZE);
   const footer = await paginationFooter(
     locale,
-    localePath(locale, "/admin/newsletter"),
+    `/${locale}/admin/newsletter`,
     { ...query, ...(filter === "all" ? {} : { status: filter }), ...(search ? { q: search } : {}) },
     page,
     rows.length > PAGE_SIZE,
   );
 
   const exportHref = [
-    localePath(locale, "/admin/newsletter/export"),
+    `/${locale}/admin/newsletter/export`,
     `?${new URLSearchParams({
       ...(filter === "all" ? {} : { status: filter }),
       ...(search ? { q: search } : {}),
@@ -103,14 +102,14 @@ async function AdminNewsletterPage({ params, searchParams }: AdminNewsletterPage
             {
               id: "all",
               label: `${t("newsletterFilterAll")} (${totals.total})`,
-              href: localePath(locale, "/admin/newsletter"),
+              href: `/${locale}/admin/newsletter`,
               current: filter === "all",
               testId: "newsletter-filter-all",
             },
             ...NEWSLETTER_STATUSES.map((status) => ({
               id: status,
               label: `${statusLabel(status)} (${totals[status]})`,
-              href: localePath(locale, `/admin/newsletter?status=${status}`),
+              href: `/${locale}/admin/newsletter?status=${status}`,
               current: filter === status,
               testId: `newsletter-filter-${status}`,
             })),
@@ -121,7 +120,7 @@ async function AdminNewsletterPage({ params, searchParams }: AdminNewsletterPage
       <AdminFilterBar
         data-testid="newsletter-filter"
         submitLabel={t("filter")}
-        resetHref={localePath(locale, "/admin/newsletter")}
+        resetHref={`/${locale}/admin/newsletter`}
         hiddenFields={filter === "all" ? undefined : { status: filter }}
         controls={[
           {
@@ -156,7 +155,7 @@ async function AdminNewsletterPage({ params, searchParams }: AdminNewsletterPage
           <TableRow data-testid={`newsletter-row-${subscriber.id}`}>
             <TableCell className="font-medium">
               <Link
-                href={localePath(locale, `/admin/newsletter?q=${encodeURIComponent(subscriber.email)}`)}
+                href={`/${locale}/admin/newsletter?q=${encodeURIComponent(subscriber.email)}`}
                 prefetch={false}
                 className="underline underline-offset-2"
               >
@@ -194,6 +193,6 @@ export default async function AuthorizedAdminNewsletterPage(
 ) {
   const { locale } = await props.params;
   const actor = await getCurrentUser();
-  if (!actor || !can(actor.role, "users:manage")) redirect(localePath(locale, "/admin"));
+  if (!actor || !can(actor.role, "users:manage")) redirect(`/${locale}/admin`);
   return <AuthorizedList {...props} />;
 }

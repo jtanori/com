@@ -260,8 +260,8 @@ bash scripts/verify.sh
 ```
 
 - `npm run db:migrate` applies the merged upstream chain exactly once.
-- `bash scripts/verify.sh` runs the [nine verification stages](../operations/OPERATIONS.md#verification)
-  and writes the result to `reports/`.
+- `bash scripts/verify.sh` runs the six gates (typecheck, lint, unit, integration, build, E2E) and
+  writes evidence to `reports/`.
 - Start local infrastructure with `docker compose up -d` if integration or E2E checks need Postgres,
   MinIO, and Mailpit.
 - For a production release, also run `bash scripts/release-audit.sh` and follow the release workflow.

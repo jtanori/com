@@ -1,5 +1,3 @@
-import Link from "next/link";
-import { getStorefrontFaq } from "../shopping-info";
 import { getTranslations } from "next-intl/server";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
@@ -27,7 +25,13 @@ export default async function FaqPage({ params }: { params: Promise<{ locale: st
   const { locale } = await params;
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const tPages = await getTranslations({ locale, namespace: "Pages" });
-  const faqs = await getStorefrontFaq(locale);
+  const tHome = await getTranslations({ locale, namespace: "Home" });
+
+  const faqs = [
+    { q: tHome("faq1Q"), a: tHome("faq1A") },
+    { q: tHome("faq2Q"), a: tHome("faq2A") },
+    { q: tHome("faq3Q"), a: tHome("faq3A") },
+  ];
 
   // Audit F-SEO03: FAQPage structured data, built from the rendered Q&A so it
   // can never drift from visible copy.
@@ -43,25 +47,14 @@ export default async function FaqPage({ params }: { params: Promise<{ locale: st
 
   const content = (
     <div className="mx-auto max-w-4xl px-4 py-16 sm:px-6 lg:px-8">
-      <h1 className="text-3xl font-extrabold text-fg-default">{tPages("faqPageTitle")}</h1>
-      <p className="mt-2 text-base text-fg-muted">{tPages("faqPageSubtitle")}</p>
+      <h1 className="text-3xl font-extrabold text-zinc-900">{tPages("faqPageTitle")}</h1>
+      <p className="mt-2 text-base text-zinc-600">{tPages("faqPageSubtitle")}</p>
 
-      <div className="mt-8 space-y-4" data-testid="faq-answers">
+      <div className="mt-8 space-y-4">
         {faqs.map((item) => (
-          <div
-            key={item.q}
-            className="rounded-xl border border-border-subtle bg-surface-card p-6 shadow-xs"
-          >
-            <h2 className="text-base font-bold text-fg-default">{item.q}</h2>
-            <p className="mt-2 text-sm text-fg-muted">
-              {item.href ? (
-                <Link className="text-fg-link underline" href={item.href}>
-                  {item.a}
-                </Link>
-              ) : (
-                item.a
-              )}
-            </p>
+          <div key={item.q} className="rounded-xl border border-zinc-200 bg-white p-6 shadow-xs">
+            <h2 className="text-base font-bold text-zinc-900">{item.q}</h2>
+            <p className="mt-2 text-sm text-zinc-600">{item.a}</p>
           </div>
         ))}
       </div>
@@ -76,13 +69,13 @@ export default async function FaqPage({ params }: { params: Promise<{ locale: st
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(faqJsonLd) }}
       />
       <CommerceScreen
-        name="FaqScreen"
-        props={toInstitutionalScreenProps({
-          locale,
-          title: tPages("faqPageTitle"),
-          description: tPages("faqPageSubtitle"),
-          children: content,
-        })}
+      name="FaqScreen"
+      props={toInstitutionalScreenProps({
+        locale,
+        title: tPages("faqPageTitle"),
+        description: tPages("faqPageSubtitle"),
+        children: content,
+      })}
         fallback={content}
       />
     </>

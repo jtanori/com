@@ -1,7 +1,6 @@
 import React from "react";
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Configuration } from "../../messages/en.json";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
 vi.mock("@/app/actions/settings", () => ({ saveSettingsAction: async () => ({ status: "idle" }) }));
@@ -18,16 +17,18 @@ import { SettingsForm } from "@/components/settings/settings-form";
  * the claim cannot silently become true.
  */
 describe("SettingsForm accessible names", () => {
-  const labels = { ...Configuration, explain: Configuration.explainPrefix };
-  const defaults = { invalid: false, expected: "baseline", safeDefaultOff: false };
+  const labels = {
+    explain: "Explain",
+    save: "Save",
+    saving: "Saving",
+    saved: "Saved",
+  } as never;
 
   const html = renderToStaticMarkup(
     React.createElement(SettingsForm, {
       labels,
       settings: [
         {
-          ...defaults,
-          defaultValue: false,
           key: "feature.enabled",
           label: "Feature enabled",
           value: true,
@@ -36,19 +37,15 @@ describe("SettingsForm accessible names", () => {
           help: "Turns the feature on.",
         },
         {
-          ...defaults,
-          defaultValue: "fast",
           key: "mode",
           label: "Mode",
           value: "fast",
           options: ["fast", "slow"],
-          source: "fallback",
+          source: "default",
           sourceLabel: "Default",
           help: "How fast.",
         },
         {
-          ...defaults,
-          defaultValue: 10,
           key: "threshold",
           label: "Threshold",
           value: 10,
@@ -58,7 +55,7 @@ describe("SettingsForm accessible names", () => {
           unit: "%",
         },
       ],
-    }),
+    } as never),
   );
 
   const labelFor = (id: string) => {
@@ -72,13 +69,6 @@ describe("SettingsForm accessible names", () => {
     ["threshold", "Threshold"],
   ])("labels the %s control with its own text", (key, text) => {
     expect(labelFor(`setting-${key}`)).toBe(text);
-  });
-
-  it("gives an explicit reset a distinct label and only offers it for an override", () => {
-    expect(labelFor("setting-feature.enabled-reset")).toContain("Feature enabled");
-    expect(html).toContain('id="setting-feature.enabled-reset"');
-    expect(html).not.toContain('id="setting-mode-reset"');
-    expect(html).not.toContain('id="setting-threshold-reset"');
   });
 
   it("gives every control a matching id so the label points at something", () => {

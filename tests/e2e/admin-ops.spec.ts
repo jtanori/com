@@ -1,5 +1,4 @@
 import { test, expect } from "@playwright/test";
-import { waitForStreamedContent } from "./helpers/streaming";
 
 const OPS_ROUTES = [
   "/en/admin/sessions",
@@ -27,7 +26,6 @@ test.describe("Admin ops screens E2E (ISS-117 P2/P3)", () => {
 
     // Sessions (DASH-P2-AC-01)
     await page.goto("/en/admin/sessions", { waitUntil: "domcontentloaded" });
-    await waitForStreamedContent(page);
     await expect(page.locator('[data-testid="admin-sessions"]')).toBeVisible();
     await expect(page.locator('[data-testid="sessions-filter"]')).toBeVisible();
     await expect(page.locator('[data-testid="sessions-tab-upcoming"]')).toBeVisible();
@@ -35,7 +33,6 @@ test.describe("Admin ops screens E2E (ISS-117 P2/P3)", () => {
 
     // Customers (DASH-P2-AC-02)
     await page.goto("/en/admin/customers", { waitUntil: "domcontentloaded" });
-    await waitForStreamedContent(page);
     await expect(page.locator('[data-testid="admin-customers"]')).toBeVisible();
     await expect(page.locator('[data-testid="customers-filter"]')).toBeVisible();
     // The seeded customer must be findable.
@@ -45,17 +42,14 @@ test.describe("Admin ops screens E2E (ISS-117 P2/P3)", () => {
 
     // Jobs (DASH-P3-AC-01)
     await page.goto("/en/admin/jobs", { waitUntil: "domcontentloaded" });
-    await waitForStreamedContent(page);
     await expect(page.locator('[data-testid="admin-jobs"]')).toBeVisible();
 
     // Deliverables (DASH-P3-AC-02)
     await page.goto("/en/admin/deliverables", { waitUntil: "domcontentloaded" });
-    await waitForStreamedContent(page);
     await expect(page.locator('[data-testid="admin-deliverables"]')).toBeVisible();
 
     // LLM spend (ISS-157): windows, budget bar and caps must render.
     await page.goto("/en/admin/llm-costs", { waitUntil: "domcontentloaded" });
-    await waitForStreamedContent(page);
     await expect(page.locator('[data-testid="admin-llm-costs"]')).toBeVisible();
     await expect(page.locator('[data-testid="llm-spend-windows"]')).toBeVisible();
     await expect(page.locator('[data-testid="llm-budget-bar"]')).toBeVisible();
@@ -63,7 +57,6 @@ test.describe("Admin ops screens E2E (ISS-117 P2/P3)", () => {
 
     // Newsletter (DASH-P3-AC-03)
     await page.goto("/en/admin/newsletter", { waitUntil: "domcontentloaded" });
-    await waitForStreamedContent(page);
     await expect(page.locator('[data-testid="admin-newsletter"]')).toBeVisible();
     const exportHref = await page
       .locator('[data-testid="newsletter-export-link"]')
@@ -87,7 +80,6 @@ test.describe("Admin ops screens E2E (ISS-117 P2/P3)", () => {
     for (const route of OPS_ROUTES) {
       await page.goto(route, { waitUntil: "domcontentloaded" });
       await page.waitForURL((url) => url.pathname === "/en/admin", { timeout: 10000 });
-      await waitForStreamedContent(page);
       await expect(page.locator('[data-testid="collaborator-dashboard"]')).toBeVisible();
     }
   });

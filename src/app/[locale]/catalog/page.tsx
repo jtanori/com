@@ -1,4 +1,3 @@
-import { localePath } from "@/i18n/paths";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
@@ -153,16 +152,15 @@ export default async function CatalogPage({ params, searchParams }: CatalogPageP
               name="ProductCard"
               fallback={ProductCardSlotFallback}
               slotProps={{
-                locale,
                 id: product.id,
                 slug: product.slug,
                 title: product.title,
                 description: product.description,
                 priceInCents: product.priceInCents,
                 currency: product.currency,
-                compareAtPriceInCents: product.hasActiveVariant ? product.compareAtPriceInCents : null,
+                compareAtPriceInCents: product.compareAtPriceInCents,
                 productType: product.productType as ProductCardSlotProps["productType"],
-                availableStock: product.hasActiveVariant ? product.availableStock : undefined,
+                availableStock: product.availableStock,
               }}
             />
           ))}
@@ -172,11 +170,11 @@ export default async function CatalogPage({ params, searchParams }: CatalogPageP
   );
 
   // SEO (ISS-114): ItemList structured data over the visible grid so search
-  // engines can enumerate catalog products (absolute, canonical URLs).
+  // engines can enumerate catalog products (absolute, locale-prefixed URLs).
   const catalogItemList = itemListJsonLd(
     rows.map((product) => ({
       name: product.title,
-      url: absoluteUrl(localePath(locale, `/products/${product.slug}`)),
+      url: absoluteUrl(`/${locale}/products/${product.slug}`),
     })),
   );
 
@@ -203,7 +201,7 @@ export default async function CatalogPage({ params, searchParams }: CatalogPageP
             productType: product.productType,
           })),
           searchQuery: filters.q,
-          selectedCategory: categories.find((category) => category.slug === filters.category)?.slug,
+          selectedCategory: filters.category,
           totalCount,
         })}
         fallback={content}

@@ -51,12 +51,8 @@ export function normalizeSelections(
   const byId = new Map(definitions.map((def) => [def.id, def]));
   const normalized: SelectedOptionsInput = {};
 
-  for (const [key, selection] of Object.entries(selections)) {
-    const optionId = key.toLowerCase();
+  for (const [optionId, selection] of Object.entries(selections)) {
     const definition = byId.get(optionId);
-    if (Object.hasOwn(normalized, optionId)) {
-      throw new InvalidOptionSelectionError("INVALID_VALUE", "Duplicate option reference");
-    }
     if (!definition) {
       throw new InvalidOptionSelectionError(
         "UNKNOWN_OPTION",
@@ -89,7 +85,7 @@ export function normalizeSelections(
           `Option "${definition.name}" does not accept value selections`
         );
       }
-      const value = definition.values.find((v) => v.id === selection.valueId.toLowerCase());
+      const value = definition.values.find((v) => v.id === selection.valueId);
       if (!value) {
         throw new InvalidOptionSelectionError(
           "INVALID_VALUE",
@@ -152,7 +148,6 @@ export function resolveSelections(
         optionId: definition.id,
         optionName: definition.name,
         valueType: definition.type,
-        valueId: value.id,
         valueLabel: value.value,
         priceDeltaInCents: value.priceDeltaInCents,
       });
