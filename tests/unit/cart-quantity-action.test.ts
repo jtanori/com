@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   getOrCreateGuestCart: vi.fn(),
   updateItemQuantity: vi.fn(),
   user: vi.fn(),
+  abandon: vi.fn(),
   compensate: vi.fn(),
 }));
 
@@ -25,6 +26,7 @@ vi.mock("@/modules/cart/service", () => ({
   ProvisionalBookingCartAddFailure: class ProvisionalBookingCartAddFailure extends Error {},
 }));
 vi.mock("@/modules/booking/service", () => ({
+  abandonProvisionalCartBooking: mocks.abandon,
   compensateProvisionalBookingCartAddFailure: mocks.compensate,
 }));
 vi.mock("@/modules/auth/service", () => ({ getCurrentUser: mocks.user }));
@@ -114,22 +116,25 @@ describe("cart booking cleanup before add", () => {
       ok: false,
       code: "validation_error",
     });
+    expect(mocks.abandon).not.toHaveBeenCalled();
     expect(mocks.compensate).not.toHaveBeenCalled();
   });
 
-  it("passes only owned, unlinked compensation inputs and preserves safe conflicts", async () => {
+  it("uses customer abandonment rather than system compensation and preserves safe conflicts", async () => {
     mocks.user.mockResolvedValue({ id: "owner" });
-    mocks.compensate.mockResolvedValueOnce({ id: "booking" });
+    mocks.abandon.mockResolvedValueOnce({ id: "booking" });
     await expect(releaseUnsentCartBookingAction(" hold ", variant)).resolves.toEqual({ ok: true });
-    expect(mocks.compensate).toHaveBeenCalledExactlyOnceWith({
+    expect(mocks.abandon).toHaveBeenCalledExactlyOnceWith({
       bookingNumber: "hold",
       userId: "owner",
       variantId: variant.toLowerCase(),
     });
-    mocks.compensate.mockRejectedValueOnce(new DomainError("booking_conflict", "linked"));
+    expect(mocks.compensate).not.toHaveBeenCalled();
+    mocks.abandon.mockRejectedValueOnce(new DomainError("booking_conflict", "linked"));
     await expect(releaseUnsentCartBookingAction("hold", variant)).resolves.toEqual({
       ok: false,
       code: "booking_conflict",
     });
+    expect(mocks.compensate).not.toHaveBeenCalled();
   });
 });

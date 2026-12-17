@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { request as apiRequest, type APIResponse, type Page, type Route } from "@playwright/test";
+import {
+  request as apiRequest,
+  type APIResponse,
+  type Page,
+  type Request,
+  type Route,
+} from "@playwright/test";
 import { eq } from "drizzle-orm";
 import { test, expect, type LegalApp } from "../../helpers/legal-app";
 import {
@@ -357,9 +363,9 @@ export function cartSessionChecks(currency: "USD" | "MXN") {
         await close(page);
         let action: string | undefined;
         let reads = 0;
-        let captured!: () => void;
+        let captured!: (request: Request) => void;
         let release!: () => void;
-        const first = new Promise<void>((resolve) => (captured = resolve));
+        const first = new Promise<Request>((resolve) => (captured = resolve));
         const hold = new Promise<void>((resolve) => (release = resolve));
         const handler = async (route: Route) => {
           const id = route.request().headers()["next-action"];
@@ -368,7 +374,7 @@ export function cartSessionChecks(currency: "USD" | "MXN") {
           reads++;
           if (reads !== 1) return route.fallback();
           await isolatedReply(route, async (response) => {
-            captured();
+            captured(route.request());
             await hold;
             await route.fulfill({ response });
           });
@@ -376,7 +382,7 @@ export function cartSessionChecks(currency: "USD" | "MXN") {
         await page.route("**/*", handler);
         try {
           await page.evaluate(() => window.dispatchEvent(new Event("online")));
-          await first;
+          const heldRequest = await first;
           await page.locator(`footer a[href="/${locale}/status"]`).click();
           await expect(page).toHaveURL(`${legalApp.url}/${locale}/status`);
           await waitForStreamedContent(page);
@@ -389,7 +395,20 @@ export function cartSessionChecks(currency: "USD" | "MXN") {
           await expect(
             page.getByTestId("cart-drawer-trigger").getByText("2", { exact: true }),
           ).toBeVisible();
+          const delivered = page.waitForResponse((response) => response.request() === heldRequest);
           release();
+          const stale = await delivered;
+          expect(stale.status()).toBe(200);
+          await stale.finished();
+          expect(await stale.text()).toMatch(/"itemCount"\s*:\s*1/);
+          // Give React's fetch continuation and resulting render a turn before
+          // checking that the stale response did not replace the newer cart.
+          await page.evaluate(
+            () =>
+              new Promise<void>((resolve) =>
+                requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+              ),
+          );
           await expect(
             page.getByTestId("cart-drawer-trigger").getByText("2", { exact: true }),
           ).toBeVisible();

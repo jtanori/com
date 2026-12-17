@@ -52,6 +52,8 @@ ensure_private_directory() {
   check_parents "$path"
   if [[ -e "$path" && ! -d "$path" ]]; then unsafe "$path" "not a directory"; fi
   if [[ ! -e "$path" ]]; then mkdir -p -- "$path"; fi
+  # mkdir -p may have adopted a newly created ancestor; never skip its check.
+  check_parents "$path"
   [[ ! -L "$path" && -d "$path" ]] || unsafe "$path" "not a real directory"
   owner=$(stat -c '%u' -- "$path")
   mode=$(stat -c '%a' -- "$path")
@@ -91,6 +93,9 @@ links=$(stat -c '%h' -- "$BINARY")
 if (( (8#$mode & 0022) != 0 )); then unsafe "$BINARY" "binary writable by others"; fi
 [[ "$links" == 1 ]] || unsafe "$BINARY" "binary has other hard links"
 chmod 700 -- "$BINARY"
+# Recheck the executable ancestry after a possible download and before execution.
+check_parents "$ROOT"
+check_parents "$DATA_DIR"
 printf '%s  %s\n' "$SHA256" "$BINARY" | sha256sum --check --status || {
   echo "MinIO checksum mismatch at $BINARY; refusing to execute it ($RELEASE)." >&2
   exit 1

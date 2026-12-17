@@ -397,6 +397,69 @@ export async function compensateProvisionalBookingCartAddFailure(params: {
 }
 
 /**
+ * Explicit customer abandonment when the browser knows it never sent a cart
+ * add. This is not system compensation for a verified rollback: it enforces
+ * the ordinary customer cancellation window and never touches linked holds.
+ * Unlinked, unexpired holds only; the booking lock makes a concurrent cart link
+ * either win (and this refuses) or lose (the cart add sees a cancelled hold).
+ */
+export async function abandonProvisionalCartBooking(params: {
+  bookingNumber: string;
+  userId: string;
+  variantId: string;
+}) {
+  return db.transaction(async (tx) => {
+    const [booking] = await tx
+      .select()
+      .from(bookings)
+      .where(eq(bookings.bookingNumber, params.bookingNumber))
+      .for("update")
+      .limit(1);
+    if (!booking || booking.userId !== params.userId) {
+      throw new DomainError("not_found", "Booking reservation not found.");
+    }
+    if (
+      booking.status !== "pending" ||
+      booking.variantId !== params.variantId ||
+      booking.cartItemId !== null ||
+      booking.orderId !== null ||
+      booking.orderItemId !== null ||
+      booking.createdAt.getTime() < Date.now() - BOOKING_PROVISIONAL_HOLD_TTL_MS
+    ) {
+      throw new DomainError(
+        "booking_conflict",
+        "Only an unlinked provisional hold can be released.",
+      );
+    }
+    const transition = validateBookingStatusTransition("pending", "cancelled", {
+      role: "customer",
+      scheduledStartAt: booking.scheduledStartAt,
+    });
+    if (!transition.allowed) {
+      throw new DomainError("booking_conflict", transition.reason || "Cancellation not allowed.");
+    }
+
+    const [released] = await tx
+      .update(bookings)
+      .set({
+        status: "cancelled",
+        cancelledBy: "customer",
+        cancelReason: "cart_add_abandoned",
+        updatedAt: new Date(),
+      })
+      .where(and(eq(bookings.id, booking.id), eq(bookings.status, "pending")))
+      .returning();
+    if (!released) {
+      throw new DomainError(
+        "booking_conflict",
+        "The provisional reservation could not be released.",
+      );
+    }
+    return released;
+  });
+}
+
+/**
  * Resolves the customer recipient for booking notifications: prefer the fields
  * on the booking row, then fall back to the linked order (guest email, or the
  * registered user's email) and finally the booking's own user — the same

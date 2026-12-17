@@ -19,7 +19,12 @@ import {
   users,
 } from "@/infrastructure/db/schema";
 import { testCategoryId } from "./helpers/catalog-fixtures";
-import { reserveSlotForCheckout, cancelBooking } from "@/modules/booking/service";
+import {
+  abandonProvisionalCartBooking,
+  cancelBooking,
+  reserveSlotForCheckout,
+} from "@/modules/booking/service";
+import { BOOKING_PROVISIONAL_HOLD_TTL_MS } from "@/modules/booking/constants";
 import { cartService } from "@/modules/cart/service";
 import { orderService } from "@/modules/orders/service";
 
@@ -280,6 +285,115 @@ describe("Integration: booking cart-link cutover (#291)", () => {
 
     // Cleanup through the documented terminal path.
     await orderService.cancelPendingOrderAndReleaseStock(order.id);
+  });
+
+  it("allows customer abandonment of an owned unlinked hold but never records a system failure", async () => {
+    const { start, end } = await nextSlot();
+    const hold = await reserveSlotForCheckout({
+      variantId,
+      customerId,
+      scheduledStartAt: start,
+      scheduledEndAt: end,
+    });
+    await expect(
+      abandonProvisionalCartBooking({
+        bookingNumber: hold.bookingNumber,
+        userId: randomUUID(),
+        variantId,
+      }),
+    ).rejects.toMatchObject({ code: "not_found" });
+    await expect(
+      abandonProvisionalCartBooking({
+        bookingNumber: hold.bookingNumber,
+        userId: customerId,
+        variantId: randomUUID(),
+      }),
+    ).rejects.toMatchObject({ code: "booking_conflict" });
+    const released = await abandonProvisionalCartBooking({
+      bookingNumber: hold.bookingNumber,
+      userId: customerId,
+      variantId,
+    });
+    expect(released).toMatchObject({
+      status: "cancelled",
+      cancelledBy: "customer",
+      cancelReason: "cart_add_abandoned",
+      cartItemId: null,
+      orderId: null,
+    });
+  });
+
+  it("does not bypass the 24-hour customer cutoff, hold expiry, or a linked cart", async () => {
+    const { start, end } = await nextSlot();
+    const near = await reserveSlotForCheckout({
+      variantId,
+      customerId,
+      scheduledStartAt: start,
+      scheduledEndAt: end,
+    });
+    const nearStart = new Date(Date.now() + 12 * 60 * 60 * 1000);
+    await db
+      .update(bookings)
+      .set({
+        scheduledStartAt: nearStart,
+        scheduledEndAt: new Date(nearStart.getTime() + 30 * 60_000),
+      })
+      .where(eq(bookings.bookingNumber, near.bookingNumber));
+    await expect(
+      abandonProvisionalCartBooking({
+        bookingNumber: near.bookingNumber,
+        userId: customerId,
+        variantId,
+      }),
+    ).rejects.toMatchObject({ code: "booking_conflict" });
+    const [nearAfter] = await db.select().from(bookings).where(eq(bookings.id, near.id));
+    expect(nearAfter).toMatchObject({ status: "pending", cancelledBy: null });
+
+    const later = await nextSlot();
+    const expired = await reserveSlotForCheckout({
+      variantId,
+      customerId,
+      scheduledStartAt: later.start,
+      scheduledEndAt: later.end,
+    });
+    await db
+      .update(bookings)
+      .set({ createdAt: new Date(Date.now() - BOOKING_PROVISIONAL_HOLD_TTL_MS - 60_000) })
+      .where(eq(bookings.id, expired.id));
+    await expect(
+      abandonProvisionalCartBooking({
+        bookingNumber: expired.bookingNumber,
+        userId: customerId,
+        variantId,
+      }),
+    ).rejects.toMatchObject({ code: "booking_conflict" });
+    const [expiredAfter] = await db.select().from(bookings).where(eq(bookings.id, expired.id));
+    expect(expiredAfter).toMatchObject({ status: "pending", cancelledBy: null });
+
+    const linkedSlot = await nextSlot();
+    const linked = await reserveSlotForCheckout({
+      variantId,
+      customerId,
+      scheduledStartAt: linkedSlot.start,
+      scheduledEndAt: linkedSlot.end,
+    });
+    const cartId = await newCart();
+    await cartService.addItem(
+      cartId,
+      { variantId, quantity: 1 },
+      { bookingNumber: linked.bookingNumber, userId: customerId },
+    );
+    await expect(
+      abandonProvisionalCartBooking({
+        bookingNumber: linked.bookingNumber,
+        userId: customerId,
+        variantId,
+      }),
+    ).rejects.toMatchObject({ code: "booking_conflict" });
+    const [linkedAfter] = await db.select().from(bookings).where(eq(bookings.id, linked.id));
+    expect(linkedAfter).toMatchObject({ status: "pending", cancelledBy: null });
+    expect(linkedAfter!.cartItemId).toBeTruthy();
+    expect(await db.select().from(cartItems).where(eq(cartItems.cartId, cartId))).toHaveLength(1);
   });
 
   it("refuses to add a booking variant to the cart without an owner-matched booking number", async () => {

@@ -254,6 +254,12 @@ export const iss156QueryInventory = [
   },
   {
     file: "src/modules/booking/service.ts",
+    entrypoint: "abandonProvisionalCartBooking",
+    access: ["U"],
+    tables: ["bookings", "bookings"],
+  },
+  {
+    file: "src/modules/booking/service.ts",
     entrypoint: "resolveBookingRecipient",
     access: ["S"],
     tables: ["orders"],

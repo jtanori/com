@@ -77,14 +77,19 @@ so an inactive-only schedule contributes no slots and cannot create a hold (ISS-
 
 ## Cancellation coordinate with cart and payment (#292)
 
-`cancelBooking` is the single writer for _direct_ cancellation (customer, staff, or the
-collaborator assigned to the session). It locks in the fixed order
+`cancelBooking` is the single writer for _direct_ cancellation of a booking (customer, staff,
+or the collaborator assigned to the session). It locks in the fixed order
 **order → cart → booking**, matching checkout (`cart → booking`) and the payment sweep
-(`order → …`), and it decides in this sequence. Two paths deliberately bypass it and have
+(`order → …`), and it decides in this sequence. Payment and expiry paths deliberately bypass it and have
 their own guarantees: terminal payment outcomes call
 `releasePendingBookingHoldsForOrder` / `cancelPendingBookingHoldsForOrder` inside the
 payment transaction (order lock already held, no cart-line edit in the refund helper),
 and the 15-minute expiry sweep flips `status`/`updatedAt` directly under its own lock.
+A separate cart-only abandonment path (`abandonProvisionalCartBooking`) releases an
+owned, unlinked, unexpired hold when the browser definitely sent no cart add. It
+uses the ordinary customer 24-hour cutoff, records `cancelledBy: "customer"` and
+`cancelReason: "cart_add_abandoned"`, and never touches a linked cart or order.
+System `cart_add_failed` compensation remains reserved for a verified cart rollback.
 
 1. **Ownership and terminal check.** `assertBookingOwnership` grants exactly three
    principals: the booking's owner, an `admin`/`owner`, and the collaborator the

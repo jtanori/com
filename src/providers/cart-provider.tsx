@@ -509,8 +509,8 @@ export function CartProvider({
             locks: typeof navigator === "undefined" ? undefined : navigator.locks,
           });
         } catch {
-          // No mutation was sent. Release only an unlinked booking hold; do
-          // not label preparation failure as an uncertain write or retry it.
+          // No mutation was sent. Try customer abandonment of an unlinked
+          // hold; do not label preparation failure as uncertain or retry it.
           await releaseUnsentBookingHold({ ...input, release: releaseUnsentCartBookingAction });
           return { kind: "rejected", code: "cart_mutation_failed" };
         }

@@ -494,9 +494,9 @@ then verifies the binary against the SHA-256 published for the
 before executing it. It refuses a mismatched checksum and never executes an
 unverified download; the mirror is not an independent source of trust. The cache
 and data directories must be owned by the launching user, are tightened to mode
-`700`, and cannot be symlinks or writable by another user. Unsafe ancestors and
-cached binary symlinks, hard links, or writable files are rejected before
-execution. Use a disposable cache/data root; do not point the recipe at shared
+`700`, and cannot be symlinks or writable by another user. Unsafe ancestors are
+rechecked after recursive creation and before execution; cached binary symlinks,
+hard links, or writable files are also rejected. Use a disposable cache/data root; do not point the recipe at shared
 paths. Compose/CI pins May 2025, so this older standalone release is
 **sandbox-only**, not a claim of exact CI-version parity.
 It is real MinIO: the oversized and wrong-content-type POSTs are rejected in

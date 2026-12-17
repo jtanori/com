@@ -8,7 +8,10 @@ import { getLocale } from "next-intl/server";
 import { cartService, ProvisionalBookingCartAddFailure } from "@/modules/cart/service";
 import { toCartResponse } from "@/modules/api/projections";
 import type { CartResponseSnapshot } from "@/modules/cart/types";
-import { compensateProvisionalBookingCartAddFailure } from "@/modules/booking/service";
+import {
+  abandonProvisionalCartBooking,
+  compensateProvisionalBookingCartAddFailure,
+} from "@/modules/booking/service";
 import { SelectedOptionsInputSchema, type SelectedOptionsInput } from "@/modules/catalog/types";
 import { getCurrentUser } from "@/modules/auth/service";
 import { can } from "@/modules/auth/permissions";
@@ -59,8 +62,8 @@ export async function hasGuestCartSessionAction(): Promise<boolean> {
   return Boolean((await cookies()).get(CART_COOKIE_NAME)?.value);
 }
 
-/** Best-effort cleanup for an owned hold when the provider definitely sent no add.
- * The service refuses linked/ordered holds and never cancels an uncertain add. */
+/** Best-effort customer abandonment when the provider definitely sent no add.
+ * The service applies the customer cutoff and refuses linked/ordered holds. */
 export async function releaseUnsentCartBookingAction(bookingNumber: string, variantId: string) {
   const user = await getCurrentUser();
   if (!user) return { ok: false as const, code: "forbidden" };
@@ -69,7 +72,7 @@ export async function releaseUnsentCartBookingAction(bookingNumber: string, vari
     return { ok: false as const, code: "validation_error" };
   }
   try {
-    await compensateProvisionalBookingCartAddFailure({
+    await abandonProvisionalCartBooking({
       bookingNumber: bookingNumber.trim(),
       userId: user.id,
       variantId: variant.data.toLowerCase(),
