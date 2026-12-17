@@ -22,6 +22,22 @@ function snapshot(cartId: string, revision: number): CartResponseSnapshot {
 
 describe("guest cart session preparation", () => {
   const lock = {} as Lock;
+  function storage() {
+    const values = new Map<string, string>();
+    return {
+      get length() {
+        return values.size;
+      },
+      key: (index: number) => [...values.keys()][index] ?? null,
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        values.set(key, value);
+      },
+      removeItem: (key: string) => {
+        values.delete(key);
+      },
+    };
+  }
   function locks(available: boolean) {
     const request = vi.fn(
       async (
@@ -79,6 +95,78 @@ describe("guest cart session preparation", () => {
     prepare.mockRejectedValueOnce(new Error("offline"));
     await expect(prepareGuestCartSession({ prepare, hasSession })).rejects.toThrow("offline");
     expect(prepare).toHaveBeenCalledOnce();
+  });
+
+  it("serializes cold tabs without Web Locks and rechecks after another tab prepares", async () => {
+    const shared = storage();
+    let session = false;
+    let started!: () => void;
+    let finish!: () => void;
+    const firstStarted = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const held = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const firstPrepare = vi.fn(async () => {
+      started();
+      await held;
+      session = true;
+    });
+    const secondPrepare = vi.fn(async () => {
+      session = true;
+    });
+    const hasSession = vi.fn(async () => session);
+    const first = prepareGuestCartSession({ prepare: firstPrepare, hasSession, storage: shared });
+    await firstStarted;
+    const second = prepareGuestCartSession({ prepare: secondPrepare, hasSession, storage: shared });
+    await new Promise<void>((resolve) => setTimeout(resolve, 100));
+    expect(secondPrepare).not.toHaveBeenCalled();
+    finish();
+    await Promise.all([first, second]);
+    expect(firstPrepare).toHaveBeenCalledOnce();
+    expect(secondPrepare).not.toHaveBeenCalled();
+    expect(shared.length).toBe(0);
+  });
+
+  it("elects one winner when two cold tabs enter the fallback at the same time", async () => {
+    const shared = storage();
+    let session = false;
+    let started!: () => void;
+    let finish!: () => void;
+    const firstStarted = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const held = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const prepare = vi.fn(async () => {
+      started();
+      await held;
+      session = true;
+    });
+    const hasSession = vi.fn(async () => session);
+    const first = prepareGuestCartSession({ prepare, hasSession, storage: shared });
+    const second = prepareGuestCartSession({ prepare, hasSession, storage: shared });
+    await firstStarted;
+    await new Promise<void>((resolve) => setTimeout(resolve, 100));
+    expect(prepare).toHaveBeenCalledOnce();
+    finish();
+    await Promise.all([first, second]);
+    expect(prepare).toHaveBeenCalledOnce();
+    expect(shared.length).toBe(0);
+  });
+
+  it("releases a failed fallback election without retrying preparation", async () => {
+    const shared = storage();
+    const prepare = vi.fn(async () => {
+      throw new Error("offline");
+    });
+    await expect(
+      prepareGuestCartSession({ prepare, hasSession: async () => false, storage: shared }),
+    ).rejects.toThrow("offline");
+    expect(prepare).toHaveBeenCalledOnce();
+    expect(shared.length).toBe(0);
   });
 });
 

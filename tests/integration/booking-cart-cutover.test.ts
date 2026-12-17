@@ -556,6 +556,57 @@ describe("Integration: booking cart-link cutover (#291)", () => {
     });
   });
 
+  it("refuses a staff reschedule when abandonment wins after the staff read", async () => {
+    const { start, end } = await nextSlot();
+    const hold = await reserveSlotForCheckout({
+      variantId,
+      customerId,
+      scheduledStartAt: start,
+      scheduledEndAt: end,
+    });
+    const token = handoff(hold);
+    const replacement = await nextSlot();
+    await expect(
+      rescheduleBooking({
+        bookingNumber: hold.bookingNumber,
+        newStartAt: replacement.start,
+        newEndAt: replacement.end,
+        userId: adminId,
+        role: "admin",
+        afterRead: async () => {
+          await abandonProvisionalCartBooking({
+            bookingNumber: hold.bookingNumber,
+            userId: customerId,
+            role: "customer",
+            variantId,
+            handoff: token,
+          });
+        },
+      }),
+    ).rejects.toMatchObject({
+      code: "booking_conflict",
+      message: "Booking changed before it could be rescheduled.",
+    });
+    expect(await bookingRow(hold.id)).toMatchObject({
+      status: "cancelled",
+      scheduledStartAt: start,
+      scheduledEndAt: end,
+      cancelReason: "cart_add_abandoned",
+    });
+    await expect(
+      rescheduleBooking({
+        bookingNumber: hold.bookingNumber,
+        newStartAt: replacement.start,
+        newEndAt: replacement.end,
+        userId: adminId,
+        role: "admin",
+      }),
+    ).rejects.toMatchObject({
+      code: "booking_conflict",
+      message: "A cancelled booking cannot be rescheduled.",
+    });
+  });
+
   it("invalidates the original handoff when a cart line is linked and later removed", async () => {
     const { start, end } = await nextSlot();
     const hold = await reserveSlotForCheckout({

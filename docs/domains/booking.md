@@ -97,7 +97,10 @@ ordinary authority. It records `cancelledBy: "customer"` or `"staff"` as appropr
 and `cancelReason: "cart_add_abandoned"`, and never touches a linked cart or order.
 A staff reschedule or cart link advances `updatedAt` by at least one millisecond,
 so a delayed cleanup cannot cancel the rescheduled hold or a hold that was linked
-and later detached when its cart line was removed. The handoff is not sent to the
+and later detached when its cart line was removed. In the opposite order, a
+reschedule rechecks status at the update and refuses a booking that abandonment
+has already cancelled; it does not send a reschedule notice for a cancelled row.
+The handoff is not sent to the
 cart-add endpoint or persisted in the cart. If cleanup is refused or cannot reach
 the server, the existing 15-minute expiry sweep is the backstop. System
 `cart_add_failed` compensation remains reserved for a verified cart rollback.

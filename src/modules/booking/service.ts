@@ -723,6 +723,8 @@ export async function rescheduleBooking(params: {
   newEndAt: Date;
   userId: string;
   role: "customer" | "collaborator" | "admin" | "owner";
+  /** Test seam: pause after the ownership/transition read to exercise a concurrent writer. */
+  afterRead?: () => Promise<void>;
 }) {
   assertValidBookingWindow(params.newStartAt, params.newEndAt);
   const [booking] = await db
@@ -733,6 +735,9 @@ export async function rescheduleBooking(params: {
 
   if (!booking) throw new DomainError("not_found", "Booking not found");
   assertBookingOwnership(booking, params);
+  if (booking.status === "cancelled") {
+    throw new DomainError("booking_conflict", "A cancelled booking cannot be rescheduled.");
+  }
 
   const transition = validateBookingStatusTransition(booking.status as any, "confirmed", {
     role: params.role,
@@ -742,6 +747,7 @@ export async function rescheduleBooking(params: {
   if (!transition.allowed) {
     throw new DomainError("booking_conflict", transition.reason || "Reschedule not allowed.");
   }
+  await params.afterRead?.();
 
   let updated: typeof bookings.$inferSelect | undefined;
   try {
@@ -752,16 +758,16 @@ export async function rescheduleBooking(params: {
         scheduledEndAt: params.newEndAt,
         updatedAt: nextBookingVersionTimestamp(),
       })
-      .where(eq(bookings.id, booking.id))
+      .where(and(eq(bookings.id, booking.id), eq(bookings.status, booking.status)))
       .returning();
   } catch (error) {
     rethrowBookingOverlap(error);
   }
 
-  if (updated) {
-    await dispatchBookingLifecycleEmail("booking_rescheduled", updated);
+  if (!updated) {
+    throw new DomainError("booking_conflict", "Booking changed before it could be rescheduled.");
   }
-
+  await dispatchBookingLifecycleEmail("booking_rescheduled", updated);
   return updated;
 }
 

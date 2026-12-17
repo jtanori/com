@@ -181,8 +181,11 @@ Every public and customer-facing route is wrapped in the localized root shell:
   fallback asks other tabs in the same browser session to refresh; it never shares cart contents or
   guest-session identifiers. Before a first add, a separate cookie-only action establishes the
   HTTP-only guest session; cold tabs coordinate that preparation with a same-origin Web Lock when
-  available. A lost mutation reply is reconciled from the cookie-scoped server cart and is never
-  replayed automatically. Window focus and reconnect recheck the cart; the status shell remains
+  available, or a localStorage bakery election containing only transient coordination records.
+  The fallback never stores the guest-session identifier; when browser storage is also blocked,
+  the single-tab cookie check remains available. A lost mutation reply is reconciled from
+  the cookie-scoped server cart and is never replayed automatically. Window focus and reconnect
+  recheck the cart; the status shell remains
   disabled for commerce reads, and leaving it starts a fresh cookie-scoped read even when an older
   read was in flight. A fresh unchanged shell can recover failed reconciliation; an empty shell
   cannot erase a locally confirmed cart without a cookie-scoped recheck. The native drawer exposes

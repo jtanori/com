@@ -269,6 +269,101 @@ export function cartSessionChecks(currency: "USD" | "MXN") {
         ).toMatchObject([{ quantity: 2 }]);
       });
 
+      test(`${locale}: fallback coordination prevents an interrupted cold tab from replacing guest custody`, async ({
+        page,
+        legalApp,
+      }) => {
+        await page.context().addInitScript(() => {
+          Object.defineProperty(navigator, "locks", { configurable: true, value: undefined });
+        });
+        const shop = await createStore(legalApp, currency);
+        const other = await page.context().newPage();
+        await Promise.all([
+          visit(page, `/${locale}/products/${shop.slug}`),
+          visit(other, `/${locale}/products/${shop.slug}`),
+        ]);
+        expect(await page.evaluate(() => navigator.locks)).toBeUndefined();
+        expect((await page.context().cookies()).some((cookie) => cookie.name === cookieName)).toBe(
+          false,
+        );
+
+        let release!: () => void;
+        let captured!: (session: string) => void;
+        const wait = new Promise<void>((done) => {
+          release = done;
+        });
+        const first = new Promise<string>((done) => {
+          captured = done;
+        });
+        let preparations = 0;
+        const handler = async (route: Route) => {
+          const request = route.request();
+          if (!request.headers()["next-action"] || request.postData()?.includes("variantId")) {
+            await route.fallback();
+            return;
+          }
+          await isolatedReply(route, async (response) => {
+            const setCookie = response.headers()["set-cookie"] ?? "";
+            const session = setCookie.match(/commerce_guest_session=([^;]+)/)?.[1];
+            if (session) {
+              preparations += 1;
+              if (preparations === 1) {
+                captured(session);
+                await wait;
+              }
+            }
+            await route.fulfill({ response });
+          });
+        };
+        await page.context().route("**/*", handler);
+        try {
+          await page.getByTestId("add-to-cart-button").click();
+          const session = await first;
+          expect(session).not.toBe("");
+          await other.getByTestId("add-to-cart-button").click();
+          await expect
+            .poll(() =>
+              other.evaluate(
+                () =>
+                  Object.keys(localStorage).filter((key) =>
+                    key.startsWith("commerce_guest_session_preparation_v1:"),
+                  ).length,
+              ),
+            )
+            .toBe(2);
+          await new Promise<void>((resolve) => setTimeout(resolve, 150));
+          expect(preparations).toBe(1);
+          await other.goto(`/${locale}/status`);
+          await expect
+            .poll(() =>
+              page.evaluate(
+                () =>
+                  Object.keys(localStorage).filter((key) =>
+                    key.startsWith("commerce_guest_session_preparation_v1:"),
+                  ).length,
+              ),
+            )
+            .toBe(1);
+          await other.close();
+          release();
+          await expect(page.getByTestId("cart-drawer").getByTestId("cart-subtotal")).toHaveText(
+            money(price),
+          );
+          expect(
+            (await page.context().cookies()).find((cookie) => cookie.name === cookieName)?.value,
+          ).toBe(session);
+          expect(
+            await legalApp.database
+              .select()
+              .from(cartItems)
+              .where(eq(cartItems.variantId, shop.variantId)),
+          ).toMatchObject([{ quantity: 1 }]);
+        } finally {
+          release();
+          await page.context().unroute("**/*", handler);
+        }
+      });
+
       test(`${locale}: a progressive stock refusal clears only after a confirmed cart change`, async ({
         page,
         legalApp,
