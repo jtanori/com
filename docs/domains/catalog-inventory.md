@@ -100,6 +100,15 @@ ISS-115 semantics (implemented):
 - Reads are defensive: a stored selection whose option/value no longer exists is skipped
   (writes are gated by validation, so this only happens after merchant deletions).
 
+## Cart and inventory boundary
+
+The storefront establishes an HTTP-only guest session before adding a product; preparation and
+shell/reconciliation reads do not create a cart row or reserve stock. Cart writes still validate
+the active store currency and available inventory on the server. A lost mutation reply is reconciled
+from the cookie-scoped cart, not retried automatically. The drawer and full cart render server
+totals in the active locale;
+a progressive `insufficient_stock` notice is cleared only when a confirmed cart revision changes.
+
 ## Product image storage contract (ISS-218)
 
 `product_images.url` is a historical column name with two permitted meanings:

@@ -48,6 +48,17 @@ async function getOrCreateSessionId(): Promise<string> {
   return session;
 }
 
+/** Establish HTTP-only guest possession before a first add can commit. This
+ * action never creates a cart row or exposes the session value to JavaScript. */
+export async function prepareCartSessionAction(): Promise<void> {
+  await getOrCreateSessionId();
+}
+
+/** Cookie-only recheck for a queued cold tab; it must not create an empty cart row. */
+export async function hasGuestCartSessionAction(): Promise<boolean> {
+  return Boolean((await cookies()).get(CART_COOKIE_NAME)?.value);
+}
+
 function cartLineFallbackFromForm(formData: FormData) {
   const variantId = z.string().uuid().safeParse(formData.get("variantId"));
   if (!variantId.success) return undefined;
@@ -160,8 +171,7 @@ export async function getCartSnapshotAction() {
   if (!sessionId) return { ok: true as const, cart: null };
 
   try {
-    const cartId = await cartService.getOrCreateGuestCart(sessionId);
-    const cart = await cartService.getCart(cartId);
+    const cart = await cartService.readGuestCart(sessionId);
     if (!cart) return { ok: true as const, cart: null };
     return { ok: true as const, cart: toCartResponse(cart) };
   } catch (error) {

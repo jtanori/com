@@ -111,7 +111,10 @@ export const componentManifest: ComponentManifestEntry[] = [
       "shadow-overlay",
       "max-w-dialog-md",
     ],
-    a11y: ["dialog review pending", "focus trap pending"],
+    a11y: [
+      "native modal dialog; Escape closes and focus is restored without stealing a later focus",
+      "outer aria-busy reflects cart synchronization",
+    ],
     since: "pre-ISS-200",
   },
   {
@@ -135,6 +138,7 @@ export const componentManifest: ComponentManifestEntry[] = [
     a11y: [
       "cart failures use role=alert",
       "quantity controls have localized accessible names",
+      "line identity and quantity are exposed as data attributes for synchronized cart views",
       "mutation controls disable while a server action is pending",
     ],
     since: "PR #280",
@@ -154,6 +158,7 @@ export const componentManifest: ComponentManifestEntry[] = [
     a11y: [
       "quantity and row actions have localized accessible names",
       "mutation failures use assertive alert and refresh progress uses polite status",
+      "progressive stock refusal remains visible until a confirmed cart revision changes",
       "line and checkout actions are disabled while syncing or unsynchronized",
     ],
     since: "#285",

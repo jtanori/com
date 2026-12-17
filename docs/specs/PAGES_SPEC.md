@@ -179,8 +179,16 @@ Every public and customer-facing route is wrapped in the localized root shell:
   revision orders updates for the same cart, client mutations are serialized, and an uncertain write
   is reconciled with a fresh read before checkout is enabled. BroadcastChannel plus a storage-event
   fallback asks other tabs in the same browser session to refresh; it never shares cart contents or
-  guest-session identifiers. Displayed line and subtotal amounts come from the server summary, and
-  free-shipping progress uses the policy for the active store currency only.
+  guest-session identifiers. Before a first add, a separate cookie-only action establishes the
+  HTTP-only guest session; cold tabs coordinate that preparation with a same-origin Web Lock when
+  available. A lost mutation reply is reconciled from the cookie-scoped server cart and is never
+  replayed automatically. Window focus and reconnect recheck the cart; the status shell remains
+  disabled for commerce reads, and leaving it resumes cookie-scoped synchronization even after
+  client navigation. The native drawer exposes outer `aria-busy`, line identity/quantity
+  and subtotal hooks, and restores focus without stealing a later shopper focus. A progressive
+  `insufficient_stock` notice remains visible until a confirmed cart revision changes, then its
+  query parameter is removed. Displayed line and subtotal amounts use the active locale and the
+  server's explicit currency; free-shipping progress uses the policy for that currency only.
 
 ### 3.4 Checkout & Order Confirmation (`/[locale]/checkout` & `/[locale]/orders/[orderNumber]`)
 

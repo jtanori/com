@@ -1008,3 +1008,9 @@ generic file-dropzone atom exists yet. The entry is count-bounded and audited;
 it is not a waiver for another raw element or a second file input. The audit
 runs in `error` mode with `newErrors=0`; the remaining palette/raw-element debt
 is the previously allowlisted surfaces, not these additions.
+
+## 23. Cart drawer accessibility follow-up — 2026-12-16
+
+The existing native cart drawer now exposes synchronization on its outer dialog and restores a
+temporarily disabled opener only if the shopper has not moved focus elsewhere. The cart line and
+subtotal hooks are observable state, not a second cart source. No tokens or slot contracts changed.

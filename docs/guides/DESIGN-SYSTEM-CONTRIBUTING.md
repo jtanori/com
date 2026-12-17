@@ -142,6 +142,7 @@ Answer these before writing code. Paste the answers into the issue/PR.
    child, `cn()` merge, forwarded rest. Copy an existing atom: `src/components/ui/button.tsx` for CVA
    variants, `field.tsx` for id/ARIA ownership, `card.tsx` for explicit subcomponents.
 4. Tokens only. Native element first. Visible focus. Labels/errors/keyboard/AA. Monetary UI uses integer minor units and a required explicit currency; nullable currency renders unavailable-price copy, never a fallback.
+   The cart drawer is a native modal: preserve its outer busy state and do not steal a shopper's later focus when restoring a disabled opener.
 5. Server by default; `"use client"` only for state/effects/handlers/browser APIs.
 6. Add a test and a manifest entry; run `npm run catalog:build`.
 7. Split at 250 lines.

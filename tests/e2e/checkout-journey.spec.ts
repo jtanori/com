@@ -1,18 +1,9 @@
 import { test, expect } from "@playwright/test";
+import { addHoodieToCart } from "./helpers/checkout-cart";
 
 test.describe("Checkout journey without a configured payment provider", () => {
   test("keeps the buyer's cart when checkout is unavailable", async ({ page }) => {
-    await page.goto("/en/products/minimalist-wool-hoodie", { waitUntil: "domcontentloaded" });
-    await expect(page.locator("h1")).toContainText("Minimalist Wool Hoodie");
-
-    const addToCartButton = page.locator('button[type="submit"]').first();
-    await expect(addToCartButton).toBeVisible();
-    await Promise.all([
-      page.waitForResponse(
-        (response) => response.request().method() === "POST" && response.status() < 400,
-      ),
-      addToCartButton.click(),
-    ]);
+    await addHoodieToCart(page);
 
     await page.goto("/en/cart", { waitUntil: "domcontentloaded" });
     await expect(page.locator("body")).toContainText("Minimalist Wool Hoodie");
@@ -54,16 +45,7 @@ test.describe("Checkout journey without a configured payment provider", () => {
     context,
     browser,
   }) => {
-    await page.goto("/en/products/minimalist-wool-hoodie", { waitUntil: "domcontentloaded" });
-    await expect(page.locator("h1")).toContainText("Minimalist Wool Hoodie");
-
-    const addToCartButton = page.locator('button[type="submit"]').first();
-    await Promise.all([
-      page.waitForResponse(
-        (response) => response.request().method() === "POST" && response.status() < 400,
-      ),
-      addToCartButton.click(),
-    ]);
+    await addHoodieToCart(page);
     await expect(page.getByTestId("cart-drawer")).toContainText("Minimalist Wool Hoodie");
 
     const sameSessionTab = await context.newPage();

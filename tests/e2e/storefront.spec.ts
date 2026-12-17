@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { addHoodieToCart } from "./helpers/checkout-cart";
 import { waitForStreamedContent } from "./helpers/streaming";
 
 test.describe("Storefront Purchasing Journey & Cart Drawer E2E", () => {
@@ -42,6 +43,44 @@ test.describe("Storefront Purchasing Journey & Cart Drawer E2E", () => {
     const checkoutLink = page.locator('a[href*="/checkout"]').first();
     await expect(checkoutLink).toBeVisible();
   });
+
+  for (const moveFocus of [false, true]) {
+    const outcome = moveFocus ? "keeps the shopper's new focus" : "returns focus to Add to Cart";
+    test(`closing the drawer during a recheck ${outcome}`, async ({ page }) => {
+      await addHoodieToCart(page);
+      const drawer = page.getByTestId("cart-drawer");
+      const add = page.getByTestId("add-to-cart-button");
+      const quantity = page.locator("#pdp-quantity");
+      let release!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let reading = false;
+      await page.route("**/*", async (route) => {
+        if (route.request().headers()["next-action"]) {
+          reading = true;
+          await pending;
+        }
+        await route.fallback();
+      });
+      try {
+        await page.evaluate(() => window.dispatchEvent(new Event("online")));
+        await expect.poll(() => reading).toBe(true);
+        await expect(drawer).toHaveAttribute("aria-busy", "true");
+        await expect(add).toBeDisabled();
+        await page.keyboard.press("Escape");
+        await expect(drawer).not.toBeAttached();
+        if (moveFocus) {
+          await quantity.focus();
+          await expect(quantity).toBeFocused();
+        }
+      } finally {
+        release();
+      }
+      await expect(add).toBeEnabled();
+      await expect(moveFocus ? quantity : add).toBeFocused();
+    });
+  }
 
   test("renders public institutional & legal pages and submits contact form", async ({ page }) => {
     for (const route of [

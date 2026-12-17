@@ -36,7 +36,7 @@ export function CartDrawerItems({
   const t = useTranslations("Cart");
 
   return (
-    <div className="flex-1 overflow-y-auto px-6 py-4" aria-busy={isUpdating}>
+    <div className="flex-1 overflow-y-auto px-6 py-4">
       {errorMessageKey && (
         <div
           className="mb-4 rounded-control border border-status-error-border bg-status-error-bg p-3 text-sm text-status-error-fg"
@@ -69,7 +69,12 @@ export function CartDrawerItems({
       ) : (
         <ul className="divide-y divide-border-subtle">
           {items.map((item) => (
-            <li key={item.id} className="flex py-4">
+            <li
+              key={item.id}
+              className="flex py-4"
+              data-cart-line={item.id}
+              data-quantity={item.quantity}
+            >
               <div className="flex h-16 w-16 flex-shrink-0 items-center justify-center rounded-control border border-border-subtle bg-surface-sunken text-xs font-bold text-fg-muted">
                 {item.title.charAt(0)}
               </div>

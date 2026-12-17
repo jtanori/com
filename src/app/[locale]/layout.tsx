@@ -133,8 +133,7 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
     const guestSessionId = cookieStore.get("commerce_guest_session")?.value;
     if (guestSessionId) {
       try {
-        const cartId = await cartService.getOrCreateGuestCart(guestSessionId);
-        const cart = await cartService.getCart(cartId);
+        const cart = await cartService.readGuestCart(guestSessionId);
         initialCart = cart ? toCartResponse(cart) : null;
       } catch (error) {
         initialCartErrorCode = error instanceof DomainError ? error.code : "cart_sync_failed";

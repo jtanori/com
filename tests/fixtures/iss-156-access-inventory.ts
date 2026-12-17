@@ -320,6 +320,12 @@ export const iss156QueryInventory = [
   },
   {
     file: "src/modules/cart/service.ts",
+    entrypoint: "CartService.readGuestCart",
+    access: ["G"],
+    tables: ["carts"],
+  },
+  {
+    file: "src/modules/cart/service.ts",
     entrypoint: "CartService.getOrCreateUserCart",
     access: ["U"],
     tables: ["carts", "carts"],

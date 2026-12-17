@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { CartResponseSnapshot } from "@/modules/cart/types";
 import {
   canFinalizeFromMutationSnapshot,
+  prepareGuestCartSession,
   shouldApplyCartSnapshot,
 } from "@/providers/cart-provider-logic";
 
@@ -16,6 +17,68 @@ function snapshot(cartId: string, revision: number): CartResponseSnapshot {
     items: [],
   };
 }
+
+describe("guest cart session preparation", () => {
+  const lock = {} as Lock;
+  function locks(available: boolean) {
+    const request = vi.fn(
+      async (
+        _name: string,
+        optionsOrCallback: LockOptions | LockGrantedCallback<unknown>,
+        callback?: LockGrantedCallback<unknown>,
+      ) => {
+        if (typeof optionsOrCallback === "function") return optionsOrCallback(lock);
+        return callback?.(available ? lock : null);
+      },
+    );
+    return { request: request as unknown as LockManager["request"], spy: request };
+  }
+
+  it("prepares directly when the first cold tab can acquire the lock", async () => {
+    const manager = locks(true);
+    const prepare = vi.fn(async () => undefined);
+    const hasSession = vi.fn(async () => false);
+    await prepareGuestCartSession({ prepare, hasSession, locks: manager });
+    expect(manager.spy).toHaveBeenCalledWith(
+      "commerce_guest_session",
+      { ifAvailable: true },
+      expect.any(Function),
+    );
+    expect(prepare).toHaveBeenCalledOnce();
+    expect(hasSession).not.toHaveBeenCalled();
+  });
+
+  it("rechecks after waiting and does not overwrite a cookie another tab prepared", async () => {
+    const manager = locks(false);
+    const prepare = vi.fn(async () => undefined);
+    const hasSession = vi.fn(async () => true);
+    await prepareGuestCartSession({ prepare, hasSession, locks: manager });
+    expect(manager.spy).toHaveBeenCalledTimes(2);
+    expect(manager.spy).toHaveBeenLastCalledWith("commerce_guest_session", expect.any(Function));
+    expect(hasSession).toHaveBeenCalledOnce();
+    expect(prepare).not.toHaveBeenCalled();
+  });
+
+  it("prepares after waiting when the first tab did not establish a session", async () => {
+    const manager = locks(false);
+    const prepare = vi.fn(async () => undefined);
+    const hasSession = vi.fn(async () => false);
+    await prepareGuestCartSession({ prepare, hasSession, locks: manager });
+    expect(hasSession).toHaveBeenCalledOnce();
+    expect(prepare).toHaveBeenCalledOnce();
+  });
+
+  it("checks before preparing without Web Locks and never retries a failed preparation", async () => {
+    const prepare = vi.fn(async () => undefined);
+    const hasSession = vi.fn(async () => true);
+    await prepareGuestCartSession({ prepare, hasSession });
+    expect(prepare).not.toHaveBeenCalled();
+    hasSession.mockResolvedValue(false);
+    prepare.mockRejectedValueOnce(new Error("offline"));
+    await expect(prepareGuestCartSession({ prepare, hasSession })).rejects.toThrow("offline");
+    expect(prepare).toHaveBeenCalledOnce();
+  });
+});
 
 describe("authoritative cart snapshot ordering", () => {
   it("uses mutation snapshots only for accepted writes without an external change", () => {

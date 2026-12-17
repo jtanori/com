@@ -63,6 +63,9 @@ selected provider against the store currency profile locked in the order transac
 writes the order or reserves stock. An order is bound to that provider before the remote request; a
 retry cannot switch provider midway through a pending attempt.
 
+Guest-cart session preparation is a first-party cookie-only action; it does not call a payment
+provider, create an order, or reserve stock. It is separate from checkout/provider idempotency.
+
 A new checkout with no configured provider fails before creating an order or reserving stock.
 An existing pending order whose bound provider becomes unconfigured retains its reservation and
 original provider/key for recovery; it cannot switch providers. The cart is cleared only after a

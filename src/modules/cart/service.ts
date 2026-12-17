@@ -336,6 +336,17 @@ export class CartService {
     });
   }
 
+  /** A cookie is possession, not a cart. Shell and reconciliation reads must
+   * not create a row before an explicit cart mutation. */
+  async readGuestCart(guestSessionId: string): Promise<CartSummary | null> {
+    const [existing] = await db
+      .select({ id: carts.id })
+      .from(carts)
+      .where(eq(carts.guestSessionId, guestSessionId))
+      .limit(1);
+    return existing ? this.getCart(existing.id) : null;
+  }
+
   async getOrCreateUserCart(userId: string): Promise<string> {
     return db.transaction(async (tx) => {
       const emptyCurrency = persistedEmptyCartCurrency(await optionalStoreCurrency(tx));
