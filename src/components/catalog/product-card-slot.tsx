@@ -1,8 +1,8 @@
 "use client";
 
+import { localePath } from "@/i18n/paths";
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { formatMoney, isOnSale } from "@/modules/pricing/calculator";
 import { CurrencyCode } from "@/modules/pricing/types";
 import type { ProductCardSlotProps } from "@/themes/slot-contracts";
@@ -12,19 +12,18 @@ import type { ProductCardSlotProps } from "@/themes/slot-contracts";
  * from the server page; cart actions are intentionally not part of the contract.
  */
 export function ProductCardSlotFallback(props: ProductCardSlotProps) {
-  const params = useParams();
-  const locale = (params?.locale as string) || "en";
+  const locale = useLocale();
   const t = useTranslations("Catalog");
   const availableStock = props.availableStock ?? 0;
   const onSale = Boolean(props.currency) && isOnSale(props.priceInCents, props.compareAtPriceInCents);
 
   return (
     <Link
-      href={`/${locale}/products/${props.slug}`}
+      href={localePath(locale, `/products/${props.slug}`)}
       className="group flex flex-col justify-between rounded-xl border border-zinc-200 bg-white p-6 shadow-xs transition hover:border-zinc-900"
     >
       <div>
-        <div className="flex aspect-4/3 w-full items-center justify-center rounded-lg bg-zinc-100 text-3xl font-bold text-zinc-400">
+        <div className="flex aspect-product min-h-0 w-full items-center justify-center overflow-hidden rounded-lg bg-zinc-100 text-3xl font-bold text-zinc-400">
           {props.title.charAt(0)}
         </div>
         <div className="mt-4 flex items-start justify-between gap-2">
@@ -59,7 +58,7 @@ export function ProductCardSlotFallback(props: ProductCardSlotProps) {
           </span>
         ) : (
           <span className="inline-flex items-center rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-medium text-red-700">
-            {t("outOfStock")}
+            {t(props.availableStock == null ? "unavailable" : "outOfStock")}
           </span>
         )}
       </div>

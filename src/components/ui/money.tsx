@@ -40,6 +40,7 @@ export function Money({
         {...rest}
         value={String(amountInCents)}
         data-slot="money"
+        data-amount-in-cents={String(amountInCents)}
         data-currency={currency}
         data-locale={locale}
         className={cn("tabular-nums", className)}
@@ -53,6 +54,7 @@ export function Money({
     <span
       {...rest}
       data-slot="money"
+      data-amount-in-cents={String(amountInCents)}
       data-currency={currency}
       data-locale={locale}
       className={cn("tabular-nums", className)}
