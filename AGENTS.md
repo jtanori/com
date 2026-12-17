@@ -17,6 +17,15 @@ without Node). Repeat after a reset. No dependency install is needed. Use
 binary provisioning and verified packages, and the
 [service map](docs/guides/SANDBOX-TOOLCHAINS.md#service-map) for project services.
 
+When the task needs a browser, PostgreSQL, or S3 in the sandbox, provision the
+pinned binaries once with `npm run sandbox:bootstrap`
+(`bash scripts/sandbox/bootstrap-tools.sh`; `--check` verifies without
+installing). It installs the npm-bundled Chromium/PostgreSQL/s3rver under
+`~/.cache/commerce-sandbox/`, smoke-tests each binary, and writes `env.sh`
+plus the gitignored `playwright.local.config.ts`; it starts no services —
+see [Sandbox Toolchains](docs/guides/SANDBOX-TOOLCHAINS.md) §§1-2,5 for
+starting them and for their evidence limits.
+
 ## Issue-start service and tooling check
 
 Before planning or starting any issue that needs a running app, browser, database,

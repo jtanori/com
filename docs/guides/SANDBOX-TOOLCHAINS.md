@@ -15,6 +15,15 @@ sandbox, where `npx playwright install` and Docker are not available.
 > `psql` is an _environment setup problem_, not a reason to weaken a test, skip
 > a gate, or accept that a failure "only happens in CI". Install the binary.
 
+**Fast path for the binaries:** `bash scripts/sandbox/bootstrap-tools.sh`
+pins, installs, and smoke-tests PostgreSQL, Chromium, and s3rver into
+`~/.cache/commerce-sandbox/` (see
+[Sandbox Environment](SANDBOX-ENVIRONMENT.md#project-service-binaries-one-command-provisioning)),
+and writes `env.sh` + the gitignored `playwright.local.config.ts`. It starts
+no services — the sections below still govern starting services, env, and
+evidence limits, and the manual `/tmp` recipes remain the reference for what
+the script automates.
+
 ## Start here: choose services before implementing
 
 1. Identify the services needed by the issue and the tests that exercise them.
@@ -62,6 +71,7 @@ provisioning, shared libraries, memory budgeting and verified standalone tools.
 | Chromium for Playwright                 | `cdn.playwright.dev` → `ECONNRESET`  | `@sparticuz/chromium` from npm          |
 | PostgreSQL server                       | Docker unavailable                   | `@embedded-postgres/linux-x64` from npm |
 | `psql` / `createdb`                     | **not shipped** by embedded-postgres | `postgres` (the JS client)              |
+| Pinned tool binaries, per session       | Re-derived by hand each session      | `scripts/sandbox/bootstrap-tools.sh`    |
 | `gh run view --log`, artifact downloads | `*.blob.core.windows.net` TLS-closed | read the run page in a browser          |
 
 Two consequences worth internalising:
@@ -86,6 +96,9 @@ Downloading Chrome for Testing 159.0.8154.6 from
 tarball**, so no CDN is involved. Verified version: **158.0.0**, which extracts
 to **Chromium 158.0.8127.0** (Playwright `^1.65.1` drives it fine — the version
 does not need to match exactly, only be recent enough).
+`bootstrap-tools.sh` automates the extraction, library decompression, and
+local Playwright config below into the tools dir; the manual `/tmp` steps
+remain as reference.
 
 ```bash
 mkdir -p /tmp/chrom && cd /tmp/chrom && npm init -y && npm i @sparticuz/chromium@158.0.0
@@ -197,6 +210,11 @@ LD_LIBRARY_PATH=/tmp/libs/lib npx playwright test --config=playwright.local.conf
 
 No Docker, so the repo's `docker compose` services are unavailable. The npm
 package ships the real binaries. Verified versions: **19.0.0-beta.20** (PostgreSQL 19.0) and **16.16.0-beta.19** (PostgreSQL 16.16, matching the CI major). Pin the latter when CI-major parity matters.
+`bootstrap-tools.sh` installs the same pin into the tools dir and runs the
+package's `hydrate-symlinks.js` postinstall explicitly (it creates the
+`libicui18n.so.60`-style SONAME symlinks; an `--ignore-scripts` install
+without it fails to load shared libraries). The manual `npm i` recipe below
+runs that postinstall automatically.
 
 ```bash
 mkdir -p /tmp/pgtest && cd /tmp/pgtest && npm init -y \
@@ -435,7 +453,8 @@ Run each in its own terminal and leave both running while tests execute:
 # Terminal 1: in-memory HTTP API for the Mailpit endpoints used by the app
 node scripts/sandbox/mailpit-stub.cjs
 
-# Terminal 2: installs s3rver@3.7.1 under /tmp on first run, then starts it
+# Terminal 2: reuses the bootstrap-tools s3rver install in the tools dir
+# (installs s3rver@3.7.1 there on first run), then starts it
 scripts/sandbox/start-s3rver-stub.sh
 ```
 
@@ -443,7 +462,7 @@ Defaults bind only to loopback: Mailpit HTTP at `127.0.0.1:8026` and the
 S3-compatible API at `127.0.0.1:9002`. Override ports/paths with
 `MAILPIT_STUB_PORT`, `S3_STUB_PORT`, `S3_STUB_ROOT`, or `S3_STUB_DATA_DIR` if
 needed. Mail is held in memory and disappears when the process stops. S3
-objects live under `/tmp/commerce-s3-stub/data` by default and are kept between
+objects live under `${SANDBOX_TOOLS_DIR:-~/.cache/commerce-sandbox}/s3-stub/data` by default and are kept between
 runs. Both processes stop with Ctrl-C.
 
 The Mailpit stub implements only `POST /api/v1/send`, `GET /api/v1/messages`,
@@ -471,8 +490,9 @@ pass it with `--configure-bucket` (this is a local-only launch, not a repo
 script change):
 
 ```bash
-mkdir -p /tmp/commerce-s3-stub/config
-cat > /tmp/commerce-s3-stub/config/cors.xml <<'XML'
+S3_STUB_ROOT="${SANDBOX_TOOLS_DIR:-$HOME/.cache/commerce-sandbox}/s3-stub"
+mkdir -p "$S3_STUB_ROOT/config"
+cat > "$S3_STUB_ROOT/config/cors.xml" <<'XML'
 <CORSConfiguration>
     <CORSRule>
         <AllowedOrigin>http://localhost:3000</AllowedOrigin>
@@ -486,10 +506,10 @@ cat > /tmp/commerce-s3-stub/config/cors.xml <<'XML'
 </CORSConfiguration>
 XML
 
-/tmp/commerce-s3-stub/node_modules/.bin/s3rver \
-  --directory /tmp/commerce-s3-stub/data --address 127.0.0.1 --port 9002 \
+"$S3_STUB_ROOT/node_modules/.bin/s3rver" \
+  --directory "$S3_STUB_ROOT/data" --address 127.0.0.1 --port 9002 \
   --no-vhost-buckets --silent \
-  --configure-bucket commerce-deliverables /tmp/commerce-s3-stub/config/cors.xml
+  --configure-bucket commerce-deliverables "$S3_STUB_ROOT/config/cors.xml"
 ```
 
 Verified 2026-12-13: with this config the presigned browser path works and
@@ -597,7 +617,11 @@ attributing them to a code change.
 ## 7. Cheat sheet
 
 ```bash
-# Chromium
+# Fast path (preferred): pinned installs + smoke tests + env.sh + local Playwright config
+bash scripts/sandbox/bootstrap-tools.sh
+source ~/.cache/commerce-sandbox/env.sh    # PGBIN, SANDBOX_CHROMIUM_BIN/LIBS, DATABASE_URL
+
+# Chromium (manual equivalents — reference)
 mkdir -p /tmp/chrom && cd /tmp/chrom && npm init -y && npm i @sparticuz/chromium@158.0.0
 node -e 'const m=require("@sparticuz/chromium"),C=m.default??m;C.executablePath().then(console.log)'
 node -e 'const f=require("fs"),z=require("zlib");f.writeFileSync("/tmp/al2023.tar",z.brotliDecompressSync(f.readFileSync("node_modules/@sparticuz/chromium/bin/al2023.tar.br")))'

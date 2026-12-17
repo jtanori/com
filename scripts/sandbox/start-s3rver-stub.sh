@@ -2,7 +2,9 @@
 set -euo pipefail
 
 # Keep this S3-compatible test stub and its object data outside the checkout.
-STUB_ROOT="${S3_STUB_ROOT:-/tmp/commerce-s3-stub}"
+# Default root matches scripts/sandbox/bootstrap-tools.sh (SANDBOX_TOOLS_DIR)
+# so a pre-installed s3rver there is reused instead of reinstalling under /tmp.
+STUB_ROOT="${S3_STUB_ROOT:-${SANDBOX_TOOLS_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/commerce-sandbox}/s3-stub}"
 S3RVER="$STUB_ROOT/node_modules/.bin/s3rver"
 
 mkdir -p "$STUB_ROOT"
