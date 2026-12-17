@@ -92,7 +92,6 @@ Backlog or not-started is reported separately. There is no fifth state.
 - EVIDENCE-STANDARD.md - evidence record format
 - COMPLETION-STANDARD.md - epic, milestone, and project gates
 - `docs/guides/SANDBOX-TOOLCHAINS.md` - issue-start service inventory, local/Docker-first setup, sandbox fallback, and evidence limits
-- `docs/guides/SANDBOX-ENVIRONMENT.md` - restricted-sandbox provisioning, including Rust + offline Cargo dependencies (the `sandbox-vendor` protocol, `scripts/bootstrap_rust_npm.sh`)
 - `docs/guides/DESIGN-SYSTEM-CONTRIBUTING.md` - start-here for any UI change (tokens, components, surfaces, catalog)
 - `docs/specs/DESIGN-SYSTEM_SPEC.md` - authoritative token/component/surface standard
 - `docs/specs/COMPONENT-CATALOG.md` - generated inventory of what already exists

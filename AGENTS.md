@@ -17,52 +17,6 @@ without Node). Repeat after a reset. No dependency install is needed. Use
 binary provisioning and verified packages, and the
 [service map](docs/guides/SANDBOX-TOOLCHAINS.md#service-map) for project services.
 
-## Rust in restricted sandboxes (offline Cargo dependencies)
-
-In Arena-style sandboxes `crates.io`, `static.crates.io`, `index.crates.io` and
-`sh.rustup.rs` are TLS-blocked, while `github.com` and `registry.npmjs.org`
-are reachable — so a plain online `cargo` build cannot work there. Before
-declaring Rust blocked, and once per sandbox session when doing Rust work, run:
-
-```bash
-./scripts/bootstrap_rust_npm.sh        # or: npm run rust:bootstrap
-```
-
-- **Toolchain:** if `rustc`/`cargo` are missing, it installs the official Rust
-  component distributions published on npm as
-  `@toolchain-bin/<component>-<version>-<triple>` (each ships `install.sh`)
-  into `~/.rust-<version>`, restoring executable bits on nested `rust-lld` /
-  `wasm-ld`. The version comes from `rust-toolchain.toml` when present, else
-  the latest published `@toolchain-bin/rustc-*`; override with `RUST_VERSION`.
-  A shell script cannot modify your `PATH` — the script prints the
-  `export PATH=…` line to use, and re-running it in a fresh shell is
-  idempotent. `rustup` is tried only as a fallback where it is reachable.
-- **Vendored dependencies:** if `origin/sandbox-vendor` exists, the script
-  fetches that orphan branch, verifies `vendor.tar.gz` against
-  `sha256sum.txt` (mismatch = loud failure, nothing extracted), extracts it
-  to `~/.cargo-vendor-<first 12 of the Cargo.lock sha256>`, and writes a
-  managed source-replacement block to `${CARGO_HOME:-~/.cargo}/config.toml`.
-  The repo worktree is never dirtied (no local `.cargo/config.toml`, no
-  `vendor/`). Flags: `--no-vendor`, `--vendor-only`, `--toolchain`; env:
-  `VENDOR_REMOTE`, `VENDOR_BRANCH`, `VENDOR_DIR`, `INSTALL_WASM_STD=1`.
-- **Once `origin/sandbox-vendor` is provisioned, always pass `--offline`:**
-  `cargo check --workspace --offline`, `cargo clippy --workspace --offline`,
-  `cargo test --workspace --offline`.
-
-Non-fatal by design (exit 0 with a notice, not a blocker for non-Rust work):
-no `Cargo.lock`/Rust workspace at the repo root yet — this repo currently has
-none, so the toolchain download and the vendor branch are skipped until the
-first lockfile exists — or `origin/sandbox-vendor` not provisioned yet.
-
-**Caveat:** the vendor archive is pinned to `Cargo.lock`. Adding or upgrading
-a `crates.io` dependency cannot be fetched inside the sandbox; refresh the
-archive outside it — `.github/workflows/sandbox-vendor.yml` does this
-automatically on `Cargo.lock`/`Cargo.toml` pushes to the default branch (or
-via manual dispatch), or run `scripts/update_sandbox_vendor.sh` on a host/CI
-machine (`npm run rust:vendor:update`). Full protocol, audit evidence and
-troubleshooting: [SANDBOX-ENVIRONMENT — Rust and offline Cargo
-dependencies](docs/guides/SANDBOX-ENVIRONMENT.md#rust-and-offline-cargo-dependencies).
-
 ## Issue-start service and tooling check
 
 Before planning or starting any issue that needs a running app, browser, database,
