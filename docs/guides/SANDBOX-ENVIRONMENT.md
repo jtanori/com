@@ -77,6 +77,151 @@ to use temporary storage instead of constrained shared memory, not as a RAM cap.
 Exit 137 suggests SIGKILL, not proof of OOM. Compare readable cgroup
 `memory.events` counters before and after, check logs and rule out timeouts.
 
+## Rust and offline Cargo dependencies
+
+Restricted agent sandboxes (e.g. Arena.ai) block `crates.io`,
+`static.crates.io`, `index.crates.io` and `sh.rustup.rs` at the TLS layer
+while allowing `github.com` and `registry.npmjs.org`. Rust therefore uses the
+**`sandbox-vendor` orphan-branch protocol**: the toolchain comes from npm,
+and `cargo vendor` output travels on a separate `sandbox-vendor` git branch
+(never on `main`), produced outside the sandbox.
+
+Audit snapshot, 2026-12-17 (this sandbox): `https://index.crates.io/config.json`
+and `https://sh.rustup.rs` both fail with curl exit 35 (`SSL_ERROR_SYSCALL`);
+`github.com` and `registry.npmjs.org` answer normally; `rustc`/`cargo` were
+absent from `PATH`; `git ls-remote --heads origin sandbox-vendor` returned
+nothing (branch not provisioned). This repo had no `Cargo.toml`/`Cargo.lock`
+at audit time — a Next.js app — so the branch is intentionally absent until
+the first lockfile lands on the default branch (see lifecycle below).
+
+### Consumer: `scripts/bootstrap_rust_npm.sh`
+
+Run once per sandbox session (`npm run rust:bootstrap` is the same thing):
+
+```bash
+./scripts/bootstrap_rust_npm.sh                 # toolchain + vendored deps
+./scripts/bootstrap_rust_npm.sh --no-vendor     # toolchain only
+./scripts/bootstrap_rust_npm.sh --vendor-only   # vendored deps only
+./scripts/bootstrap_rust_npm.sh --toolchain     # force toolchain even without a Cargo workspace
+```
+
+Toolchain step (skipped when `rustc`+`cargo` are already on `PATH`, and — to
+avoid a ~700 MB download for non-Rust work — skipped with a notice when no
+`Cargo.toml`/`Cargo.lock`/`rust-toolchain.toml` exists at the repo root,
+unless `--toolchain` is passed):
+
+1. Resolve the version: `$RUST_VERSION`, else the `channel` in
+   `rust-toolchain.toml`/`rust-toolchain` (a two-component pin such as `1.85`
+   is resolved to its latest published patch), else the latest
+   `@toolchain-bin/rustc-<ver>-<host-triple>` found via the npm registry
+   search API, else the verified fallback `1.99.0`.
+2. `npm install --ignore-scripts` the single-component packages
+   `@toolchain-bin/{rustc,cargo,rust-std-<host>,rustfmt,clippy}-<ver>-<triple>`
+   (each tarball is the official Rust component distribution, `install.sh`
+   included), plus `rust-std-<ver>-wasm32-unknown-unknown` when a Cargo
+   manifest/`rust-toolchain.toml` mentions `wasm32-unknown-unknown` or
+   `INSTALL_WASM_STD=1`. Verified published for 1.99.0 on 2026-12-17
+   (package sizes ≈150/15/51/35/3/7 MB; the per-component npm _package_
+   versions differ — e.g. cargo is `0.100.0` — the Rust version is in the
+   package _name_, which is what gets pinned).
+3. Run each package's `install.sh --prefix=$HOME/.rust-<ver> --disable-ldconfig`
+   in the order rustc, cargo, rust-std, rustfmt, clippy (sequential
+   single-component installs merge into one prefix; rustfmt/clippy need
+   rustc's `librustc_driver`). Then `chmod +x` the prefix `bin/*` and nested
+   `lib/rustlib/*/bin/{rust-lld,wasm-ld,ld.lld,ld64.lld,lld-link,rust-objcopy,wasm-component-ld}`
+   — npm tarballs strip the executable bit there (observed: `rust-lld`
+   arrived `-rw-r--r--`). If npm cannot provide the version, the script
+   falls back to `rustup` when `sh.rustup.rs` is reachable, else fails loudly.
+4. The script prints `export PATH="$HOME/.rust-<ver>/bin:$PATH"` for the
+   current shell; scripts cannot modify a parent shell's `PATH`. Re-running
+   in a fresh shell reuses the existing install.
+
+Vendor step (skipped with `--no-vendor`; exit 0 with a notice when there is
+no `Cargo.lock`, or when the branch below does not exist yet):
+
+1. `LOCK_HASH="$(sha256sum Cargo.lock | cut -c1-12)"`;
+   `VENDOR_DIR="${VENDOR_DIR:-$HOME/.cargo-vendor-$LOCK_HASH}"` — one extract
+   dir per lockfile, so a changed lockfile never reuses a stale vendor tree.
+2. `git ls-remote --exit-code "$VENDOR_REMOTE" "refs/heads/$VENDOR_BRANCH"`
+   (`VENDOR_REMOTE=${VENDOR_REMOTE:-origin}`,
+   `VENDOR_BRANCH=${VENDOR_BRANCH:-sandbox-vendor}`; a local path also works,
+   which is how the protocol is tested offline). Absent ⇒ notice, exit 0.
+3. Present ⇒ `git fetch --depth=1 "$VENDOR_REMOTE" "refs/heads/$VENDOR_BRANCH"`
+   into a throwaway repo (the worktree and its `FETCH_HEAD` are untouched),
+   extract `FETCH_HEAD:vendor.tar.gz` (and `sha256sum.txt` / `bin.tar.gz` when
+   present) to a temp dir, verify `sha256sum -c` — mismatch aborts before
+   anything is extracted or configured — then extract into `$VENDOR_DIR` and
+   confirm `$VENDOR_DIR/vendor` exists. If the branch also carries
+   `bin.tar.gz`, its checksum is verified the same way and its binaries are
+   installed (`chmod +x`) into the active toolchain's `bin/`.
+4. Write/update the managed block in `${CARGO_HOME:-$HOME/.cargo}/config.toml`,
+   preserving all unrelated settings outside the markers (a malformed marker
+   pair is a loud error, not a guess):
+
+   ```toml
+   # >>> sandbox-vendor (managed by bootstrap_rust_npm.sh) >>>
+   [source.crates-io]
+   replace-with = "vendored-sources"
+
+   [source.vendored-sources]
+   directory = "<expanded $VENDOR_DIR>/vendor"
+   # <<< sandbox-vendor <<<
+   ```
+
+5. Use Cargo offline from then on: `cargo check --workspace --offline`,
+   `cargo clippy --workspace --offline`, `cargo test --workspace --offline`.
+
+Verified 2026-12-17 against a simulated bare remote in `/tmp`: extraction,
+checksum pass, idempotent re-run (single marker block), tampered
+`vendor.tar.gz` rejected with exit 1 and nothing extracted/configured,
+missing branch exits 0, and a real vendored crate compiled with
+`cargo check/clippy/test --offline` using only the extracted tree; the
+script-driven npm toolchain install produced working
+`rustc/cargo 1.99.0`, `rustfmt`, and `clippy`. The `wasm32` std package's
+existence was verified on npm; a wasm-target build was not exercised.
+
+### Producer: `scripts/update_sandbox_vendor.sh` + workflow
+
+`cargo vendor` needs crates.io, so the archive is produced outside the
+sandbox — by a developer/host or by `.github/workflows/sandbox-vendor.yml`
+(checkout → ensure Rust → the same script; triggers on `workflow_dispatch`
+and on pushes to `main`/`master` touching `**/Cargo.lock`, `**/Cargo.toml`,
+the workflow, or the producer script; `contents: write`).
+
+The producer fails fast when `index.crates.io` is unreachable (“Run this
+script outside the restricted sandbox or via GitHub Actions”) — unless the
+lockfile references no registry/git sources, in which case no network is
+needed. It then runs `cargo vendor "$WORK_DIR/vendor"`, creates
+`vendor.tar.gz` (top-level `vendor/`) and `sha256sum.txt`, commits them (plus
+`bin.tar.gz` when `BIN_TARBALL_SRC` is set) on a temp orphan
+`sandbox-vendor` repo as
+`chore: update cargo vendor archive for Cargo.lock <sha256[:12]>`, and
+force-pushes `sandbox-vendor:sandbox-vendor`. `--dry-run` builds and commits
+locally without pushing. With no `Cargo.lock` it is a no-op (exit 0), so the
+workflow can be dispatched safely before any Rust workspace exists; the
+branch appears with the first real lockfile on the default branch.
+
+### Caveats and troubleshooting
+
+- **Pinned to `Cargo.lock`.** Adding/upgrading a `crates.io` dependency
+  inside the sandbox will not fetch it — refresh `sandbox-vendor` via the
+  workflow (merge the lockfile change to the default branch, or dispatch it)
+  or from a host. A new lock hash automatically selects a new
+  `$VENDOR_DIR`; delete stale `~/.cargo-vendor-*` dirs freely.
+- **Checksum mismatch** means the branch archive is truncated/tampered or
+  was produced by something other than the producer — re-provision it; do not
+  bypass `sha256sum -c`.
+- **`PATH` does not persist** across sandbox shells: re-run the bootstrap
+  (fast when the toolchain/vendor tree already exist) or export the printed
+  `PATH` line in your session env file.
+- **Pinned version not on npm:** `@toolchain-bin/*` exists only for versions
+  someone published (1.99.0 at audit time). Set `RUST_VERSION` to a published
+  version, relax the `rust-toolchain.toml` pin, install Rust on the host, or
+  provision binaries via `bin.tar.gz` on the branch.
+- Do not commit a repo-local `.cargo/config.toml` source replacement or a
+  `vendor/` tree aimed at this protocol — the global managed block is the
+  mechanism, and the worktree stays clean.
+
 ## Verified package registry catalog
 
 Linux x86_64 smoke tests, 2026-12-15. Run each example with a fresh `TOOLS`

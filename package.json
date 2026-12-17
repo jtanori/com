@@ -28,6 +28,8 @@
     "setup": "bash scripts/setup.sh",
     "verify": "bash scripts/verify.sh",
     "sandbox:probe": "bash scripts/sandbox/probe-environment.sh",
+    "rust:bootstrap": "bash scripts/bootstrap_rust_npm.sh",
+    "rust:vendor:update": "bash scripts/update_sandbox_vendor.sh",
     "doctor": "bash scripts/doctor.sh",
     "db:seed:clean": "npx tsx scripts/seed.ts --clean",
     "privacy:retention": "tsx scripts/privacy-retention.ts",
