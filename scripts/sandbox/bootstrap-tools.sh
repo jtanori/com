@@ -6,8 +6,9 @@
 # and Playwright's CDN (cdn.playwright.dev) is TLS-blocked — but
 # registry.npmjs.org is reachable. The binaries therefore come from npm
 # packages that bundle them (@embedded-postgres/linux-x64,
-# @sparticuz/chromium, s3rver), which is exactly the manual recipe in
-# docs/guides/SANDBOX-TOOLCHAINS.md §§1-2,5. This script pins those packages,
+# @sparticuz/chromium, s3rver). This script is the mandatory setup defined
+# canonically in docs/guides/SANDBOX-TOOLCHAINS.md ("Mandatory sandbox
+# tooling setup") and automates the §§1-2,5 recipes. It pins those packages,
 # installs them once into a stable tools dir, smoke-tests each binary, and
 # writes the shell env + local Playwright config the guides describe — so a
 # fresh sandbox takes minutes, not a re-derivation of the recipe.
@@ -347,7 +348,7 @@ EOF
 
 print_next_steps() {
   info ""
-  info "Tools ready under $TOOLS_DIR. This script started no services; next steps (see docs/guides/SANDBOX-TOOLCHAINS.md):"
+  info "Tools ready under $TOOLS_DIR. This script started no services; next steps per the canonical guide (docs/guides/SANDBOX-TOOLCHAINS.md):"
   for tool in "${SELECTED[@]}"; do
     case "$tool" in
       postgres)

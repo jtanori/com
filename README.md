@@ -3,9 +3,12 @@
 A modular monolith e-commerce & consultation booking starter built on **Next.js 16 (App Router)**, **React 19**, **TypeScript**, **PostgreSQL 16**, **Drizzle ORM**, **Stripe & Conekta**, **next-intl**, **MinIO/S3 Storage**, **Jitsi Meet**, **3-Layer Theming/Screen Packs**, and **Durable Async Jobs**.
 
 > **Working in a sandbox?** Start with `npm run sandbox:probe` (no install needed)
-> or `bash scripts/sandbox/probe-environment.sh` without Node. See the
-> [binary provisioning guide and catalog](docs/guides/SANDBOX-ENVIRONMENT.md)
-> and [project service recipes](docs/guides/SANDBOX-TOOLCHAINS.md#service-map).
+> or `bash scripts/sandbox/probe-environment.sh` without Node. Project
+> services/tooling have one canonical home — [Sandbox
+> Toolchains](docs/guides/SANDBOX-TOOLCHAINS.md#mandatory-sandbox-tooling-setup)
+> (mandatory `npm run sandbox:bootstrap` setup + service map); general
+> provisioning and the standalone catalog live in
+> [Sandbox Environment](docs/guides/SANDBOX-ENVIRONMENT.md).
 
 **Starter version:** `0.1.2` (tracked in [`STARTER_VERSION`](./STARTER_VERSION)). Downstream copies upgrade by merging `v*` tags from an `upstream` remote — see [`docs/guides/STARTER-UPGRADES.md`](docs/guides/STARTER-UPGRADES.md).
 
@@ -60,7 +63,9 @@ Planning an issue involving a test website, browser, PostgreSQL, email, object
 storage, jobs, or external integrations? Start with the
 [service map and sandbox toolchains](docs/guides/SANDBOX-TOOLCHAINS.md): it
 lists startup, health checks, test commands, and fidelity limits. Prefer the
-local Docker stack below or your existing real test services. The documented
+local Docker stack below or your existing real test services. In a restricted
+sandbox, that guide's mandatory `npm run sandbox:bootstrap` setup comes
+before any fallback recipe. The documented
 sandbox binaries and limited stubs are a fallback when those methods are not
 available, not equivalent release evidence. `npm run doctor` checks the Docker
 stack; it does not certify the fallback services.

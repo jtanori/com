@@ -1,8 +1,13 @@
 # Provisioning tools in a restricted sandbox
 
-For **Chromium, PostgreSQL, Mailpit or S3**, start with the
-[service map](SANDBOX-TOOLCHAINS.md#service-map). For other missing binaries,
-check the [verified catalog](#verified-package-registry-catalog) before searching.
+For **Chromium, PostgreSQL, Mailpit or S3** (project services), the single
+source of truth is [Sandbox Toolchains](SANDBOX-TOOLCHAINS.md) — start with
+its [mandatory setup](SANDBOX-TOOLCHAINS.md#mandatory-sandbox-tooling-setup)
+and service map. This guide covers only general sandbox provisioning
+(channels, isolation, memory) and the verified standalone-tool catalog; it
+intentionally does not restate project service setup. For other missing
+binaries, check the [verified catalog](#verified-package-registry-catalog)
+before searching.
 
 ## Check before installing
 
@@ -65,46 +70,14 @@ owned temporary files. Expect `/tmp` to disappear on reset.
   invocation using the actual compatible library directory. Never alias incompatible
   versions or replace system libc; choose a compatible build instead.
 
-## Project service binaries: one-command provisioning
+## Project service binaries
 
-The project's sandbox fallbacks in [Sandbox Toolchains](SANDBOX-TOOLCHAINS.md)
-(PostgreSQL §2, Chromium §1, s3rver §5) were manual `/tmp` recipes re-derived
-per session. They are now scripted:
-
-```bash
-bash scripts/sandbox/bootstrap-tools.sh            # install + smoke-test
-bash scripts/sandbox/bootstrap-tools.sh --check    # verify only (exit 1 if missing/stale)
-bash scripts/sandbox/bootstrap-tools.sh --only postgres,chromium
-source ~/.cache/commerce-sandbox/env.sh            # PGBIN, DATABASE_URL, Chromium paths
-```
-
-It installs three pinned npm packages into
-`${SANDBOX_TOOLS_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/commerce-sandbox}`
-(PostgreSQL 16.16 via `@embedded-postgres/linux-x64`, Chromium 158 via
-`@sparticuz/chromium`, `s3rver@3.7.1` shared with `start-s3rver-stub.sh`),
-smoke-tests the real binaries (PostgreSQL `initdb` boot + query, Chromium
-launch via Playwright, s3rver `--version`), and writes `env.sh` plus the
-gitignored standalone `playwright.local.config.ts` (never overwriting an
-existing one). Two gotchas the script encodes, both verified 2026-12-17:
-embedded-postgres needs its `hydrate-symlinks.js` postinstall run explicitly
-(an `--ignore-scripts` install fails with `libicui18n.so.60` missing), and
-`@sparticuz/chromium` 158 is ESM-only and extracts sibling `.so` files next
-to the binary — keep the extracted directory together. The script starts no
-services, inits no database, and migrates nothing; §§2-5 of the toolchains
-guide still govern starting services and evidence limits. FFmpeg is not
-provisioned: no project code uses it (catalog fixture only).
-
-Evaluated and rejected for this stack (2026-12-17):
-
-- **Vendoring `node_modules` on an orphan branch** (the crates.io analogue):
-  unnecessary — `registry.npmjs.org` is reachable here, and a cold `npm ci`
-  measured ~16s for the 752 MB tree. A tarball would also lock in
-  platform-native binaries (sharp, esbuild, SWC) sight-unseen.
-- **Provisioning a pinned Node**: the sandbox Node 22 satisfies
-  `engines >=20.9.0` (`.nvmrc`/CI use 20; the bootstrap warns on the major
-  mismatch). No `@toolchain-bin/node-*` exists on npm, `nodejs.org` is
-  TLS-blocked, and nodejs GitHub releases carry no binary assets (404
-  probe) — so accept the sandbox Node and record its version as evidence.
+Canonical and mandatory in a sandbox:
+[Sandbox Toolchains — Mandatory sandbox tooling setup](SANDBOX-TOOLCHAINS.md#mandatory-sandbox-tooling-setup)
+(run via `scripts/sandbox/bootstrap-tools.sh`). This guide does not restate
+project service steps; the evaluated-and-rejected alternatives
+(`node_modules` vendoring, pinned Node provisioning) and their evidence live
+with that decision in the toolchains guide.
 
 ## Memory budgeting
 
@@ -147,5 +120,7 @@ python3 -c 'import sys,wave; w=wave.open(sys.argv[1]); print(w.getnframes(), w.g
 ```
 
 When adding a tool, record date, platform, exact package, isolated command,
-observed result and limits. Recheck stale entries before relying on them. Keep
-multi-step service recipes in [Sandbox Toolchains](SANDBOX-TOOLCHAINS.md).
+observed result and limits. Recheck stale entries before relying on them.
+Project service recipes/tooling live canonically in
+[Sandbox Toolchains](SANDBOX-TOOLCHAINS.md) (single source of truth); keep
+only general provisioning principles and standalone catalog entries here.

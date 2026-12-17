@@ -91,8 +91,8 @@ Backlog or not-started is reported separately. There is no fifth state.
 - VERIFICATION-STANDARD.md - verification levels and real-integration rule
 - EVIDENCE-STANDARD.md - evidence record format
 - COMPLETION-STANDARD.md - epic, milestone, and project gates
-- `docs/guides/SANDBOX-TOOLCHAINS.md` - issue-start service inventory, local/Docker-first setup, sandbox fallback, and evidence limits
-- `docs/guides/SANDBOX-ENVIRONMENT.md` - restricted-sandbox provisioning, including one-command project service binaries (`scripts/sandbox/bootstrap-tools.sh`)
+- `docs/guides/SANDBOX-TOOLCHAINS.md` - **canonical single source of truth for sandbox tooling/services**: mandatory `scripts/sandbox/bootstrap-tools.sh` setup, service map, local/Docker-first setup, sandbox fallback, and evidence limits
+- `docs/guides/SANDBOX-ENVIRONMENT.md` - general restricted-sandbox provisioning principles + verified standalone-tool catalog only (project services/tooling live in `SANDBOX-TOOLCHAINS.md`)
 - `docs/guides/DESIGN-SYSTEM-CONTRIBUTING.md` - start-here for any UI change (tokens, components, surfaces, catalog)
 - `docs/specs/DESIGN-SYSTEM_SPEC.md` - authoritative token/component/surface standard
 - `docs/specs/COMPONENT-CATALOG.md` - generated inventory of what already exists

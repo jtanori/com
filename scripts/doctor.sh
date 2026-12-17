@@ -22,8 +22,8 @@ tcp_open() {
 }
 
 echo "== doctor: service setup guidance =="
-echo "Sandbox? Run npm run sandbox:probe (or bash scripts/sandbox/probe-environment.sh). See docs/guides/SANDBOX-ENVIRONMENT.md."
-echo "  Prefer existing local/Docker or provider test services. If unavailable, see docs/guides/SANDBOX-TOOLCHAINS.md."
+echo "Sandbox? Run npm run sandbox:probe (or bash scripts/sandbox/probe-environment.sh). Project sandbox tooling (canonical): docs/guides/SANDBOX-TOOLCHAINS.md — run npm run sandbox:bootstrap there first. General provisioning/catalog: docs/guides/SANDBOX-ENVIRONMENT.md."
+echo "  Prefer existing local/Docker or provider test services. If unavailable, follow the mandatory bootstrap in docs/guides/SANDBOX-TOOLCHAINS.md."
 echo "  This doctor checks Docker/Compose services; it does not certify sandbox stubs."
 echo "== doctor: toolchain =="
 if command -v node >/dev/null; then

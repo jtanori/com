@@ -15,14 +15,53 @@ sandbox, where `npx playwright install` and Docker are not available.
 > `psql` is an _environment setup problem_, not a reason to weaken a test, skip
 > a gate, or accept that a failure "only happens in CI". Install the binary.
 
-**Fast path for the binaries:** `bash scripts/sandbox/bootstrap-tools.sh`
-pins, installs, and smoke-tests PostgreSQL, Chromium, and s3rver into
-`~/.cache/commerce-sandbox/` (see
-[Sandbox Environment](SANDBOX-ENVIRONMENT.md#project-service-binaries-one-command-provisioning)),
-and writes `env.sh` + the gitignored `playwright.local.config.ts`. It starts
-no services — the sections below still govern starting services, env, and
-evidence limits, and the manual `/tmp` recipes remain the reference for what
-the script automates.
+## Mandatory sandbox tooling setup
+
+**This guide is the single source of truth for project sandbox tooling and
+services.** [Sandbox Environment](SANDBOX-ENVIRONMENT.md) covers only general
+provisioning principles (channels, isolation, memory) and the verified
+standalone-tool catalog; `AGENTS.md`, `README.md`, and `WORKFLOW.md` link
+here and must not restate these steps. If another doc conflicts with this
+section, this section wins and the other doc is wrong.
+
+Before implementing or testing anything that needs a browser, PostgreSQL,
+S3, or email in a restricted sandbox:
+
+1. Run `npm run sandbox:probe` once per session (inventory only).
+2. Provision the pinned binaries: `npm run sandbox:bootstrap -- --check`
+   first (verify-only); if it exits non-zero, run
+   `npm run sandbox:bootstrap`. It installs PostgreSQL 16.16
+   (`@embedded-postgres/linux-x64`), Chromium 158.0.8127.0
+   (`@sparticuz/chromium`), and `s3rver@3.7.1` into
+   `${SANDBOX_TOOLS_DIR:-~/.cache/commerce-sandbox}`, smoke-tests each real
+   binary, and writes `env.sh` plus the gitignored standalone
+   `playwright.local.config.ts` (never overwriting an existing one). It
+   starts no services and touches no tracked files.
+3. Source the env: `. ~/.cache/commerce-sandbox/env.sh` (or
+   `$SANDBOX_TOOLS_DIR/env.sh`).
+4. Only then start the services the task needs (§§2, 5), prepare the database
+   (§3), and assemble the CI env (§4).
+
+Rules:
+
+- Do not hand-roll `/tmp` installs, edit `playwright.config.ts`, or declare
+  `Blocked` for a missing browser/`psql`/Docker before running the steps
+  above and recording their output. The manual commands in §§1-2 are the
+  reference for what the script does and a fallback only when the script
+  fails — then fix the script and this guide in the same batch (§8).
+- Where Docker or a real provider test service is available, prefer it
+  ("Start here" step 1: `npm run setup` / `npm run doctor`). The mandatory
+  bootstrap is the sandbox fallback provisioning, not a Docker replacement;
+  in a sandbox without Docker it is not optional.
+- The sandbox Node is used as-is: it satisfies `engines >=20.9.0` even when
+  its major differs from `.nvmrc` (the bootstrap warns) — record the version
+  in your evidence instead of provisioning a pinned Node.
+- Evaluated and rejected (2026-12-17): vendoring `node_modules` on an orphan
+  branch (the crates.io analogue — unnecessary, since `registry.npmjs.org`
+  is reachable and cold `npm ci` measured ~16s/752 MB, and it would lock in
+  platform-native binaries); provisioning a pinned Node (no
+  `@toolchain-bin/node-*` on npm, `nodejs.org` TLS-blocked, no binary assets
+  on nodejs GitHub releases).
 
 ## Start here: choose services before implementing
 
@@ -34,7 +73,8 @@ the script automates.
    `npm run doctor`. Doctor checks Compose, so its failures remain meaningful
    even if alternative services are running.
 2. If Docker, a local browser/database, or the necessary service is unavailable,
-   use the relevant fallback sections below. Install only what is needed. Record
+   run the mandatory setup above first, then use the relevant fallback sections
+   below. Install only what is needed. Record
    actual services, ports, commands, results and limitations in the issue evidence;
    request real-service/CI verification when a fallback cannot establish it.
 3. Check the target before any migration or seed: use only an explicitly owned,
@@ -78,9 +118,10 @@ Two consequences worth internalising:
 
 1. **Prefer bundled binaries.** Registry access does not guarantee a compatible
    executable or access to secondary downloads. Smoke-test the required behavior.
-2. **`/tmp` does not survive a sandbox reset.** Install into `/tmp` for speed,
-   but never store anything there that you would need to re-derive. This guide
-   lives in the repo for exactly that reason.
+2. **Neither `/tmp` nor the tools dir survives a sandbox reset.** Re-run the
+   mandatory setup after every reset; never store anything in either place
+   that you would need to re-derive. This guide lives in the repo for exactly
+   that reason.
 
 ## 1. Chromium via `@sparticuz/chromium`
 
@@ -617,25 +658,21 @@ attributing them to a code change.
 ## 7. Cheat sheet
 
 ```bash
-# Fast path (preferred): pinned installs + smoke tests + env.sh + local Playwright config
-bash scripts/sandbox/bootstrap-tools.sh
-source ~/.cache/commerce-sandbox/env.sh    # PGBIN, SANDBOX_CHROMIUM_BIN/LIBS, DATABASE_URL
+# Mandatory sandbox setup (canonical steps: "Mandatory sandbox tooling setup" above)
+npm run sandbox:probe
+npm run sandbox:bootstrap -- --check || npm run sandbox:bootstrap
+. ~/.cache/commerce-sandbox/env.sh    # PGBIN, SANDBOX_CHROMIUM_BIN/LIBS, DATABASE_URL
 
-# Chromium (manual equivalents — reference)
-mkdir -p /tmp/chrom && cd /tmp/chrom && npm init -y && npm i @sparticuz/chromium@158.0.0
-node -e 'const m=require("@sparticuz/chromium"),C=m.default??m;C.executablePath().then(console.log)'
-node -e 'const f=require("fs"),z=require("zlib");f.writeFileSync("/tmp/al2023.tar",z.brotliDecompressSync(f.readFileSync("node_modules/@sparticuz/chromium/bin/al2023.tar.br")))'
-mkdir -p /tmp/libs && tar -xf /tmp/al2023.tar -C /tmp/libs
-LD_LIBRARY_PATH=/tmp/libs/lib /tmp/chromium --version      # Chromium 158.0.8127.0
+# Postgres (§2 — disposable data dir; stop with pg_ctl when done)
+"$PGBIN/initdb" -D /tmp/pgdata -U commerce --auth=trust
+"$PGBIN/pg_ctl" -D /tmp/pgdata -o "-p 5433 -k /tmp" -l /tmp/pg.log start
 
-# Postgres
-mkdir -p /tmp/pgtest && cd /tmp/pgtest && npm init -y && npm i @embedded-postgres/linux-x64@16.16.0-beta.19
-B=/tmp/pgtest/node_modules/@embedded-postgres/linux-x64/native/bin
-$B/initdb -D /tmp/pgdata -U commerce --auth=trust
-$B/pg_ctl -D /tmp/pgdata -o "-p 5433 -k /tmp" -l /tmp/pg.log start
+# E2E (§4: production build + server first; LD_LIBRARY_PATH comes from env.sh / generated config)
+npx playwright test --config=playwright.local.config.ts
 
-# E2E (always both variables)
-LD_LIBRARY_PATH=/tmp/libs/lib npx playwright test --config=playwright.local.config.ts
+# Fallback only if bootstrap-tools.sh fails — manual equivalents in §§1-2:
+#   Chromium: npm i @sparticuz/chromium@158.0.0, extract executablePath(), decompress bin/al2023.tar.br
+#   Postgres: npm i @embedded-postgres/linux-x64@16.16.0-beta.19 (run its hydrate-symlinks postinstall)
 ```
 
 ## 8. When this guide is wrong
