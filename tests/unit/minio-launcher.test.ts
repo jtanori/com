@@ -72,6 +72,57 @@ describe.skipIf(process.platform !== "linux" || process.arch !== "x64")(
       expect(result.stderr).not.toContain("unexpected download");
     });
 
+    it("fails closed if a required ancestor disappears before execution", () => {
+      const bin = join(directory, "bin");
+      mkdirSync(bin);
+      const adopted = join(directory, "adopted");
+      const root = join(adopted, "cache");
+      mkdirSync(root, { recursive: true, mode: 0o700 });
+      const path = binary(root);
+      writeFileSync(
+        join(bin, "chmod"),
+        '#!/usr/bin/env bash\n/bin/chmod "$@"\nfor arg in "$@"; do\n  if [[ "$arg" == "$TEST_MINIO_BINARY" || "$arg" == /proc/self/fd/3 ]]; then /bin/mv "$TEST_MINIO_ADOPTED" "$TEST_MINIO_RENAMED"; break; fi\ndone\n',
+        { mode: 0o700 },
+      );
+      const result = launch(root, {
+        PATH: `${bin}:${process.env.PATH}`,
+        TEST_MINIO_BINARY: path,
+        TEST_MINIO_ADOPTED: adopted,
+        TEST_MINIO_RENAMED: join(directory, "renamed"),
+      });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("ancestor missing or not a directory");
+    });
+
+    it("executes the opened binary even when its path is replaced after opening", () => {
+      const bin = join(directory, "bin");
+      mkdirSync(bin);
+      const root = privateRoot();
+      const path = join(root, "minio");
+      const replacement = join(directory, "replacement");
+      writeFileSync(path, '#!/bin/sh\nprintf "opened inode\\n"\n', { mode: 0o700 });
+      writeFileSync(replacement, '#!/bin/sh\nprintf "replacement path\\n"\n', { mode: 0o700 });
+      writeFileSync(
+        join(bin, "chmod"),
+        '#!/usr/bin/env bash\n/bin/chmod "$@"\nfor arg in "$@"; do\n  if [[ "$arg" == "$TEST_MINIO_BINARY" || "$arg" == /proc/self/fd/3 ]]; then /bin/mv "$TEST_MINIO_BINARY" "$TEST_MINIO_ORIGINAL"; /bin/mv "$TEST_MINIO_REPLACEMENT" "$TEST_MINIO_BINARY"; break; fi\ndone\n',
+        { mode: 0o700 },
+      );
+      writeFileSync(
+        join(bin, "sha256sum"),
+        '#!/usr/bin/env bash\nread -r hash path\n[[ "$path" == /proc/self/fd/3 ]]\n',
+        { mode: 0o700 },
+      );
+      const result = launch(root, {
+        PATH: `${bin}:${process.env.PATH}`,
+        TEST_MINIO_BINARY: path,
+        TEST_MINIO_ORIGINAL: join(directory, "original"),
+        TEST_MINIO_REPLACEMENT: replacement,
+      });
+      expect(result.status).toBe(0);
+      expect(result.stdout).toBe("opened inode\n");
+      expect(result.stdout).not.toContain("replacement path");
+    });
+
     it("rejects a symlink ancestor before using the cache", () => {
       const target = join(directory, "target");
       mkdirSync(target, { mode: 0o700 });

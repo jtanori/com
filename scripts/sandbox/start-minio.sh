@@ -27,12 +27,19 @@ unsafe() {
 # Ancestors must also be trusted: a writable, non-sticky parent could replace
 # an otherwise private child; a sticky parent must be owned by us or root.
 check_parents() {
-  local path parent owner mode
+  local path parent owner mode required=${2:-false}
   path=$(realpath -ms -- "$1")
   parent=$(dirname -- "$path")
   while [[ "$parent" != "$path" ]]; do
     [[ ! -L "$parent" ]] || unsafe "$parent" "symlink ancestor"
-    [[ -d "$parent" ]] || { path=$parent; parent=$(dirname -- "$path"); continue; }
+    if [[ ! -d "$parent" ]]; then
+      if [[ -e "$parent" || "$required" == true ]]; then
+        unsafe "$parent" "ancestor missing or not a directory"
+      fi
+      path=$parent
+      parent=$(dirname -- "$path")
+      continue
+    fi
     owner=$(stat -c '%u' -- "$parent")
     mode=$(stat -c '%a' -- "$parent")
     if [[ "$owner" != "$USER_ID" && "$owner" != 0 ]]; then
@@ -53,7 +60,7 @@ ensure_private_directory() {
   if [[ -e "$path" && ! -d "$path" ]]; then unsafe "$path" "not a directory"; fi
   if [[ ! -e "$path" ]]; then mkdir -p -- "$path"; fi
   # mkdir -p may have adopted a newly created ancestor; never skip its check.
-  check_parents "$path"
+  check_parents "$path" true
   [[ ! -L "$path" && -d "$path" ]] || unsafe "$path" "not a real directory"
   owner=$(stat -c '%u' -- "$path")
   mode=$(stat -c '%a' -- "$path")
@@ -86,17 +93,24 @@ if [[ ! -f "$BINARY" ]]; then
 fi
 
 [[ ! -L "$BINARY" && -f "$BINARY" ]] || unsafe "$BINARY" "not a regular file"
-owner=$(stat -c '%u' -- "$BINARY")
-mode=$(stat -c '%a' -- "$BINARY")
-links=$(stat -c '%h' -- "$BINARY")
+# Keep one opened inode for validation and execution. A path replacement after
+# opening cannot change what is checksum-verified or executed.
+exec 3<"$BINARY"
+[[ -f /proc/self/fd/3 && ! -L "$BINARY" ]] || unsafe "$BINARY" "not a regular file"
+path_identity=$(stat -c '%d:%i' -- "$BINARY")
+fd_identity=$(stat -Lc '%d:%i' -- /proc/self/fd/3)
+[[ "$path_identity" == "$fd_identity" ]] || unsafe "$BINARY" "path changed while opening"
+owner=$(stat -Lc '%u' -- /proc/self/fd/3)
+mode=$(stat -Lc '%a' -- /proc/self/fd/3)
+links=$(stat -Lc '%h' -- /proc/self/fd/3)
 [[ "$owner" == "$USER_ID" ]] || unsafe "$BINARY" "binary owned by another user"
 if (( (8#$mode & 0022) != 0 )); then unsafe "$BINARY" "binary writable by others"; fi
 [[ "$links" == 1 ]] || unsafe "$BINARY" "binary has other hard links"
-chmod 700 -- "$BINARY"
+chmod 700 -- /proc/self/fd/3
 # Recheck the executable ancestry after a possible download and before execution.
-check_parents "$ROOT"
-check_parents "$DATA_DIR"
-printf '%s  %s\n' "$SHA256" "$BINARY" | sha256sum --check --status || {
+check_parents "$ROOT" true
+check_parents "$DATA_DIR" true
+printf '%s  %s\n' "$SHA256" /proc/self/fd/3 | sha256sum --check --status || {
   echo "MinIO checksum mismatch at $BINARY; refusing to execute it ($RELEASE)." >&2
   exit 1
 }
@@ -105,7 +119,7 @@ export MINIO_ROOT_USER="${MINIO_ROOT_USER:-commerce}"
 export MINIO_ROOT_PASSWORD="${MINIO_ROOT_PASSWORD:-commerce-dev}"
 export MINIO_API_CORS_ALLOW_ORIGIN="${MINIO_API_CORS_ALLOW_ORIGIN:-http://localhost:3000,http://127.0.0.1:3000}"
 
-exec "$BINARY" server \
+exec -a "$BINARY" /proc/self/fd/3 server \
   --address "127.0.0.1:${MINIO_SANDBOX_PORT:-9002}" \
   --console-address "127.0.0.1:${MINIO_SANDBOX_CONSOLE_PORT:-9003}" \
   "$DATA_DIR"

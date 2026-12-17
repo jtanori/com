@@ -89,7 +89,9 @@ A separate cart-only abandonment path (`abandonProvisionalCartBooking`) releases
 owned, unlinked, unexpired hold when the browser definitely sent no cart add. It
 uses the ordinary customer 24-hour cutoff, records `cancelledBy: "customer"` and
 `cancelReason: "cart_add_abandoned"`, and never touches a linked cart or order.
-System `cart_add_failed` compensation remains reserved for a verified cart rollback.
+If cleanup is refused or cannot reach the server, the existing 15-minute expiry
+sweep is the backstop. System `cart_add_failed` compensation remains reserved
+for a verified cart rollback.
 
 1. **Ownership and terminal check.** `assertBookingOwnership` grants exactly three
    principals: the booking's owner, an `admin`/`owner`, and the collaborator the
