@@ -59,6 +59,28 @@ export async function hasGuestCartSessionAction(): Promise<boolean> {
   return Boolean((await cookies()).get(CART_COOKIE_NAME)?.value);
 }
 
+/** Best-effort cleanup for an owned hold when the provider definitely sent no add.
+ * The service refuses linked/ordered holds and never cancels an uncertain add. */
+export async function releaseUnsentCartBookingAction(bookingNumber: string, variantId: string) {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false as const, code: "forbidden" };
+  const variant = z.string().uuid().safeParse(variantId);
+  if (!variant.success || !bookingNumber.trim()) {
+    return { ok: false as const, code: "validation_error" };
+  }
+  try {
+    await compensateProvisionalBookingCartAddFailure({
+      bookingNumber: bookingNumber.trim(),
+      userId: user.id,
+      variantId: variant.data.toLowerCase(),
+    });
+    return { ok: true as const };
+  } catch (error) {
+    if (error instanceof DomainError) return { ok: false as const, code: error.code };
+    throw error;
+  }
+}
+
 function cartLineFallbackFromForm(formData: FormData) {
   const variantId = z.string().uuid().safeParse(formData.get("variantId"));
   if (!variantId.success) return undefined;

@@ -62,7 +62,7 @@ async function visit(page: Page, path: string) {
   if (await accept.isVisible()) await accept.click();
 }
 
-async function isolatedReply(route: Route, use: (response: APIResponse) => Promise<void>) {
+async function isolatedReply(route: Route, consume: (response: APIResponse) => Promise<void>) {
   const request = route.request();
   const isolated = await apiRequest.newContext();
   try {
@@ -72,7 +72,7 @@ async function isolatedReply(route: Route, use: (response: APIResponse) => Promi
       data: request.postDataBuffer() ?? undefined,
       maxRedirects: 0,
     });
-    await use(response);
+    await consume(response);
   } finally {
     await isolated.dispose();
   }
@@ -212,7 +212,7 @@ export function cartSessionChecks(currency: "USD" | "MXN") {
           if (action !== id || ++preparations > 1) return route.fallback();
           await isolatedReply(route, async (response) => {
             const setCookie = response.headers()["set-cookie"] ?? "";
-            const session = /commerce_guest_session=([^;]+)/.exec(setCookie)?.[1] ?? "";
+            const session = setCookie.match(/commerce_guest_session=([^;]+)/)?.[1] ?? "";
             captured(session);
             await wait;
             await route.fulfill({ response });
@@ -345,6 +345,202 @@ export function cartSessionChecks(currency: "USD" | "MXN") {
         reads = 0;
         await statusIgnoresEvents();
         await catalogRestoresCart();
+      });
+
+      test(`${locale}: leaving status supersedes a cart read started before it`, async ({
+        page,
+        legalApp,
+      }) => {
+        const shop = await createStore(legalApp, currency);
+        await visit(page, `/${locale}/products/${shop.slug}`);
+        await add(page);
+        await close(page);
+        let action: string | undefined;
+        let reads = 0;
+        let captured!: () => void;
+        let release!: () => void;
+        const first = new Promise<void>((resolve) => (captured = resolve));
+        const hold = new Promise<void>((resolve) => (release = resolve));
+        const handler = async (route: Route) => {
+          const id = route.request().headers()["next-action"];
+          if (!id || (action && action !== id)) return route.fallback();
+          action ??= id;
+          reads++;
+          if (reads !== 1) return route.fallback();
+          await isolatedReply(route, async (response) => {
+            captured();
+            await hold;
+            await route.fulfill({ response });
+          });
+        };
+        await page.route("**/*", handler);
+        try {
+          await page.evaluate(() => window.dispatchEvent(new Event("online")));
+          await first;
+          await page.locator(`footer a[href="/${locale}/status"]`).click();
+          await expect(page).toHaveURL(`${legalApp.url}/${locale}/status`);
+          await waitForStreamedContent(page);
+          const other = await page.context().newPage();
+          await visit(other, `/${locale}/products/${shop.slug}`);
+          await add(other);
+          await page.locator(`header a[href="/${locale}/catalog"]`).first().click();
+          await expect(page).toHaveURL(`${legalApp.url}/${locale}/catalog`);
+          await expect.poll(() => reads).toBeGreaterThanOrEqual(2);
+          await expect(
+            page.getByTestId("cart-drawer-trigger").getByText("2", { exact: true }),
+          ).toBeVisible();
+          release();
+          await expect(
+            page.getByTestId("cart-drawer-trigger").getByText("2", { exact: true }),
+          ).toBeVisible();
+        } finally {
+          release();
+          await page.unroute("**/*", handler);
+        }
+      });
+
+      test(`${locale}: a fresh unchanged shell recovers failed reconciliation`, async ({
+        page,
+        legalApp,
+      }) => {
+        const shop = await createStore(legalApp, currency);
+        await visit(page, `/${locale}/products/${shop.slug}`);
+        await add(page);
+        await close(page);
+        await visit(page, `/${locale}/cart`);
+        await open(page);
+        await close(page);
+        const [initial] = await Promise.all([
+          page.waitForResponse((response) => Boolean(response.request().headers()["next-action"])),
+          page.evaluate(() => window.dispatchEvent(new Event("online"))),
+        ]);
+        const action = initial.request().headers()["next-action"];
+        expect(action).toBeTruthy();
+        let failed = false;
+        let shellHeld = false;
+        let captured!: () => void;
+        let release!: () => void;
+        const shell = new Promise<void>((resolve) => (captured = resolve));
+        const hold = new Promise<void>((resolve) => (release = resolve));
+        const handler = async (route: Route) => {
+          const request = route.request();
+          if (request.headers()["next-action"] === action && !failed) {
+            failed = true;
+            return route.abort("failed");
+          }
+          if (
+            failed &&
+            !shellHeld &&
+            request.method() === "GET" &&
+            request.headers().rsc === "1" &&
+            new URL(request.url()).pathname === `/${locale}/cart`
+          ) {
+            shellHeld = true;
+            await isolatedReply(route, async (response) => {
+              captured();
+              await hold;
+              await route.fulfill({ response });
+            });
+            return;
+          }
+          return route.fallback();
+        };
+        await page.route("**/*", handler);
+        try {
+          await page.locator("main").getByRole("spinbutton").fill("51");
+          await page
+            .locator("main")
+            .getByRole("button", {
+              name: t.updateQuantityForItem.replace("{item}", "Cart session fixture"),
+            })
+            .click();
+          await shell;
+          await expect(page.locator("main").getByTestId("cart-error")).toContainText(
+            t.cartSyncFailed,
+          );
+          release();
+          await expect(page.locator("main").getByTestId("cart-error")).toHaveCount(0);
+          await expect(page.locator("main").getByTestId("cart-subtotal")).toHaveText(money(price));
+          expect(
+            await legalApp.database
+              .select({ quantity: cartItems.quantity })
+              .from(cartItems)
+              .where(eq(cartItems.variantId, shop.variantId)),
+          ).toEqual([{ quantity: 1 }]);
+          await expect(
+            page.locator("main").getByRole("button", {
+              name: t.updateQuantityForItem.replace("{item}", "Cart session fixture"),
+            }),
+          ).toBeEnabled();
+        } finally {
+          release();
+          await page.unroute("**/*", handler);
+        }
+      });
+
+      test(`${locale}: a known empty cart can clear a stock notice after the first add`, async ({
+        page,
+        legalApp,
+      }) => {
+        const shop = await createStore(legalApp, currency);
+        await visit(page, `/${locale}/cart?error=insufficient_stock&keep=1`);
+        const notice = page.locator("main").getByTestId("cart-error");
+        await expect(notice).toContainText(t.insufficientStock);
+        await open(page);
+        await close(page);
+        await expect(notice).toBeVisible();
+        const other = await page.context().newPage();
+        await visit(other, `/${locale}/products/${shop.slug}`);
+        await add(other);
+        await expect(page.locator("main").getByTestId("cart-subtotal")).toHaveText(money(price));
+        await expect(notice).toHaveCount(0);
+        await expect(page).toHaveURL(`${legalApp.url}/${locale}/cart?keep=1`);
+      });
+
+      test(`${locale}: an overlapping empty action does not block or erase a first add`, async ({
+        page,
+        legalApp,
+      }) => {
+        const shop = await createStore(legalApp, currency);
+        await visit(page, `/${locale}/products/${shop.slug}`);
+        await open(page);
+        await close(page);
+        let action: string | undefined;
+        let reads = 0;
+        const handler = async (route: Route) => {
+          const id = route.request().headers()["next-action"];
+          if (!id || (action && action !== id)) return route.fallback();
+          action ??= id;
+          reads++;
+          if (reads === 1) await new Promise<void>((resolve) => setTimeout(resolve, 300));
+          return route.fallback();
+        };
+        await page.route("**/*", handler);
+        try {
+          await page.evaluate(() => window.dispatchEvent(new Event("online")));
+          await expect.poll(() => reads).toBe(1);
+          // The buy button is disabled while a read is pending; submit the same
+          // existing form to exercise a queued add without weakening that UI.
+          await page.getByTestId("add-to-cart-button").evaluate((button) => {
+            button
+              .closest("form")
+              ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+          });
+          await expect(page.getByTestId("cart-drawer")).toBeVisible();
+          await expect(page.getByTestId("cart-drawer")).toHaveAttribute("aria-busy", "false");
+          await expect(page.getByTestId("cart-drawer").getByTestId("cart-subtotal")).toHaveText(
+            money(price),
+          );
+          expect(reads).toBeGreaterThanOrEqual(2);
+          expect(
+            await legalApp.database
+              .select({ quantity: cartItems.quantity })
+              .from(cartItems)
+              .where(eq(cartItems.variantId, shop.variantId)),
+          ).toEqual([{ quantity: 1 }]);
+        } finally {
+          await page.unroute("**/*", handler);
+        }
       });
 
       test(`${locale}: reconnect and focus trigger authoritative cart rechecks`, async ({

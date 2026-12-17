@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import type { CartResponseSnapshot } from "@/modules/cart/types";
 import {
   canFinalizeFromMutationSnapshot,
+  needsCookieReadForEmptyShell,
   prepareGuestCartSession,
+  releaseUnsentBookingHold,
   shouldApplyCartSnapshot,
 } from "@/providers/cart-provider-logic";
 
@@ -125,6 +127,8 @@ describe("authoritative cart snapshot ordering", () => {
 
     expect(shouldApplyCartSnapshot(current, snapshot("cart-a", 30), 3, 4)).toBe(false);
     expect(shouldApplyCartSnapshot(current, snapshot("cart-c", 0), 5, 4)).toBe(true);
+    expect(shouldApplyCartSnapshot(current, null, 3, 4)).toBe(false);
+    expect(shouldApplyCartSnapshot(current, null, 5, 4)).toBe(true);
   });
 
   it("never lets request ordering override a newer revision for the same cart", () => {
@@ -132,5 +136,28 @@ describe("authoritative cart snapshot ordering", () => {
 
     expect(shouldApplyCartSnapshot(current, snapshot("cart-a", 9), 6, 7)).toBe(false);
     expect(shouldApplyCartSnapshot(current, snapshot("cart-a", 11), 6, 7)).toBe(true);
+  });
+
+  it("rechecks an unordered empty shell before it can erase a confirmed cart", () => {
+    const current = snapshot("cart-a", 1);
+    expect(needsCookieReadForEmptyShell(current, null, null)).toBe(true);
+    expect(needsCookieReadForEmptyShell(null, null, null)).toBe(false);
+    expect(needsCookieReadForEmptyShell(current, snapshot("cart-a", 1), null)).toBe(false);
+    expect(needsCookieReadForEmptyShell(current, null, "cart_sync_failed")).toBe(false);
+  });
+});
+
+describe("booking hold cleanup before cart add", () => {
+  it("releases only a supplied hold and does not retry failed cleanup", async () => {
+    const release = vi.fn(async () => undefined);
+    await releaseUnsentBookingHold({ variantId: "variant", release });
+    expect(release).not.toHaveBeenCalled();
+    await releaseUnsentBookingHold({ bookingNumber: "hold", variantId: "variant", release });
+    expect(release).toHaveBeenCalledExactlyOnceWith("hold", "variant");
+    release.mockRejectedValueOnce(new Error("offline"));
+    await expect(
+      releaseUnsentBookingHold({ bookingNumber: "hold", variantId: "variant", release }),
+    ).resolves.toBeUndefined();
+    expect(release).toHaveBeenCalledTimes(2);
   });
 });

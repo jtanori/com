@@ -492,8 +492,13 @@ then verifies the binary against the SHA-256 published for the
 [official MinIO `RELEASE.2023-08-23T10-07-06Z` asset](https://api.github.com/repos/minio/minio/releases/tags/RELEASE.2023-08-23T10-07-06Z)
 (`4741cb61cbcd5fa2c1d63f3e7c511e6e8ba4a93e448fb9a4c29e754ed2923dff`)
 before executing it. It refuses a mismatched checksum and never executes an
-unverified download; the mirror is not an independent source of trust. Compose/CI pins May 2025, so this older
-standalone release is **sandbox-only**, not a claim of exact CI-version parity.
+unverified download; the mirror is not an independent source of trust. The cache
+and data directories must be owned by the launching user, are tightened to mode
+`700`, and cannot be symlinks or writable by another user. Unsafe ancestors and
+cached binary symlinks, hard links, or writable files are rejected before
+execution. Use a disposable cache/data root; do not point the recipe at shared
+paths. Compose/CI pins May 2025, so this older standalone release is
+**sandbox-only**, not a claim of exact CI-version parity.
 It is real MinIO: the oversized and wrong-content-type POSTs are rejected in
 `tests/integration/catalog-import-upload.test.ts`. The browser direct-upload path
 is also covered by `tests/e2e/admin-product-import.spec.ts`; use the same

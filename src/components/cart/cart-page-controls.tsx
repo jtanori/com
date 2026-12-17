@@ -9,7 +9,11 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CartRecoveryButton } from "@/components/cart/cart-recovery-button";
-import { cartErrorMessageKey, isCartCheckoutDisabled } from "@/components/cart/cart-drawer-logic";
+import {
+  cartErrorMessageKey,
+  isCartCheckoutDisabled,
+  shouldClearCartStockNotice,
+} from "@/components/cart/cart-drawer-logic";
 import { useCart } from "@/providers/cart-provider";
 import { clearCartAction } from "@/app/actions/commerce";
 
@@ -128,8 +132,7 @@ export function CartPageFeedback({
     previousRevisionRef.current = cartRevision;
     if (
       noticeCode !== "insufficient_stock" ||
-      cartRevision === null ||
-      cartRevision <= (previous ?? 0)
+      !shouldClearCartStockNotice(previous, cartRevision)
     ) {
       return;
     }

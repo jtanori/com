@@ -1,22 +1,70 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 
 # Real MinIO for sandbox integration gates; not a replacement for Compose/CI.
 # The codeload mirror contains the unmodified upstream binary. Its SHA-256 is
 # pinned to the official minio/minio release asset, and checked before execution.
-ROOT="${MINIO_SANDBOX_ROOT:-/tmp/commerce-minio}"
+ROOT=$(realpath -ms -- "${MINIO_SANDBOX_ROOT:-/tmp/commerce-minio}")
 BINARY="$ROOT/minio"
-DATA_DIR="${MINIO_SANDBOX_DATA_DIR:-$ROOT/data}"
+DATA_DIR=$(realpath -ms -- "${MINIO_SANDBOX_DATA_DIR:-$ROOT/data}")
 MIRROR_COMMIT="909459802e6a8f31085c4e436eeae41ba58e06eb"
 RELEASE="RELEASE.2023-08-23T10-07-06Z"
 SHA256="4741cb61cbcd5fa2c1d63f3e7c511e6e8ba4a93e448fb9a4c29e754ed2923dff"
+USER_ID=$(id -u)
 
 if [[ "$(uname -s)/$(uname -m)" != "Linux/x86_64" ]]; then
   echo "This sandbox MinIO fallback is for Linux/x86_64 only; use Docker Compose elsewhere." >&2
   exit 1
 fi
 
-mkdir -p "$ROOT" "$DATA_DIR"
+unsafe() {
+  echo "Refusing unsafe MinIO path: $1 ($2)." >&2
+  exit 1
+}
+
+# The final directory must be ours and never writable by another principal.
+# Ancestors must also be trusted: a writable, non-sticky parent could replace
+# an otherwise private child; a sticky parent must be owned by us or root.
+check_parents() {
+  local path parent owner mode
+  path=$(realpath -ms -- "$1")
+  parent=$(dirname -- "$path")
+  while [[ "$parent" != "$path" ]]; do
+    [[ ! -L "$parent" ]] || unsafe "$parent" "symlink ancestor"
+    [[ -d "$parent" ]] || { path=$parent; parent=$(dirname -- "$path"); continue; }
+    owner=$(stat -c '%u' -- "$parent")
+    mode=$(stat -c '%a' -- "$parent")
+    if [[ "$owner" != "$USER_ID" && "$owner" != 0 ]]; then
+      unsafe "$parent" "ancestor owned by another user"
+    fi
+    if (( (8#$mode & 0022) != 0 && (8#$mode & 01000) == 0 )); then
+      unsafe "$parent" "ancestor writable by others without a sticky bit"
+    fi
+    path=$parent
+    parent=$(dirname -- "$path")
+  done
+}
+
+ensure_private_directory() {
+  local path=$1 owner mode
+  [[ ! -L "$path" ]] || unsafe "$path" "symlink"
+  check_parents "$path"
+  if [[ -e "$path" && ! -d "$path" ]]; then unsafe "$path" "not a directory"; fi
+  if [[ ! -e "$path" ]]; then mkdir -p -- "$path"; fi
+  [[ ! -L "$path" && -d "$path" ]] || unsafe "$path" "not a real directory"
+  owner=$(stat -c '%u' -- "$path")
+  mode=$(stat -c '%a' -- "$path")
+  [[ "$owner" == "$USER_ID" ]] || unsafe "$path" "directory owned by another user"
+  if (( (8#$mode & 0022) != 0 )); then unsafe "$path" "directory writable by others"; fi
+  chmod 700 -- "$path"
+}
+
+ensure_private_directory "$ROOT"
+ensure_private_directory "$DATA_DIR"
+[[ "$DATA_DIR" != "$ROOT" ]] || unsafe "$DATA_DIR" "data and executable roots must differ"
+if [[ -L "$BINARY" ]]; then unsafe "$BINARY" "symlink"; fi
+if [[ -e "$BINARY" && ! -f "$BINARY" ]]; then unsafe "$BINARY" "not a regular file"; fi
 if [[ ! -f "$BINARY" ]]; then
   archive=$(mktemp "$ROOT/.archive-XXXXXX")
   temporary=$(mktemp "$ROOT/.binary-XXXXXX")
@@ -29,12 +77,20 @@ if [[ ! -f "$BINARY" ]]; then
     echo "MinIO checksum mismatch; refusing to execute the download ($RELEASE)." >&2
     exit 1
   }
-  chmod 755 "$temporary"
-  mv "$temporary" "$BINARY"
+  chmod 700 "$temporary"
+  mv -T -- "$temporary" "$BINARY"
   rm -f "$archive"
   trap - EXIT
 fi
 
+[[ ! -L "$BINARY" && -f "$BINARY" ]] || unsafe "$BINARY" "not a regular file"
+owner=$(stat -c '%u' -- "$BINARY")
+mode=$(stat -c '%a' -- "$BINARY")
+links=$(stat -c '%h' -- "$BINARY")
+[[ "$owner" == "$USER_ID" ]] || unsafe "$BINARY" "binary owned by another user"
+if (( (8#$mode & 0022) != 0 )); then unsafe "$BINARY" "binary writable by others"; fi
+[[ "$links" == 1 ]] || unsafe "$BINARY" "binary has other hard links"
+chmod 700 -- "$BINARY"
 printf '%s  %s\n' "$SHA256" "$BINARY" | sha256sum --check --status || {
   echo "MinIO checksum mismatch at $BINARY; refusing to execute it ($RELEASE)." >&2
   exit 1

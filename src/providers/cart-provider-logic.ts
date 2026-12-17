@@ -43,6 +43,31 @@ export function canFinalizeFromMutationSnapshot(input: {
   return input.outcome === "accepted" && input.hasSnapshot && !input.externalChange;
 }
 
+/** An empty shell has no cart identity or revision to order against a local
+ * confirmation. Re-read the cookie instead of letting that shell erase it. */
+export function needsCookieReadForEmptyShell(
+  current: CartResponseSnapshot | null,
+  incoming: CartResponseSnapshot | null,
+  error: string | null,
+): boolean {
+  return current !== null && incoming === null && error === null;
+}
+
+/** Called only when the caller knows the booking-aware add was never sent. */
+export async function releaseUnsentBookingHold(input: {
+  bookingNumber?: string;
+  variantId: string;
+  release: (bookingNumber: string, variantId: string) => Promise<unknown>;
+}): Promise<void> {
+  if (!input.bookingNumber) return;
+  try {
+    await input.release(input.bookingNumber, input.variantId);
+  } catch {
+    // Cleanup is best effort; a failed or ambiguous add must never be retried
+    // here, and the caller still reports its original definite failure.
+  }
+}
+
 export function shouldApplyCartSnapshot(
   current: CartResponseSnapshot | null,
   incoming: CartResponseSnapshot | null,

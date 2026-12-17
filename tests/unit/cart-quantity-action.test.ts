@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   getOrCreateGuestCart: vi.fn(),
   updateItemQuantity: vi.fn(),
+  user: vi.fn(),
+  compensate: vi.fn(),
 }));
 
 vi.mock("next/headers", () => ({
@@ -23,9 +25,9 @@ vi.mock("@/modules/cart/service", () => ({
   ProvisionalBookingCartAddFailure: class ProvisionalBookingCartAddFailure extends Error {},
 }));
 vi.mock("@/modules/booking/service", () => ({
-  compensateProvisionalBookingCartAddFailure: vi.fn(),
+  compensateProvisionalBookingCartAddFailure: mocks.compensate,
 }));
-vi.mock("@/modules/auth/service", () => ({ getCurrentUser: vi.fn() }));
+vi.mock("@/modules/auth/service", () => ({ getCurrentUser: mocks.user }));
 vi.mock("@/modules/inventory/service", () => ({ inventoryService: {} }));
 vi.mock("@/modules/payments/service", () => ({ paymentService: {} }));
 vi.mock("@/modules/seo/site-url", () => ({ siteUrl: vi.fn() }));
@@ -37,7 +39,8 @@ vi.mock("@/modules/orders/order-proof", () => ({
   issueOrderProof: vi.fn(),
 }));
 
-import { updateCartItemAction } from "@/app/actions/commerce";
+import { releaseUnsentCartBookingAction, updateCartItemAction } from "@/app/actions/commerce";
+import { DomainError } from "@/infrastructure/errors/domain-error";
 
 const itemId = "11111111-1111-4111-8111-111111111111";
 
@@ -95,4 +98,38 @@ describe("cart quantity action validation", () => {
       expect(mocks.updateItemQuantity).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("cart booking cleanup before add", () => {
+  const variant = "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA";
+
+  it("requires authentication and a valid variant before calling compensation", async () => {
+    mocks.user.mockResolvedValue(null);
+    await expect(releaseUnsentCartBookingAction("hold", variant)).resolves.toEqual({
+      ok: false,
+      code: "forbidden",
+    });
+    mocks.user.mockResolvedValue({ id: "owner" });
+    await expect(releaseUnsentCartBookingAction("hold", "invalid")).resolves.toEqual({
+      ok: false,
+      code: "validation_error",
+    });
+    expect(mocks.compensate).not.toHaveBeenCalled();
+  });
+
+  it("passes only owned, unlinked compensation inputs and preserves safe conflicts", async () => {
+    mocks.user.mockResolvedValue({ id: "owner" });
+    mocks.compensate.mockResolvedValueOnce({ id: "booking" });
+    await expect(releaseUnsentCartBookingAction(" hold ", variant)).resolves.toEqual({ ok: true });
+    expect(mocks.compensate).toHaveBeenCalledExactlyOnceWith({
+      bookingNumber: "hold",
+      userId: "owner",
+      variantId: variant.toLowerCase(),
+    });
+    mocks.compensate.mockRejectedValueOnce(new DomainError("booking_conflict", "linked"));
+    await expect(releaseUnsentCartBookingAction("hold", variant)).resolves.toEqual({
+      ok: false,
+      code: "booking_conflict",
+    });
+  });
 });

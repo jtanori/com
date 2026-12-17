@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { addHoodieToCart } from "./helpers/checkout-cart";
+import { waitForStreamedContent } from "./helpers/streaming";
 
 test.describe("Checkout journey without a configured payment provider", () => {
   test("keeps the buyer's cart when checkout is unavailable", async ({ page }) => {
@@ -50,14 +51,18 @@ test.describe("Checkout journey without a configured payment provider", () => {
 
     const sameSessionTab = await context.newPage();
     await sameSessionTab.goto("/en", { waitUntil: "domcontentloaded" });
+    await waitForStreamedContent(sameSessionTab);
     await sameSessionTab.getByTestId("cart-drawer-trigger").click();
+    await expect(sameSessionTab.getByTestId("cart-drawer")).toBeVisible();
     await expect(sameSessionTab.getByTestId("cart-drawer")).toContainText("Minimalist Wool Hoodie");
 
     const isolatedContext = await browser.newContext();
     try {
       const isolatedTab = await isolatedContext.newPage();
       await isolatedTab.goto("/en", { waitUntil: "domcontentloaded" });
+      await waitForStreamedContent(isolatedTab);
       await isolatedTab.getByTestId("cart-drawer-trigger").click();
+      await expect(isolatedTab.getByTestId("cart-drawer")).toBeVisible();
       await expect(isolatedTab.getByTestId("cart-drawer")).toContainText(
         "Your shopping cart is currently empty.",
       );
