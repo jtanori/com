@@ -15,6 +15,7 @@ import {
 import { SelectedOptionsInputSchema, type SelectedOptionsInput } from "@/modules/catalog/types";
 import { getCurrentUser } from "@/modules/auth/service";
 import { can } from "@/modules/auth/permissions";
+import { BOOKING_CART_HANDOFF_PATTERN } from "@/modules/booking/cart-handoff";
 import { inventoryService } from "@/modules/inventory/service";
 import { StockBelowReservedError, StockOutOfRangeError } from "@/modules/inventory/types";
 import { paymentService } from "@/modules/payments/service";
@@ -62,20 +63,28 @@ export async function hasGuestCartSessionAction(): Promise<boolean> {
   return Boolean((await cookies()).get(CART_COOKIE_NAME)?.value);
 }
 
-/** Best-effort customer abandonment when the provider definitely sent no add.
- * The service applies the customer cutoff and refuses linked/ordered holds. */
-export async function releaseUnsentCartBookingAction(bookingNumber: string, variantId: string) {
+/** Best-effort abandonment when the provider definitely sent no add.
+ * The service applies the authenticated role and refuses stale/linked holds. */
+export async function releaseUnsentCartBookingAction(
+  bookingNumber: string,
+  variantId: string,
+  bookingHandoff: string,
+) {
   const user = await getCurrentUser();
   if (!user) return { ok: false as const, code: "forbidden" };
+  const number = z.string().trim().min(1).max(128).safeParse(bookingNumber);
   const variant = z.string().uuid().safeParse(variantId);
-  if (!variant.success || !bookingNumber.trim()) {
+  const handoff = z.string().regex(BOOKING_CART_HANDOFF_PATTERN).safeParse(bookingHandoff);
+  if (!number.success || !variant.success || !handoff.success) {
     return { ok: false as const, code: "validation_error" };
   }
   try {
     await abandonProvisionalCartBooking({
-      bookingNumber: bookingNumber.trim(),
+      bookingNumber: number.data,
       userId: user.id,
+      role: user.role,
       variantId: variant.data.toLowerCase(),
+      handoff: handoff.data,
     });
     return { ok: true as const };
   } catch (error) {

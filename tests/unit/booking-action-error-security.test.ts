@@ -20,6 +20,36 @@ describe("booking action errors", () => {
     vi.resetAllMocks();
     mocks.user.mockResolvedValue({ id: "customer", role: "customer" });
   });
+  it("issues a handoff from the reservation row without changing the public booking number", async () => {
+    vi.resetModules();
+    const actions = await import("@/app/actions/booking");
+    mocks.reserve.mockResolvedValue({
+      id: "booking-id",
+      bookingNumber: "BK-EXAMPLE",
+      updatedAt: new Date("2026-12-16T00:00:00Z"),
+      scheduledStartAt: new Date("2026-12-20T13:00:00Z"),
+      scheduledEndAt: new Date("2026-12-20T13:30:00Z"),
+      collaboratorId: "assigned",
+      cartItemId: null,
+      status: "pending",
+    });
+    const form = new FormData();
+    form.set("variantId", "variant");
+    form.set("start", "2026-12-20T13:00:00Z");
+    form.set("end", "2026-12-20T13:30:00Z");
+    await expect(actions.reserveBookingSlotAction(form)).resolves.toEqual({
+      success: true,
+      bookingNumber: "BK-EXAMPLE",
+      bookingHandoff: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
+    });
+    expect(mocks.reserve).toHaveBeenCalledExactlyOnceWith({
+      variantId: "variant",
+      customerId: "customer",
+      scheduledStartAt: new Date("2026-12-20T13:00:00Z"),
+      scheduledEndAt: new Date("2026-12-20T13:30:00Z"),
+    });
+  });
+
   it("never returns database errors from slot, reservation, cancellation or reschedule", async () => {
     vi.resetModules();
     const actions = await import("@/app/actions/booking");

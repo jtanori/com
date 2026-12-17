@@ -28,7 +28,9 @@ import { rethrowBookingOverlap } from "./errors";
 import { sendBookingEmail } from "./email";
 import { createLogger } from "@/infrastructure/logging/logger";
 import { BOOKING_PROVISIONAL_HOLD_TTL_MS } from "./constants";
-import { isStaff } from "@/modules/auth/permissions";
+import { matchesBookingCartHandoff } from "./cart-handoff";
+import { nextBookingVersionTimestamp } from "./version";
+import { isStaff, type UserRole } from "@/modules/auth/permissions";
 
 const logger = createLogger("booking");
 type BookingDatabase = Database | DrizzleTx;
@@ -397,16 +399,19 @@ export async function compensateProvisionalBookingCartAddFailure(params: {
 }
 
 /**
- * Explicit customer abandonment when the browser knows it never sent a cart
- * add. This is not system compensation for a verified rollback: it enforces
- * the ordinary customer cancellation window and never touches linked holds.
- * Unlinked, unexpired holds only; the booking lock makes a concurrent cart link
- * either win (and this refuses) or lose (the cart add sees a cancelled hold).
+ * Explicit authenticated abandonment when the browser knows it never sent a
+ * cart add. This is not system compensation for a verified rollback: it enforces
+ * the authenticated role and ordinary cancellation window, and never touches
+ * linked holds. The handoff binds cleanup to the exact reservation version.
+ * The booking lock makes a concurrent cart link either win (and this refuses)
+ * or lose (the cart add sees a cancelled hold).
  */
 export async function abandonProvisionalCartBooking(params: {
   bookingNumber: string;
   userId: string;
+  role: UserRole;
   variantId: string;
+  handoff: string;
 }) {
   return db.transaction(async (tx) => {
     const [booking] = await tx
@@ -424,15 +429,16 @@ export async function abandonProvisionalCartBooking(params: {
       booking.cartItemId !== null ||
       booking.orderId !== null ||
       booking.orderItemId !== null ||
-      booking.createdAt.getTime() < Date.now() - BOOKING_PROVISIONAL_HOLD_TTL_MS
+      booking.createdAt.getTime() < Date.now() - BOOKING_PROVISIONAL_HOLD_TTL_MS ||
+      !matchesBookingCartHandoff(params.handoff, booking, params)
     ) {
       throw new DomainError(
         "booking_conflict",
-        "Only an unlinked provisional hold can be released.",
+        "Only the original unlinked provisional hold can be released.",
       );
     }
     const transition = validateBookingStatusTransition("pending", "cancelled", {
-      role: "customer",
+      role: params.role,
       scheduledStartAt: booking.scheduledStartAt,
     });
     if (!transition.allowed) {
@@ -443,7 +449,8 @@ export async function abandonProvisionalCartBooking(params: {
       .update(bookings)
       .set({
         status: "cancelled",
-        cancelledBy: "customer",
+        cancelledBy:
+          isStaff(params.role) || booking.collaboratorId === params.userId ? "staff" : "customer",
         cancelReason: "cart_add_abandoned",
         updatedAt: new Date(),
       })
@@ -743,7 +750,7 @@ export async function rescheduleBooking(params: {
       .set({
         scheduledStartAt: params.newStartAt,
         scheduledEndAt: params.newEndAt,
-        updatedAt: new Date(),
+        updatedAt: nextBookingVersionTimestamp(),
       })
       .where(eq(bookings.id, booking.id))
       .returning();

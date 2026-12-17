@@ -56,12 +56,13 @@ export function needsCookieReadForEmptyShell(
 /** Called only when the caller knows the booking-aware add was never sent. */
 export async function releaseUnsentBookingHold(input: {
   bookingNumber?: string;
+  bookingHandoff?: string;
   variantId: string;
-  release: (bookingNumber: string, variantId: string) => Promise<unknown>;
+  release: (bookingNumber: string, variantId: string, bookingHandoff: string) => Promise<unknown>;
 }): Promise<void> {
-  if (!input.bookingNumber) return;
+  if (!input.bookingNumber || !input.bookingHandoff) return;
   try {
-    await input.release(input.bookingNumber, input.variantId);
+    await input.release(input.bookingNumber, input.variantId, input.bookingHandoff);
   } catch {
     // Cleanup is best effort; a failed or ambiguous add must never be retried
     // here, and the caller still reports its original definite failure.

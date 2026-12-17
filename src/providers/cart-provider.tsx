@@ -69,6 +69,8 @@ export interface AddCartItemInput {
   optionsDeltaInCents?: number;
   /** Present only when the add is tied to a server-created booking hold. */
   bookingNumber?: string;
+  /** Server-issued version for cleanup if this add is definitely never sent. */
+  bookingHandoff?: string;
 }
 
 interface CartContextType {
@@ -509,8 +511,8 @@ export function CartProvider({
             locks: typeof navigator === "undefined" ? undefined : navigator.locks,
           });
         } catch {
-          // No mutation was sent. Try customer abandonment of an unlinked
-          // hold; do not label preparation failure as uncertain or retry it.
+          // No mutation was sent. Try role-aware abandonment of the original
+          // unlinked hold; do not label preparation failure as uncertain or retry it.
           await releaseUnsentBookingHold({ ...input, release: releaseUnsentCartBookingAction });
           return { kind: "rejected", code: "cart_mutation_failed" };
         }

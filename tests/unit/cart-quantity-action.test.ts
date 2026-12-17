@@ -104,34 +104,53 @@ describe("cart quantity action validation", () => {
 
 describe("cart booking cleanup before add", () => {
   const variant = "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA";
+  const handoff = "A".repeat(43);
 
-  it("requires authentication and a valid variant before calling compensation", async () => {
+  it("requires authentication and a valid booking, variant and handoff before calling compensation", async () => {
     mocks.user.mockResolvedValue(null);
-    await expect(releaseUnsentCartBookingAction("hold", variant)).resolves.toEqual({
+    await expect(releaseUnsentCartBookingAction("hold", variant, handoff)).resolves.toEqual({
       ok: false,
       code: "forbidden",
     });
-    mocks.user.mockResolvedValue({ id: "owner" });
-    await expect(releaseUnsentCartBookingAction("hold", "invalid")).resolves.toEqual({
-      ok: false,
-      code: "validation_error",
-    });
+    mocks.user.mockResolvedValue({ id: "owner", role: "customer" });
+    for (const [booking, variantId, token] of [
+      ["hold", "invalid", handoff],
+      ["hold", variant, "invalid"],
+      ["hold", variant, ""],
+      [" ", variant, handoff],
+    ]) {
+      await expect(releaseUnsentCartBookingAction(booking!, variantId!, token!)).resolves.toEqual({
+        ok: false,
+        code: "validation_error",
+      });
+    }
     expect(mocks.abandon).not.toHaveBeenCalled();
     expect(mocks.compensate).not.toHaveBeenCalled();
   });
 
-  it("uses customer abandonment rather than system compensation and preserves safe conflicts", async () => {
-    mocks.user.mockResolvedValue({ id: "owner" });
-    mocks.abandon.mockResolvedValueOnce({ id: "booking" });
-    await expect(releaseUnsentCartBookingAction(" hold ", variant)).resolves.toEqual({ ok: true });
-    expect(mocks.abandon).toHaveBeenCalledExactlyOnceWith({
-      bookingNumber: "hold",
-      userId: "owner",
-      variantId: variant.toLowerCase(),
-    });
-    expect(mocks.compensate).not.toHaveBeenCalled();
-    mocks.abandon.mockRejectedValueOnce(new DomainError("booking_conflict", "linked"));
-    await expect(releaseUnsentCartBookingAction("hold", variant)).resolves.toEqual({
+  it.each(["customer", "collaborator", "admin", "owner"])(
+    "passes the authenticated %s role and handoff to abandonment, never system compensation",
+    async (role) => {
+      mocks.user.mockResolvedValue({ id: "owner", role });
+      mocks.abandon.mockResolvedValueOnce({ id: "booking" });
+      await expect(releaseUnsentCartBookingAction(" hold ", variant, handoff)).resolves.toEqual({
+        ok: true,
+      });
+      expect(mocks.abandon).toHaveBeenCalledExactlyOnceWith({
+        bookingNumber: "hold",
+        userId: "owner",
+        role,
+        variantId: variant.toLowerCase(),
+        handoff,
+      });
+      expect(mocks.compensate).not.toHaveBeenCalled();
+    },
+  );
+
+  it("preserves safe conflicts without retrying or compensating", async () => {
+    mocks.user.mockResolvedValue({ id: "owner", role: "customer" });
+    mocks.abandon.mockRejectedValueOnce(new DomainError("booking_conflict", "linked or stale"));
+    await expect(releaseUnsentCartBookingAction("hold", variant, handoff)).resolves.toEqual({
       ok: false,
       code: "booking_conflict",
     });

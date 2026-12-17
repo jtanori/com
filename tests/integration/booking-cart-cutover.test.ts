@@ -23,8 +23,10 @@ import {
   abandonProvisionalCartBooking,
   cancelBooking,
   reserveSlotForCheckout,
+  rescheduleBooking,
 } from "@/modules/booking/service";
 import { BOOKING_PROVISIONAL_HOLD_TTL_MS } from "@/modules/booking/constants";
+import { issueBookingCartHandoff } from "@/modules/booking/cart-handoff";
 import { cartService } from "@/modules/cart/service";
 import { orderService } from "@/modules/orders/service";
 
@@ -55,6 +57,8 @@ const address = {
 let originalProfile: typeof storeCurrencySettings.$inferSelect;
 let collaboratorId: string;
 let customerId: string;
+let adminId: string;
+let ownerId: string;
 let variantId: string;
 let productId: string;
 const cartIds: string[] = [];
@@ -94,6 +98,16 @@ beforeAll(async () => {
     .values({ email: `cutover-cust-${randomUUID()}@example.com`, role: "customer" })
     .returning();
   customerId = customer!.id;
+  const [admin] = await db
+    .insert(users)
+    .values({ email: `cutover-admin-${randomUUID()}@example.com`, role: "admin" })
+    .returning();
+  adminId = admin!.id;
+  const [owner] = await db
+    .insert(users)
+    .values({ email: `cutover-owner-${randomUUID()}@example.com`, role: "owner" })
+    .returning();
+  ownerId = owner!.id;
 
   const [product] = await db
     .insert(products)
@@ -155,7 +169,7 @@ afterAll(async () => {
     .delete(collaboratorAvailability)
     .where(eq(collaboratorAvailability.collaboratorId, collaboratorId));
   await db.delete(collaboratorProfiles).where(eq(collaboratorProfiles.userId, collaboratorId));
-  await db.delete(users).where(inArray(users.id, [collaboratorId, customerId]));
+  await db.delete(users).where(inArray(users.id, [collaboratorId, customerId, adminId, ownerId]));
   if (originalProfile)
     await db
       .update(storeCurrencySettings)
@@ -177,6 +191,15 @@ async function stockSnapshot() {
     .from(inventoryLevels)
     .where(eq(inventoryLevels.variantId, variantId));
   return { available: level!.availableStock, reserved: level!.reservedStock };
+}
+
+function handoff(booking: typeof bookings.$inferSelect, userId = customerId) {
+  return issueBookingCartHandoff(booking, { userId, variantId });
+}
+
+async function bookingRow(id: string) {
+  const [row] = await db.select().from(bookings).where(eq(bookings.id, id));
+  return row!;
 }
 
 async function newCart() {
@@ -295,24 +318,40 @@ describe("Integration: booking cart-link cutover (#291)", () => {
       scheduledStartAt: start,
       scheduledEndAt: end,
     });
+    const token = handoff(hold);
     await expect(
       abandonProvisionalCartBooking({
         bookingNumber: hold.bookingNumber,
         userId: randomUUID(),
+        role: "customer",
         variantId,
+        handoff: token,
       }),
     ).rejects.toMatchObject({ code: "not_found" });
     await expect(
       abandonProvisionalCartBooking({
         bookingNumber: hold.bookingNumber,
         userId: customerId,
+        role: "customer",
         variantId: randomUUID(),
+        handoff: token,
+      }),
+    ).rejects.toMatchObject({ code: "booking_conflict" });
+    await expect(
+      abandonProvisionalCartBooking({
+        bookingNumber: hold.bookingNumber,
+        userId: customerId,
+        role: "customer",
+        variantId,
+        handoff: "A".repeat(43),
       }),
     ).rejects.toMatchObject({ code: "booking_conflict" });
     const released = await abandonProvisionalCartBooking({
       bookingNumber: hold.bookingNumber,
       userId: customerId,
+      role: "customer",
       variantId,
+      handoff: token,
     });
     expect(released).toMatchObject({
       status: "cancelled",
@@ -343,9 +382,14 @@ describe("Integration: booking cart-link cutover (#291)", () => {
       abandonProvisionalCartBooking({
         bookingNumber: near.bookingNumber,
         userId: customerId,
+        role: "customer",
         variantId,
+        handoff: handoff(await bookingRow(near.id)),
       }),
-    ).rejects.toMatchObject({ code: "booking_conflict" });
+    ).rejects.toMatchObject({
+      code: "booking_conflict",
+      message: "Bookings cannot be cancelled within 24 hours of session start.",
+    });
     const [nearAfter] = await db.select().from(bookings).where(eq(bookings.id, near.id));
     expect(nearAfter).toMatchObject({ status: "pending", cancelledBy: null });
 
@@ -364,7 +408,9 @@ describe("Integration: booking cart-link cutover (#291)", () => {
       abandonProvisionalCartBooking({
         bookingNumber: expired.bookingNumber,
         userId: customerId,
+        role: "customer",
         variantId,
+        handoff: handoff(expired),
       }),
     ).rejects.toMatchObject({ code: "booking_conflict" });
     const [expiredAfter] = await db.select().from(bookings).where(eq(bookings.id, expired.id));
@@ -387,13 +433,179 @@ describe("Integration: booking cart-link cutover (#291)", () => {
       abandonProvisionalCartBooking({
         bookingNumber: linked.bookingNumber,
         userId: customerId,
+        role: "customer",
         variantId,
+        handoff: handoff(linked),
       }),
     ).rejects.toMatchObject({ code: "booking_conflict" });
     const [linkedAfter] = await db.select().from(bookings).where(eq(bookings.id, linked.id));
     expect(linkedAfter).toMatchObject({ status: "pending", cancelledBy: null });
     expect(linkedAfter!.cartItemId).toBeTruthy();
     expect(await db.select().from(cartItems).where(eq(cartItems.cartId, cartId))).toHaveLength(1);
+  });
+
+  it("forbids an authenticated collaborator from abandoning their own pending hold", async () => {
+    const { start, end } = await nextSlot();
+    const hold = await reserveSlotForCheckout({
+      variantId,
+      customerId: collaboratorId,
+      scheduledStartAt: start,
+      scheduledEndAt: end,
+    });
+    await expect(
+      abandonProvisionalCartBooking({
+        bookingNumber: hold.bookingNumber,
+        userId: collaboratorId,
+        role: "collaborator",
+        variantId,
+        handoff: handoff(hold, collaboratorId),
+      }),
+    ).rejects.toMatchObject({
+      code: "booking_conflict",
+      message: "Collaborators can only update confirmed bookings.",
+    });
+    expect(await bookingRow(hold.id)).toMatchObject({ status: "pending", cancelledBy: null });
+  });
+
+  it("records staff abandonment for admin and owner roles", async () => {
+    for (const [role, userId] of [
+      ["admin", adminId],
+      ["owner", ownerId],
+    ] as const) {
+      const { start, end } = await nextSlot();
+      const hold = await reserveSlotForCheckout({
+        variantId,
+        customerId: userId,
+        scheduledStartAt: start,
+        scheduledEndAt: end,
+      });
+      const released = await abandonProvisionalCartBooking({
+        bookingNumber: hold.bookingNumber,
+        userId,
+        role,
+        variantId,
+        handoff: handoff(hold, userId),
+      });
+      expect(released).toMatchObject({
+        status: "cancelled",
+        cancelledBy: "staff",
+        cancelReason: "cart_add_abandoned",
+      });
+    }
+  });
+
+  it("refuses a delayed release after staff reschedules a still-pending hold", async () => {
+    const { start, end } = await nextSlot();
+    const hold = await reserveSlotForCheckout({
+      variantId,
+      customerId,
+      scheduledStartAt: start,
+      scheduledEndAt: end,
+    });
+    const future = new Date(Date.now() + 60_000);
+    await db.update(bookings).set({ updatedAt: future }).where(eq(bookings.id, hold.id));
+    const original = await bookingRow(hold.id);
+    const token = handoff(original);
+    const replacement = await nextSlot();
+    const rescheduled = await rescheduleBooking({
+      bookingNumber: hold.bookingNumber,
+      newStartAt: replacement.start,
+      newEndAt: replacement.end,
+      userId: adminId,
+      role: "admin",
+    });
+    expect(rescheduled).toMatchObject({ status: "pending", cartItemId: null });
+    expect(rescheduled!.updatedAt.getTime()).toBeGreaterThan(original.updatedAt.getTime());
+    await expect(
+      abandonProvisionalCartBooking({
+        bookingNumber: hold.bookingNumber,
+        userId: customerId,
+        role: "customer",
+        variantId,
+        handoff: token,
+      }),
+    ).rejects.toMatchObject({ code: "booking_conflict" });
+    expect(await bookingRow(hold.id)).toMatchObject({
+      status: "pending",
+      cancelledBy: null,
+      scheduledStartAt: replacement.start,
+    });
+
+    // Even a reschedule back to the original dates cannot revive the old token.
+    const restored = await rescheduleBooking({
+      bookingNumber: hold.bookingNumber,
+      newStartAt: start,
+      newEndAt: end,
+      userId: adminId,
+      role: "admin",
+    });
+    expect(restored!.updatedAt.getTime()).toBeGreaterThan(rescheduled!.updatedAt.getTime());
+    await expect(
+      abandonProvisionalCartBooking({
+        bookingNumber: hold.bookingNumber,
+        userId: customerId,
+        role: "customer",
+        variantId,
+        handoff: token,
+      }),
+    ).rejects.toMatchObject({ code: "booking_conflict" });
+    expect(await bookingRow(hold.id)).toMatchObject({
+      status: "pending",
+      cancelledBy: null,
+      scheduledStartAt: start,
+    });
+  });
+
+  it("invalidates the original handoff when a cart line is linked and later removed", async () => {
+    const { start, end } = await nextSlot();
+    const hold = await reserveSlotForCheckout({
+      variantId,
+      customerId,
+      scheduledStartAt: start,
+      scheduledEndAt: end,
+    });
+    // Simulate a same-millisecond link or a wall-clock correction; the version
+    // must still advance at least one millisecond from the issued state.
+    const future = new Date(Date.now() + 60_000);
+    await db.update(bookings).set({ updatedAt: future }).where(eq(bookings.id, hold.id));
+    const original = await bookingRow(hold.id);
+    const token = handoff(original);
+    const cartId = await newCart();
+    const cart = await cartService.addItem(
+      cartId,
+      { variantId, quantity: 1 },
+      { bookingNumber: hold.bookingNumber, userId: customerId },
+    );
+    const linked = await bookingRow(hold.id);
+    expect(linked.cartItemId).toBe(cart.items[0]!.id);
+    expect(linked.updatedAt.getTime()).toBeGreaterThan(original.updatedAt.getTime());
+    await expect(
+      abandonProvisionalCartBooking({
+        bookingNumber: hold.bookingNumber,
+        userId: customerId,
+        role: "customer",
+        variantId,
+        handoff: token,
+      }),
+    ).rejects.toMatchObject({ code: "booking_conflict" });
+    await cartService.removeItem(cartId, cart.items[0]!.id);
+    const detached = await bookingRow(hold.id);
+    expect(detached).toMatchObject({ status: "pending", cancelledBy: null, cartItemId: null });
+    expect(detached.updatedAt.getTime()).toBeGreaterThan(original.updatedAt.getTime());
+    await expect(
+      abandonProvisionalCartBooking({
+        bookingNumber: hold.bookingNumber,
+        userId: customerId,
+        role: "customer",
+        variantId,
+        handoff: token,
+      }),
+    ).rejects.toMatchObject({ code: "booking_conflict" });
+    expect(await bookingRow(hold.id)).toMatchObject({
+      status: "pending",
+      cancelledBy: null,
+      cartItemId: null,
+    });
   });
 
   it("refuses to add a booking variant to the cart without an owner-matched booking number", async () => {

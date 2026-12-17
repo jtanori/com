@@ -84,7 +84,7 @@ export function BookingSlotPicker({
       fd.append("end", selectedSlot.end);
 
       const reservation = await reserveBookingSlotAction(fd);
-      if (!reservation.success || !reservation.bookingNumber) {
+      if (!reservation.success || !reservation.bookingNumber || !reservation.bookingHandoff) {
         setError(t("reservationFailed"));
         return;
       }
@@ -99,6 +99,7 @@ export function BookingSlotPicker({
         quantity: 1,
         currency,
         bookingNumber,
+        bookingHandoff: reservation.bookingHandoff,
       });
       if (!added) {
         setError(t("cartAddFailed"));

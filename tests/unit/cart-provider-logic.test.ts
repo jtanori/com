@@ -148,16 +148,22 @@ describe("authoritative cart snapshot ordering", () => {
 });
 
 describe("booking hold cleanup before cart add", () => {
-  it("releases only a supplied hold and does not retry failed cleanup", async () => {
+  it("releases only a supplied hold and handoff and does not retry failed cleanup", async () => {
     const release = vi.fn(async () => undefined);
     await releaseUnsentBookingHold({ variantId: "variant", release });
-    expect(release).not.toHaveBeenCalled();
     await releaseUnsentBookingHold({ bookingNumber: "hold", variantId: "variant", release });
-    expect(release).toHaveBeenCalledExactlyOnceWith("hold", "variant");
+    await releaseUnsentBookingHold({ bookingHandoff: "version", variantId: "variant", release });
+    expect(release).not.toHaveBeenCalled();
+    const input = {
+      bookingNumber: "hold",
+      bookingHandoff: "version",
+      variantId: "variant",
+      release,
+    };
+    await releaseUnsentBookingHold(input);
+    expect(release).toHaveBeenCalledExactlyOnceWith("hold", "variant", "version");
     release.mockRejectedValueOnce(new Error("offline"));
-    await expect(
-      releaseUnsentBookingHold({ bookingNumber: "hold", variantId: "variant", release }),
-    ).resolves.toBeUndefined();
+    await expect(releaseUnsentBookingHold(input)).resolves.toBeUndefined();
     expect(release).toHaveBeenCalledTimes(2);
   });
 });
