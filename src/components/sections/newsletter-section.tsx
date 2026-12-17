@@ -7,10 +7,15 @@ import {
   subscribeNewsletterAction,
   type NewsletterSubscribeResult,
 } from "@/app/actions/newsletter";
-import { ConsentCheckbox, ConsentPrivacySentence } from "@/components/ui/consent-checkbox";
+import { cn } from "@/lib/cn";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { NativeHiddenInput } from "@/components/ui/hidden-input";
+import { ConsentCheckbox } from "@/components/ui/consent-checkbox";
 
 /**
- * Footer newsletter signup (ISS-114, Phase 2).
+ * Landing newsletter signup (ISS-114, Phase 2).
  *
  * Submits to `subscribeNewsletterAction` (server action → `newsletter_subscribers`
  * with case-insensitive dedupe + honeypot). Respects the
@@ -31,25 +36,24 @@ export function NewsletterSection() {
   const isDuplicate = result?.status === "duplicate";
   const consentRequired = result?.status === "consent_required";
   const isError =
-    result?.status === "invalid" ||
-    result?.status === "error" ||
-    result?.status === "rate_limited";
+    result?.status === "invalid" || result?.status === "error" || result?.status === "rate_limited";
 
   return (
     <section
       data-testid="newsletter-section"
-      className="border-t border-zinc-200 bg-zinc-50 py-16"
+      className="border-t border-border-subtle bg-surface-card py-16"
     >
       <div className="mx-auto max-w-4xl px-4 text-center sm:px-6 lg:px-8">
-        <h2 className="text-2xl font-bold text-zinc-900">{t("newsletterTitle")}</h2>
-        <p className="mt-2 text-sm text-zinc-600">{t("newsletterSubtitle")}</p>
+        <h2 className="text-2xl font-bold text-fg-default">{t("newsletterTitle")}</h2>
+        <p className="mt-2 text-sm text-fg-muted">{t("newsletterSubtitle")}</p>
 
         {isSuccess || isDuplicate ? (
           <p
             role="status"
-            className={`mt-6 text-sm font-semibold ${
-              isSuccess ? "text-emerald-700" : "text-zinc-700"
-            }`}
+            className={cn(
+              "mt-6 text-sm font-semibold",
+              isSuccess ? "text-status-success-fg bg-status-success-bg" : "text-fg-default",
+            )}
           >
             {isSuccess ? t("newsletterSuccess") : t("newsletterDuplicate")}
           </p>
@@ -78,9 +82,9 @@ export function NewsletterSection() {
                 defaultValue=""
               />
             </div>
-            <input type="hidden" name="source" value="footer" />
+            <NativeHiddenInput name="source" value="footer" />
             <div className="flex gap-2">
-              <input
+              <Input
                 type="email"
                 name="email"
                 data-testid="newsletter-email-input"
@@ -88,42 +92,36 @@ export function NewsletterSection() {
                 disabled={pending}
                 placeholder={t("newsletterPlaceholder")}
                 aria-label={t("newsletterPlaceholder")}
-                aria-invalid={isError}
-                className="flex-1 rounded-md border border-zinc-300 bg-white px-3.5 py-2 text-sm text-zinc-900 focus:border-zinc-900 focus:outline-none disabled:opacity-60"
+                aria-describedby={isError ? "newsletter-email-error" : undefined}
+                invalid={isError}
+                className="min-w-0 flex-1"
               />
-              <button
-                type="submit"
-                data-testid="newsletter-submit"
-                disabled={pending}
-                className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-semibold text-white hover:bg-zinc-800 disabled:opacity-60"
-              >
+              <Button type="submit" data-testid="newsletter-submit" disabled={pending}>
                 {pending ? t("newsletterPending") : t("newsletterButton")}
-              </button>
+              </Button>
             </div>
             {/* Explicit consent (ISS-127 AC-05): the server rejects a signup
                 without it, and the privacy version accepted is stored on the
-                row. The link is a sibling of the label text, never inside it. */}
+                row. Reading the notice is separate from accepting it. */}
             <ConsentCheckbox
               id="newsletter-consent"
               testId="newsletter-consent"
+              locale={locale}
               disabled={pending}
+              label={t("newsletterConsentLabel")}
+              linkLabel={t("newsletterConsentLink")}
               error={consentRequired ? t("newsletterConsentRequired") : null}
+              onInvalid={() => setResult({ status: "consent_required" })}
+              onClearError={() => setResult(null)}
               className="text-left"
-            >
-              <ConsentPrivacySentence
-                locale={locale}
-                before={t("newsletterConsentBefore")}
-                linkLabel={t("newsletterConsentLink")}
-                after={t("newsletterConsentAfter")}
-              />
-            </ConsentCheckbox>
+            />
           </form>
         )}
 
         {isError && (
-          <p role="alert" className="mt-3 text-sm font-medium text-red-700">
+          <Alert tone="danger" live="assertive" id="newsletter-email-error" className="mt-3">
             {result?.status === "invalid" ? t("newsletterInvalid") : t("newsletterError")}
-          </p>
+          </Alert>
         )}
       </div>
     </section>

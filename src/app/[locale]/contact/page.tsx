@@ -1,3 +1,5 @@
+import { getLegalBundle } from "@/config/legal";
+import { publicContact } from "../shopping-info";
 import { getTranslations } from "next-intl/server";
 import type { Metadata } from "next";
 import { buildPageMetadata } from "@/modules/seo/metadata";
@@ -28,7 +30,7 @@ export default async function ContactPage({
   const { locale } = await params;
   const t = await getTranslations({ locale, namespace: "Pages" });
 
-  const content = <ContactContent />;
+  const content = <ContactContent contact={publicContact(await getLegalBundle(locale))} />;
 
   return (
     <CommerceScreen
