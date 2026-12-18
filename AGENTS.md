@@ -14,8 +14,18 @@ Before planning **any task** in a restricted or unfamiliar sandbox, run
 `npm run sandbox:probe` once (or `bash scripts/sandbox/probe-environment.sh`
 without Node). Repeat after a reset. No dependency install is needed. Use
 [Sandbox Environment](docs/guides/SANDBOX-ENVIRONMENT.md) for resource limits,
-binary provisioning and verified packages, and the
-[service map](docs/guides/SANDBOX-TOOLCHAINS.md#service-map) for project services.
+general binary provisioning and the verified standalone-tool catalog, and
+[Sandbox Toolchains](docs/guides/SANDBOX-TOOLCHAINS.md#mandatory-sandbox-tooling-setup)
+— the single source of truth for project services/tooling — for the service
+map and mandatory sandbox setup.
+
+**Mandatory sandbox tooling:** when the task needs a browser, PostgreSQL, S3,
+or email in the sandbox, run `npm run sandbox:bootstrap -- --check` first
+(`bash scripts/sandbox/bootstrap-tools.sh`; without `--check` if the check
+fails) before using any fallback recipe or declaring a blocker. The setup,
+service startup, env, and stub limits are defined canonically only in
+[Sandbox Toolchains](docs/guides/SANDBOX-TOOLCHAINS.md#mandatory-sandbox-tooling-setup);
+do not hand-roll `/tmp` installs as the primary path.
 
 ## Issue-start service and tooling check
 
@@ -28,8 +38,10 @@ services, ports, startup method, and verification in the issue or handoff. Run
 Docker stack, not the sandbox substitutes.
 
 **Missing binaries:** Before declaring a blocker, check the catalog above.
-Prefer bundled npm binaries or PyPI wheels in temporary directories.
-Smoke-test the required behavior and record new verified recipes in the catalog.
+In a sandbox, `npm run sandbox:bootstrap` is mandatory before hand-installing
+binaries (see above). Prefer bundled npm binaries or PyPI wheels in temporary
+directories. Smoke-test the required behavior and record new verified recipes
+in the catalog (project service recipes go to the canonical toolchains guide).
 
 **When blocked by missing services (any time):** if Docker, Postgres, a browser,
 Mailpit, MinIO, or another required service is missing, consult the

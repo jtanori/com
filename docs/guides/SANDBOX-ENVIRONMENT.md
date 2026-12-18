@@ -1,8 +1,13 @@
 # Provisioning tools in a restricted sandbox
 
-For **Chromium, PostgreSQL, Mailpit or S3**, start with the
-[service map](SANDBOX-TOOLCHAINS.md#service-map). For other missing binaries,
-check the [verified catalog](#verified-package-registry-catalog) before searching.
+For **Chromium, PostgreSQL, Mailpit or S3** (project services), the single
+source of truth is [Sandbox Toolchains](SANDBOX-TOOLCHAINS.md) — start with
+its [mandatory setup](SANDBOX-TOOLCHAINS.md#mandatory-sandbox-tooling-setup)
+and service map. This guide covers only general sandbox provisioning
+(channels, isolation, memory) and the verified standalone-tool catalog; it
+intentionally does not restate project service setup. For other missing
+binaries, check the [verified catalog](#verified-package-registry-catalog)
+before searching.
 
 ## Check before installing
 
@@ -65,6 +70,15 @@ owned temporary files. Expect `/tmp` to disappear on reset.
   invocation using the actual compatible library directory. Never alias incompatible
   versions or replace system libc; choose a compatible build instead.
 
+## Project service binaries
+
+Canonical and mandatory in a sandbox:
+[Sandbox Toolchains — Mandatory sandbox tooling setup](SANDBOX-TOOLCHAINS.md#mandatory-sandbox-tooling-setup)
+(run via `scripts/sandbox/bootstrap-tools.sh`). This guide does not restate
+project service steps; the evaluated-and-rejected alternatives
+(`node_modules` vendoring, pinned Node provisioning) and their evidence live
+with that decision in the toolchains guide.
+
 ## Memory budgeting
 
 Finish the production build **before** launching the server and browser. Keep
@@ -106,5 +120,7 @@ python3 -c 'import sys,wave; w=wave.open(sys.argv[1]); print(w.getnframes(), w.g
 ```
 
 When adding a tool, record date, platform, exact package, isolated command,
-observed result and limits. Recheck stale entries before relying on them. Keep
-multi-step service recipes in [Sandbox Toolchains](SANDBOX-TOOLCHAINS.md).
+observed result and limits. Recheck stale entries before relying on them.
+Project service recipes/tooling live canonically in
+[Sandbox Toolchains](SANDBOX-TOOLCHAINS.md) (single source of truth); keep
+only general provisioning principles and standalone catalog entries here.

@@ -21,4 +21,4 @@ for tool in node npm python3 pip gcc g++ make cmake cargo go apt docker postgres
   if type -P "$tool" >/dev/null; then state=present; else state=missing; fi
   printf '%-16s %s\n' "$tool" "$state"
 done
-printf '\nProvisioning: docs/guides/SANDBOX-ENVIRONMENT.md\nServices: docs/guides/SANDBOX-TOOLCHAINS.md\n'
+printf '\nServices/tooling (canonical): docs/guides/SANDBOX-TOOLCHAINS.md\nMandatory sandbox binaries: scripts/sandbox/bootstrap-tools.sh (npm run sandbox:bootstrap)\nGeneral provisioning/catalog: docs/guides/SANDBOX-ENVIRONMENT.md\n'
