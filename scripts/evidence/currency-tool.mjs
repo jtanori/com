@@ -15,23 +15,38 @@ function resolveDbUrl() {
   try {
     text = readFileSync(".env", "utf8");
   } catch {
-    console.error("No DATABASE_URL in environment and no .env file found.");
-    process.exit(1);
+    return null;
   }
   for (const name of names) {
     const m = text.match(new RegExp("^" + name + "=(.*)$", "m"));
     if (m) {
-      const raw = m[1].trim().split(String.fromCharCode(32)).join("");
+      const raw = m[1].trim();
       return raw.split(String.fromCharCode(34)).join("").split(String.fromCharCode(39)).join("");
     }
   }
-  console.error("No DATABASE_URL (or POSTGRES_URL) line found in .env.");
-  process.exit(1);
+  return null;
 }
 
-const url = resolveDbUrl();
+function finalUrl() {
+  const fromEnv = resolveDbUrl();
+  if (fromEnv) return fromEnv;
+  // Same default as src/infrastructure/db/seed.ts: the repository's own
+  // dockerized dev stack (docker-compose exposes it on 5433).
+  console.log("using the repository default: postgres://commerce@localhost:5433/commerce");
+  return "postgres://commerce:commerce@localhost:5433/commerce";
+}
+
+const url = finalUrl();
 const { default: postgres } = await import("postgres");
-const sql = postgres(url);
+let sql;
+try {
+  sql = postgres(url, { connect_timeout: 5 });
+  await sql.unsafe("select 1");
+} catch (err) {
+  console.error("Cannot reach the database: " + (err && err.message ? err.message : err));
+  console.error("Check that Postgres is running (pg_isready -h localhost -p 5433).");
+  process.exit(1);
+}
 
 const arg = process.argv[2];
 const value = (process.argv[3] || "").toUpperCase();

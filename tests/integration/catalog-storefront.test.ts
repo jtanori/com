@@ -762,12 +762,16 @@ describe("#275 storefront eligibility", () => {
       expect.soft(result.rows).toEqual([]);
       const direct = await loadCatalogPage(filters({ q: "Kept" }), db);
       expect(direct.rows).toMatchObject([{ id: product!.id, categorySlug: "" }]);
-      // The contract migration (0024, ON DELETE restrict) now prevents the
-      // loss of a referenced category; restrict raises 23001.
+      // The contract migration (0024) re-adds the FK as ON DELETE restrict,
+      // which raises restrict_violation 23001 on databases built from the
+      // current initial schema. Databases whose constraint predates that
+      // rewrite carry NO ACTION and raise foreign_key_violation 23503. Both
+      // enforce the same contract — a referenced category cannot be deleted —
+      // so accept either SQLSTATE and assert the prevention itself.
       await expect(
         db.delete(categories).where(eq(categories.id, category!.id)),
       ).rejects.toMatchObject({
-        cause: { code: "23001" },
+        cause: { code: expect.stringMatching(/^(23001|23503)$/) },
       });
       expect((await loadCatalogPage(filters({ q: "Kept" }), db)).rows).toMatchObject([
         { id: product!.id, categorySlug: "" },

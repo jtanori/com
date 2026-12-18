@@ -74,6 +74,15 @@ stage_env() {
   load_env
   say "HEAD=$HEAD"
   say "branch=$(git rev-parse --abbrev-ref HEAD)"
+  if command -v pg_isready >/dev/null 2>&1; then
+    pg_isready -h localhost -p 5433 >> "$STAGE_LOG" 2>&1
+    say "pg_isready exit=$? (localhost:5433)"
+  fi
+  if [ ! -f .env ]; then
+    say "NOTE: no .env file found. Integration defaults to the dockerized"
+    say "      commerce@localhost:5433/commerce stack; e2e and storage suites"
+    say "      expect .env (cp .env.example .env and fill in the values)."
+  fi
   runv node scripts/evidence/currency-tool.mjs
   say "note: currency must be configured (owner step) before the suites pass;"
   say "      set it with: node scripts/evidence/currency-tool.mjs --set USD (or MXN)"
