@@ -3,6 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/infrastructure/db/client";
 import { adminAuditLog } from "@/infrastructure/db/schema";
 import { isUniqueViolation } from "../errors";
+import { inventoryService } from "@/modules/inventory/service";
 import { StockBelowReservedError, StockOutOfRangeError } from "@/modules/inventory/types";
 import { importIssue } from "./diagnostics";
 import { parseImportFile } from "./parser";
@@ -214,6 +215,16 @@ export async function commitCatalogImport(input: {
         result = rejected([importIssue({ row: null, code: "deactivations_unconfirmed" })]);
         return;
       }
+
+      // The classifier already holds the variants. Acquire existing stock
+      // rows across the entire plan in database UUID order before the first
+      // set/delta: a settlement or release need not lock the variants at all.
+      const stockIds = classified.plan.products.flatMap((product) =>
+        product.stock.flatMap(({ variantId, mode }) =>
+          variantId && mode !== "none" ? [variantId] : [],
+        ),
+      );
+      await inventoryService.lockStockRows(stockIds, tx);
 
       let counts: AppliedProductCounts = emptyAppliedCounts();
       const ordered = [...classified.plan.products].sort((left, right) =>

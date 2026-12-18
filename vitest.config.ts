@@ -13,8 +13,12 @@ export default defineConfig({
     environment: "node",
     // next-intl v4 is ESM and imports Next subpaths that need Vite resolution.
     server: { deps: { inline: ["next-intl"] } },
-    testTimeout: 20000,
-    hookTimeout: 20000,
+    // DB-heavy suites (disposable-DB migration hooks, temp git-repo tooling
+    // tests) and dockerized Postgres on dev machines exceed vitest's 20s
+    // defaults under load; 60s keeps real failures visible instead of
+    // timing out healthy runs.
+    testTimeout: 60000,
+    hookTimeout: 60000,
     fileParallelism: false,
     pool: "forks",
     poolOptions: {

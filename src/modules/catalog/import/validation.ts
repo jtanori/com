@@ -18,10 +18,12 @@ import {
 } from "@/infrastructure/db/schema";
 import {
   CreateProductSchema,
+  MAX_PRODUCT_IMAGES,
   UpdateProductSchema,
   type CreateProductInput,
   type UpdateProductInput,
 } from "../types";
+import { productGalleryLock } from "../gallery";
 import { isVariantCurrencyWriteAllowed } from "../variant-currency";
 import type { ImportIssue, ParsedCatalog, RawProduct, RawVariant } from "./types";
 import { importIssue, type ImportDiagnosticCode, type ImportDiagnosticParams } from "./diagnostics";
@@ -40,7 +42,6 @@ export const MAX_IMPORT_VARIANTS = 5_000;
 export const MAX_IMPORT_IMAGES = 50_000;
 export const MAX_IMPORT_OPTIONS = 5_000;
 export const MAX_IMPORT_OPTION_VALUES = 20_000;
-const MAX_IMAGES_PER_PRODUCT = 10;
 const MAX_INT4 = 2_147_483_647;
 
 type CatalogDatabase = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -289,7 +290,7 @@ export async function classifyCatalog(
     );
   }, 0);
   const oversizedImages = parsed.products.some(
-    (product) => Array.isArray(product.images) && product.images.length > MAX_IMAGES_PER_PRODUCT,
+    (product) => Array.isArray(product.images) && product.images.length > MAX_PRODUCT_IMAGES,
   );
   const oversizedOptions = parsed.products.some(
     (product) => Array.isArray(product.options) && product.options.length > MAX_OPTIONS_PER_PRODUCT,
@@ -305,7 +306,7 @@ export async function classifyCatalog(
               params: { count: optionValueCount, limit: MAX_IMPORT_OPTION_VALUES },
             }
           : oversizedImages
-            ? { code: "images_per_product_limit", params: { limit: MAX_IMAGES_PER_PRODUCT } }
+            ? { code: "images_per_product_limit", params: { limit: MAX_PRODUCT_IMAGES } }
             : oversizedOptions
               ? { code: "options_per_product_limit", params: { limit: MAX_OPTIONS_PER_PRODUCT } }
               : null;
@@ -363,6 +364,22 @@ export async function classifyCatalog(
   const slugs = [...slugRows.keys()];
   const skuKeys = [...skuRows.keys()];
 
+  // A slug can be reassigned while we wait for a gallery. Lock product
+  // rows by the discovered UUIDs only, never a new owner of the slug:
+  // locking that row first would invert the upload/replace lock order.
+  const galleries = new Map<string, string>();
+  if (options.lock && slugs.length > 0) {
+    const targets = await database
+      .select({ id: products.id, slug: products.slug })
+      .from(products)
+      .where(inArray(products.slug, slugs))
+      .orderBy(products.id);
+    for (const { id, slug } of targets) {
+      await database.execute(productGalleryLock(id));
+      galleries.set(id, slug);
+    }
+  }
+
   const loadExistingProducts = async (): Promise<ExistingProduct[]> => {
     if (slugs.length === 0) return [];
     const query = database
@@ -379,19 +396,11 @@ export async function classifyCatalog(
         updatedAt: products.updatedAt,
       })
       .from(products)
-      .where(inArray(products.slug, slugs));
+      .where(
+        options.lock ? inArray(products.id, [...galleries.keys()]) : inArray(products.slug, slugs),
+      );
     return options.lock ? query.for("update") : query;
   };
-
-  if (options.lock && slugs.length > 0) {
-    const ids = await database
-      .select({ id: products.id })
-      .from(products)
-      .where(inArray(products.slug, slugs));
-    for (const { id } of ids.sort((left, right) => left.id.localeCompare(right.id))) {
-      await database.execute(sql`select pg_advisory_xact_lock(hashtextextended(${id}, 0))`);
-    }
-  }
 
   const [existingProducts, variantsBySku, categoryRows] = await Promise.all([
     loadExistingProducts(),
@@ -426,6 +435,23 @@ export async function classifyCatalog(
       .from(categories),
   ]);
 
+  if (
+    options.lock &&
+    (existingProducts.length !== galleries.size ||
+      existingProducts.some(({ id, slug }) => galleries.get(id) !== slug))
+  ) {
+    issues.push({
+      row: null,
+      code: "preview_stale",
+      message: "A product changed while acquiring gallery locks; preview the file again.",
+    });
+    return {
+      plan: { products: [], hasStockChanges: false, requiresInventoryCapability: false },
+      issues,
+      summary: { ...emptySummary(), errors: issues.length },
+      categorySelection: { requiresDefaultCategory: false, unresolved: [] },
+    };
+  }
   const productBySlug = new Map(existingProducts.map((product) => [product.slug, product]));
   const activeCategories: CategoryLike[] = categoryRows.filter((row) => row.isActive);
   const activeCategoryById = new Map(activeCategories.map((row) => [row.id, row]));
@@ -463,26 +489,33 @@ export async function classifyCatalog(
   }
 
   const existingProductIds = existingProducts.map((product) => product.id);
+  // Commit applies products in slug order, which can differ from the order
+  // in which a checkout needs their variants. Lock the complete set first,
+  // before updating a single SKU or touching inventory. Preview is read-only.
+  const loadVariants = async (): Promise<ExistingVariant[]> => {
+    if (!existingProductIds.length) return [];
+    const query = database
+      .select({
+        id: productVariants.id,
+        productId: productVariants.productId,
+        sku: productVariants.sku,
+        name: productVariants.name,
+        priceInCents: productVariants.priceInCents,
+        currency: productVariants.currency,
+        compareAtPriceInCents: productVariants.compareAtPriceInCents,
+        weightGrams: productVariants.weightGrams,
+        dimensionsJson: productVariants.dimensionsJson,
+        options: productVariants.options,
+        isActive: productVariants.isActive,
+        updatedAt: productVariants.updatedAt,
+      })
+      .from(productVariants)
+      .where(inArray(productVariants.productId, existingProductIds))
+      .orderBy(productVariants.id);
+    return options.lock ? query.for("update") : query;
+  };
   const [allVariants, optionsRows, imageRows] = await Promise.all([
-    existingProductIds.length > 0
-      ? database
-          .select({
-            id: productVariants.id,
-            productId: productVariants.productId,
-            sku: productVariants.sku,
-            name: productVariants.name,
-            priceInCents: productVariants.priceInCents,
-            currency: productVariants.currency,
-            compareAtPriceInCents: productVariants.compareAtPriceInCents,
-            weightGrams: productVariants.weightGrams,
-            dimensionsJson: productVariants.dimensionsJson,
-            options: productVariants.options,
-            isActive: productVariants.isActive,
-            updatedAt: productVariants.updatedAt,
-          })
-          .from(productVariants)
-          .where(inArray(productVariants.productId, existingProductIds))
-      : Promise.resolve([] as ExistingVariant[]),
+    loadVariants(),
     existingProductIds.length > 0
       ? database
           .select({

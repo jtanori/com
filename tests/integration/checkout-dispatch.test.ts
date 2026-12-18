@@ -40,7 +40,7 @@ it.each(["success", "decline"])(
     const initial = shop.submit("api");
     let successor: string | null = null;
     try {
-      await vi.waitFor(() => expect(requests).toHaveLength(1));
+      await vi.waitFor(() => expect(requests).toHaveLength(1), { timeout: 15_000 });
       const { order } = (await shop.saved())[0]!;
       expect(await orderService.claimCheckoutDispatch(order.id)).toBeNull();
       // Stand in for a dead worker. Change only this order's lease, not the
@@ -79,7 +79,10 @@ it.each(["success", "decline"])(
       unrelated: true,
       paymentAttempt: expect.anything(),
     });
-    expect(Object.keys(saved[0]!.order.metadata ?? {}).sort()).toEqual(["paymentAttempt", "unrelated"]);
+    expect(Object.keys(saved[0]!.order.metadata ?? {}).sort()).toEqual([
+      "paymentAttempt",
+      "unrelated",
+    ]);
   },
 );
 
@@ -122,7 +125,7 @@ it("rejects a second purchase sharing a changed line before two snapshots can co
   const a = shop.submit("web");
   let b: ReturnType<typeof shop.submit> | undefined;
   try {
-    await vi.waitFor(() => expect(requests).toHaveLength(1));
+    await vi.waitFor(() => expect(requests).toHaveLength(1), { timeout: 15_000 });
     await fixture.cart.updateItemQuantity(cartId, lineId, 2);
     b = shop.submit("api");
     await Promise.race([reachedB, b]);

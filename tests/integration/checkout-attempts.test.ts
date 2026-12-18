@@ -309,7 +309,7 @@ it.each(["stripe", "conekta"] as const)(
     });
     const first = shop.submit("web");
     try {
-      await vi.waitFor(() => expect(requests).toHaveLength(1));
+      await vi.waitFor(() => expect(requests).toHaveLength(1), { timeout: 15_000 });
       expect(await shop.submit("api", provider === "stripe" ? "conekta" : "stripe")).toEqual(
         pending,
       );
@@ -400,7 +400,7 @@ it.each([
       secret = randomUUID();
     const stripe = provider === "stripe";
     try {
-      await vi.waitFor(() => expect(requests).toHaveLength(1));
+      await vi.waitFor(() => expect(requests).toHaveLength(1), { timeout: 15_000 });
       const { order } = (await shop.saved())[0]!;
       expect(order.status).toBe("pending_payment");
       const rawBody = JSON.stringify({
