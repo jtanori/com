@@ -3,6 +3,8 @@ import type { CartResponseSnapshot } from "@/modules/cart/types";
 const GUEST_SESSION_LOCK = "commerce_guest_session";
 const PREPARATION_PREFIX = "commerce_guest_session_preparation_v1:";
 const PREPARATION_TTL_MS = 30_000;
+const PREPARATION_WAIT_TIMEOUT_MS = 60_000;
+const ACTIVE_PREPARATION_EXPIRY = Number.MAX_SAFE_INTEGER;
 const PREPARATION_POLL_MS = 25;
 
 type PreparationStorage = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
@@ -70,15 +72,20 @@ function releasePreparationTicket(storage: PreparationStorage, key: string, owne
  * Web Locks are preferred. Where unavailable, a localStorage bakery election
  * serializes preparation across tabs without storing the HTTP-only cookie value.
  * Per-tab records plus a choosing flag and ordered tickets avoid a read/write
- * race on one shared lease. Expiry only handles a tab that disappears; active
- * waiters and holders renew their record. If storage itself is unavailable, the
- * original single-tab cookie check remains usable.
+ * race on one shared lease. Waiting tickets expire if a tab disappears; a waiter
+ * whose ticket expires while paused fails closed instead of reviving it, and all
+ * waiters give up after a bounded wait. After a holder starts the cookie-setting
+ * action, its ticket becomes non-expiring until that response settles so a
+ * throttled heartbeat cannot admit a competing tab. If storage is unavailable,
+ * callers may use an existing cookie but must fail closed before creating a new one.
  */
 async function withFallbackPreparationLock(
   storage: PreparationStorage | undefined,
   action: () => Promise<void>,
 ): Promise<void> {
-  if (!storage) return action();
+  if (!storage) {
+    throw new Error("Cannot safely prepare a guest session without cross-tab storage.");
+  }
   const owner = preparationOwner();
   const key = `${PREPARATION_PREFIX}${owner}`;
   let record: PreparationTicket = {
@@ -104,17 +111,25 @@ async function withFallbackPreparationLock(
       expiresAt: Date.now() + PREPARATION_TTL_MS,
     };
     writePreparationTicket(storage, key, record);
-  } catch {
+  } catch (error) {
     if (typeof window !== "undefined") window.removeEventListener("pagehide", onPageHide);
     releasePreparationTicket(storage, key, owner);
-    return action();
+    throw error;
   }
 
   heartbeat = setInterval(() => {
     try {
       const current = storage.getItem(key);
-      if (current && (JSON.parse(current) as Partial<PreparationTicket>).owner === owner) {
-        record = { ...record, expiresAt: Date.now() + PREPARATION_TTL_MS };
+      const currentRecord = current ? (JSON.parse(current) as Partial<PreparationTicket>) : null;
+      if (
+        currentRecord?.owner === owner &&
+        typeof currentRecord.expiresAt === "number" &&
+        currentRecord.expiresAt > Date.now()
+      ) {
+        record = {
+          ...record,
+          expiresAt: actionStarted ? ACTIVE_PREPARATION_EXPIRY : Date.now() + PREPARATION_TTL_MS,
+        };
         writePreparationTicket(storage, key, record);
       }
     } catch {
@@ -123,13 +138,15 @@ async function withFallbackPreparationLock(
   }, PREPARATION_TTL_MS / 3);
 
   try {
+    const waitDeadline = Date.now() + PREPARATION_WAIT_TIMEOUT_MS;
     for (;;) {
-      let others: PreparationTicket[];
-      try {
-        others = readPreparationTickets(storage).filter((entry) => entry.owner !== owner);
-      } catch {
-        break;
+      const tickets = readPreparationTickets(storage);
+      const currentTicket = tickets.find((entry) => entry.owner === owner);
+      if (!currentTicket) {
+        throw new Error("Guest session preparation ticket expired while waiting.");
       }
+      record = currentTicket;
+      const others = tickets.filter((entry) => entry.owner !== owner);
       const blocked = others.some(
         (entry) =>
           entry.choosing ||
@@ -138,8 +155,28 @@ async function withFallbackPreparationLock(
               (entry.ticket === record.ticket && entry.owner < owner))),
       );
       if (!blocked) break;
-      await new Promise<void>((resolve) => setTimeout(resolve, PREPARATION_POLL_MS));
+      const remaining = waitDeadline - Date.now();
+      if (remaining <= 0) {
+        throw new Error("Timed out waiting for another tab to prepare a guest session.");
+      }
+      await new Promise<void>((resolve) =>
+        setTimeout(resolve, Math.min(PREPARATION_POLL_MS, remaining)),
+      );
     }
+
+    const current = storage.getItem(key);
+    const currentRecord = current ? (JSON.parse(current) as Partial<PreparationTicket>) : null;
+    if (
+      currentRecord?.owner !== owner ||
+      currentRecord.choosing !== false ||
+      currentRecord.ticket !== record.ticket ||
+      typeof currentRecord.expiresAt !== "number" ||
+      currentRecord.expiresAt <= Date.now()
+    ) {
+      throw new Error("Guest session preparation ticket expired before use.");
+    }
+    record = { ...record, expiresAt: ACTIVE_PREPARATION_EXPIRY };
+    writePreparationTicket(storage, key, record);
     actionStarted = true;
     await action();
   } finally {
@@ -162,10 +199,6 @@ export async function prepareGuestCartSession(input: {
   if (!locks) {
     if (await hasSession()) return;
     const storage = input.storage ?? browserPreparationStorage();
-    if (!storage) {
-      await prepare();
-      return;
-    }
     await withFallbackPreparationLock(storage, async () => {
       if (await hasSession()) return;
       await prepare();

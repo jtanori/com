@@ -182,8 +182,11 @@ Every public and customer-facing route is wrapped in the localized root shell:
   guest-session identifiers. Before a first add, a separate cookie-only action establishes the
   HTTP-only guest session; cold tabs coordinate that preparation with a same-origin Web Lock when
   available, or a localStorage bakery election containing only transient coordination records.
-  The fallback never stores the guest-session identifier; when browser storage is also blocked,
-  the single-tab cookie check remains available. A lost mutation reply is reconciled from
+  The fallback never stores the guest-session identifier, and an in-flight cookie-setting ticket
+  does not expire when browser timers are throttled; waiters fail closed after 60 seconds rather than
+  blocking indefinitely. When browser storage is blocked, an existing cookie remains usable but
+  preparation of a new session fails closed rather than racing tabs. A lost mutation reply is
+  reconciled from
   the cookie-scoped server cart and is never replayed automatically. Window focus and reconnect
   recheck the cart; the status shell remains
   disabled for commerce reads, and leaving it starts a fresh cookie-scoped read even when an older

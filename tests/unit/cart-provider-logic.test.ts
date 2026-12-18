@@ -86,15 +86,30 @@ describe("guest cart session preparation", () => {
     expect(prepare).toHaveBeenCalledOnce();
   });
 
-  it("checks before preparing without Web Locks and never retries a failed preparation", async () => {
+  it("checks for an existing session but fails closed when fallback storage is unavailable", async () => {
     const prepare = vi.fn(async () => undefined);
     const hasSession = vi.fn(async () => true);
     await prepareGuestCartSession({ prepare, hasSession });
     expect(prepare).not.toHaveBeenCalled();
+
     hasSession.mockResolvedValue(false);
-    prepare.mockRejectedValueOnce(new Error("offline"));
-    await expect(prepareGuestCartSession({ prepare, hasSession })).rejects.toThrow("offline");
-    expect(prepare).toHaveBeenCalledOnce();
+    await expect(prepareGuestCartSession({ prepare, hasSession })).rejects.toThrow(
+      "cross-tab storage",
+    );
+    expect(prepare).not.toHaveBeenCalled();
+
+    const brokenStorage = storage();
+    brokenStorage.setItem = () => {
+      throw new Error("storage disabled");
+    };
+    await expect(
+      prepareGuestCartSession({
+        prepare,
+        hasSession: async () => false,
+        storage: brokenStorage,
+      }),
+    ).rejects.toThrow("storage disabled");
+    expect(prepare).not.toHaveBeenCalled();
   });
 
   it("serializes cold tabs without Web Locks and rechecks after another tab prepares", async () => {
@@ -155,6 +170,186 @@ describe("guest cart session preparation", () => {
     await Promise.all([first, second]);
     expect(prepare).toHaveBeenCalledOnce();
     expect(shared.length).toBe(0);
+  });
+
+  it("keeps an in-flight ticket when browser timer throttling outlives its normal TTL", async () => {
+    let now = Date.now();
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => now);
+    const shared = storage();
+    let started!: () => void;
+    let finish!: () => void;
+    const firstStarted = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const held = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    let session = false;
+    const firstPrepare = vi.fn(async () => {
+      started();
+      await held;
+      session = true;
+    });
+    const secondPrepare = vi.fn(async () => {
+      session = true;
+    });
+    const first = prepareGuestCartSession({
+      prepare: firstPrepare,
+      hasSession: async () => session,
+      storage: shared,
+    });
+    let second: Promise<void> | undefined;
+
+    try {
+      await firstStarted;
+      const key = shared.key(0);
+      expect(key).toBeTruthy();
+      const activeTicket = JSON.parse(shared.getItem(key!) ?? "null") as {
+        expiresAt: number;
+      };
+      expect(activeTicket.expiresAt).toBe(Number.MAX_SAFE_INTEGER);
+
+      // Advance wall time without running the holder's heartbeat interval.
+      now += 60_000;
+      const secondHasSession = vi.fn(async () => session);
+      second = prepareGuestCartSession({
+        prepare: secondPrepare,
+        hasSession: secondHasSession,
+        storage: shared,
+      });
+      await new Promise<void>((resolve) => setTimeout(resolve, 60));
+      expect(secondHasSession).toHaveBeenCalledOnce();
+      expect(secondPrepare).not.toHaveBeenCalled();
+
+      finish();
+      await Promise.all([first, second]);
+      expect(firstPrepare).toHaveBeenCalledOnce();
+      expect(secondPrepare).not.toHaveBeenCalled();
+    } finally {
+      finish();
+      await Promise.allSettled([first, ...(second ? [second] : [])]);
+      nowSpy.mockRestore();
+    }
+  });
+
+  it("does not revive a fallback ticket after the waiter was paused past its lease", async () => {
+    vi.useFakeTimers();
+    const shared = storage();
+    let started!: () => void;
+    let finish!: () => void;
+    const firstStarted = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const held = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    let session = false;
+    const firstPrepare = vi.fn(async () => {
+      started();
+      await held;
+      session = true;
+    });
+    const secondPrepare = vi.fn(async () => undefined);
+    const first = prepareGuestCartSession({
+      prepare: firstPrepare,
+      hasSession: async () => session,
+      storage: shared,
+    });
+    let second: Promise<void> | undefined;
+    let secondSettlement: Promise<"resolved" | "rejected"> | undefined;
+
+    try {
+      await firstStarted;
+      const secondHasSession = vi.fn(async () => session);
+      second = prepareGuestCartSession({
+        prepare: secondPrepare,
+        hasSession: secondHasSession,
+        storage: shared,
+      });
+      let settled = false;
+      secondSettlement = second.then(
+        () => {
+          settled = true;
+          return "resolved" as const;
+        },
+        () => {
+          settled = true;
+          return "rejected" as const;
+        },
+      );
+      await Promise.resolve();
+      const waitingKey = Array.from({ length: shared.length }, (_, index) => shared.key(index))
+        .filter((key): key is string => key !== null)
+        .find((key) => {
+          const value = JSON.parse(shared.getItem(key) ?? "null") as { expiresAt?: number };
+          return value.expiresAt !== Number.MAX_SAFE_INTEGER;
+        });
+      expect(waitingKey).toBeTruthy();
+      const waitingTicket = JSON.parse(shared.getItem(waitingKey!) ?? "null") as Record<
+        string,
+        unknown
+      >;
+      shared.setItem(waitingKey!, JSON.stringify({ ...waitingTicket, expiresAt: Date.now() - 1 }));
+
+      await vi.advanceTimersByTimeAsync(25);
+      expect(settled).toBe(true);
+      await expect(second).rejects.toThrow("ticket expired while waiting");
+      expect(secondHasSession).toHaveBeenCalledOnce();
+      expect(secondPrepare).not.toHaveBeenCalled();
+      expect(shared.length).toBe(1);
+    } finally {
+      finish();
+      await vi.advanceTimersByTimeAsync(25);
+      await Promise.allSettled([first, ...(second ? [second] : [])]);
+      if (secondSettlement) await secondSettlement;
+      vi.useRealTimers();
+    }
+  });
+
+  it("fails closed when a fallback waiter exceeds its preparation wait deadline", async () => {
+    vi.useFakeTimers();
+    const shared = storage();
+    let started!: () => void;
+    let finish!: () => void;
+    const firstStarted = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const held = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    let session = false;
+    const firstPrepare = vi.fn(async () => {
+      started();
+      await held;
+      session = true;
+    });
+    const secondPrepare = vi.fn(async () => undefined);
+    const first = prepareGuestCartSession({
+      prepare: firstPrepare,
+      hasSession: async () => session,
+      storage: shared,
+    });
+    let second: Promise<void> | undefined;
+
+    try {
+      await firstStarted;
+      const secondHasSession = vi.fn(async () => session);
+      second = prepareGuestCartSession({
+        prepare: secondPrepare,
+        hasSession: secondHasSession,
+        storage: shared,
+      });
+      const timedOut = expect(second).rejects.toThrow("Timed out waiting");
+      await vi.advanceTimersByTimeAsync(60_000);
+      await timedOut;
+      expect(secondHasSession).toHaveBeenCalledOnce();
+      expect(secondPrepare).not.toHaveBeenCalled();
+      expect(shared.length).toBe(1);
+    } finally {
+      finish();
+      await Promise.allSettled([first, ...(second ? [second] : [])]);
+      vi.useRealTimers();
+    }
   });
 
   it("releases a failed fallback election without retrying preparation", async () => {
