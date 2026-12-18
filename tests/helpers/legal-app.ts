@@ -7,12 +7,14 @@ import net from "node:net";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import postgres from "postgres";
+import { eq } from "drizzle-orm";
+import { storeCurrencySettings } from "../../src/infrastructure/db/schema";
 import { migrationDatabaseUrl } from "../../src/infrastructure/db/urls";
 import { seedLegalDefaults } from "../../src/modules/compliance/seed";
 import { createDisposableDatabase } from "./disposable-database";
 
 type DatabaseFixture = Awaited<ReturnType<typeof createDisposableDatabase>>;
-interface LegalApp {
+export interface LegalApp {
   url: string;
   database: DatabaseFixture["connection"];
 }
@@ -44,11 +46,12 @@ async function stop(server: ChildProcess) {
  * guarded test-owned database; immutable-history triggers are never disabled. */
 export const test = base.extend<
   Record<never, never>,
-  { legalApp: LegalApp; legalSettingsUnavailable: boolean }
+  { legalApp: LegalApp; legalSettingsUnavailable: boolean; cartCurrency: "USD" | "MXN" | null }
 >({
   legalSettingsUnavailable: [false, { scope: "worker", option: true }],
+  cartCurrency: [null, { scope: "worker", option: true }],
   legalApp: [
-    async ({ browserName, legalSettingsUnavailable }, use) => {
+    async ({ browserName, legalSettingsUnavailable, cartCurrency }, use) => {
       const root = process.cwd();
       const fixture = await createDisposableDatabase();
       const directory = path.join(root, ".cache", `legal-app-${browserName}-${randomUUID()}`);
@@ -66,6 +69,19 @@ export const test = base.extend<
       try {
         before = await sharedState();
         await fixture.migrateThrough();
+        if (cartCurrency) {
+          const configured = await fixture.connection
+            .update(storeCurrencySettings)
+            .set({
+              currency: cartCurrency,
+              shippingPolicies: {
+                [cartCurrency]: { freeThresholdInCents: 10_000, standardInCents: 500 },
+              },
+            })
+            .where(eq(storeCurrencySettings.id, 1))
+            .returning({ id: storeCurrencySettings.id });
+          if (configured.length !== 1) throw new Error("Missing disposable cart currency profile");
+        }
         await seedLegalDefaults(fixture.connection);
         if (legalSettingsUnavailable) {
           // Cold-start failure after MX was configured, only inside this test DB.

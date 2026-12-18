@@ -3,6 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   getOrCreateGuestCart: vi.fn(),
   updateItemQuantity: vi.fn(),
+  user: vi.fn(),
+  abandon: vi.fn(),
+  compensate: vi.fn(),
 }));
 
 vi.mock("next/headers", () => ({
@@ -23,9 +26,10 @@ vi.mock("@/modules/cart/service", () => ({
   ProvisionalBookingCartAddFailure: class ProvisionalBookingCartAddFailure extends Error {},
 }));
 vi.mock("@/modules/booking/service", () => ({
-  compensateProvisionalBookingCartAddFailure: vi.fn(),
+  abandonProvisionalCartBooking: mocks.abandon,
+  compensateProvisionalBookingCartAddFailure: mocks.compensate,
 }));
-vi.mock("@/modules/auth/service", () => ({ getCurrentUser: vi.fn() }));
+vi.mock("@/modules/auth/service", () => ({ getCurrentUser: mocks.user }));
 vi.mock("@/modules/inventory/service", () => ({ inventoryService: {} }));
 vi.mock("@/modules/payments/service", () => ({ paymentService: {} }));
 vi.mock("@/modules/seo/site-url", () => ({ siteUrl: vi.fn() }));
@@ -37,7 +41,8 @@ vi.mock("@/modules/orders/order-proof", () => ({
   issueOrderProof: vi.fn(),
 }));
 
-import { updateCartItemAction } from "@/app/actions/commerce";
+import { releaseUnsentCartBookingAction, updateCartItemAction } from "@/app/actions/commerce";
+import { DomainError } from "@/infrastructure/errors/domain-error";
 
 const itemId = "11111111-1111-4111-8111-111111111111";
 
@@ -95,4 +100,60 @@ describe("cart quantity action validation", () => {
       expect(mocks.updateItemQuantity).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("cart booking cleanup before add", () => {
+  const variant = "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA";
+  const handoff = "A".repeat(43);
+
+  it("requires authentication and a valid booking, variant and handoff before calling compensation", async () => {
+    mocks.user.mockResolvedValue(null);
+    await expect(releaseUnsentCartBookingAction("hold", variant, handoff)).resolves.toEqual({
+      ok: false,
+      code: "forbidden",
+    });
+    mocks.user.mockResolvedValue({ id: "owner", role: "customer" });
+    for (const [booking, variantId, token] of [
+      ["hold", "invalid", handoff],
+      ["hold", variant, "invalid"],
+      ["hold", variant, ""],
+      [" ", variant, handoff],
+    ]) {
+      await expect(releaseUnsentCartBookingAction(booking!, variantId!, token!)).resolves.toEqual({
+        ok: false,
+        code: "validation_error",
+      });
+    }
+    expect(mocks.abandon).not.toHaveBeenCalled();
+    expect(mocks.compensate).not.toHaveBeenCalled();
+  });
+
+  it.each(["customer", "collaborator", "admin", "owner"])(
+    "passes the authenticated %s role and handoff to abandonment, never system compensation",
+    async (role) => {
+      mocks.user.mockResolvedValue({ id: "owner", role });
+      mocks.abandon.mockResolvedValueOnce({ id: "booking" });
+      await expect(releaseUnsentCartBookingAction(" hold ", variant, handoff)).resolves.toEqual({
+        ok: true,
+      });
+      expect(mocks.abandon).toHaveBeenCalledExactlyOnceWith({
+        bookingNumber: "hold",
+        userId: "owner",
+        role,
+        variantId: variant.toLowerCase(),
+        handoff,
+      });
+      expect(mocks.compensate).not.toHaveBeenCalled();
+    },
+  );
+
+  it("preserves safe conflicts without retrying or compensating", async () => {
+    mocks.user.mockResolvedValue({ id: "owner", role: "customer" });
+    mocks.abandon.mockRejectedValueOnce(new DomainError("booking_conflict", "linked or stale"));
+    await expect(releaseUnsentCartBookingAction("hold", variant, handoff)).resolves.toEqual({
+      ok: false,
+      code: "booking_conflict",
+    });
+    expect(mocks.compensate).not.toHaveBeenCalled();
+  });
 });

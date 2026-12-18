@@ -824,6 +824,10 @@ implementation makes a decision this section left open, it is recorded here:
 | Tables      | `scope="col"`, caption/`aria-label`, `aria-sort` on sortable headers.                                    |
 | Toasts      | `role="status"` (polite) or `role="alert"` (assertive) with a dismiss control.                           |
 
+The cart drawer uses a native modal dialog. Its outer `aria-busy` reflects synchronization; if
+its opener is temporarily disabled, focus returns when it is enabled unless the shopper has
+already moved focus elsewhere.
+
 ### 4.7 Server/client boundaries
 
 - **Default:** server component. Add `"use client"` only for state, effects, event handlers, or browser APIs.

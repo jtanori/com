@@ -8,10 +8,14 @@ import { getLocale } from "next-intl/server";
 import { cartService, ProvisionalBookingCartAddFailure } from "@/modules/cart/service";
 import { toCartResponse } from "@/modules/api/projections";
 import type { CartResponseSnapshot } from "@/modules/cart/types";
-import { compensateProvisionalBookingCartAddFailure } from "@/modules/booking/service";
+import {
+  abandonProvisionalCartBooking,
+  compensateProvisionalBookingCartAddFailure,
+} from "@/modules/booking/service";
 import { SelectedOptionsInputSchema, type SelectedOptionsInput } from "@/modules/catalog/types";
 import { getCurrentUser } from "@/modules/auth/service";
 import { can } from "@/modules/auth/permissions";
+import { BOOKING_CART_HANDOFF_PATTERN } from "@/modules/booking/cart-handoff";
 import { inventoryService } from "@/modules/inventory/service";
 import { StockBelowReservedError, StockOutOfRangeError } from "@/modules/inventory/types";
 import { paymentService } from "@/modules/payments/service";
@@ -46,6 +50,47 @@ async function getOrCreateSessionId(): Promise<string> {
     });
   }
   return session;
+}
+
+/** Establish HTTP-only guest possession before a first add can commit. This
+ * action never creates a cart row or exposes the session value to JavaScript. */
+export async function prepareCartSessionAction(): Promise<void> {
+  await getOrCreateSessionId();
+}
+
+/** Cookie-only recheck for a queued cold tab; it must not create an empty cart row. */
+export async function hasGuestCartSessionAction(): Promise<boolean> {
+  return Boolean((await cookies()).get(CART_COOKIE_NAME)?.value);
+}
+
+/** Best-effort abandonment when the provider definitely sent no add.
+ * The service applies the authenticated role and refuses stale/linked holds. */
+export async function releaseUnsentCartBookingAction(
+  bookingNumber: string,
+  variantId: string,
+  bookingHandoff: string,
+) {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false as const, code: "forbidden" };
+  const number = z.string().trim().min(1).max(128).safeParse(bookingNumber);
+  const variant = z.string().uuid().safeParse(variantId);
+  const handoff = z.string().regex(BOOKING_CART_HANDOFF_PATTERN).safeParse(bookingHandoff);
+  if (!number.success || !variant.success || !handoff.success) {
+    return { ok: false as const, code: "validation_error" };
+  }
+  try {
+    await abandonProvisionalCartBooking({
+      bookingNumber: number.data,
+      userId: user.id,
+      role: user.role,
+      variantId: variant.data.toLowerCase(),
+      handoff: handoff.data,
+    });
+    return { ok: true as const };
+  } catch (error) {
+    if (error instanceof DomainError) return { ok: false as const, code: error.code };
+    throw error;
+  }
 }
 
 function cartLineFallbackFromForm(formData: FormData) {
@@ -160,8 +205,7 @@ export async function getCartSnapshotAction() {
   if (!sessionId) return { ok: true as const, cart: null };
 
   try {
-    const cartId = await cartService.getOrCreateGuestCart(sessionId);
-    const cart = await cartService.getCart(cartId);
+    const cart = await cartService.readGuestCart(sessionId);
     if (!cart) return { ok: true as const, cart: null };
     return { ok: true as const, cart: toCartResponse(cart) };
   } catch (error) {

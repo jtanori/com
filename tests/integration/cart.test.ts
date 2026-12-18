@@ -154,6 +154,18 @@ describe("Integration: Cart Management and Merging", () => {
     variantId = full.variants[0].id;
   });
 
+  it("reads an existing guest cart without creating one for a cookie alone", async () => {
+    const session = `cart_read_${randomUUID()}`;
+    expect(await cartService.readGuestCart(session)).toBeNull();
+    expect(await db.select().from(carts).where(eq(carts.guestSessionId, session))).toHaveLength(0);
+    const added = await cartService.addItemForGuestSession(session, { variantId, quantity: 1 });
+    expect(await cartService.readGuestCart(session)).toMatchObject({
+      id: added.cartId,
+      revision: added.cart.revision,
+      itemCount: 1,
+    });
+  });
+
   it("creates a guest cart and adds items with stock validation", async () => {
     const guestSessionId = `guest_test_${Date.now()}`;
     const cartId = await cartService.getOrCreateGuestCart(guestSessionId);

@@ -36,9 +36,11 @@ export function CartDrawer() {
     drawerReturnFocusRef,
   } = useCart();
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const pendingFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!isCartDrawerOpen) return;
+    pendingFocusRef.current = null;
     const dialog = dialogRef.current;
     if (!dialog || dialog.open) return;
 
@@ -50,10 +52,27 @@ export function CartDrawer() {
 
     return () => {
       if (dialog.open) dialog.close();
-      if (previouslyFocused?.isConnected) previouslyFocused.focus();
+      if (previouslyFocused?.isConnected) {
+        if (previouslyFocused.matches(":disabled")) {
+          pendingFocusRef.current = previouslyFocused;
+        } else {
+          previouslyFocused.focus();
+        }
+      }
       drawerReturnFocusRef.current = null;
     };
   }, [isCartDrawerOpen, drawerReturnFocusRef]);
+
+  useEffect(() => {
+    if (isCartDrawerOpen || isUpdating || !pendingFocusRef.current) return;
+    const target = pendingFocusRef.current;
+    pendingFocusRef.current = null;
+    if (!target.isConnected || target.matches(":disabled")) return;
+    const active = document.activeElement;
+    if (active === document.body || active === document.documentElement || active === target) {
+      target.focus();
+    }
+  }, [isCartDrawerOpen, isUpdating]);
 
   const progress = freeShippingProgress(subtotalInCents, shippingPolicy);
   const pricesAvailable = isSynchronized && !currencyMismatch && currency !== null;
@@ -75,6 +94,7 @@ export function CartDrawer() {
       data-testid="cart-drawer"
       aria-modal="true"
       aria-labelledby="cart-drawer-title"
+      aria-busy={isUpdating}
       onCancel={(event) => {
         event.preventDefault();
         closeCartDrawer();
@@ -170,7 +190,11 @@ export function CartDrawer() {
           <div className="border-t border-border-subtle bg-surface-muted px-6 py-4">
             <div className="flex justify-between text-base font-bold text-fg-default">
               <p>{t("subtotal")}</p>
-              <p>
+              <p
+                data-testid="cart-subtotal"
+                data-amount-in-cents={pricesAvailable ? subtotalInCents : undefined}
+                data-currency={pricesAvailable ? currency : undefined}
+              >
                 {!isSynchronized || currencyMismatch || !currency
                   ? t("subtotalUnavailable")
                   : formatMoney(subtotalInCents, currency as CurrencyCode, locale)}

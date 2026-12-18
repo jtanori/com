@@ -28,7 +28,9 @@ import { rethrowBookingOverlap } from "./errors";
 import { sendBookingEmail } from "./email";
 import { createLogger } from "@/infrastructure/logging/logger";
 import { BOOKING_PROVISIONAL_HOLD_TTL_MS } from "./constants";
-import { isStaff } from "@/modules/auth/permissions";
+import { matchesBookingCartHandoff } from "./cart-handoff";
+import { nextBookingVersionTimestamp } from "./version";
+import { isStaff, type UserRole } from "@/modules/auth/permissions";
 
 const logger = createLogger("booking");
 type BookingDatabase = Database | DrizzleTx;
@@ -397,6 +399,74 @@ export async function compensateProvisionalBookingCartAddFailure(params: {
 }
 
 /**
+ * Explicit authenticated abandonment when the browser knows it never sent a
+ * cart add. This is not system compensation for a verified rollback: it enforces
+ * the authenticated role and ordinary cancellation window, and never touches
+ * linked holds. The handoff binds cleanup to the exact reservation version.
+ * The booking lock makes a concurrent cart link either win (and this refuses)
+ * or lose (the cart add sees a cancelled hold).
+ */
+export async function abandonProvisionalCartBooking(params: {
+  bookingNumber: string;
+  userId: string;
+  role: UserRole;
+  variantId: string;
+  handoff: string;
+}) {
+  return db.transaction(async (tx) => {
+    const [booking] = await tx
+      .select()
+      .from(bookings)
+      .where(eq(bookings.bookingNumber, params.bookingNumber))
+      .for("update")
+      .limit(1);
+    if (!booking || booking.userId !== params.userId) {
+      throw new DomainError("not_found", "Booking reservation not found.");
+    }
+    if (
+      booking.status !== "pending" ||
+      booking.variantId !== params.variantId ||
+      booking.cartItemId !== null ||
+      booking.orderId !== null ||
+      booking.orderItemId !== null ||
+      booking.createdAt.getTime() < Date.now() - BOOKING_PROVISIONAL_HOLD_TTL_MS ||
+      !matchesBookingCartHandoff(params.handoff, booking, params)
+    ) {
+      throw new DomainError(
+        "booking_conflict",
+        "Only the original unlinked provisional hold can be released.",
+      );
+    }
+    const transition = validateBookingStatusTransition("pending", "cancelled", {
+      role: params.role,
+      scheduledStartAt: booking.scheduledStartAt,
+    });
+    if (!transition.allowed) {
+      throw new DomainError("booking_conflict", transition.reason || "Cancellation not allowed.");
+    }
+
+    const [released] = await tx
+      .update(bookings)
+      .set({
+        status: "cancelled",
+        cancelledBy:
+          isStaff(params.role) || booking.collaboratorId === params.userId ? "staff" : "customer",
+        cancelReason: "cart_add_abandoned",
+        updatedAt: new Date(),
+      })
+      .where(and(eq(bookings.id, booking.id), eq(bookings.status, "pending")))
+      .returning();
+    if (!released) {
+      throw new DomainError(
+        "booking_conflict",
+        "The provisional reservation could not be released.",
+      );
+    }
+    return released;
+  });
+}
+
+/**
  * Resolves the customer recipient for booking notifications: prefer the fields
  * on the booking row, then fall back to the linked order (guest email, or the
  * registered user's email) and finally the booking's own user — the same
@@ -653,6 +723,8 @@ export async function rescheduleBooking(params: {
   newEndAt: Date;
   userId: string;
   role: "customer" | "collaborator" | "admin" | "owner";
+  /** Test seam: pause after the ownership/transition read to exercise a concurrent writer. */
+  afterRead?: () => Promise<void>;
 }) {
   assertValidBookingWindow(params.newStartAt, params.newEndAt);
   const [booking] = await db
@@ -663,6 +735,9 @@ export async function rescheduleBooking(params: {
 
   if (!booking) throw new DomainError("not_found", "Booking not found");
   assertBookingOwnership(booking, params);
+  if (booking.status === "cancelled") {
+    throw new DomainError("booking_conflict", "A cancelled booking cannot be rescheduled.");
+  }
 
   const transition = validateBookingStatusTransition(booking.status as any, "confirmed", {
     role: params.role,
@@ -672,6 +747,7 @@ export async function rescheduleBooking(params: {
   if (!transition.allowed) {
     throw new DomainError("booking_conflict", transition.reason || "Reschedule not allowed.");
   }
+  await params.afterRead?.();
 
   let updated: typeof bookings.$inferSelect | undefined;
   try {
@@ -680,18 +756,18 @@ export async function rescheduleBooking(params: {
       .set({
         scheduledStartAt: params.newStartAt,
         scheduledEndAt: params.newEndAt,
-        updatedAt: new Date(),
+        updatedAt: nextBookingVersionTimestamp(),
       })
-      .where(eq(bookings.id, booking.id))
+      .where(and(eq(bookings.id, booking.id), eq(bookings.status, booking.status)))
       .returning();
   } catch (error) {
     rethrowBookingOverlap(error);
   }
 
-  if (updated) {
-    await dispatchBookingLifecycleEmail("booking_rescheduled", updated);
+  if (!updated) {
+    throw new DomainError("booking_conflict", "Booking changed before it could be rescheduled.");
   }
-
+  await dispatchBookingLifecycleEmail("booking_rescheduled", updated);
   return updated;
 }
 

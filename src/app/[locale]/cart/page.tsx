@@ -48,7 +48,7 @@ export default async function CartPage({
   let cartLoadErrorCode: string | null = null;
   if (sessionId) {
     try {
-      cart = await cartService.getCart(await cartService.getOrCreateGuestCart(sessionId));
+      cart = await cartService.readGuestCart(sessionId);
     } catch (cause) {
       if (
         cause instanceof DomainError &&
@@ -75,7 +75,9 @@ export default async function CartPage({
             ? "bookingUnavailable"
             : noticeCode === "currency_mismatch"
               ? "currencyMismatch"
-              : null;
+              : noticeCode === "insufficient_stock"
+                ? "insufficientStock"
+                : null;
 
   if (cartLoadErrorCode === "currency_unconfigured" || cartLoadErrorCode === "currency_mismatch") {
     return (
@@ -103,12 +105,15 @@ export default async function CartPage({
     return (
       <div className="max-w-2xl mx-auto space-y-6 py-12">
         <h1 className="text-3xl font-extrabold text-fg-default">{t("title")}</h1>
-        {messageKey && (
+        {messageKey && noticeCode !== "insufficient_stock" && (
           <Alert tone="warning" live="assertive">
             {t(messageKey)}
           </Alert>
         )}
-        <CartPageFeedback locale={locale} />
+        <CartPageFeedback
+          locale={locale}
+          noticeCode={noticeCode === "insufficient_stock" ? noticeCode : null}
+        />
         <CartEmptyState
           title={t("empty")}
           description={t("emptyHint")}
@@ -126,12 +131,15 @@ export default async function CartPage({
   return (
     <div className="max-w-4xl mx-auto space-y-8">
       <h1 className="text-3xl font-extrabold text-fg-default">{t("title")}</h1>
-      {messageKey && (
+      {messageKey && noticeCode !== "insufficient_stock" && (
         <Alert tone="warning" live="assertive">
           {t(messageKey)}
         </Alert>
       )}
-      <CartPageFeedback locale={locale} />
+      <CartPageFeedback
+        locale={locale}
+        noticeCode={noticeCode === "insufficient_stock" ? noticeCode : null}
+      />
 
       <div className="bg-surface-card border border-border-subtle rounded-card p-card shadow-card divide-y divide-border-subtle">
         {items.map((item) => {
@@ -154,7 +162,7 @@ export default async function CartPage({
                         {option.optionName}: {option.text ?? option.valueLabel ?? ""}
                         {option.priceDeltaInCents > 0 && itemCurrency.success && (
                           <span className="ml-1 font-semibold text-status-success-fg">
-                            +{formatMoney(option.priceDeltaInCents, itemCurrency.data)}
+                            +{formatMoney(option.priceDeltaInCents, itemCurrency.data, locale)}
                           </span>
                         )}
                       </p>
@@ -171,7 +179,7 @@ export default async function CartPage({
                   data-currency={item.currency}
                 >
                   {itemCurrency.success
-                    ? formatMoney(item.totalPriceInCents, itemCurrency.data)
+                    ? formatMoney(item.totalPriceInCents, itemCurrency.data, locale)
                     : t("subtotalUnavailable")}
                   {item.quantity > 1 && (
                     <span className="ml-1 text-xs font-normal text-fg-muted">
@@ -202,7 +210,7 @@ export default async function CartPage({
             data-currency={cart.currency}
           >
             {cartCurrency.success
-              ? formatMoney(cart.subtotalInCents, cartCurrency.data)
+              ? formatMoney(cart.subtotalInCents, cartCurrency.data, locale)
               : t("subtotalUnavailable")}
           </div>
         </div>

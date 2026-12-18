@@ -43,7 +43,7 @@ sandbox, where `npx playwright install` and Docker are not available.
 | Browser                               | Install Playwright Chromium normally (`npx playwright install chromium`); run `npm run test:e2e`.                                                                                   | Section 1 uses an npm-distributed Chromium and a local config when the normal download is blocked; record the browser/version and differences from CI.                             |
 | PostgreSQL                            | Compose `db` on host port 5433; `docker compose exec -T db pg_isready -U commerce -d commerce`. Setup runs migrations/seeds only against its guarded local target.                  | Sections 2–3 run real embedded PostgreSQL and prepare a disposable database. Migrate/seed only after verifying the URL and ownership.                                              |
 | Email                                 | Compose Mailpit HTTP UI/API on 8026 and SMTP capture on 1026; check `curl -fsS http://localhost:8026/api/v1/info`. The app's non-production mail path uses HTTP, not SMTP.          | Section 5's HTTP-only stub supports a limited API; it does **not** test Mailpit or SMTP delivery. Production provider behavior requires a suitable real provider test environment. |
-| Object storage                        | Compose MinIO S3 API on 9002, console on 9003; check `curl -fsS http://localhost:9002/minio/health/live`.                                                                           | Section 5's s3rver is S3-compatible for exercised paths, not MinIO or cloud-provider parity.                                                                                       |
+| Object storage                        | Compose MinIO S3 API on 9002, console on 9003; check `curl -fsS http://localhost:9002/minio/health/live`.                                                                           | Section 5 provides checksum-verified real MinIO for policy tests; s3rver is only a limited fallback.                                                                               |
 | Jobs, webhooks and external providers | Inspect the issue, tests, `.env.example`, and relevant integration/operations docs for prerequisites, credentials and safe provider test modes; run only authorized test workflows. | No general substitute is promised here. Record missing coverage and obtain real integration or CI evidence rather than treating mocks as provider proof.                           |
 
 `npm run test:unit`, `npm run test:integration`, and `npm run test:e2e` have
@@ -424,8 +424,10 @@ env -u BETTER_AUTH_SECRET ORDER_PROOF_SECRET=<ci-value> \
 ## 5. Local Mailpit HTTP and S3-compatible test stubs
 
 Docker is unavailable here, but the focused integration and E2E paths can use
-small local substitutes. These are **test stubs**, not full Mailpit or MinIO
-instances and not production-service validation.
+small local substitutes. The Mailpit HTTP substitute and `s3rver` are **test
+stubs**, not full Mailpit or MinIO instances and not production-service
+validation. The standalone MinIO recipe below runs real MinIO instead of the
+S3 stub; prefer it for policy and CORS tests.
 
 ### Start the stubs
 
@@ -461,6 +463,53 @@ does not replicate full MinIO/S3 presigned POST policy enforcement (such as
 24-hour lifecycle expiration; run `tests/integration/catalog-import-upload.test.ts`
 and `tests/e2e/admin-product-import.spec.ts` against real MinIO (or CI) to prove
 presigned POST policy enforcement and CORS behavior.
+
+### Real MinIO without Docker (Linux x86_64)
+
+Use this instead of `s3rver` when the gate asserts presigned POST policy behavior.
+The script binds to loopback, stores data outside the checkout, and defaults to
+Compose's S3 port and disposable credentials (`commerce` / `commerce-dev`).
+Stop only the stub you started if it occupies port 9002, or select unused ports:
+
+```bash
+# Terminal 2: use instead of scripts/sandbox/start-s3rver-stub.sh
+scripts/sandbox/start-minio.sh
+curl -fsS http://127.0.0.1:9002/minio/health/live
+
+# Optional: an isolated port and data directory, leaving an existing service alone
+MINIO_SANDBOX_PORT=9004 MINIO_SANDBOX_CONSOLE_PORT=9005 \
+  MINIO_SANDBOX_DATA_DIR=/tmp/commerce-minio-alt/data \
+  scripts/sandbox/start-minio.sh
+
+# Set these in the shell that runs tests (replace 9002 if using an alternate port).
+export S3_ENDPOINT=http://127.0.0.1:9002 S3_ACCESS_KEY_ID=commerce
+export S3_SECRET_ACCESS_KEY=commerce-dev S3_BUCKET_NAME=commerce-deliverables
+```
+
+The official GitHub asset redirect can fail in this sandbox. The script downloads
+an immutable [codeload mirror](https://github.com/kr-avavilin/minio-binary/tree/909459802e6a8f31085c4e436eeae41ba58e06eb),
+then verifies the binary against the SHA-256 published for the
+[official MinIO `RELEASE.2023-08-23T10-07-06Z` asset](https://api.github.com/repos/minio/minio/releases/tags/RELEASE.2023-08-23T10-07-06Z)
+(`4741cb61cbcd5fa2c1d63f3e7c511e6e8ba4a93e448fb9a4c29e754ed2923dff`)
+before executing it. It refuses a mismatched checksum and never executes an
+unverified download; the mirror is not an independent source of trust. The cache
+and data directories must be owned by the launching user, are tightened to mode
+`700`, and cannot be symlinks or writable by another user. Ancestors are checked
+before creation and must exist and remain trusted afterward and before execution;
+cached binary symlinks, hard links, or writable files are also rejected. The
+checksum and execution use the same opened binary, so replacing its path cannot
+change what runs. Use a disposable cache/data root; do not point the recipe at
+shared paths. Compose/CI pins May 2025, so this older standalone release is
+**sandbox-only**, not a claim of exact CI-version parity.
+It is real MinIO: the oversized and wrong-content-type POSTs are rejected in
+`tests/integration/catalog-import-upload.test.ts`. The browser direct-upload path
+is also covered by `tests/e2e/admin-product-import.spec.ts`; use the same
+`S3_ENDPOINT` and credentials for both the application and the test process.
+The standalone 2023 server still requires a legacy `Content-MD5` header for
+bucket lifecycle configuration; the current AWS SDK omits it in
+`scripts/storage/init-imports-lifecycle.ts`. That separate CI setup command is
+not part of `npm run verify`; use Compose/CI's May 2025 MinIO for lifecycle
+verification.
 
 **Bucket CORS for the browser upload path.** Out of the box s3rver sends no
 `Access-Control-Allow-Origin`, so the wizard's direct browser `POST` fails and

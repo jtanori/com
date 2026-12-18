@@ -1,17 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
-
-async function addHoodieToCart(page: Page) {
-  await page.goto("/en/products/minimalist-wool-hoodie", { waitUntil: "domcontentloaded" });
-  await expect(page.locator("h1")).toContainText("Minimalist Wool Hoodie");
-
-  // Add to cart and wait for the server action before navigating
-  const addToCartButton = page.locator('button[type="submit"]').first();
-  await expect(addToCartButton).toBeVisible();
-  await Promise.all([
-    page.waitForResponse((r) => r.request().method() === "POST" && r.status() < 400),
-    addToCartButton.click(),
-  ]);
-}
+import { expect, test } from "@playwright/test";
+import { addHoodieToCart } from "./helpers/checkout-cart";
 
 test.describe("Checkout payment states (ISS-105 client half)", () => {
   test("renders payment_failed while checkout remains blocked without a provider", async ({

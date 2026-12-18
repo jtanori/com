@@ -312,6 +312,8 @@ renders no threshold unless both are available. `CartDrawer` has an empty-props 
 its shared client context. They are shared-shell slots, not regions inside `StorefrontTemplate`: the
 localized root layout also wraps account/admin routes and retains Header/Footer, statutory identity,
 consent, and overlays. This resolves DS-M02/DS-M03; the original audit evidence remains historical.
+The cart drawer's native modal, synchronization and focus behavior are provider-owned; a theme
+slot override must preserve those contracts without introducing a token or a second cart state.
 
 Three integrations are worth calling out:
 

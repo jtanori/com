@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { cookies, headers } from "next/headers";
 import { ThemeProvider } from "@/themes/theme-provider";
 import { activateThemePacks, getActiveThemePreset } from "@/themes/activate";
@@ -129,12 +130,12 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
   let initialCart: CartResponseSnapshot | null = null;
   let initialCartErrorCode: string | null = null;
   const initialCartLoaded = !statusRoute;
+  const initialCartReadId = statusRoute ? null : randomUUID();
   if (!statusRoute) {
     const guestSessionId = cookieStore.get("commerce_guest_session")?.value;
     if (guestSessionId) {
       try {
-        const cartId = await cartService.getOrCreateGuestCart(guestSessionId);
-        const cart = await cartService.getCart(cartId);
+        const cart = await cartService.readGuestCart(guestSessionId);
         initialCart = cart ? toCartResponse(cart) : null;
       } catch (error) {
         initialCartErrorCode = error instanceof DomainError ? error.code : "cart_sync_failed";
@@ -175,6 +176,7 @@ export default async function RootLayout({ children, params }: RootLayoutProps) 
                 initialCart={initialCart}
                 initialCartErrorCode={initialCartErrorCode}
                 initialCartLoaded={initialCartLoaded}
+                initialCartReadId={initialCartReadId}
                 enabled={!statusRoute}
               >
                 <StoreSlot

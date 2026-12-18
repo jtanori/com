@@ -1,18 +1,10 @@
 import { test, expect } from "@playwright/test";
+import { addHoodieToCart } from "./helpers/checkout-cart";
+import { waitForStreamedContent } from "./helpers/streaming";
 
 test.describe("Checkout journey without a configured payment provider", () => {
   test("keeps the buyer's cart when checkout is unavailable", async ({ page }) => {
-    await page.goto("/en/products/minimalist-wool-hoodie", { waitUntil: "domcontentloaded" });
-    await expect(page.locator("h1")).toContainText("Minimalist Wool Hoodie");
-
-    const addToCartButton = page.locator('button[type="submit"]').first();
-    await expect(addToCartButton).toBeVisible();
-    await Promise.all([
-      page.waitForResponse(
-        (response) => response.request().method() === "POST" && response.status() < 400,
-      ),
-      addToCartButton.click(),
-    ]);
+    await addHoodieToCart(page);
 
     await page.goto("/en/cart", { waitUntil: "domcontentloaded" });
     await expect(page.locator("body")).toContainText("Minimalist Wool Hoodie");
@@ -54,28 +46,23 @@ test.describe("Checkout journey without a configured payment provider", () => {
     context,
     browser,
   }) => {
-    await page.goto("/en/products/minimalist-wool-hoodie", { waitUntil: "domcontentloaded" });
-    await expect(page.locator("h1")).toContainText("Minimalist Wool Hoodie");
-
-    const addToCartButton = page.locator('button[type="submit"]').first();
-    await Promise.all([
-      page.waitForResponse(
-        (response) => response.request().method() === "POST" && response.status() < 400,
-      ),
-      addToCartButton.click(),
-    ]);
+    await addHoodieToCart(page);
     await expect(page.getByTestId("cart-drawer")).toContainText("Minimalist Wool Hoodie");
 
     const sameSessionTab = await context.newPage();
     await sameSessionTab.goto("/en", { waitUntil: "domcontentloaded" });
+    await waitForStreamedContent(sameSessionTab);
     await sameSessionTab.getByTestId("cart-drawer-trigger").click();
+    await expect(sameSessionTab.getByTestId("cart-drawer")).toBeVisible();
     await expect(sameSessionTab.getByTestId("cart-drawer")).toContainText("Minimalist Wool Hoodie");
 
     const isolatedContext = await browser.newContext();
     try {
       const isolatedTab = await isolatedContext.newPage();
       await isolatedTab.goto("/en", { waitUntil: "domcontentloaded" });
+      await waitForStreamedContent(isolatedTab);
       await isolatedTab.getByTestId("cart-drawer-trigger").click();
+      await expect(isolatedTab.getByTestId("cart-drawer")).toBeVisible();
       await expect(isolatedTab.getByTestId("cart-drawer")).toContainText(
         "Your shopping cart is currently empty.",
       );

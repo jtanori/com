@@ -77,14 +77,33 @@ so an inactive-only schedule contributes no slots and cannot create a hold (ISS-
 
 ## Cancellation coordinate with cart and payment (#292)
 
-`cancelBooking` is the single writer for _direct_ cancellation (customer, staff, or the
-collaborator assigned to the session). It locks in the fixed order
+`cancelBooking` is the single writer for _direct_ cancellation of a booking (customer, staff,
+or the collaborator assigned to the session). It locks in the fixed order
 **order → cart → booking**, matching checkout (`cart → booking`) and the payment sweep
-(`order → …`), and it decides in this sequence. Two paths deliberately bypass it and have
+(`order → …`), and it decides in this sequence. Payment and expiry paths deliberately bypass it and have
 their own guarantees: terminal payment outcomes call
 `releasePendingBookingHoldsForOrder` / `cancelPendingBookingHoldsForOrder` inside the
 payment transaction (order lock already held, no cart-line edit in the refund helper),
 and the 15-minute expiry sweep flips `status`/`updatedAt` directly under its own lock.
+A separate cart-only abandonment path (`abandonProvisionalCartBooking`) releases an
+owned, unlinked, unexpired hold when the browser definitely sent no cart add. The
+storefront reservation issues an opaque HMAC handoff (scoped to booking, owner,
+variant, schedule and current version, using `BETTER_AUTH_SECRET` with a distinct
+domain prefix); cleanup requires it and forwards the actual authenticated role.
+Rotating the secret invalidates outstanding handoffs; production requires the key.
+It uses the ordinary state machine: customers keep the 24-hour
+cutoff, collaborators cannot cancel pending holds, and admin/owner retain their
+ordinary authority. It records `cancelledBy: "customer"` or `"staff"` as appropriate
+and `cancelReason: "cart_add_abandoned"`, and never touches a linked cart or order.
+A staff reschedule or cart link advances `updatedAt` by at least one millisecond,
+so a delayed cleanup cannot cancel the rescheduled hold or a hold that was linked
+and later detached when its cart line was removed. In the opposite order, a
+reschedule rechecks status at the update and refuses a booking that abandonment
+has already cancelled; it does not send a reschedule notice for a cancelled row.
+The handoff is not sent to the
+cart-add endpoint or persisted in the cart. If cleanup is refused or cannot reach
+the server, the existing 15-minute expiry sweep is the backstop. System
+`cart_add_failed` compensation remains reserved for a verified cart rollback.
 
 1. **Ownership and terminal check.** `assertBookingOwnership` grants exactly three
    principals: the booking's owner, an `admin`/`owner`, and the collaborator the
@@ -135,7 +154,8 @@ Audit reasons are written by the path that ends the hold, and only those paths:
 `payment_not_completed` (a definitive no-payment outcome for the linked order),
 `payment_refunded` (a verified full refund of a pending order, written by
 `releasePendingBookingHoldsForOrder`), `cart_add_failed` (provisional hold compensated
-after a cart write failed), and `customer_cancelled` /
+after a verified cart rollback), `cart_add_abandoned` (role-aware cleanup of an unsent
+cart add), and `customer_cancelled` /
 `customer_cancelled_with_cart_line` from `cancelBooking`. The 15-minute expiry sweep
 sets `status` and `updatedAt` only, so an expired hold with no prior reason keeps a
 **null** `cancelReason` — do not expect `checkout_expired` there. Terminal payment
@@ -192,8 +212,9 @@ See `docs/guides/BACKGROUND-JOBS.md`.
 `tests/integration/booking-cancellation.test.ts` (7 — AC-01…AC-04 with real
 PostgreSQL: single-line removal, payable-order refusal, terminal cancellation,
 settlement confirmation, late success, definitive failure, ownership isolation),
-`tests/integration/booking-cart-cutover.test.ts` (3 — the pre-0028 unlinked line,
-the linked line, and reserve-then-add),
+`tests/integration/booking-cart-cutover.test.ts` (the pre-0028 unlinked line,
+the linked line, reserve-then-add, role policy, and stale handoff/custody),
+`tests/unit/booking-cart-handoff.test.ts` (signed handoff scope and version),
 `tests/integration/booking-expiry.test.ts` (1), `tests/integration/booking-reminders.test.ts` (1),
 `tests/integration/booking-email.test.ts` (2 — Mailpit delivery for confirm/reschedule/cancel +
 recipient precedence, ISS-103).

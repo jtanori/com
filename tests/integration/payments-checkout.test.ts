@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterEach, vi } from "vitest";
 import { testCategoryId } from "./helpers/catalog-fixtures";
-import { eq, inArray, sql } from "drizzle-orm";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 import postgres from "postgres";
 import { db } from "../../src/infrastructure/db/client";
 import { runtimeDatabaseUrl } from "../../src/infrastructure/db/urls";
@@ -1866,13 +1866,22 @@ describe("Integration: checkout session persistence then webhook update", () => 
       expect(bookingAfterLink?.status).toBe("confirmed");
 
       // Replaying the link is idempotent: same rows, statuses and snapshots.
-      const beforeReplay = await db.select().from(payments).where(eq(payments.orderId, order.id));
+      // PostgreSQL may reorder these two rows after an UPDATE; compare by stable ID.
+      const beforeReplay = await db
+        .select()
+        .from(payments)
+        .where(eq(payments.orderId, order.id))
+        .orderBy(asc(payments.id));
       await paymentService.persistPaymentSession({
         orderId: order.id,
         provider: "stripe",
         session,
       });
-      const afterReplay = await db.select().from(payments).where(eq(payments.orderId, order.id));
+      const afterReplay = await db
+        .select()
+        .from(payments)
+        .where(eq(payments.orderId, order.id))
+        .orderBy(asc(payments.id));
       expect(afterReplay).toEqual(beforeReplay);
       const [stockAfterReplay] = await db
         .select()

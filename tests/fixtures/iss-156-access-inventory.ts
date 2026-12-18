@@ -254,6 +254,12 @@ export const iss156QueryInventory = [
   },
   {
     file: "src/modules/booking/service.ts",
+    entrypoint: "abandonProvisionalCartBooking",
+    access: ["U"],
+    tables: ["bookings", "bookings"],
+  },
+  {
+    file: "src/modules/booking/service.ts",
     entrypoint: "resolveBookingRecipient",
     access: ["S"],
     tables: ["orders"],
@@ -317,6 +323,12 @@ export const iss156QueryInventory = [
     entrypoint: "CartService.getOrCreateGuestCart",
     access: ["G"],
     tables: ["carts", "carts"],
+  },
+  {
+    file: "src/modules/cart/service.ts",
+    entrypoint: "CartService.readGuestCart",
+    access: ["G"],
+    tables: ["carts"],
   },
   {
     file: "src/modules/cart/service.ts",

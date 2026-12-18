@@ -179,8 +179,24 @@ Every public and customer-facing route is wrapped in the localized root shell:
   revision orders updates for the same cart, client mutations are serialized, and an uncertain write
   is reconciled with a fresh read before checkout is enabled. BroadcastChannel plus a storage-event
   fallback asks other tabs in the same browser session to refresh; it never shares cart contents or
-  guest-session identifiers. Displayed line and subtotal amounts come from the server summary, and
-  free-shipping progress uses the policy for the active store currency only.
+  guest-session identifiers. Before a first add, a separate cookie-only action establishes the
+  HTTP-only guest session; cold tabs coordinate that preparation with a same-origin Web Lock when
+  available, or a localStorage bakery election containing only transient coordination records.
+  The fallback never stores the guest-session identifier, and an in-flight cookie-setting ticket
+  does not expire when browser timers are throttled; waiters fail closed after 60 seconds rather than
+  blocking indefinitely. When browser storage is blocked, an existing cookie remains usable but
+  preparation of a new session fails closed rather than racing tabs. A lost mutation reply is
+  reconciled from
+  the cookie-scoped server cart and is never replayed automatically. Window focus and reconnect
+  recheck the cart; the status shell remains
+  disabled for commerce reads, and leaving it starts a fresh cookie-scoped read even when an older
+  read was in flight. A fresh unchanged shell can recover failed reconciliation; an empty shell
+  cannot erase a locally confirmed cart without a cookie-scoped recheck. The native drawer exposes
+  outer `aria-busy`, line identity/quantity and subtotal hooks, and restores focus without stealing
+  a later shopper focus. A progressive `insufficient_stock` notice remains visible until a known
+  baseline increases (a confirmed empty cart is zero; a failed read is unknown), then its query
+  parameter is removed. Displayed line and subtotal amounts use the active locale and the
+  server's explicit currency; free-shipping progress uses the policy for that currency only.
 
 ### 3.4 Checkout & Order Confirmation (`/[locale]/checkout` & `/[locale]/orders/[orderNumber]`)
 

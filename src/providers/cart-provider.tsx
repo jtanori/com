@@ -1,10 +1,14 @@
 "use client";
 
 import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { isDatabaseFreeStatusPath } from "@/config/maintenance";
 import {
   addToCartAction,
   getCartSnapshotAction,
+  hasGuestCartSessionAction,
+  prepareCartSessionAction,
+  releaseUnsentCartBookingAction,
   updateCartItemAction,
   removeCartItemAction,
 } from "@/app/actions/commerce";
@@ -14,6 +18,9 @@ import { stableSelectionsKey } from "@/modules/catalog/customizations";
 import type { SelectedOptionsInput } from "@/modules/catalog/types";
 import {
   canFinalizeFromMutationSnapshot,
+  needsCookieReadForEmptyShell,
+  prepareGuestCartSession,
+  releaseUnsentBookingHold,
   shouldApplyCartSnapshot,
 } from "@/providers/cart-provider-logic";
 
@@ -62,6 +69,8 @@ export interface AddCartItemInput {
   optionsDeltaInCents?: number;
   /** Present only when the add is tied to a server-created booking hold. */
   bookingNumber?: string;
+  /** Server-issued version for cleanup if this add is definitely never sent. */
+  bookingHandoff?: string;
 }
 
 interface CartContextType {
@@ -69,6 +78,8 @@ interface CartContextType {
   itemCount: number;
   subtotalInCents: number;
   currency: string | null;
+  /** Null is unknown; zero is a successful read that found no cart. */
+  cartRevision: number | null;
   currencyMismatch: boolean;
   shippingPolicy: ShippingPolicy | null;
   cartErrorCode: string | null;
@@ -157,7 +168,8 @@ export function CartProvider({
   initialCart = null,
   initialCartErrorCode = null,
   initialCartLoaded = false,
-  enabled = true,
+  initialCartReadId = null,
+  enabled: shellEnabled = true,
 }: {
   children: React.ReactNode;
   storeCurrency: string | null;
@@ -166,10 +178,19 @@ export function CartProvider({
   initialCartErrorCode?: string | null;
   /** True when the localized server shell already performed the cookie-scoped read. */
   initialCartLoaded?: boolean;
+  /** Identifies fresh shell deliveries even when the cart revision is unchanged. */
+  initialCartReadId?: string | null;
   /** The outage/status shell must not initiate commerce database reads. */
   enabled?: boolean;
 }) {
   const router = useRouter();
+  const pathname = usePathname();
+  // The shared locale layout can persist across client navigation. The status
+  // shell's disabled prop must not stick when leaving it, nor may a commerce
+  // shell start reads when navigating into status without a full reload.
+  const enabled = pathname
+    ? !isDatabaseFreeStatusPath(pathname) && (shellEnabled || !initialCartLoaded)
+    : shellEnabled;
   const [isCartDrawerOpen, setIsCartDrawerOpen] = useState(false);
   const [items, setItemsState] = useState<CartItem[]>(
     initialCart ? drawerItemsFromSnapshot(initialCart) : [],
@@ -177,6 +198,9 @@ export function CartProvider({
   const [cartSnapshot, setCartSnapshotState] = useState<CartResponseSnapshot | null>(initialCart);
   const [isReady, setIsReadyState] = useState(initialCartLoaded);
   const [isSynchronized, setIsSynchronizedState] = useState(
+    initialCartLoaded && !initialCartErrorCode,
+  );
+  const [cartRevisionKnown, setCartRevisionKnown] = useState(
     initialCartLoaded && !initialCartErrorCode,
   );
   const [isSyncing, setIsSyncing] = useState(false);
@@ -195,6 +219,14 @@ export function CartProvider({
   const activeBatchRef = useRef<MutationBatch | null>(null);
   const refreshSequenceRef = useRef(0);
   const lastAppliedRefreshSequenceRef = useRef(0);
+  const refreshInFlightRef = useRef(false);
+  const wasDisabledRef = useRef(!enabled);
+  const lastShellRef = useRef<{
+    id: string | null;
+    cart: CartResponseSnapshot | null;
+    error: string | null;
+    loaded: boolean;
+  } | null>(null);
   const broadcastChannelRef = useRef<BroadcastChannel | null>(null);
 
   const replaceItems = useCallback((next: CartItem[]) => {
@@ -244,6 +276,7 @@ export function CartProvider({
       }
       replaceSnapshot(snapshot);
       setReady(true);
+      setCartRevisionKnown(true);
       return true;
     },
     [replaceSnapshot, setReady],
@@ -271,6 +304,7 @@ export function CartProvider({
       }
 
       const sequence = ++refreshSequenceRef.current;
+      refreshInFlightRef.current = true;
       setIsSyncing(true);
       setSynchronized(false);
       try {
@@ -313,7 +347,10 @@ export function CartProvider({
         setSynchronized(false);
         return false;
       } finally {
-        if (sequence === refreshSequenceRef.current) setIsSyncing(false);
+        if (sequence === refreshSequenceRef.current) {
+          refreshInFlightRef.current = false;
+          setIsSyncing(false);
+        }
       }
     },
     [
@@ -340,7 +377,12 @@ export function CartProvider({
         externalChange: batch.externalChange,
       });
       if (canUseMutationSnapshot && batch.lastSnapshot) {
-        applyServerSnapshot(batch.lastSnapshot);
+        // An earlier cookie read may still be in flight; its empty response
+        // cannot order against the cart this mutation just confirmed.
+        const sequence = ++refreshSequenceRef.current;
+        refreshInFlightRef.current = false;
+        setIsSyncing(false);
+        applyServerSnapshot(batch.lastSnapshot, sequence);
         setReady(true);
         setSynchronized(true);
         if (!batch.hasFailure) setCartErrorCode(null);
@@ -456,11 +498,25 @@ export function CartProvider({
     async (input: AddCartItemInput): Promise<boolean> => {
       captureDrawerReturnFocus();
       if (!(await ensureCartReady())) {
+        await releaseUnsentBookingHold({ ...input, release: releaseUnsentCartBookingAction });
         setIsCartDrawerOpen(true);
         return false;
       }
 
       const outcome = await queueMutation(async () => {
+        try {
+          await prepareGuestCartSession({
+            prepare: prepareCartSessionAction,
+            hasSession: hasGuestCartSessionAction,
+            locks: typeof navigator === "undefined" ? undefined : navigator.locks,
+          });
+        } catch {
+          // No mutation was sent. Try role-aware abandonment of the original
+          // unlinked hold; do not label preparation failure as uncertain or retry it.
+          await releaseUnsentBookingHold({ ...input, release: releaseUnsentCartBookingAction });
+          return { kind: "rejected", code: "cart_mutation_failed" };
+        }
+
         const formData = new FormData();
         formData.append("variantId", input.variantId);
         formData.append("quantity", input.quantity.toString());
@@ -521,9 +577,10 @@ export function CartProvider({
 
   const acceptCartSnapshot = useCallback(
     (snapshot: CartResponseSnapshot | null) => {
-      refreshSequenceRef.current += 1;
+      const sequence = ++refreshSequenceRef.current;
+      refreshInFlightRef.current = false;
       setIsSyncing(false);
-      applyServerSnapshot(snapshot);
+      applyServerSnapshot(snapshot, sequence);
       setReady(true);
       setSynchronized(true);
       setCartErrorCode(null);
@@ -545,21 +602,54 @@ export function CartProvider({
   // RSC refresh. It never supplies the private guest-session cookie value.
   useEffect(() => {
     if (!enabled || !initialCartLoaded) return;
+    const lastShell = lastShellRef.current;
+    if (
+      lastShell?.loaded &&
+      lastShell.id === initialCartReadId &&
+      lastShell.error === initialCartErrorCode &&
+      !snapshotsDiffer(lastShell.cart, initialCart)
+    ) {
+      return;
+    }
+    lastShellRef.current = {
+      id: initialCartReadId,
+      cart: initialCart,
+      error: initialCartErrorCode,
+      loaded: true,
+    };
     if (pendingCountRef.current > 0) {
       if (activeBatchRef.current) activeBatchRef.current.externalChange = true;
       return;
     }
 
     const previous = cartSnapshotRef.current;
-    const sequence = ++refreshSequenceRef.current;
-    const applied = applyServerSnapshot(initialCart, sequence);
     if (initialCartErrorCode) {
+      // A failed shell read is not a confirmed empty cart. Keep the last view
+      // and let any newer cookie-scoped action finish its own recovery.
       setCartErrorCode(initialCartErrorCode);
       setSynchronized(false);
-    } else if (applied || initialCart === null || cartSnapshotRef.current) {
+      return;
+    }
+    if (needsCookieReadForEmptyShell(previous, initialCart, initialCartErrorCode)) {
+      // A shell absence has no revision to order against a confirmed cart.
+      // Start a fresh cookie read; an older in-flight read cannot settle it.
+      void refreshCart({ refreshRoute: false });
+      return;
+    }
+    if (!shouldApplyCartSnapshot(previous, initialCart)) return;
+    const changed = snapshotsDiffer(previous, initialCart);
+    const sequence = changed ? ++refreshSequenceRef.current : undefined;
+    if (sequence !== undefined) {
+      refreshInFlightRef.current = false;
+      setIsSyncing(false);
+    }
+    const applied = applyServerSnapshot(initialCart, sequence);
+    if (applied || initialCart === null || cartSnapshotRef.current) {
       setReady(true);
-      setSynchronized(true);
-      if (errorCodeRef.current === "cart_sync_failed") setCartErrorCode(null);
+      if (!refreshInFlightRef.current) {
+        setSynchronized(true);
+        if (errorCodeRef.current === "cart_sync_failed") setCartErrorCode(null);
+      }
     }
     if (snapshotsDiffer(previous, cartSnapshotRef.current)) {
       broadcastCartChange();
@@ -572,6 +662,8 @@ export function CartProvider({
     initialCart,
     initialCartErrorCode,
     initialCartLoaded,
+    initialCartReadId,
+    refreshCart,
     router,
     setCartErrorCode,
     setReady,
@@ -584,8 +676,18 @@ export function CartProvider({
     } catch {
       // Old browser copies are not authoritative; the server snapshot replaces them.
     }
-    if (!enabled || initialCartLoaded) return;
-    void refreshCart();
+    if (!enabled) {
+      if (refreshInFlightRef.current) {
+        ++refreshSequenceRef.current;
+        refreshInFlightRef.current = false;
+        setIsSyncing(false);
+      }
+      wasDisabledRef.current = true;
+      return;
+    }
+    const wasDisabled = wasDisabledRef.current;
+    wasDisabledRef.current = false;
+    if (wasDisabled || (!initialCartLoaded && !refreshInFlightRef.current)) void refreshCart();
   }, [enabled, initialCartLoaded, refreshCart]);
 
   useEffect(() => {
@@ -611,9 +713,14 @@ export function CartProvider({
       }
       void refreshCart();
     };
+    const onReconnect = () => void refreshCart();
     window.addEventListener("storage", onStorage);
+    window.addEventListener("online", onReconnect);
+    window.addEventListener("focus", onReconnect);
     return () => {
       window.removeEventListener("storage", onStorage);
+      window.removeEventListener("online", onReconnect);
+      window.removeEventListener("focus", onReconnect);
       channel?.close();
       if (broadcastChannelRef.current === channel) broadcastChannelRef.current = null;
     };
@@ -642,6 +749,7 @@ export function CartProvider({
         itemCount,
         subtotalInCents,
         currency,
+        cartRevision: cartSnapshot?.revision ?? (cartRevisionKnown ? 0 : null),
         currencyMismatch,
         shippingPolicy,
         cartErrorCode,

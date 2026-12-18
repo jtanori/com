@@ -1,15 +1,10 @@
 import { test, expect } from "@playwright/test";
+import { addHoodieToCart } from "./helpers/checkout-cart";
 
 test("checkout exposes separate consent controls and the API rejects missing consent", async ({
   page,
 }) => {
-  await page.goto("/en/products/minimalist-wool-hoodie");
-  await Promise.all([
-    page.waitForResponse(
-      (response) => response.request().method() === "POST" && response.status() < 400,
-    ),
-    page.locator('button[type="submit"]').first().click(),
-  ]);
+  await addHoodieToCart(page);
   await page.goto("/en/checkout");
 
   const terms = page.locator('input[name="acceptTerms"]');

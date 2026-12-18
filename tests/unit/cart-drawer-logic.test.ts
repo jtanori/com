@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   cartErrorMessageKey,
   isCartCheckoutDisabled,
+  shouldClearCartStockNotice,
 } from "../../src/components/cart/cart-drawer-logic";
 
 describe("cart drawer checkout eligibility", () => {
@@ -25,6 +26,16 @@ describe("cart drawer checkout eligibility", () => {
     ["a pending or uncertain synchronization", { isSynchronized: false }],
   ] as const)("disables checkout for %s", (_description, override) => {
     expect(isCartCheckoutDisabled({ ...ready, ...override })).toBe(true);
+  });
+});
+
+describe("cart stock notice revision baseline", () => {
+  it("does not mistake an unknown baseline for a confirmed empty cart", () => {
+    expect(shouldClearCartStockNotice(null, 3)).toBe(false);
+    expect(shouldClearCartStockNotice(null, 0)).toBe(false);
+    expect(shouldClearCartStockNotice(0, 1)).toBe(true);
+    expect(shouldClearCartStockNotice(3, 3)).toBe(false);
+    expect(shouldClearCartStockNotice(3, 4)).toBe(true);
   });
 });
 

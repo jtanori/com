@@ -1,14 +1,19 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslations } from "next-intl";
+import { useRouter } from "next/navigation";
 import { Link } from "@/i18n/navigation";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CartRecoveryButton } from "@/components/cart/cart-recovery-button";
-import { cartErrorMessageKey, isCartCheckoutDisabled } from "@/components/cart/cart-drawer-logic";
+import {
+  cartErrorMessageKey,
+  isCartCheckoutDisabled,
+  shouldClearCartStockNotice,
+} from "@/components/cart/cart-drawer-logic";
 import { useCart } from "@/providers/cart-provider";
 import { clearCartAction } from "@/app/actions/commerce";
 
@@ -104,8 +109,10 @@ export function CartPageFeedback({
   noticeCode?: string | null;
 }) {
   const t = useTranslations("Cart");
+  const router = useRouter();
   const {
     cartErrorCode,
+    cartRevision,
     currencyMismatch,
     isCartDrawerOpen,
     clearCartError,
@@ -113,11 +120,28 @@ export function CartPageFeedback({
     isSynchronized,
     refreshCart,
   } = useCart();
+  const previousRevisionRef = useRef(cartRevision);
   const messageKey = cartErrorMessageKey(cartErrorCode ?? noticeCode, currencyMismatch);
   const needsRecovery =
     currencyMismatch ||
     cartErrorCode === "currency_mismatch" ||
     cartErrorCode === "currency_unconfigured";
+
+  useEffect(() => {
+    const previous = previousRevisionRef.current;
+    previousRevisionRef.current = cartRevision;
+    if (
+      noticeCode !== "insufficient_stock" ||
+      !shouldClearCartStockNotice(previous, cartRevision)
+    ) {
+      return;
+    }
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("error") !== "insufficient_stock") return;
+    params.delete("error");
+    const query = params.toString();
+    router.replace(`${window.location.pathname}${query ? `?${query}` : ""}`, { scroll: false });
+  }, [cartRevision, noticeCode, router]);
 
   if (isCartDrawerOpen || (!messageKey && !isUpdating)) return null;
 
@@ -130,8 +154,9 @@ export function CartPageFeedback({
       )}
       {messageKey && (
         <Alert
-          tone="danger"
+          tone={noticeCode === "insufficient_stock" && !cartErrorCode ? "warning" : "danger"}
           live="assertive"
+          data-testid="cart-error"
           dismissible={Boolean(cartErrorCode)}
           dismissLabel={t("dismissCartError")}
           onDismiss={clearCartError}

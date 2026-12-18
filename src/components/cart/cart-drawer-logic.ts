@@ -28,6 +28,14 @@ export function isCartCheckoutDisabled(input: {
   );
 }
 
+/** Unknown baselines must not clear a stock notice; a known empty cart is zero. */
+export function shouldClearCartStockNotice(
+  previous: number | null,
+  current: number | null,
+): boolean {
+  return previous !== null && current !== null && current > previous;
+}
+
 export function cartErrorMessageKey(
   code: string | null,
   currencyMismatch: boolean,

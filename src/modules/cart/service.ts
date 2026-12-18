@@ -11,6 +11,7 @@ import {
 } from "../../infrastructure/db/schema";
 import { lockStoreCurrencyForCheckout } from "@/modules/store-currency/service";
 import { BOOKING_PROVISIONAL_HOLD_TTL_MS } from "@/modules/booking/constants";
+import { nextBookingVersionTimestamp } from "@/modules/booking/version";
 import { StoreCurrencySchema, type StoreCurrency } from "@/modules/store-currency/types";
 import { inventoryService } from "../inventory/service";
 import { InsufficientStockError } from "../inventory/types";
@@ -336,6 +337,17 @@ export class CartService {
     });
   }
 
+  /** A cookie is possession, not a cart. Shell and reconciliation reads must
+   * not create a row before an explicit cart mutation. */
+  async readGuestCart(guestSessionId: string): Promise<CartSummary | null> {
+    const [existing] = await db
+      .select({ id: carts.id })
+      .from(carts)
+      .where(eq(carts.guestSessionId, guestSessionId))
+      .limit(1);
+    return existing ? this.getCart(existing.id) : null;
+  }
+
   async getOrCreateUserCart(userId: string): Promise<string> {
     return db.transaction(async (tx) => {
       const emptyCurrency = persistedEmptyCartCurrency(await optionalStoreCurrency(tx));
@@ -509,7 +521,9 @@ export class CartService {
       if (provisionalBooking) {
         const [linkedBooking] = await tx
           .update(bookings)
-          .set({ cartItemId: createdItem.id, updatedAt: new Date() })
+          // Custody is irreversible for the original handoff, even if the FK
+          // later becomes null when this line is removed from the cart.
+          .set({ cartItemId: createdItem.id, updatedAt: nextBookingVersionTimestamp() })
           .where(
             and(
               eq(bookings.id, provisionalBooking.id),

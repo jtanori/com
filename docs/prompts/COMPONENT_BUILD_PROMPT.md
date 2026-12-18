@@ -22,7 +22,8 @@ SHARED PREAMBLE — read before anything else
 5. Never change: unchecked required terms/privacy with policy links outside the labels and
    aria-describedby; checkoutAction / POST /api/v1/checkout as the only order path; MX
    statutory identity and draft/integrity warnings outside replaceable screens; collaborator
-   revenue opacity; authz, validation, tests, types, lint, or CSP.
+   revenue opacity; authz, validation, tests, types, lint, or CSP. Cart drawer state is
+   provider-owned; preserve its native modal, outer busy state and bounded focus restoration.
 6. Evidence: paste the exact command and its real output. Report Verified / Implemented
    (unverified) / Failed / Blocked. `npm run verify` is the completion gate; if Docker or a
    browser is missing, run every gate that can run and require the branch's CI run — a stage

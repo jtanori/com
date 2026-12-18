@@ -24,6 +24,9 @@ Payment-triggered emails use the shared email service: production selects Resend
   reordered or concurrent deliveries (FE-SETTLE AC-04).
 - A definitive, non-retryable failure cancels a pending order and releases its reservation. A retryable Stripe decline is recorded without cancelling; delayed failures cannot downgrade a success/refund.
 - Checkout creates orders as `pending_payment`; webhooks are the source of truth and must match the immutable order amount/currency snapshot.
+- The storefront's cookie-only guest-cart preparation is separate from checkout: it creates no order,
+  reservation, payment attempt or provider request. A lost cart mutation is reconciled from the
+  cookie-scoped cart; it is not a payment retry.
 - Provider support is explicit: Stripe accepts USD and MXN; Conekta accepts MXN only. New checkout validates support against the currency profile locked with the order before inventory or order writes.
 - A pending order is bound to one provider under its order lock before any remote session request. Retries keep that provider and provider idempotency key.
 - Stripe `payment_intent.payment_failed` is validated using the attempted `amount` (not `amount_received`, which is normally zero for a decline) and is marked retryable. Successful PaymentIntents use the collected amount. Both paths must still match the order currency/amount snapshot.

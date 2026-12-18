@@ -2,6 +2,7 @@
 
 import { DomainError } from "@/infrastructure/errors/domain-error";
 import { getCurrentUser } from "@/modules/auth/service";
+import { issueBookingCartHandoff } from "@/modules/booking/cart-handoff";
 import {
   getAvailableSlotsForVariant,
   reserveSlotForCheckout,
@@ -60,7 +61,11 @@ export async function reserveBookingSlotAction(formData: FormData) {
       scheduledEndAt: new Date(endIso),
     });
 
-    return { success: true, bookingNumber: booking.bookingNumber };
+    return {
+      success: true,
+      bookingNumber: booking.bookingNumber,
+      bookingHandoff: issueBookingCartHandoff(booking, { userId: user.id, variantId }),
+    };
   } catch (error: unknown) {
     return {
       success: false,
